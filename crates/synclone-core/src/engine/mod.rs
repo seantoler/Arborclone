@@ -12,6 +12,7 @@ pub mod hot;
 pub mod index;
 pub mod moves;
 pub mod ops;
+pub mod progress;
 pub mod sync;
 pub mod trash;
 
@@ -152,6 +153,8 @@ pub struct Engine {
     /// Files and folders that came into a drive from another drive and
     /// are still at that name: never the new name of a rename (D-056).
     pub(crate) came_in: std::sync::Mutex<std::collections::HashSet<(crate::types::DriveId, String)>>,
+    /// Files being uploaded or downloaded now, with their bytes (D-062).
+    pub transfers: Arc<progress::Transfers>,
 }
 
 impl Engine {
@@ -166,6 +169,8 @@ impl Engine {
         let ignore = IgnoreList::new(&settings.extra_ignore);
         let staging_dir = state_dir.join("staging");
         let _ = std::fs::create_dir_all(&staging_dir);
+        let transfers = progress::Transfers::new(clock.clone());
+        provider.attach_transfers(transfers.clone());
         Arc::new(Self {
             db,
             api,
@@ -181,6 +186,7 @@ impl Engine {
             tags: Default::default(),
             refused: Default::default(),
             came_in: Default::default(),
+            transfers,
         })
     }
 

@@ -41,6 +41,7 @@ pub const UI_METHODS: &[&str] = &[
     "conflicts.list",
     "conflicts.resolve",
     "activity",
+    "transfers",
     "unsyncable",
     "settings.get",
     "settings.set",

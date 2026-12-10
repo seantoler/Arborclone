@@ -54,6 +54,9 @@
 .PARAMETER Only
   Passed to retest.ps1: run only these checks.
 
+.PARAMETER LargeFile
+  Passed to retest.ps1: also check 12, a large file there and back.
+
 .PARAMETER SaveSnapshot
   After the run, take a snapshot with this name.
 #>
@@ -63,6 +66,7 @@ param(
     [ValidateSet('Folder', 'WholeCloud', 'Both')][string]$Mode = 'Folder',
     [switch]$MarkThrowawayAccounts,
     [string[]]$Only,
+    [switch]$LargeFile,
     [switch]$AlsoUninstall,
     [switch]$SkipInstallerCheck,
     [switch]$SkipRetest,
@@ -306,6 +310,7 @@ try {
             $a = "-OutRoot '$guestRun' -TimeoutScale $TimeoutScale"
             if ($m -eq 'WholeCloud') { $a += ' -WholeCloud' }
             if ($Only) { $a += " -Only $(($Only | ForEach-Object { "'$_'" }) -join ',')" }
+            if ($LargeFile) { $a += ' -LargeFile' }
             [void](Invoke-Step "Retest kit ($what)" "& powershell.exe -NoProfile -ExecutionPolicy Bypass -File '$guestKit\retest.ps1' $a; exit `$LASTEXITCODE" 14400 "retest-$m")
         }
         if (-not $SkipDesktopChecks -and (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'desktop-checks.ps1'))) {

@@ -126,6 +126,10 @@ impl Default for EngineSettings {
     }
 }
 
+/// Folders the cloud would not list, by drive and path: what the cloud
+/// reported of each (size, time in ms) and when that was (D-066).
+pub(crate) type ClosedFolders = std::collections::HashMap<(crate::types::DriveId, String), ((i64, Option<i64>), i64)>;
+
 /// Everything the engine needs, shared by the daemon's tasks.
 pub struct Engine {
     pub db: Arc<Db>,
@@ -157,6 +161,11 @@ pub struct Engine {
     pub(crate) came_in: std::sync::Mutex<std::collections::HashSet<(crate::types::DriveId, String)>>,
     /// Files being uploaded or downloaded now, with their bytes (D-062).
     pub transfers: Arc<progress::Transfers>,
+    /// Folders the cloud would not list (OneDrive's locked Personal
+    /// Vault): what the cloud reported of the folder then (size, time),
+    /// and when. Not listed again while that holds, for a day at most
+    /// (D-066).
+    pub(crate) closed: std::sync::Mutex<ClosedFolders>,
 }
 
 impl Engine {
@@ -189,6 +198,7 @@ impl Engine {
             refused: Default::default(),
             came_in: Default::default(),
             transfers,
+            closed: Default::default(),
         })
     }
 

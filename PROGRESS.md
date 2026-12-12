@@ -1,8 +1,8 @@
 # Progress
 
-_Last updated: 2026-12-12 (alpha.2 published; branch `progressive-hydration` (#41) back to Full hydration with D-067's safety work kept, check 12 changed to what can be achieved (D-069); not merged until the owner says)._
+_Last updated: 2026-12-12 (alpha.2 published; #41 merged at the owner's word as 4135cd8: Full hydration with D-067's safety work kept, check 12 changed to what can be achieved (D-069); Explorer's dialog and Drime's slow-down to the kit listed under known gaps; next: the owner's bug list and the rename plan)._
 
-## Current work: branch `progressive-hydration` (#41), asked 11 Dec; Full hydration again since 12 Dec (D-069)
+## Done: branch `progressive-hydration` (#41), asked 11 Dec; Full hydration again since 12 Dec (D-069); merged 12 Dec as 4135cd8
 
 The owner released alpha.2 as it is, with Explorer's 0% as a known behaviour. #39 (release notes) merged as c9b057a; the steps to tag and publish are HUMAN_TODO 16 (in PR #40, not merged). Then, on a new branch from main, not merged without the owner's word: progressive hydration (D-067).
 
@@ -512,6 +512,8 @@ The Windows kill-and-restart test was also checked the other way round: with the
 3. Phase 6 on the MacBook (not before the owner says so): spikes (App Group socket from a sandboxed extension; `.appex` in the Tauri bundle), then the File Provider shim. The tray app's code is cross-platform Tauri already. The daemon picks the stub provider on macOS until the native one exists (`SYNCLONE_PROVIDER`).
 
 ## Known gaps / failures
+- **For the bug list (D-069): Explorer's copy dialog doesn't move during a download with the installed app**, although it does with Synclone's test harness and with Microsoft's OneDrive app (both Full hydration). Something differs between the harness and the installed app. When this is fixed, check 12 goes back to requiring the dialog to move during the download.
+- **Drime asked the kit to slow down once in the 12 Dec round** (run `20261212-142716`, one-folder pass: "the kit told to slow down 1"; Synclone itself was not). The first such answer to the kit in the rounds so far. Future reports keep showing these counts per service, for Synclone and for the kit apart.
 - **Not reproduced (D-039):** the paused Drime upload of the PR #9 retest. Pause is now enforced at every cloud call; checklist item 27 covers it.
 - **CI flake, open (D-039):** on some GitHub Windows runners, the first sync root registration of the job, on the ReFS Dev Drive, is refused for over a minute with 0x801F000F ("do not attach the filter to the volume at this time"). The two whole-service tests then fail; a re-run of the same commit passed everything. The service retries this for about 15 s and the test waits up to a minute. Not skipped: a skip was refused as weakening a test. If it keeps happening, the cause to look for is on the runner (Dev Drive filter policy), or a test that leaves the filter busy.
 - Defender (D-039): the triggers new in PR #9 are removed, but whether its machine-learning model still flags the build can only be seen on a real run; signing should add reputation.

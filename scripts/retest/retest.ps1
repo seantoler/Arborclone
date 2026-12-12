@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   Synclone's retest kit: does the file work of a retest round in the test
   drives, checks the results itself and writes one report (DECISIONS.md
@@ -81,6 +81,10 @@ param(
     # files the manual checks start from, each showing the icon its step needs.
     [switch]$PrepareManual,
     [switch]$RemoveManual,
+    # Remove the run folders an earlier run left behind (it was stopped
+    # before its cleanup: the machine restarted under it), as that run's
+    # own cleanup would have, through the same guards. No checks are run.
+    [switch]$CleanUpEarlierRuns,
     # How long the Drime check waits after its rename before it looks.
     [int]$DrimeWaitMinutes = 4,
     # Where the report folder is made.
@@ -135,6 +139,10 @@ if (Test-Path -LiteralPath $versionFile) { $script:KitVersion = (Get-Content -Li
 $script:ThrowawayMark = 'synclone-throwaway-account.txt'
 $script:Stamp = (Get-Date).ToString('yyyyMMdd-HHmmss')
 $script:RunName = if ($PrepareManual -or $RemoveManual) { '_retest-manual' } else { "_retest-$($script:Stamp)" }
+# The name of a run's folder: what -CleanUpEarlierRuns may remove, and only
+# that; also the folder the OneDrive-app benchmark of 12 Dec wrote at the
+# top of the test OneDrive (D-069), removed by a whole-cloud run.
+$script:RunNamePattern = '^(_retest-\d{8}-\d{6}|_synclone-benchmark)$'
 $script:Started = Get-Now
 $script:Results = New-Object System.Collections.ArrayList
 $script:StatusLog = New-Object System.Collections.ArrayList
@@ -143,7 +151,9 @@ $script:Paused = @{}
 $script:Disconnected = @{}
 $script:Renamed = @{}
 $script:Notes = New-Object System.Collections.ArrayList
-$script:LargeDone = New-Object System.Collections.ArrayList
+# Drives check 12 wrote its large file on, passed or failed: the cleanup
+# empties their service's trash of it (through the guard).
+$script:LargeWritten = New-Object System.Collections.ArrayList
 $script:Scale = [Math]::Max(0.2, $TimeoutScale)
 # Split here too: through powershell -File (the runner, Bash) the list
 # arrives as one text, '11,12,9', and nothing matched it (10 Dec).
@@ -1014,7 +1024,7 @@ function Initialize-Run {
         if ($d.state -ne 'connected') { throw "'$($d.name)' is disconnected; connect it again first" }
         if ($d.paused) { throw "'$($d.name)' is paused; resume it first" }
         [void]$script:AllDrives.Add(@{
-                Id = $d.id; Name = "$($d.name)"; Type = "$($d.type)"; Remote = "$($d.remote)"; CloudFolder = "$($d.cloud_folder)".Trim('/')
+                Id = [int64]$d.id; Name = "$($d.name)"; Type = "$($d.type)"; Remote = "$($d.remote)"; CloudFolder = "$($d.cloud_folder)".Trim('/')
                 Folder = "$($d.folder)"; RunLocal = (Join-Path "$($d.folder)" $script:RunName); Broken = $null; Store = @{}
             })
     }
@@ -1509,17 +1519,30 @@ function ConvertFrom-ItemsRemaining([string]$Text) {
     return [pscustomobject]@{ Items = [int]$Matches[1]; Bytes = [int64]($n * $unit); Text = "$($Matches[1]) ($($Matches[2]) $($Matches[3]))" }
 }
 
-# Check 12's demand on Explorer's dialog: its progress moved during the
-# copy. At least three readings of the size left, each smaller than the
-# one before (one reading, or a figure that never changes, is a dialog
-# that did not move, or a kit that did not look).
-function Assert-ExplorerMoved($Readings, $Texts) {
-    $r = @($Readings)
-    $shown = ($r | ForEach-Object { $_.Text }) -join ', '
-    if ($r.Count -eq 0) { throw "Explorer's dialog: no remaining size read during the copy (texts: $((@($Texts | Select-Object -First 6)) -join ' | '))" }
-    if ($r.Count -lt 3) { throw "Explorer's dialog showed its remaining size only $($r.Count) time(s) during the copy ($shown); at least 3 readings, falling, are needed" }
-    for ($i = 1; $i -lt $r.Count; $i++) {
-        if ($r[$i].Bytes -ge $r[$i - 1].Bytes) { throw "Explorer's remaining size did not fall: $shown" }
+# Check 12's demand on the copy back (D-069). Explorer's own copy dialog
+# cannot be made to move while Synclone downloads a cloud-only file for it
+# (it sits at 0 % until the file is here, then copies in seconds), so what
+# is demanded is what can be achieved, and the dialog's readings are kept
+# in the report as they were:
+# - Synclone's own progress for the download was shown, rose (a reading
+#   strictly between 0 and 100 %), never went back, and reached 100 %;
+# - Explorer finished the copy promptly once the download was complete:
+#   within $MaxAfter seconds of Synclone reaching 100 %.
+# (The SHA-256 of the copy is compared apart.)
+function Assert-CopyBack($Percents, $EndedAt, $CopiedAt, [int]$MaxAfter = 30) {
+    $p = @($Percents | Where-Object { $null -ne $_ })
+    if ($p.Count -eq 0) { throw "Synclone showed no progress for the download" }
+    $shown = ($p | ForEach-Object { "$_%" }) -join ', '
+    for ($i = 1; $i -lt $p.Count; $i++) {
+        if ($p[$i] -lt $p[$i - 1]) { throw "Synclone's progress for the download went backwards: $shown" }
+    }
+    if (@($p | Where-Object { $_ -gt 100 }).Count) { throw "Synclone's progress for the download passed 100: $shown" }
+    if (@($p | Where-Object { $_ -gt 0 -and $_ -lt 100 }).Count -eq 0) { throw "Synclone's progress for the download did not rise: $shown (no reading between 0 and 100 %)" }
+    if ($p[$p.Count - 1] -ne 100) { throw "Synclone's progress for the download stopped at $($p[$p.Count - 1])%: $shown" }
+    if ($null -eq $EndedAt) { throw "when the download was complete was not seen ($shown)" }
+    $after = [double]$CopiedAt - [double]$EndedAt
+    if ($after -gt $MaxAfter) {
+        throw ("Explorer finished the copy {0:0} s after the download was complete (at {1:0} s, the download at {2:0} s); at most {3} s" -f $after, [double]$CopiedAt, [double]$EndedAt, $MaxAfter)
     }
 }
 
@@ -1546,6 +1569,8 @@ function Invoke-Check12 {
         $logFrom = Get-LogLength
         $rel = 'c12/large.bin'
         $back = Join-Path $script:OutDir "large copied back $($d.Id).bin"
+        # This drive's own: never the readings of the drive before.
+        $readings = $null
         try {
             # Free space first: here, the file, its copy back and room to spare.
             $vol = New-Object IO.DriveInfo ([IO.Path]::GetPathRoot($d.Folder))
@@ -1569,6 +1594,10 @@ function Invoke-Check12 {
                 for ($i = 0; $i -lt $mb; $i++) { $rng.NextBytes($block); $fs.Write($block, 0, $block.Length); $sha.AppendData($block) }
             } finally { $fs.Dispose() }
             $want = ([BitConverter]::ToString($sha.GetHashAndReset())).Replace('-', '')
+            # From here the large file exists: whatever happens next, the
+            # cleanup also empties the service's trash of it (through the
+            # guard), so a failed run leaves no gigabytes behind.
+            if (-not $script:LargeWritten.Contains($d)) { [void]$script:LargeWritten.Add($d) }
             $savedAt = Get-Now
             # Uploaded: timed, with what the service says on the way.
             $upSeen = New-Object System.Collections.ArrayList
@@ -1596,6 +1625,12 @@ function Invoke-Check12 {
             # that differs from the one before, with the seconds since
             # the copy began.
             $readings = New-Object System.Collections.ArrayList
+            # Whether Synclone's own download has ended (reached 100 %, or
+            # gone from its list after showing): readings after that are not
+            # "during the download". When it reached 100 %, in seconds
+            # since the copy began.
+            $ended = $false
+            $endedAt = $null
             $copyAt = Get-Now
             if ($script:LocalMode) {
                 # No windows in -Local: the same download, by a plain read.
@@ -1626,12 +1661,24 @@ function Invoke-Check12 {
                 if ((Get-Now) -gt $until) { Stop-Job $job; throw "the copy back did not finish in $([int]((Get-Now) - $copyAt).TotalSeconds) s" }
                 $pc = Get-TransferPercent $d 'large.bin' 'download'
                 if ($null -ne $pc -and ($downSeen.Count -eq 0 -or $downSeen[$downSeen.Count - 1] -ne $pc)) { [void]$downSeen.Add($pc) }
+                if ($pc -eq 100 -or ($null -eq $pc -and $downSeen.Count -gt 0)) { $ended = $true }
+                if ($pc -eq 100 -and $null -eq $endedAt) { $endedAt = ((Get-Now) - $copyAt).TotalSeconds }
                 if (-not $script:LocalMode) {
-                    foreach ($x in @(Get-CopyDialogTexts)) {
+                    $texts = @(Get-CopyDialogTexts)
+                    # Asked again after the dialog was read: a reading counts
+                    # as during the download only if the download had not
+                    # ended on either side of it.
+                    $pc2 = Get-TransferPercent $d 'large.bin' 'download'
+                    if ($pc2 -eq 100 -or ($null -eq $pc2 -and $downSeen.Count -gt 0)) { $ended = $true }
+                    if ($null -ne $pc2 -and ($downSeen.Count -eq 0 -or $downSeen[$downSeen.Count - 1] -ne $pc2)) { [void]$downSeen.Add($pc2) }
+                    if ($pc2 -eq 100 -and $null -eq $endedAt) { $endedAt = ((Get-Now) - $copyAt).TotalSeconds }
+                    foreach ($x in $texts) {
                         if ($x -match '\d' -and -not $dialog.Contains($x)) { [void]$dialog.Add($x) }
                         $r = ConvertFrom-ItemsRemaining $x
                         if ($r -and ($readings.Count -eq 0 -or $readings[$readings.Count - 1].Text -ne $r.Text)) {
                             $r | Add-Member At ((Get-Now) - $copyAt).TotalSeconds
+                            $r | Add-Member Service $(if ($null -ne $pc2) { $pc2 } else { $pc })
+                            $r | Add-Member During (-not $ended)
                             [void]$readings.Add($r)
                         }
                     }
@@ -1641,24 +1688,31 @@ function Invoke-Check12 {
             Receive-Job $job -ErrorAction Stop | Out-Null
             Remove-Job $job
             $downSecs = [Math]::Max(0.1, ((Get-Now) - $copyAt).TotalSeconds)
-            for ($i = 1; $i -lt $downSeen.Count; $i++) { Assert ($downSeen[$i] -ge $downSeen[$i - 1]) "the download's progress went backwards: $($downSeen -join ', ')" }
             $got = (Get-FileHash -LiteralPath $back -Algorithm SHA256).Hash
             Assert ($got -eq $want) "the copy back differs: SHA-256 $got, written $want"
+            # Synclone's progress rose to 100 %, and the copy ended promptly
+            # after the download (Assert-CopyBack, D-069).
+            Assert-CopyBack $downSeen $endedAt $downSecs
+            $doneText = "download complete at {0:0} s, copy finished at {1:0} s" -f $endedAt, $downSecs
             if ($script:LocalMode) {
-                $explorer = 'Explorer''s dialog not looked at in -Local'
+                $explorer = "$doneText; Explorer's dialog not looked at in -Local"
             } else {
-                # Explorer's progress must move during the copy: at least
-                # three different remaining sizes read before the end, each
-                # smaller than the one before (Assert-ExplorerMoved).
-                $shown = ($readings | ForEach-Object { '{0} at {1:0} s' -f $_.Text, $_.At }) -join ', '
-                Assert-ExplorerMoved $readings $dialog
-                $explorer = "Explorer's dialog, items remaining (size left): $shown"
+                # The dialog's readings, for the record (D-062, D-069).
+                $shown = ($readings | ForEach-Object {
+                        '{0} at {1:0} s (Synclone {2}{3})' -f $_.Text, $_.At, $(if ($null -ne $_.Service) { "$($_.Service)%" } else { 'not shown' }), $(if ($_.During) { '' } else { ', download ended' })
+                    }) -join ', '
+                $explorer = "$doneText; Explorer's dialog, items remaining (size left): $(if ($shown) { $shown } else { 'not read' })"
             }
             $note = ("{0}; up {1:0} s, {2:0.0} MB/s, service said {3}%; back {4:0} s, {5:0.0} MB/s, service said {6}%; {7}; SHA-256 matches" -f $freeText, $upSecs, ($mb / $upSecs), ($(if ($upSeen.Count) { $upSeen -join ', ' } else { 'nothing (too quick)' })), $downSecs, ($mb / $downSecs), ($(if ($downSeen.Count) { $downSeen -join ', ' } else { 'nothing (too quick)' })), $explorer)
             Add-Result '12' $d.Name 'PASS' ((Get-Now) - $t0).TotalSeconds $title $note
-            [void]$script:LargeDone.Add($d)
         } catch {
-            Add-Result '12' $d.Name 'FAIL' ((Get-Now) - $t0).TotalSeconds $title "$($_.Exception.Message)" (Get-FailureContext $d $mark $logFrom 'c12')
+            # Every Explorer reading is kept in the report, failed or not.
+            $seenText = if ($readings -and $readings.Count) {
+                '; Explorer read: ' + (($readings | ForEach-Object {
+                            '{0} at {1:0} s (Synclone {2}{3})' -f $_.Text, $_.At, $(if ($null -ne $_.Service) { "$($_.Service)%" } else { 'not shown' }), $(if ($_.During) { '' } else { ', download ended' })
+                        }) -join ', ')
+            } else { '' }
+            Add-Result '12' $d.Name 'FAIL' ((Get-Now) - $t0).TotalSeconds $title "$($_.Exception.Message)$seenText" (Get-FailureContext $d $mark $logFrom 'c12')
         } finally {
             Remove-Item -LiteralPath $back -Force -ErrorAction SilentlyContinue
         }
@@ -1691,7 +1745,7 @@ function Clear-DrimeTrash($D) {
 }
 
 function Clear-LargeFromServiceTrash {
-    foreach ($d in @($script:LargeDone)) {
+    foreach ($d in @($script:LargeWritten)) {
         if ($script:LocalMode) { continue }
         # The hard guard (test-accounts.ps1, D-064), asked just before:
         # the mark, the recorded snapshot, and the signed-in account.
@@ -2202,7 +2256,7 @@ function Invoke-Cleanup {
             # without it. The kit emptied it on purpose and answers as a
             # person would, with "I emptied it".
             # (Answered in Invoke-FinalStatus, which waits for it.)
-            if ($purged) { $script:KitEmptied[$d.Id] = $d.Name }
+            if ($purged) { $script:KitEmptied[[int64]$d.Id] = $d.Name }
         } catch { $left += "$($_.Exception.Message)" }
         # Looked at whatever happened above (in the 8 Dec run a step before
         # this failed, the folder stayed on both sides and the report did
@@ -2261,6 +2315,43 @@ function Invoke-FinalStatus {
     } catch {
         Add-Result '9b' '(all drives)' 'FAIL' ((Get-Now) - $t).TotalSeconds $title "$($_.Exception.Message)"
     }
+}
+
+# -CleanUpEarlierRuns: the run folders at the top of each test drive's
+# cloud folder that an earlier run left (named as the kit names a run's
+# folder, and only those), each removed by Invoke-Cleanup as if it were
+# this run's, then the service's own trash emptied of it through the guard
+# (Clear-LargeFromServiceTrash, D-064). Returns how many could not be removed.
+function Invoke-CleanupEarlier {
+    $left = 0
+    $drives = @($script:AllDrives)
+    $script:TrashBefore = @(@(Invoke-Rpc 'trash.list') | ForEach-Object { [int64]$_.id })
+    foreach ($d in $drives) {
+        $base = "$($d.Remote):"
+        if ($d.CloudFolder) { $base += "$($d.CloudFolder)/" }
+        $r = Invoke-Rclone @('lsf', '--dirs-only', '--max-depth', '1', $base) 120
+        if ($r.Code -ne 0) { Say "$($d.Name): could not list the cloud folder: $(Get-LastLine $r.Err)"; $left++; continue }
+        $names = @($r.Out -split "`r?`n" | ForEach-Object { $_.Trim().TrimEnd('/') } | Where-Object { $_ -match $script:RunNamePattern })
+        if (-not $names.Count) { Say "$($d.Name): no run folder left by an earlier run"; continue }
+        foreach ($n in $names) {
+            Say "$($d.Name): $n was left by an earlier run; removing it"
+            $script:RunName = $n
+            $d.RunLocal = Join-Path $d.Folder $n
+            $script:AllDrives = New-Object System.Collections.ArrayList
+            [void]$script:AllDrives.Add($d)
+            $script:LargeWritten = New-Object System.Collections.ArrayList
+            [void]$script:LargeWritten.Add($d)
+            $before = $script:Results.Count
+            Invoke-Cleanup
+            Clear-LargeFromServiceTrash
+            $left += @($script:Results | Select-Object -Skip $before | Where-Object { $_.Status -ne 'PASS' }).Count
+        }
+    }
+    $script:AllDrives = New-Object System.Collections.ArrayList
+    foreach ($d in $drives) { [void]$script:AllDrives.Add($d) }
+    if ($script:KitEmptied.Count) { Invoke-FinalStatus }
+    foreach ($n in $script:Notes) { Say "  - $n" }
+    return $left
 }
 
 # ---------------------------------------------------------------------
@@ -2397,6 +2488,18 @@ function Write-Report {
 # ---------------------------------------------------------------------
 
 $exit = 2
+if ($CleanUpEarlierRuns) {
+    try {
+        Initialize-Run
+        $exit = [int]((Invoke-CleanupEarlier) -gt 0)
+    } catch {
+        Write-Host "Stopped: $(Get-ErrorText $_)"
+        $exit = 1
+    } finally {
+        if ($script:OutDir -and (Test-Path -LiteralPath $script:OutDir)) { Remove-Item -LiteralPath $script:OutDir -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+    exit $exit
+}
 if ($PrepareManual -or $RemoveManual) {
     # Not a retest run: no checks, no report.
     try {

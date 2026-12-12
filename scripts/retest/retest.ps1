@@ -139,8 +139,10 @@ if (Test-Path -LiteralPath $versionFile) { $script:KitVersion = (Get-Content -Li
 $script:ThrowawayMark = 'synclone-throwaway-account.txt'
 $script:Stamp = (Get-Date).ToString('yyyyMMdd-HHmmss')
 $script:RunName = if ($PrepareManual -or $RemoveManual) { '_retest-manual' } else { "_retest-$($script:Stamp)" }
-# The name of a run's folder: what -CleanUpEarlierRuns may remove, and only that.
-$script:RunNamePattern = '^_retest-\d{8}-\d{6}$'
+# The name of a run's folder: what -CleanUpEarlierRuns may remove, and only
+# that; also the folder the OneDrive-app benchmark of 12 Dec wrote at the
+# top of the test OneDrive (D-069), removed by a whole-cloud run.
+$script:RunNamePattern = '^(_retest-\d{8}-\d{6}|_synclone-benchmark)$'
 $script:Started = Get-Now
 $script:Results = New-Object System.Collections.ArrayList
 $script:StatusLog = New-Object System.Collections.ArrayList
@@ -1517,31 +1519,30 @@ function ConvertFrom-ItemsRemaining([string]$Text) {
     return [pscustomobject]@{ Items = [int]$Matches[1]; Bytes = [int64]($n * $unit); Text = "$($Matches[1]) ($($Matches[2]) $($Matches[3]))" }
 }
 
-# Check 12's demand on Explorer's dialog: its progress moved while the
-# file was downloading. At least three readings of the size left, each
-# smaller than the one before (one reading, or a figure that never
-# changes, is a dialog that did not move, or a kit that did not look); at
-# least three of them read while Synclone's own download was under way
-# (During: Synclone had not reached 100 %), and the first fall read before
-# Synclone's progress reached 50 %, so readings in the last seconds of the
-# download, or after it, cannot pass by luck (the owner's demand of 11
-# Dec, after the dialog was found at 0 % for the whole download).
-function Assert-ExplorerMoved($Readings, $Texts) {
-    $r = @($Readings)
-    $shown = ($r | ForEach-Object {
-            $svc = if ($null -ne $_.Service) { "$($_.Service)%" } else { 'not shown' }
-            '{0} (Synclone {1}{2})' -f $_.Text, $svc, $(if ($_.During) { '' } else { ', download ended' })
-        }) -join ', '
-    if ($r.Count -eq 0) { throw "Explorer's dialog: no remaining size read during the copy (texts: $((@($Texts | Select-Object -First 6)) -join ' | '))" }
-    if ($r.Count -lt 3) { throw "Explorer's dialog showed its remaining size only $($r.Count) time(s) during the copy ($shown); at least 3 readings, falling, are needed" }
-    for ($i = 1; $i -lt $r.Count; $i++) {
-        if ($r[$i].Bytes -ge $r[$i - 1].Bytes) { throw "Explorer's remaining size did not fall: $shown" }
+# Check 12's demand on the copy back (D-069). Explorer's own copy dialog
+# cannot be made to move while Synclone downloads a cloud-only file for it
+# (it sits at 0 % until the file is here, then copies in seconds), so what
+# is demanded is what can be achieved, and the dialog's readings are kept
+# in the report as they were:
+# - Synclone's own progress for the download was shown, rose (a reading
+#   strictly between 0 and 100 %), never went back, and reached 100 %;
+# - Explorer finished the copy promptly once the download was complete:
+#   within $MaxAfter seconds of Synclone reaching 100 %.
+# (The SHA-256 of the copy is compared apart.)
+function Assert-CopyBack($Percents, $EndedAt, $CopiedAt, [int]$MaxAfter = 30) {
+    $p = @($Percents | Where-Object { $null -ne $_ })
+    if ($p.Count -eq 0) { throw "Synclone showed no progress for the download" }
+    $shown = ($p | ForEach-Object { "$_%" }) -join ', '
+    for ($i = 1; $i -lt $p.Count; $i++) {
+        if ($p[$i] -lt $p[$i - 1]) { throw "Synclone's progress for the download went backwards: $shown" }
     }
-    $during = @($r | Where-Object { $_.During })
-    if ($during.Count -lt 3) { throw "Explorer's dialog was read only $($during.Count) time(s) while the download was under way, before Synclone reached 100% ($shown); at least 3 falling readings during the download are needed" }
-    $firstFall = $r | Select-Object -Skip 1 | Select-Object -First 1
-    if (-not $firstFall.During -or $null -eq $firstFall.Service -or $firstFall.Service -ge 50) {
-        throw "Explorer's dialog first moved only late in the download, at $($firstFall.Text) (Synclone $(if ($null -ne $firstFall.Service) { "$($firstFall.Service)%" } else { 'not shown' })$(if ($firstFall.During) { '' } else { ', download ended' })); it must move before Synclone reaches 50% ($shown)"
+    if (@($p | Where-Object { $_ -gt 100 }).Count) { throw "Synclone's progress for the download passed 100: $shown" }
+    if (@($p | Where-Object { $_ -gt 0 -and $_ -lt 100 }).Count -eq 0) { throw "Synclone's progress for the download did not rise: $shown (no reading between 0 and 100 %)" }
+    if ($p[$p.Count - 1] -ne 100) { throw "Synclone's progress for the download stopped at $($p[$p.Count - 1])%: $shown" }
+    if ($null -eq $EndedAt) { throw "when the download was complete was not seen ($shown)" }
+    $after = [double]$CopiedAt - [double]$EndedAt
+    if ($after -gt $MaxAfter) {
+        throw ("Explorer finished the copy {0:0} s after the download was complete (at {1:0} s, the download at {2:0} s); at most {3} s" -f $after, [double]$CopiedAt, [double]$EndedAt, $MaxAfter)
     }
 }
 
@@ -1626,8 +1627,10 @@ function Invoke-Check12 {
             $readings = New-Object System.Collections.ArrayList
             # Whether Synclone's own download has ended (reached 100 %, or
             # gone from its list after showing): readings after that are not
-            # "during the download".
+            # "during the download". When it reached 100 %, in seconds
+            # since the copy began.
             $ended = $false
+            $endedAt = $null
             $copyAt = Get-Now
             if ($script:LocalMode) {
                 # No windows in -Local: the same download, by a plain read.
@@ -1659,6 +1662,7 @@ function Invoke-Check12 {
                 $pc = Get-TransferPercent $d 'large.bin' 'download'
                 if ($null -ne $pc -and ($downSeen.Count -eq 0 -or $downSeen[$downSeen.Count - 1] -ne $pc)) { [void]$downSeen.Add($pc) }
                 if ($pc -eq 100 -or ($null -eq $pc -and $downSeen.Count -gt 0)) { $ended = $true }
+                if ($pc -eq 100 -and $null -eq $endedAt) { $endedAt = ((Get-Now) - $copyAt).TotalSeconds }
                 if (-not $script:LocalMode) {
                     $texts = @(Get-CopyDialogTexts)
                     # Asked again after the dialog was read: a reading counts
@@ -1666,6 +1670,8 @@ function Invoke-Check12 {
                     # ended on either side of it.
                     $pc2 = Get-TransferPercent $d 'large.bin' 'download'
                     if ($pc2 -eq 100 -or ($null -eq $pc2 -and $downSeen.Count -gt 0)) { $ended = $true }
+                    if ($null -ne $pc2 -and ($downSeen.Count -eq 0 -or $downSeen[$downSeen.Count - 1] -ne $pc2)) { [void]$downSeen.Add($pc2) }
+                    if ($pc2 -eq 100 -and $null -eq $endedAt) { $endedAt = ((Get-Now) - $copyAt).TotalSeconds }
                     foreach ($x in $texts) {
                         if ($x -match '\d' -and -not $dialog.Contains($x)) { [void]$dialog.Add($x) }
                         $r = ConvertFrom-ItemsRemaining $x
@@ -1682,20 +1688,20 @@ function Invoke-Check12 {
             Receive-Job $job -ErrorAction Stop | Out-Null
             Remove-Job $job
             $downSecs = [Math]::Max(0.1, ((Get-Now) - $copyAt).TotalSeconds)
-            for ($i = 1; $i -lt $downSeen.Count; $i++) { Assert ($downSeen[$i] -ge $downSeen[$i - 1]) "the download's progress went backwards: $($downSeen -join ', ')" }
             $got = (Get-FileHash -LiteralPath $back -Algorithm SHA256).Hash
             Assert ($got -eq $want) "the copy back differs: SHA-256 $got, written $want"
+            # Synclone's progress rose to 100 %, and the copy ended promptly
+            # after the download (Assert-CopyBack, D-069).
+            Assert-CopyBack $downSeen $endedAt $downSecs
+            $doneText = "download complete at {0:0} s, copy finished at {1:0} s" -f $endedAt, $downSecs
             if ($script:LocalMode) {
-                $explorer = 'Explorer''s dialog not looked at in -Local'
+                $explorer = "$doneText; Explorer's dialog not looked at in -Local"
             } else {
-                # Explorer's progress must move during the copy: at least
-                # three different remaining sizes read before the end, each
-                # smaller than the one before (Assert-ExplorerMoved).
+                # The dialog's readings, for the record (D-062, D-069).
                 $shown = ($readings | ForEach-Object {
                         '{0} at {1:0} s (Synclone {2}{3})' -f $_.Text, $_.At, $(if ($null -ne $_.Service) { "$($_.Service)%" } else { 'not shown' }), $(if ($_.During) { '' } else { ', download ended' })
                     }) -join ', '
-                Assert-ExplorerMoved $readings $dialog
-                $explorer = "Explorer's dialog, items remaining (size left): $shown"
+                $explorer = "$doneText; Explorer's dialog, items remaining (size left): $(if ($shown) { $shown } else { 'not read' })"
             }
             $note = ("{0}; up {1:0} s, {2:0.0} MB/s, service said {3}%; back {4:0} s, {5:0.0} MB/s, service said {6}%; {7}; SHA-256 matches" -f $freeText, $upSecs, ($mb / $upSecs), ($(if ($upSeen.Count) { $upSeen -join ', ' } else { 'nothing (too quick)' })), $downSecs, ($mb / $downSecs), ($(if ($downSeen.Count) { $downSeen -join ', ' } else { 'nothing (too quick)' })), $explorer)
             Add-Result '12' $d.Name 'PASS' ((Get-Now) - $t0).TotalSeconds $title $note

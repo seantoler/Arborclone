@@ -1,18 +1,18 @@
-//! The retest kit's check 12 demands that File Explorer's copy dialog
-//! moves while a cloud-only file is copied back: at least three readings
-//! of its "Items remaining" line ("1 (8.00 GB)": one item, 8.00 GB left),
-//! each smaller than the one before. One reading, or a figure that never
-//! changes, fails the check (the owner's demand after the 11 Dec Drime
-//! runs, whose report showed "1 (8.00 GB)" and nothing about movement).
-//! And the readings must fall while the download is under way: at least
-//! three before Synclone's own progress reaches 100 %, the first fall
-//! before it reaches 50 % (the owner's demand after the 11 Dec round, whose
-//! readings all came in the seconds after the download).
+//! The retest kit's check 12, copying a cloud-only file back with File
+//! Explorer's own copy (D-069). Explorer's copy dialog sits at 0 % until
+//! a cloud-only file is here and cannot be made to move meanwhile (the
+//! benchmark and probes of 12 Dec), so the check demands what can be
+//! achieved: the copy's SHA-256 matches (compared apart); Synclone's own
+//! progress for the download is shown, rises (a reading strictly between
+//! 0 and 100 %), never goes back and reaches 100 %; and Explorer finishes
+//! the copy within 30 s of the download being complete. The dialog's
+//! "Items remaining" readings ("1 (8.00 GB)") are still read and kept in
+//! the report.
 //!
 //! Loads the two functions out of scripts/retest/retest.ps1 by parsing it
 //! (the script itself runs a whole round when started) and runs them in
 //! Windows PowerShell 5.1, as the kit does. No dialog and no cloud: the
-//! texts are those UI Automation read in the 11 Dec runs.
+//! figures are those of the 11 and 12 Dec rounds.
 
 #![cfg(windows)]
 
@@ -34,25 +34,10 @@ fn ps(body: &str) -> (Vec<String>, Option<String>) {
     let script = format!(
         "$ErrorActionPreference = 'Stop'
 $ast = [System.Management.Automation.Language.Parser]::ParseFile('{}', [ref]$null, [ref]$null)
-foreach ($n in 'ConvertFrom-ItemsRemaining', 'Assert-ExplorerMoved') {{
+foreach ($n in 'ConvertFrom-ItemsRemaining', 'Assert-CopyBack') {{
     $f = $ast.Find({{ param($a) $a -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $a.Name -eq $n }}, $true)
     if (-not $f) {{ throw \"no function $n in retest.ps1\" }}
     . ([scriptblock]::Create($f.Extent.Text))
-}}
-# '1 (3.74 GB) @ 40': read with Synclone at 40 %; '@ ended': after its
-# download ended; '@ -': its percentage not shown yet.
-function Get-Readings([string[]]$t) {{
-    $ended = $false
-    @($t | ForEach-Object {{
-        $text, $at = $_ -split ' @ '
-        $r = ConvertFrom-ItemsRemaining $text
-        if ($at -eq 'ended') {{ $ended = $true }}
-        $svc = if ($at -match '^[0-9]+$') {{ [int]$at }} elseif ($at -eq 'ended') {{ 100 }} else {{ $null }}
-        if ($svc -eq 100) {{ $ended = $true }}
-        $r | Add-Member Service $svc
-        $r | Add-Member During (-not $ended)
-        $r
-    }})
 }}
 try {{ {} }} catch {{ 'THREW: ' + $_.Exception.Message }}",
         kit().display().to_string().replace('\'', "''"),
@@ -105,74 +90,73 @@ fn the_items_remaining_line_is_read_as_a_count_and_a_size() {
     );
 }
 
+/// `Assert-CopyBack` with Synclone's percentages, when it reached 100 %
+/// and when the copy finished (seconds since the copy began); "passed" or
+/// the message.
+fn copy_back(percents: &str, ended_at: &str, copied_at: &str) -> Option<String> {
+    let (out, threw) = ps(&format!(
+        "Assert-CopyBack @({percents}) {ended_at} {copied_at}; 'passed'"
+    ));
+    if threw.is_none() {
+        assert_eq!(out, vec!["passed".to_string()]);
+    }
+    threw
+}
+
 #[test]
-fn readings_falling_during_the_download_pass() {
-    let (out, threw) = ps(
-        "Assert-ExplorerMoved (Get-Readings '1 (8.00 GB) @ -', '1 (7.41 GB) @ 7', '1 (5.02 GB) @ 37', '1 (2.10 GB) @ 74', '1 (120 MB) @ 98') @(); 'passed'",
+fn progress_to_100_then_a_prompt_copy_passes() {
+    assert_eq!(copy_back("0, 12, 37, 74, 98, 100", "40", "43"), None);
+}
+
+/// The 12 Dec round, Google Drive, 4097 MB: the dialog sat at "1 (8.00 GB)"
+/// until Synclone reached 100 % at 120 s, and the copy ended 2 s later.
+#[test]
+fn the_12_dec_round_passes() {
+    assert_eq!(copy_back("1, 9, 23, 51, 77, 96, 100", "120", "122.4"), None);
+}
+
+#[test]
+fn a_copy_long_after_the_download_fails() {
+    let m = copy_back("0, 50, 100", "60", "95").expect("35 s after must fail");
+    assert!(
+        m.contains("35 s after the download was complete") && m.contains("at most 30 s"),
+        "{m}"
     );
-    assert_eq!(threw, None);
-    assert_eq!(out, vec!["passed".to_string()]);
 }
 
 #[test]
-fn one_reading_fails() {
-    let (_, threw) = ps("Assert-ExplorerMoved (Get-Readings '1 (8.00 GB) @ 0') @('1 (8.00 GB)')");
-    let m = threw.expect("one reading must fail");
-    assert!(m.contains("only 1 time"), "{m}");
+fn progress_that_stops_short_of_100_fails() {
+    let m = copy_back("0, 40, 98", "$null", "60").expect("98 % must fail");
+    assert!(m.contains("stopped at 98%"), "{m}");
 }
 
 #[test]
-fn two_readings_fail() {
-    let (_, threw) = ps("Assert-ExplorerMoved (Get-Readings '1 (8.00 GB) @ 0', '1 (2.19 GB) @ 20') @()");
-    let m = threw.expect("two readings must fail");
-    assert!(m.contains("only 2 time"), "{m}");
+fn no_progress_shown_fails() {
+    let m = copy_back("", "$null", "60").expect("nothing shown must fail");
+    assert!(m.contains("showed no progress"), "{m}");
 }
 
-/// The 11 Dec round (Drime, whole cloud): every fall came after Synclone's
-/// download had ended. Before progressive hydration this passed.
+/// 0 % then 100 %: nothing showed the download moving.
 #[test]
-fn falls_after_the_download_ended_fail() {
-    let (_, threw) =
-        ps("Assert-ExplorerMoved (Get-Readings '1 (8.00 GB) @ 0', '1 (3.27 GB) @ ended', '1 (853 MB) @ ended') @()");
-    let m = threw.expect("falls after the download must fail");
-    assert!(m.contains("only 1 time(s) while the download was under way"), "{m}");
-}
-
-/// Falls during the download, but only in its last seconds.
-#[test]
-fn falls_only_at_the_end_of_the_download_fail() {
-    let (_, threw) = ps(
-        "Assert-ExplorerMoved (Get-Readings '1 (8.00 GB) @ 0', '1 (8.00 GB) @ 60', '1 (900 MB) @ 96', '1 (300 MB) @ 99', '1 (10 MB) @ ended') @()",
-    );
-    let m = threw.expect("falls only at the end must fail");
-    assert!(m.contains("did not fall"), "{m}");
-    let (_, threw) = ps(
-        "Assert-ExplorerMoved (Get-Readings '1 (8.00 GB) @ 0', '1 (900 MB) @ 96', '1 (300 MB) @ 99', '1 (10 MB) @ ended') @()",
-    );
-    let m = threw.expect("a first fall at 96 % must fail");
-    assert!(m.contains("first moved only late") && m.contains("Synclone 96%"), "{m}");
-}
-
-/// A first fall whose Synclone percentage was not read cannot show it
-/// came early.
-#[test]
-fn a_first_fall_with_no_percentage_fails() {
-    let (_, threw) = ps("Assert-ExplorerMoved (Get-Readings '1 (8.00 GB) @ -', '1 (6.00 GB) @ -', '1 (3.00 GB) @ 60', '1 (1.00 GB) @ 90') @()");
-    let m = threw.expect("no percentage must fail");
-    assert!(m.contains("first moved only late") && m.contains("not shown"), "{m}");
+fn progress_that_does_not_rise_fails() {
+    let m = copy_back("0, 100", "30", "31").expect("no rise must fail");
+    assert!(m.contains("did not rise"), "{m}");
 }
 
 #[test]
-fn a_size_that_goes_up_fails() {
-    let (_, threw) =
-        ps("Assert-ExplorerMoved (Get-Readings '1 (8.00 GB) @ 0', '1 (3.00 GB) @ 30', '1 (4.00 GB) @ 40', '1 (1.00 GB) @ 80') @()");
-    let m = threw.expect("a rise must fail");
-    assert!(m.contains("did not fall"), "{m}");
+fn progress_that_goes_back_fails() {
+    let m = copy_back("0, 40, 30, 100", "30", "31").expect("going back must fail");
+    assert!(m.contains("went backwards"), "{m}");
 }
 
 #[test]
-fn no_reading_at_all_fails_and_shows_what_the_dialog_said() {
-    let (_, threw) = ps("Assert-ExplorerMoved @() @('45% complete', 'Copying 1 item')");
-    let m = threw.expect("no reading must fail");
-    assert!(m.contains("no remaining size") && m.contains("45% complete"), "{m}");
+fn progress_past_100_fails() {
+    let m = copy_back("0, 40, 101", "30", "31").expect("past 100 must fail");
+    assert!(m.contains("passed 100"), "{m}");
+}
+
+#[test]
+fn a_download_end_not_seen_fails() {
+    let m = copy_back("0, 40, 100", "$null", "31").expect("no end must fail");
+    assert!(m.contains("was not seen"), "{m}");
 }

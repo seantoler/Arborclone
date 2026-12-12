@@ -27,13 +27,15 @@ use crate::paths::{self, Blob, Place};
 use crate::win;
 
 /// How Windows hands a cloud-only file's content to the program reading
-/// it (the sync root's hydration policy, D-067).
+/// it (the sync root's hydration policy). Synclone registers Full, as every
+/// released version has and as Microsoft's OneDrive does (D-069).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Hydration {
-    /// Windows holds every read until the whole file is here: what
-    /// 0.1.0-alpha.2 and earlier registered (tests stand for it with this).
+    /// Windows holds every read until the whole file is here, checked.
     Full,
-    /// Reads are answered as soon as their bytes are here.
+    /// Reads are answered as soon as their bytes are here: what test
+    /// builds of December 2026 registered (D-067); kept so tests can stand
+    /// for such a registration and check that a start puts back Full.
     Progressive,
 }
 
@@ -70,7 +72,7 @@ impl WindowsProviderConfig {
             display_name: APP_NAME.into(),
             icon,
             list_wait: Duration::from_secs(20),
-            hydration: Hydration::Progressive,
+            hydration: Hydration::Full,
         }
     }
 }

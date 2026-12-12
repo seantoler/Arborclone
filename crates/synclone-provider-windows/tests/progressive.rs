@@ -1,11 +1,12 @@
-//! Layer 3: progressive hydration (D-067). A program reading a cloud-only
-//! file gets its first bytes long before the whole file is here, and the
-//! copy engine File Explorer uses moves during the download. The safety
-//! rules: the last bytes of a file are never handed over before the whole
-//! content has matched the cloud's hash; a download that fails or is
-//! cancelled partway leaves a cloud-only file, not a half one; and a
-//! registration made by an earlier version is changed in place, with
-//! nothing deleted, downloaded or uploaded.
+//! Layer 3: downloads Windows asks for (D-067, D-069). Full hydration: a
+//! program reading a cloud-only file gets nothing until the whole file is
+//! here and checked. The safety rules: one download per file, however many
+//! requests; the last bytes of a file are never handed over before the
+//! whole content has matched the cloud's hash; a download that fails, is
+//! cancelled or is cut by a crash partway leaves a cloud-only file, not a
+//! half one; and a registration with another hydration policy (the
+//! progressive test builds of December 2026) is put back to Full in place,
+//! with nothing deleted, downloaded or uploaded.
 #![cfg(windows)]
 
 mod common;
@@ -110,11 +111,10 @@ fn watch_download(h: &H) -> (Arc<AtomicBool>, std::thread::JoinHandle<Span>) {
     (stop, t)
 }
 
-/// Copy `from` to `to` with CopyFileEx, the copy engine File Explorer's
-/// copy dialog shows, from another process. Returns whether it succeeded
-/// and every progress call: (ms since 1970, bytes copied). With
-/// `cancel_after`, the copy is cancelled once that many bytes are copied.
-fn copy_engine(from: &Path, to: &Path, cancel_after: Option<u64>) -> (bool, Vec<(u64, u64)>) {
+/// Copy `from` to `to` with CopyFileEx, which reads a file 1 MiB at a time
+/// (not File Explorer's copy, D-069), from another process. Returns whether it succeeded
+/// and every progress call: (ms since 1970, bytes copied).
+fn copy_engine(from: &Path, to: &Path) -> (bool, Vec<(u64, u64)>) {
     let (_, out) = ps_may_fail(&format!(
         r#"Add-Type @"
 using System; using System.Runtime.InteropServices; using System.Collections.Generic;
@@ -123,21 +123,20 @@ public static class SyncloneCopy {{
   [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
   static extern bool CopyFileEx(string from, string to, Progress p, IntPtr d, IntPtr cancel, uint flags);
   public static List<string> Seen = new List<string>();
-  public static bool Run(string from, string to, long cancelAfter) {{
+  public static bool Run(string from, string to) {{
     Progress p = (t, done, st, sd, n, r, a, b, d) => {{
       Seen.Add(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + " " + done);
-      return (cancelAfter > 0 && done >= cancelAfter) ? 1u : 0u;
+      return 0u;
     }};
     bool ok = CopyFileEx(from, to, p, IntPtr.Zero, IntPtr.Zero, 0); GC.KeepAlive(p); return ok;
   }}
 }}
 "@
-$ok = [SyncloneCopy]::Run({}, {}, {})
+$ok = [SyncloneCopy]::Run({}, {})
 "ok $ok"
 [SyncloneCopy]::Seen"#,
         q(from),
-        q(to),
-        cancel_after.unwrap_or(0)
+        q(to)
     ));
     let ok = out.lines().any(|l| l.trim() == "ok True");
     let seen = out
@@ -167,84 +166,44 @@ async fn settles_whole_or_cloud_only(p: &Path, secs: u64) -> i64 {
     }
 }
 
-/// The first bytes reach the copy engine long before the whole file is
-/// here. (A program opening the file the ordinary way waits in the open
-/// itself until all of it is here, on this PC as before: the open, not the
-/// read, takes the time; see D-067.)
+/// Full hydration: the copy engine (CopyFileEx, which reads 1 MiB at a
+/// time) gets no bytes until the whole file is here and has passed the
+/// check; then all of it, the cloud's content. One download, however many
+/// reads the copy makes.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_reader_gets_its_first_bytes_long_before_the_whole_file_is_down() {
+async fn a_reader_gets_nothing_until_the_whole_file_is_here_and_checked() {
     require_cloud_files!();
     let h = slow_large(|_| {}).await;
-    assert_eq!(
-        WindowsProvider::hydration_of(&h.account).unwrap(),
-        Hydration::Progressive
-    );
-    let begun = now_ms();
-    let (ok, seen) = copy_engine(&h.local("large.bin"), &h.base.join("copied.bin"), None);
-    let ended = now_ms();
-    h.eng.api.bwlimit("off").await.unwrap();
-    assert!(ok, "the copy failed: {seen:?}");
-    let first = seen
-        .iter()
-        .find(|(_, d)| *d > 0)
-        .map(|(t, _)| t - begun)
-        .expect("bytes copied");
-    let all = ended - begun;
-    println!("first bytes copied after {first} ms, the whole copy took {all} ms");
-    assert!(all >= 2_000, "the download was too quick to tell ({all} ms)");
-    assert!(
-        first * 4 < all,
-        "the first bytes came after {first} ms of {all} ms: the reader waited for the whole file"
-    );
-    assert_eq!(
-        std::fs::read(h.base.join("copied.bin")).unwrap(),
-        body(0),
-        "the content"
-    );
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn the_copy_engine_moves_during_the_download_before_synclone_reaches_100() {
-    require_cloud_files!();
-    let h = slow_large(|_| {}).await;
+    assert_eq!(WindowsProvider::hydration_of(&h.account).unwrap(), Hydration::Full);
     let dest = h.base.join("copied.bin");
     let (stop, watcher) = watch_download(&h);
-    let (ok, seen) = copy_engine(&h.local("large.bin"), &dest, None);
+    let (ok, seen) = copy_engine(&h.local("large.bin"), &dest);
     stop.store(true, Ordering::Relaxed);
     let (started, complete) = watcher.join().unwrap();
     h.eng.api.bwlimit("off").await.unwrap();
-    assert!(ok, "the copy failed");
+    assert!(ok, "the copy failed: {seen:?}");
     let (started, complete) = (
         started.expect("download recorded"),
         complete.expect("download completed"),
     );
     let span = complete.saturating_sub(started);
-    // Readings strictly between nothing and everything, in the first four
-    // fifths of the download: not the last seconds.
-    let early: Vec<_> = seen
-        .iter()
-        .filter(|(t, done)| *done > 0 && (*done as usize) < SIZE && *t < started + span * 4 / 5)
-        .collect();
-    println!(
-        "download {span} ms; copy progress {} calls, {} in its first four fifths",
-        seen.len(),
-        early.len()
-    );
     assert!(span >= 2_000, "the download was too quick to tell ({span} ms)");
-    assert!(
-        early.len() >= 3,
-        "the copy did not move during the download: {} readings between 0 and all before {} ms of {span} ms ({:?})",
-        early.len(),
-        span * 4 / 5,
-        seen.iter()
-            .map(|(t, d)| (t.saturating_sub(started), *d))
-            .collect::<Vec<_>>()
+    let first = seen
+        .iter()
+        .find(|(_, d)| *d > 0)
+        .map(|(t, _)| *t)
+        .expect("bytes copied");
+    println!(
+        "download {span} ms; the copy's first bytes {} ms after it began",
+        first.saturating_sub(started)
     );
-    for w in early.windows(2) {
-        assert!(w[1].1 >= w[0].1, "the copy went backwards");
-    }
+    // The watcher samples every 10 ms: a little slack for that.
+    assert!(
+        first + 100 >= complete,
+        "the copy got bytes {} ms before the download was complete",
+        complete.saturating_sub(first)
+    );
     assert_eq!(std::fs::read(&dest).unwrap(), body(0), "the copy's content");
-    // One download, not one per read.
     assert_eq!(
         h.eng
             .transfers
@@ -253,7 +212,7 @@ async fn the_copy_engine_moves_during_the_download_before_synclone_reaches_100()
             .filter(|t| t.direction == Direction::Download && t.name == "large.bin")
             .count(),
         1,
-        "{:?}",
+        "one download, not one per read: {:?}",
         h.eng.transfers.list()
     );
 }
@@ -276,7 +235,7 @@ async fn content_that_does_not_match_the_cloud_is_never_handed_over_whole() {
         f.seek(SeekFrom::Start(0)).unwrap();
         f.write_all(&body(7)).unwrap();
     });
-    let (ok, _) = copy_engine(&p, &dest, None);
+    let (ok, _) = copy_engine(&p, &dest);
     changer.join().unwrap();
     if ok {
         let got = std::fs::read(&dest).unwrap();
@@ -314,24 +273,32 @@ async fn content_that_does_not_match_the_cloud_is_never_handed_over_whole() {
     }
 }
 
+/// The program reading goes away partway (ended): never part of the file
+/// is left. Under Full hydration Windows lets the download run to the end
+/// (measured 12 Dec: the whole 96 MiB, checked), so the file ends whole and
+/// the cloud's; were it cancelled, it would end cloud-only.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_download_cancelled_partway_leaves_a_cloud_only_file() {
+async fn a_reader_that_goes_away_partway_leaves_no_half_file() {
     require_cloud_files!();
     let h = slow_large(|_| {}).await;
     let p = h.local("large.bin");
-    let (ok, seen) = copy_engine(&p, &h.base.join("copied.bin"), Some(16 << 20));
-    assert!(!ok, "the copy was cancelled");
-    assert!(seen.iter().any(|(_, d)| *d >= 16 << 20), "{seen:?}");
-    let deadline = std::time::Instant::now() + Duration::from_secs(30);
-    while on_disk(&p) != 0 {
-        assert!(
-            std::time::Instant::now() < deadline,
-            "{} of {SIZE} bytes stay on this PC after the cancel",
-            on_disk(&p)
-        );
-        tokio::time::sleep(Duration::from_millis(200)).await;
+    let mut reader = Command::new("powershell.exe")
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            &format!("[IO.File]::ReadAllBytes({}) | Out-Null", q(&p)),
+        ])
+        .spawn()
+        .expect("powershell runs");
+    wait_for("some bytes here", 30, || on_disk(&p) >= 16 << 20).await;
+    reader.kill().unwrap();
+    let _ = reader.wait();
+    let d = settles_whole_or_cloud_only(&p, 60).await;
+    println!("after the reader went away: {d} bytes on this PC");
+    if d != 0 {
+        assert_eq!(std::fs::read(&p).unwrap(), body(0), "whole, and the cloud's content");
     }
-    assert!(is_dehydrated(&p));
     h.eng.api.bwlimit("off").await.unwrap();
     assert_eq!(std::fs::read(&p).unwrap(), body(0), "read again, whole");
 }
@@ -344,7 +311,7 @@ async fn a_download_a_crash_ended_partway_is_dropped_at_the_next_start() {
     let mut h = slow_large(|_| {}).await;
     let p = h.local("large.bin");
     let (from, to) = (p.clone(), h.base.join("copied.bin"));
-    let copy = std::thread::spawn(move || copy_engine(&from, &to, None));
+    let copy = std::thread::spawn(move || copy_engine(&from, &to));
     wait_for("some bytes here", 30, || on_disk(&p) >= 8 << 20).await;
     // The process goes: nothing more is served, nothing is cleaned up.
     let db = h.eng.db.clone();
@@ -364,10 +331,26 @@ async fn a_download_a_crash_ended_partway_is_dropped_at_the_next_start() {
     prov.disconnect();
 }
 
+/// 0.1.0-alpha.2 and every release registered Full: a start keeps it, and
+/// changes nothing.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_registration_an_earlier_version_made_is_changed_in_place() {
+async fn a_full_registration_a_release_made_stays_full_and_untouched() {
     require_cloud_files!();
-    // Registered as 0.1.0-alpha.2 did, with three kinds of file.
+    starts_on_a_registration_of(Hydration::Full).await;
+}
+
+/// A progressive registration (a test build of December 2026, installed
+/// over alpha.2) is put back to Full in place at the next start, with
+/// nothing lost. 0.1.0-alpha.2 itself, installed over such a build, does
+/// the same: it registers Full on every start.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_progressive_registration_is_put_back_to_full_in_place() {
+    require_cloud_files!();
+    starts_on_a_registration_of(Hydration::Progressive).await;
+}
+
+async fn starts_on_a_registration_of(earlier: Hydration) {
+    // Registered as the earlier build did, with three kinds of file.
     let mut h = harness_cfg(
         |c| {
             std::fs::create_dir_all(c.join("docs")).unwrap();
@@ -375,10 +358,10 @@ async fn a_registration_an_earlier_version_made_is_changed_in_place() {
             std::fs::write(c.join("docs/opened.txt"), b"opened once").unwrap();
             std::fs::write(c.join("docs/kept.txt"), b"always kept").unwrap();
         },
-        |cfg| cfg.hydration = Hydration::Full,
+        |cfg| cfg.hydration = earlier,
     )
     .await;
-    assert_eq!(WindowsProvider::hydration_of(&h.account).unwrap(), Hydration::Full);
+    assert_eq!(WindowsProvider::hydration_of(&h.account).unwrap(), earlier);
     ps(&format!(
         "Get-ChildItem -LiteralPath {} | Out-Null",
         q(&h.local("docs"))
@@ -400,16 +383,15 @@ async fn a_registration_an_earlier_version_made_is_changed_in_place() {
     let db = h.eng.db.clone();
     h.stop();
 
-    // The new version starts on the same folder.
+    // This version starts on the same folder, with its own settings.
     let mut cfg = WindowsProviderConfig::new(&h.root);
     cfg.account = h.account.clone();
-    cfg.hydration = Hydration::Progressive;
     let p = WindowsProvider::start(cfg, db, h.rclone.endpoint().clone()).unwrap();
     let mut events = p.take_events().unwrap();
     assert_eq!(
         WindowsProvider::hydration_of(&h.account).unwrap(),
-        Hydration::Progressive,
-        "the registration was changed in place"
+        Hydration::Full,
+        "registered Full, in place"
     );
     tokio::time::sleep(Duration::from_secs(3)).await;
     let mut seen = Vec::new();
@@ -437,8 +419,7 @@ async fn a_registration_an_earlier_version_made_is_changed_in_place() {
 }
 
 /// The engine's own downloads (Always keep, an update from the cloud) are
-/// staged and checked before they fill the placeholder; under the new
-/// registration they still do, whole.
+/// staged and checked before they fill the placeholder, whole.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn always_keep_and_free_up_space_work_as_before() {
     require_cloud_files!();

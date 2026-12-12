@@ -1,7 +1,7 @@
-//! Checking content Windows asked for while it streams (D-067): with
-//! progressive hydration a program reads a file's first bytes before the
-//! rest is here, so the last bytes are held back until all of it has
-//! matched what Synclone knows of the cloud's file.
+//! Checking content Windows asked for while it streams (D-067, D-069): the
+//! last bytes are held back until all of it has matched what Synclone
+//! knows of the cloud's file, so Windows never completes a file that is
+//! not the cloud's.
 
 use md5::Digest as _;
 

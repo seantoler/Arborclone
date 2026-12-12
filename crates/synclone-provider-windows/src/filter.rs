@@ -29,13 +29,13 @@ use crate::win;
 /// Bytes per transfer to Windows (a multiple of 4 KiB, as CfExecute needs).
 const CHUNK: usize = 1 << 20;
 
-/// The one download of a file under way. With progressive hydration
-/// Windows asks for a file's bytes a range at a time as a program reads
-/// (the copy engine: 1 MiB per read), each request on its own thread. One
-/// request downloads the whole file, from the start, checked at the end;
-/// the others wait until it has handed over their bytes. Two downloads of
-/// one file never write over each other, so the file is never part one
-/// version, part another (D-067).
+/// The one download of a file under way. Windows can send several
+/// requests for one file's bytes, each on its own thread (a program
+/// reading a range at a time, another opening it meanwhile). One request
+/// downloads the whole file, from the start, checked at the end; the
+/// others wait until it has handed over their bytes. Two downloads of one
+/// file never write over each other, so the file is never part one
+/// version, part another (D-067, kept with Full hydration in D-069).
 pub(crate) struct Stream {
     size: u64,
     /// (bytes handed to Windows, how it ended: `None` while under way).
@@ -89,9 +89,8 @@ impl Stream {
 }
 
 /// What a download is checked against before its last bytes are handed to
-/// Windows (D-067). With progressive hydration a program reads the first
-/// bytes while the rest is on its way; it can never read the whole file
-/// until this has passed.
+/// Windows (D-067, D-069). Windows completes the file only when its last
+/// bytes arrive, so no program can read the file until this has passed.
 #[derive(Default)]
 struct Check {
     /// The cloud's hash as Synclone recorded it: (hasher, expected, kind).
@@ -127,10 +126,10 @@ pub(crate) struct Filter {
 
 impl Filter {
     /// Serve the stream's `size` bytes into the placeholder from `next`, handing each
-    /// 1 MiB to Windows as it comes (programs read it at once: progressive
-    /// hydration, D-067) except the last: that waits until all `size` bytes
-    /// are here and `check` has passed, so no program ever reads the whole
-    /// of a file that is short, long or not the cloud's content.
+    /// 1 MiB to Windows as it comes, except the last: that waits until all
+    /// `size` bytes are here and `check` has passed, so no program ever
+    /// reads a file that is short, long or not the cloud's content (D-067,
+    /// D-069).
     fn transfer(
         &self,
         ticket: &ticket::FetchData,
@@ -559,9 +558,10 @@ impl SyncFilter for Filter {
                 }
             }
             if partway {
-                // What was handed over stays on disk under progressive
-                // hydration: drop it, so the file is cloud-only again and
-                // never part one version, part another (D-067).
+                // What was handed over stays on disk, and a later download
+                // would only fill in the rest: drop it, so the file is
+                // cloud-only again and never part one version, part
+                // another (D-067, D-069).
                 crate::provider::drop_partial(self.inner.clone(), path.clone());
             } else if listed {
                 crate::provider::partial_record(&self.inner, &path, false);

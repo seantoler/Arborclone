@@ -1,0 +1,184 @@
+//! Dismissing items of "What needs attention" (D-072). Dismissing hides an
+//! item from the list and changes nothing else: no file, conflict copy,
+//! Trash entry or step is touched.
+//!
+//! - Something that happened once (a new conflict) stays hidden; a new one
+//!   (a conflict found later) shows again.
+//! - Something still going on (a sign-in to make again, a drive held, a
+//!   cloud that shows nothing, a step that keeps failing, a name that cannot
+//!   sync) may be dismissed, but while it lasts it comes back once: at the
+//!   next start of the service, or a day after it was dismissed. Dismissed
+//!   again, it stays hidden while it lasts. The tray keeps saying that
+//!   something needs attention as long as it lasts, dismissed or not.
+//! - When a problem ends, what was noted about it is dropped, so the same
+//!   problem coming back later is new and shows.
+//!
+//! What was dismissed is kept in the settings table, so it holds across
+//! restarts.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+/// The settings key the dismissals are kept under.
+pub const SETTING: &str = "attention_dismissed";
+
+/// A day, in milliseconds.
+pub const COMES_BACK_AFTER_MS: i64 = 24 * 60 * 60 * 1000;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Stage {
+    /// Dismissed once; comes back at the next start or after a day.
+    Hidden,
+    /// Came back once and is shown.
+    CameBack,
+    /// Dismissed again after it came back: hidden while it lasts.
+    HiddenForGood,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Dismissal {
+    /// When it was dismissed (ms since 1970).
+    pub at: i64,
+    pub stage: Stage,
+    /// For something that happens (conflicts): the newest occurrence when it
+    /// was dismissed. A newer one shows again.
+    #[serde(default)]
+    pub upto: i64,
+}
+
+/// What was dismissed, by item key.
+pub type Dismissals = BTreeMap<String, Dismissal>;
+
+/// What the list needs to know of an item.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Shown {
+    pub key: String,
+    /// Still going on (comes back once), as opposed to something that
+    /// happened (stays hidden until a newer one).
+    pub ongoing: bool,
+    /// The newest occurrence (conflicts: the newest open conflict's ID).
+    pub upto: i64,
+}
+
+pub fn parse(s: Option<&str>) -> Dismissals {
+    s.and_then(|s| serde_json::from_str(s).ok()).unwrap_or_default()
+}
+
+/// Bring the dismissals up to date with the items there are now: drop
+/// those of problems that ended or were followed by a newer occurrence, and
+/// let an ongoing problem come back once. `started` is when this run of the
+/// service started. Returns whether anything changed.
+pub fn update(d: &mut Dismissals, items: &[Shown], now: i64, started: i64) -> bool {
+    let before = d.clone();
+    d.retain(|key, rec| match items.iter().find(|i| &i.key == key) {
+        None => false,
+        Some(i) if !i.ongoing => i.upto <= rec.upto,
+        Some(_) => true,
+    });
+    for (key, rec) in d.iter_mut() {
+        let ongoing = items.iter().any(|i| &i.key == key && i.ongoing);
+        if ongoing && rec.stage == Stage::Hidden && (rec.at < started || now - rec.at >= COMES_BACK_AFTER_MS) {
+            rec.stage = Stage::CameBack;
+        }
+    }
+    *d != before
+}
+
+/// Whether the item is hidden from the list.
+pub fn hidden(d: &Dismissals, item: &Shown) -> bool {
+    matches!(
+        d.get(&item.key).map(|r| r.stage),
+        Some(Stage::Hidden) | Some(Stage::HiddenForGood)
+    )
+}
+
+/// Dismiss one item.
+pub fn dismiss(d: &mut Dismissals, item: &Shown, now: i64) {
+    let stage = match d.get(&item.key).map(|r| r.stage) {
+        Some(Stage::CameBack) | Some(Stage::HiddenForGood) => Stage::HiddenForGood,
+        _ => Stage::Hidden,
+    };
+    d.insert(
+        item.key.clone(),
+        Dismissal {
+            at: now,
+            stage,
+            upto: item.upto,
+        },
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ongoing(key: &str) -> Shown {
+        Shown {
+            key: key.into(),
+            ongoing: true,
+            upto: 0,
+        }
+    }
+    fn happened(key: &str, upto: i64) -> Shown {
+        Shown {
+            key: key.into(),
+            ongoing: false,
+            upto,
+        }
+    }
+    const HOUR: i64 = 60 * 60 * 1000;
+
+    #[test]
+    fn an_ongoing_problem_comes_back_once_after_a_day() {
+        let mut d = Dismissals::new();
+        let it = ongoing("sign_in:od");
+        dismiss(&mut d, &it, 1000);
+        update(&mut d, std::slice::from_ref(&it), 1000 + 23 * HOUR, 0);
+        assert!(hidden(&d, &it), "not yet a day");
+        update(&mut d, std::slice::from_ref(&it), 1000 + 24 * HOUR, 0);
+        assert!(!hidden(&d, &it), "a day later it comes back");
+        dismiss(&mut d, &it, 2000 + 24 * HOUR);
+        update(&mut d, std::slice::from_ref(&it), 1000 + 24 * 10 * HOUR, 0);
+        assert!(hidden(&d, &it), "only once");
+    }
+
+    #[test]
+    fn an_ongoing_problem_comes_back_once_at_the_next_start() {
+        let mut d = Dismissals::new();
+        let it = ongoing("failed:7");
+        dismiss(&mut d, &it, 5000);
+        update(&mut d, std::slice::from_ref(&it), 6000, 0);
+        assert!(hidden(&d, &it), "the same run");
+        update(&mut d, std::slice::from_ref(&it), 9000, 8000);
+        assert!(!hidden(&d, &it), "the next start");
+        dismiss(&mut d, &it, 9500);
+        update(&mut d, std::slice::from_ref(&it), 20_000, 19_000);
+        assert!(hidden(&d, &it), "dismissed again: stays hidden while it lasts");
+    }
+
+    #[test]
+    fn a_problem_that_ended_and_came_again_is_new() {
+        let mut d = Dismissals::new();
+        let it = ongoing("held:3");
+        dismiss(&mut d, &it, 1);
+        dismiss(&mut d, &it, 2);
+        assert!(update(&mut d, &[], 3, 0), "ended: dropped");
+        assert!(d.is_empty());
+        update(&mut d, std::slice::from_ref(&it), 4, 0);
+        assert!(!hidden(&d, &it));
+    }
+
+    #[test]
+    fn a_newer_conflict_shows_again_and_an_old_one_never_comes_back() {
+        let mut d = Dismissals::new();
+        let c = happened("conflicts", 41);
+        dismiss(&mut d, &c, 1);
+        update(&mut d, std::slice::from_ref(&c), 2 + 48 * HOUR, 1 + HOUR);
+        assert!(hidden(&d, &c), "nothing new: stays hidden, at a restart and after days");
+        let newer = happened("conflicts", 42);
+        update(&mut d, std::slice::from_ref(&newer), 3 + 48 * HOUR, 1 + HOUR);
+        assert!(!hidden(&d, &newer), "a new conflict always shows");
+    }
+}

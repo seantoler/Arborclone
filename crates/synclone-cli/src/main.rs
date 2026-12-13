@@ -71,6 +71,17 @@ enum Cmd {
     },
     /// Items whose names cannot exist on this computer.
     Unsyncable,
+    /// What needs attention, each with its key. Dismissing hides an item
+    /// and changes nothing else; something still going on comes back once
+    /// (at the next start or after a day).
+    Attention {
+        /// Dismiss the item with this key.
+        #[arg(long, value_name = "KEY")]
+        dismiss: Option<String>,
+        /// Dismiss every item shown.
+        #[arg(long, conflicts_with = "dismiss")]
+        dismiss_all: bool,
+    },
     /// The operations journal (advanced).
     Ops,
 }
@@ -330,6 +341,26 @@ fn print(cmd: &str, v: &Value, raw: bool) {
                 );
             }
         }
+        "attention" => {
+            let a = v["items"].as_array().cloned().unwrap_or_default();
+            if a.is_empty() {
+                println!("Nothing needs attention right now.");
+            }
+            for i in a {
+                println!(
+                    "{}\t{}",
+                    i["key"].as_str().unwrap_or(""),
+                    i["title"].as_str().unwrap_or("")
+                );
+            }
+            let still = v["dismissed_still_going_on"].as_i64().unwrap_or(0);
+            if still > 0 {
+                println!("Dismissed and still going on: {still}");
+            }
+        }
+        "attention.dismiss" | "attention.dismiss_all" => {
+            println!("Dismissed: {}", v["dismissed"]);
+        }
         "trash.list" => {
             let a = v.as_array().cloned().unwrap_or_default();
             if a.is_empty() {
@@ -427,6 +458,11 @@ async fn main() -> Result<()> {
         },
         Cmd::Activity { limit } => ("activity", json!({"limit": limit})),
         Cmd::Unsyncable => ("unsyncable", json!({})),
+        Cmd::Attention { dismiss, dismiss_all } => match (dismiss, dismiss_all) {
+            (Some(key), _) => ("attention.dismiss", json!({ "key": key })),
+            (None, true) => ("attention.dismiss_all", json!({})),
+            (None, false) => ("attention", json!({})),
+        },
         Cmd::Ops => ("ops", json!({})),
     };
     let mut on_event = |ev: &Value| {

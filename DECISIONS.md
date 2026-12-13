@@ -995,3 +995,31 @@ rclone's own quoting of a real look-alike (`‛？`) would avoid collisions, but
 - **Check D6** used `what?.txt` and `star*.txt` as OneDrive's two items needing attention. Those now sync, so its second pair is the collision `what?.txt` and `what？.txt`.
 
 **Not covered.** A cloud name holding a backslash (Google Drive allows one) is still not handled: the engine's paths treat `\` as a separator, and such an entry is left out of the listing, as before. Mapping it needs paths that keep `\` inside a name, and was left for later.
+## D-072 Dismissing "What needs attention" items, in the service
+
+The owner wants the redesigned attention page to dismiss items (12 Dec). The service now does it, the current window has a Dismiss button on each item and "Dismiss all" beside "Try all again", and `synclonectl attention [--dismiss KEY | --dismiss-all]` does the same.
+
+**What dismissing does.** It hides the item from the list. Nothing else changes: no file, conflict copy, Trash entry or waiting step is touched. A conflict that was dismissed stays open in Conflicts and in the tray's "Conflicts (N)". The test compares both folders, the Trash and the open conflicts before and after.
+
+**Two kinds of items.**
+- **Something that happened.** Today that is the conflicts item. Dismissed, it stays hidden. A newer conflict (a higher ID than the newest when it was dismissed) shows it again.
+- **Something still going on.** This covers a sign-in to make again, a drive whose folder is gone, a cloud that shows nothing, a step that keeps failing, and a name that cannot sync. It may be dismissed, but while it lasts:
+  - it comes back once, at the next start of the service or a day after it was dismissed, whichever is first;
+  - dismissed again, it stays hidden while it lasts;
+  - the tray keeps saying "Attention needed", dismissed or not;
+  - the window says how many dismissed items are still going on, so an empty list and the tray's headline do not contradict each other without a word.
+
+**A new occurrence always shows.** Each item has a key:
+- `failed:<step>` for a step that keeps failing;
+- `unsyncable:<drive>:<path>` for a name that cannot sync;
+- `drive:<id>`, `empty:<id>` and `sign_in:<rclone remote>` for drive problems;
+- `conflicts`, with the newest conflict's ID.
+
+A new failure is a new step, so it has a new key. When a problem ends, what was noted about it is dropped, so the same problem coming back later is new.
+
+**Where it is kept.** In the settings table under `attention_dismissed` (JSON: key → when, stage, newest occurrence). It holds across restarts with no schema change.
+
+**Tests:**
+- Unit tests of the rules (`attention.rs`): a day, the next start, once only, ended and new, a newer conflict.
+- A service test through its requests (`dismiss_attention.rs`): one item, all of them, nothing changed anywhere, the headline, a newer conflict, and two restarts. It failed before the feature.
+- The UI layer's request allow-list, the CLI, and the WebDriver test of the window. That test checks that the Dismiss all button is in reach with the list scrolled anywhere, that a conflict's Dismiss hides it and leaves the conflict open, and the "still going on" line. It runs locally, like the other WebDriver tests.

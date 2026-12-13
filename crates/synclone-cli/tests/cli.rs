@@ -746,3 +746,29 @@ fn walk_names(dir: &std::path::Path) -> Vec<String> {
     }
     out
 }
+
+/// `synclonectl attention`: the items with their keys; `--dismiss` and
+/// `--dismiss-all` hide them (D-072). A cloud that shows nothing any more is
+/// still going on, so the status still says so.
+#[test]
+fn attention_lists_and_dismisses() {
+    let mut e = Env::new();
+    e.start();
+    write(&e.data().join("held.txt"), b"held");
+    e.add_local_drive("Cloud");
+    e.ctl(&["sync"]);
+    std::fs::remove_file(e.data().join("held.txt")).unwrap();
+    e.ctl(&["sync"]);
+    let a = e.ctl(&["attention"]);
+    let items = a["items"].as_array().unwrap().clone();
+    assert_eq!(items.len(), 1, "{a}");
+    let key = items[0]["key"].as_str().unwrap().to_string();
+    assert!(key.starts_with("empty:"), "{key}");
+    assert_eq!(e.ctl(&["attention", "--dismiss", &key])["dismissed"], 1);
+    let a = e.ctl(&["attention"]);
+    assert_eq!(a["items"], serde_json::json!([]), "{a}");
+    assert_eq!(a["dismissed_still_going_on"], 1, "{a}");
+    assert_eq!(e.ctl(&["attention", "--dismiss-all"])["dismissed"], 0);
+    assert_eq!(e.ctl(&["status"])["state"], "Attention needed");
+    assert!(e.try_ctl(&["attention", "--dismiss", "no-such-item"]).is_err());
+}

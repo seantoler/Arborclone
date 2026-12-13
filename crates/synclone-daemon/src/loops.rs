@@ -22,6 +22,10 @@ pub type Polling = Arc<Mutex<HashSet<DriveId>>>;
 /// Start a full poll of every drive that is due and not polling already.
 pub async fn poll_loop(engine: Arc<Engine>, wake: Arc<Notify>, polling: Polling) {
     loop {
+        // An account question that failed is asked again when its wait is
+        // over, on a task of its own: nothing here waits on it (D-074).
+        let e = engine.clone();
+        tokio::spawn(async move { e.refresh_accounts_due().await });
         if let Ok(drives) = engine.drives() {
             for d in drives {
                 if d.state != DriveState::Connected || d.paused {

@@ -950,3 +950,32 @@ Three changes, in the kit only. **Updates held for a round:** after the restore 
 **Registration.** A start registers Full in place (D-067's in-place update, unchanged). Tested both ways in layer 3: a Full registration (every release) stays Full with no event, no file changed and nothing transferred; a Progressive one (the December test builds) is put back to Full the same way. Installing 0.1.0-alpha.2 over a Progressive build does the same, as alpha.2 registers Full on every start; checked in the test machine before the round.
 
 **Check 12.** Explorer's dialog cannot be made to move, so check 12 demands what can be achieved, and keeps the dialog's readings in its report: the copy's SHA-256 matches; Synclone's own progress for the download is shown, rises (a reading strictly between 0 and 100 %), never goes back and reaches 100 %; and Explorer finishes the copy within 30 s of the download being complete (the rounds: 1 to 3 s). `kit_check12_explorer.rs` covers each rule. Nothing else in the kit changed, except that the cleanup of earlier runs also removes the benchmark's `_synclone-benchmark` folder at the top of the test OneDrive, through Synclone, with OneDrive's trash then emptied through the guard.
+
+## D-072 Dismissing "What needs attention" items, in the service
+
+The owner wants the redesigned attention page to dismiss items (12 Dec). The service now does it, the current window has a Dismiss button on each item and "Dismiss all" beside "Try all again", and `synclonectl attention [--dismiss KEY | --dismiss-all]` does the same.
+
+**What dismissing does.** It hides the item from the list. Nothing else changes: no file, conflict copy, Trash entry or waiting step is touched. A conflict that was dismissed stays open in Conflicts and in the tray's "Conflicts (N)". The test compares both folders, the Trash and the open conflicts before and after.
+
+**Two kinds of items.**
+- **Something that happened.** Today that is the conflicts item. Dismissed, it stays hidden. A newer conflict (a higher ID than the newest when it was dismissed) shows it again.
+- **Something still going on.** This covers a sign-in to make again, a drive whose folder is gone, a cloud that shows nothing, a step that keeps failing, and a name that cannot sync. It may be dismissed, but while it lasts:
+  - it comes back once, at the next start of the service or a day after it was dismissed, whichever is first;
+  - dismissed again, it stays hidden while it lasts;
+  - the tray keeps saying "Attention needed", dismissed or not;
+  - the window says how many dismissed items are still going on, so an empty list and the tray's headline do not contradict each other without a word.
+
+**A new occurrence always shows.** Each item has a key:
+- `failed:<step>` for a step that keeps failing;
+- `unsyncable:<drive>:<path>` for a name that cannot sync;
+- `drive:<id>`, `empty:<id>` and `sign_in:<rclone remote>` for drive problems;
+- `conflicts`, with the newest conflict's ID.
+
+A new failure is a new step, so it has a new key. When a problem ends, what was noted about it is dropped, so the same problem coming back later is new.
+
+**Where it is kept.** In the settings table under `attention_dismissed` (JSON: key → when, stage, newest occurrence). It holds across restarts with no schema change.
+
+**Tests:**
+- Unit tests of the rules (`attention.rs`): a day, the next start, once only, ended and new, a newer conflict.
+- A service test through its requests (`dismiss_attention.rs`): one item, all of them, nothing changed anywhere, the headline, a newer conflict, and two restarts. It failed before the feature.
+- The UI layer's request allow-list, the CLI, and the WebDriver test of the window. That test checks that the Dismiss all button is in reach with the list scrolled anywhere, that a conflict's Dismiss hides it and leaves the conflict open, and the "still going on" line. It runs locally, like the other WebDriver tests.

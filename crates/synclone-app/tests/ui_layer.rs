@@ -662,6 +662,23 @@ async fn attention_needed_explains_itself() {
         "Could not download \u{201c}notes.txt\u{201d} in Cloud"
     );
     assert!(items[0]["details"].as_str().unwrap().contains("503"));
+    // Dismissed from the window (D-072): hidden, and the step that keeps
+    // failing still makes the tray say so.
+    let r = c
+        .ui_call("attention.dismiss", json!({"key": items[0]["key"]}))
+        .await
+        .unwrap();
+    assert_eq!(r["dismissed"], 1, "{r}");
+    let a = c.ui_call("attention", json!({})).await.unwrap();
+    assert!(a["items"].as_array().unwrap().is_empty(), "{a}");
+    assert_eq!(
+        c.ui_call("status", json!({})).await.unwrap()["state"],
+        "Attention needed"
+    );
+    assert_eq!(
+        c.ui_call("attention.dismiss_all", json!({})).await.unwrap()["dismissed"],
+        0
+    );
     // Try again: it runs, and nothing needs attention any more.
     c.ui_call("attention.retry", json!({"id": items[0]["id"]}))
         .await

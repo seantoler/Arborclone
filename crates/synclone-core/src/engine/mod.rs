@@ -152,6 +152,11 @@ pub struct Engine {
     /// `None` in the value means it answered; a time means it did not, and
     /// is not asked again before then. In memory only.
     pub(crate) tags: std::sync::Mutex<std::collections::HashMap<crate::types::DriveId, Option<i64>>>,
+    /// Sign-ins whose account question failed: how many times in a row,
+    /// and when to ask again (D-074).
+    pub(crate) account_retry: std::sync::Mutex<std::collections::HashMap<String, account::Retry>>,
+    /// A background account check is running.
+    pub(crate) accounts_busy: std::sync::atomic::AtomicBool,
     /// Drives whose service refuses the account as a whole for now
     /// (D-055). In memory only: after a restart the first answer says it
     /// again.
@@ -196,6 +201,8 @@ impl Engine {
             busy: Default::default(),
             hot: Default::default(),
             tags: Default::default(),
+            account_retry: Default::default(),
+            accounts_busy: Default::default(),
             refused: Default::default(),
             came_in: Default::default(),
             closed: Default::default(),

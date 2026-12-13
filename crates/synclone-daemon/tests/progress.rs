@@ -39,14 +39,26 @@ async fn status_has_the_trays_line_while_a_file_moves() {
     let base = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("progress-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&base);
     std::fs::create_dir_all(&base).unwrap();
-    std::fs::write(base.join("rclone.conf"), "").unwrap();
+    // One drive set up: with none, the headline is "Not set up yet" (D-070).
+    let cloud = base.join("cloud");
+    std::fs::create_dir_all(&cloud).unwrap();
+    std::fs::write(
+        base.join("rclone.conf"),
+        format!("[drime]\ntype = alias\nremote = {}\n", cloud.display()),
+    )
+    .unwrap();
     let d = Daemon::start(config(&base)).await.unwrap();
+    let created = call(&d, "drive.connect", json!({"remote": "drime", "root_path": ""}))
+        .await
+        .unwrap();
+    let id = created["id"].as_i64().unwrap();
+    d.engine.poll_drive(id).await.unwrap();
     let s = call(&d, "status", json!({})).await.unwrap();
     assert_eq!(s["transfer_line"], Value::Null);
     assert_eq!(call(&d, "transfers", json!({})).await.unwrap(), json!([]));
 
     let t = d.engine.transfers.start(
-        1,
+        id,
         "Drime",
         &RelPath::new("Books/Audiobook.m4b").unwrap(),
         Direction::Upload,

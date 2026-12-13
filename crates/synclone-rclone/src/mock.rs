@@ -628,6 +628,11 @@ impl MockRclone {
         }
     }
 
+    /// Drop the failures still waiting for `method`.
+    pub fn clear_faults(&self, method: &str) {
+        self.inner.lock().unwrap().faults.remove(method);
+    }
+
     /// Make the next call to `method` fail with this message (as when
     /// rclone echoes parameters back in an error).
     pub fn fail_next_with(&self, method: &str, kind: ErrorKind, message: &str) {

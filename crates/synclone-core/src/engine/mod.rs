@@ -182,6 +182,7 @@ impl Engine {
         let _ = std::fs::create_dir_all(&staging_dir);
         let transfers = progress::Transfers::new(clock.clone());
         provider.attach_transfers(transfers.clone());
+        provider.attach_db(db.clone());
         Arc::new(Self {
             db,
             api,

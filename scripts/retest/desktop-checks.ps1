@@ -536,18 +536,18 @@ function Invoke-DriveChecks($D) {
         [IO.File]::WriteAllText($tmp, 'a name Windows cannot hold')
         $base = "$($D.remote):$(if ("$($D.cloud_folder)".Trim('/')) { "$("$($D.cloud_folder)".Trim('/'))/" })$($script:Folder)"
         # Names Windows reserves first. OneDrive refuses those (the 10 Dec
-        # round skipped D6 there); it takes names with ? and *, which rclone
-        # stores as look-alike characters and gives back as ? and *, the
-        # names Synclone sees and Windows cannot hold.
+        # round skipped D6 there). Since D-071 a name with ? is shown with
+        # the look-alike ？, so the second pair is two cloud names that
+        # would be one name here: what?.txt and what？.txt.
         $names = $null
-        foreach ($pair in @(@('nul.txt', 'aux.txt'), @('what?.txt', 'star*.txt'))) {
+        foreach ($pair in @(@('nul.txt', 'aux.txt'), @('what?.txt', "what$([char]0xFF1F).txt"))) {
             $made = 0
             foreach ($n in $pair) { if ((Invoke-Cloud @('copyto', $tmp, "$base/$n")) -eq 0) { $made++ } }
             if ($made -eq 2) { $names = $pair; break }
             foreach ($n in $pair) { [void](Invoke-Cloud @('deletefile', "$base/$n")) }
         }
         Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
-        if (-not $names) { throw "SKIP: this cloud takes neither nul.txt and aux.txt nor what?.txt and star*.txt, so the kit has nothing here that needs attention" }
+        if (-not $names) { throw "SKIP: this cloud takes neither nul.txt and aux.txt nor what?.txt and what$([char]0xFF1F).txt, so the kit has nothing here that needs attention" }
         # Whatever happens next, the two files go again: left behind, they
         # are two items needing attention in every later check (Drime's D6
         # failed for Google Drive's leftovers, 10 Dec).

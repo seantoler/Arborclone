@@ -364,18 +364,36 @@ async fn unsyncable_names_are_listed_not_synced() {
     mock.put(FS, "CON.txt", b"3");
     mock.put(FS, "Case.txt", b"4");
     mock.put(FS, "case.txt", b"5");
+    // One name once `?` is shown as `？` (D-071).
+    mock.put(FS, "a?.txt", b"6");
+    mock.put(FS, "a\u{ff1f}.txt", b"7");
     eng.sync_drive_now(d.id).await.unwrap();
-    let bad: Vec<String> = eng
+    let bad: Vec<(String, String)> = eng
         .db
         .unsyncable_items(d.id)
         .unwrap()
         .into_iter()
-        .map(|i| i.path.as_str().to_string())
+        .map(|i| (i.path.as_str().to_string(), i.unsyncable.unwrap()))
         .collect();
-    assert_eq!(bad, vec!["CON.txt", "Case.txt", "bad:name.txt", "case.txt"]);
+    let paths: Vec<&str> = bad.iter().map(|(p, _)| p.as_str()).collect();
+    assert_eq!(
+        paths,
+        vec!["CON.txt", "Case.txt", "a?.txt", "a\u{ff1f}.txt", "case.txt"]
+    );
+    assert_eq!(
+        bad[2].1,
+        "\u{201c}a\u{ff1f}.txt\u{201d} would have the same name on this computer"
+    );
+    assert_eq!(bad[1].1, "another item differs from this name only in letter case");
     assert_eq!(stub.local_status(&d, &rp("ok.txt")).unwrap(), LocalStatus::Placeholder);
     assert_eq!(stub.local_status(&d, &rp("Case.txt")).unwrap(), LocalStatus::Absent);
-    assert_eq!(mock.store(FS).files.len(), 5, "remote files are never renamed");
+    // A name Windows refuses is shown with a look-alike (D-071), not left out.
+    assert_eq!(
+        stub.local_status(&d, &rp("bad:name.txt")).unwrap(),
+        LocalStatus::Placeholder
+    );
+    assert!(stub.path_of(&d, &rp("bad:name.txt")).ends_with("bad\u{ff1a}name.txt"));
+    assert_eq!(mock.store(FS).files.len(), 7, "remote files are never renamed");
 }
 
 // ---------------------------------------------------------------- drives

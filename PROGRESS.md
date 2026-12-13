@@ -1,8 +1,25 @@
 # Progress
 
-_Last updated: 2026-12-12 (alpha.2 published; #41 merged at the owner's word as 4135cd8: Full hydration with D-067's safety work kept, check 12 changed to what can be achieved (D-069); Explorer's dialog and Drime's slow-down to the kit listed under known gaps; next: the owner's bug list and the rename plan)._
+_Last updated: 2026-12-13 (#43, #44 and #45 merged at the owner's word; the next three pieces in #46 and #47 and an rclone draft on the owner's PC; next: the round on #46 and #47 together)._
 
-## Done: branch `progressive-hydration` (#41), asked 11 Dec; Full hydration again since 12 Dec (D-069); merged 12 Dec as 4135cd8
+## Done: three small fixes and the Drime time investigation (asked 12 Dec); merged 13 Dec
+
+One PR each, based on main, not stacked; version still 0.1.0-alpha.2.
+
+- [x] **#43 "Not set up yet"** (D-070): the tray never says "Up to date" while no drive is set up or the first drive's setup isn't finished (first run, wizard left partway, last drive removed). Merged as 7b944d9.
+- [x] **#44 Names Windows does not allow** (D-071): cloud names with `"` `*` `:` `<` `>` `?` `\` `|` are shown with full-width look-alikes and mapped back for the cloud, for every service; names that would still be one name here stay on the "can't sync" list. Kit check 13. The first CI run failed: the kit could not read the "can't sync" list; fixed in 130473b. Rebased after #43 (DECISIONS: both entries kept), CI green on 86a9a88, merged as 7fb7170. This also settles the earlier known issue about OneDrive's full-width names.
+- [x] **#45 Dismiss in What needs attention** (D-072): in the service, the window and synclonectl. Rebased after #44 (DECISIONS and the tray headline: both sides kept, identical to the tested build), CI green on cb9e367, merged as d6d4a49.
+- [x] **The round on the three together** (local build 39bcdfe, over the alpha.2 snapshot, run `20261212-223453`). Installer check 4 of 4. Desktop checks 22 of 22 in each mode. Kit, whole clouds: 80 passed, 0 failed (4 skipped, 4 not applicable); one folder: 81 passed, 2 failed (11 and 6a, both on Drime; see #46 and #47). Check 13 passed on all six drives with real names. Synclone was never told to slow down or refused; Drime told the kit once (whole clouds). Requests (Synclone, kit), whole clouds: Google 1221, 96; Drime 1192, 100; OneDrive 1411, 92; one folder: 1455, 97; 1284, 99; 1671, 93.
+- [x] **Drime and file times (investigation, D-073):** Drime keeps `client_last_modified` (sent on upload as `lastModified`, or set afterwards with `POST /file-entries/{id}/metadata`, kept through a rename); rclone v1.76.0 neither sends nor reads it, and lists `updated_at`, which moves at every upload, rename and move.
+
+## In progress (asked 13 Dec)
+
+- **#46 Drime's 6a** (D-073): not Synclone writing times. The kit's check 11 removed and added back the drive while 6a waited (one-folder mode only), so 6a read a new placeholder. Measured in the test machine: 6 alone, and 6 with 12, pass; 6 with 11 fails; with 11 after 6a, both pass. The kit now runs 11 after 6a; a layer 3 guard of 6a's sequence stays.
+- **#47 The account question asked again** (D-074): after a failure, from the background, with growing gaps; never blocks syncing, never shows another sign-in's account.
+- **Option C, prepared on the owner's PC only:** branch `drime-modtime` in `C:\Users\talle\dev\rclone`, not offered to the rclone project.
+- **Next:** CI on #46 and #47, then a round on the two together over the alpha.2 snapshot.
+
+## Earlier: branch `progressive-hydration` (#41), asked 11 Dec; Full hydration again since 12 Dec (D-069); merged 12 Dec as 4135cd8
 
 The owner released alpha.2 as it is, with Explorer's 0% as a known behaviour. #39 (release notes) merged as c9b057a; the steps to tag and publish are HUMAN_TODO 16 (in PR #40, not merged). Then, on a new branch from main, not merged without the owner's word: progressive hydration (D-067).
 
@@ -55,7 +72,7 @@ Pull requests are merged only at the owner's word. No tag, publish or release.
 - **Drime, 6a, one-folder mode, once:** no download and nothing compared after the rename, but the file's Modified time became Drime's time for the move (1 s after it). It passed in whole-cloud mode the same round. Not fixed.
 - **Drime, check 12, once in five 4 GB runs:** the service did not answer for 5 s. Cause proven and fixed in #37 (D-065).
 - **OneDrive's Personal Vault** listing error recurred in rclone's log. Fixed in #37 (D-066).
-- **Known issue, for after alpha.2: OneDrive names with full-width characters.** Synclone uses rclone's default name encoding for OneDrive, which stores `?`, `*`, `:` and other characters Windows and OneDrive refuse as full-width look-alikes (`？`, `＊`, `：`) and turns them back on listing. A real OneDrive file whose name holds `？` therefore reaches Synclone as `?` and is listed as not synced ("Windows does not allow the character '?'"), although Windows could hold its real name. Seen while giving kit check D6 two items on OneDrive (11 Dec: `what?.txt` made through rclone was stored as `what？.txt`). Not changed for alpha.2; the likely fix is to list OneDrive without that decoding, or to map the look-alikes back on this side, with a test either way.
+- **Fixed by #44 (D-071), was a known issue: OneDrive names with full-width characters.** Synclone uses rclone's default name encoding for OneDrive, which stores `?`, `*`, `:` and other characters Windows and OneDrive refuse as full-width look-alikes (`？`, `＊`, `：`) and turns them back on listing. A real OneDrive file whose name holds `？` therefore reaches Synclone as `?` and is listed as not synced ("Windows does not allow the character '?'"), although Windows could hold its real name. Seen while giving kit check D6 two items on OneDrive (11 Dec: `what?.txt` made through rclone was stored as `what？.txt`). Not changed for alpha.2; the likely fix is to list OneDrive without that decoding, or to map the look-alikes back on this side, with a test either way.
 - Not run: the two-account uninstall in the machine (needs a second local account, HUMAN_TODO 15); the removable-drive check stays manual.
 
 ## Earlier: two pieces asked for on 10 Dec, each its own pull request
@@ -512,6 +529,9 @@ The Windows kill-and-restart test was also checked the other way round: with the
 3. Phase 6 on the MacBook (not before the owner says so): spikes (App Group socket from a sandboxed extension; `.appex` in the Tauri bundle), then the File Provider shim. The tray app's code is cross-platform Tauri already. The daemon picks the stub provider on macOS until the native one exists (`SYNCLONE_PROVIDER`).
 
 ## Known gaps / failures
+- **Local only, 13 Dec:** three layer 3 tests time out on this PC while it is busy with other programs (`a_conflict_on_a_drime_like_drive_ends_in_sync`, `a_deleted_conflict_copy_does_not_come_back`, `a_folder_renamed_onto_a_trashed_folders_name_and_on_then_trash_emptied`), on main (d6d4a49) too. They passed twice that morning on the same code and pass in CI. To be run again when the PC is quiet.
+- **Seen once, watched:** `files_of_a_deleted_folder_are_in_the_recycle_bin_and_cloud_only_entries_are_just_removed` failed once in a full local run on 12 Dec: the test's own removal of its stand-in cloud folder got "file in use" (os error 32). It passed 5 times alone and in the next full runs. If it shows again, find what holds the file.
+- **Drime times (D-073):** a file that comes to this PC from Drime, or comes back after its drive is added again, shows Drime's time for its last upload, rename or move. Only the rclone change (option C) can do better.
 - **For the bug list (D-069): Explorer's copy dialog doesn't move during a download with the installed app**, although it does with Synclone's test harness and with Microsoft's OneDrive app (both Full hydration). Something differs between the harness and the installed app. When this is fixed, check 12 goes back to requiring the dialog to move during the download.
 - **Drime asked the kit to slow down once in the 12 Dec round** (run `20261212-142716`, one-folder pass: "the kit told to slow down 1"; Synclone itself was not). The first such answer to the kit in the rounds so far. Future reports keep showing these counts per service, for Synclone and for the kit apart.
 - **Not reproduced (D-039):** the paused Drime upload of the PR #9 retest. Pause is now enforced at every cloud call; checklist item 27 covers it.

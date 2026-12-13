@@ -22,6 +22,23 @@ fn key(remote: &str) -> String {
     format!("account:{remote}")
 }
 
+/// A sign-in whose account question failed (D-074).
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Retry {
+    failures: u32,
+    next_at_ms: i64,
+}
+
+/// The wait before asking again after `failures` failures in a row: 15 s,
+/// 30 s, 1 min, 2 min ... at most 30 min.
+pub(crate) fn retry_gap_ms(failures: u32) -> i64 {
+    const FIRST: i64 = 15_000;
+    const MOST: i64 = 30 * 60_000;
+    FIRST
+        .saturating_mul(1i64 << failures.saturating_sub(1).min(16))
+        .min(MOST)
+}
+
 impl Engine {
     /// The account last named for the drive's sign-in, if any.
     pub fn account_of(&self, d: &Drive) -> Option<AccountShown> {
@@ -33,9 +50,39 @@ impl Engine {
     }
 
     /// Ask the service which account the drive's sign-in is for. Read-only.
+    /// A question that fails is asked again by
+    /// [`Engine::refresh_accounts_due`], with growing gaps.
     pub async fn refresh_account(&self, d: &Drive) -> Result<Option<AccountShown>> {
         match self.api.account(&d.remote_name).await {
-            Ok(Some(a)) => {
+            Ok(answer) => {
+                self.account_retry.lock().unwrap().remove(&d.remote_name);
+                self.keep_account(d, answer)
+            }
+            Err(e) => {
+                let failures = {
+                    let mut g = self.account_retry.lock().unwrap();
+                    let r = g.entry(d.remote_name.clone()).or_insert(Retry {
+                        failures: 0,
+                        next_at_ms: 0,
+                    });
+                    r.failures += 1;
+                    r.next_at_ms = self.now() + retry_gap_ms(r.failures);
+                    r.failures
+                };
+                tracing::info!(
+                    "{}: could not ask which account it is signed in to (asked again in {} s): {e}",
+                    d.display_name,
+                    retry_gap_ms(failures) / 1000
+                );
+                // Only what this same sign-in answered before; never a guess.
+                Ok(self.account_of(d))
+            }
+        }
+    }
+
+    fn keep_account(&self, d: &Drive, answer: Option<synclone_rclone::AccountName>) -> Result<Option<AccountShown>> {
+        match answer {
+            Some(a) => {
                 let shown = AccountShown {
                     name: a.name,
                     kind: a.kind.to_string(),
@@ -47,15 +94,44 @@ impl Engine {
                     .set_setting(&key(&d.remote_name), &serde_json::to_string(&shown)?)?;
                 Ok(Some(shown))
             }
-            Ok(None) => Ok(self.account_of(d)),
-            Err(e) => {
-                tracing::info!(
-                    "{}: could not ask which account it is signed in to: {e}",
-                    d.display_name
-                );
-                Ok(self.account_of(d))
+            None => Ok(self.account_of(d)),
+        }
+    }
+
+    /// The background check (every few seconds): asks again for each
+    /// sign-in whose last question failed, once its wait is over. Nothing
+    /// waits on it, and one check runs at a time.
+    pub async fn refresh_accounts_due(&self) {
+        use std::sync::atomic::Ordering;
+        if self.accounts_busy.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let now = self.now();
+        let due: Vec<String> = self
+            .account_retry
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(_, r)| r.next_at_ms <= now)
+            .map(|(k, _)| k.clone())
+            .collect();
+        for remote in due {
+            let d = self
+                .drives()
+                .unwrap_or_default()
+                .into_iter()
+                .find(|d| d.remote_name == remote && d.state == DriveState::Connected);
+            match d {
+                Some(d) => {
+                    let _ = self.refresh_account(&d).await;
+                }
+                // No drive uses the sign-in any more: nothing to ask.
+                None => {
+                    self.account_retry.lock().unwrap().remove(&remote);
+                }
             }
         }
+        self.accounts_busy.store(false, Ordering::Release);
     }
 
     /// Every connected drive's account, once per sign-in (at start).

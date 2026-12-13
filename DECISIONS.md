@@ -1044,3 +1044,19 @@ A layer 3 test of 6a's sequence (`provider-windows/tests/drime_times.rs`) passed
 **The change.** The kit runs check 11 after 6a has finished. 6a stays a real check: what it checks is unchanged, and now nothing else replaces its file before it looks. Option A as first planned ("never write Drime's time onto a local file whose content did not change") has nothing left to fix: no path in Synclone writes a time onto a local file without new content, and the test shows it. A change to the placeholder rule (rule 1) was tried and dropped, because no test failed without it.
 
 **What stays.** A Drime file that comes to this PC from the cloud shows Drime's time for its last upload, rename or move. That includes a file shown again after a drive is added back. Only Drime's `client_last_modified` can do better: the rclone change of option C, prepared on this PC and not yet offered.
+## D-074 A failed account question is asked again, in the background
+
+Check 11 failed on Drime in the 12 Dec round. The drive was removed and added back, and the one question about which account the sign-in is for timed out ("error sending request", 30 s). Synclone asked only when a drive connected and at each start (D-061), so no account was shown until the next start.
+
+**Now:**
+- **At connect and at start:** asked once, as before, so connecting takes no longer.
+- **After a failure:** the sign-in is noted and asked again by a background check. The check runs every 2 s from the service's poll loop, in a task of its own, so syncing never waits on it, and only one runs at a time.
+- **The gaps between questions:** 15 s, 30 s, 1 min, 2 min and so on, at most 30 min. The first answer clears the note. A sign-in no connected drive uses any more is dropped.
+- **Never a wrong account:** a failure shows only what this same sign-in answered before, or nothing. Nothing is guessed, and nothing is taken from another sign-in.
+
+**Tests** (`provider-stub/tests/account_lookup.rs`):
+- The question at connect fails, the drive syncs regardless, and a background check 20 s later shows the account. Once it is known, nothing more is asked.
+- A service that keeps failing is asked 3 to 8 times in ten minutes of 2 s checks, with gaps that grow. When it answers again, the account is shown.
+- One sign-in failing never shows the other sign-in's account.
+
+The first two failed with nothing asking again (the old behaviour); the third passes either way, as it should.

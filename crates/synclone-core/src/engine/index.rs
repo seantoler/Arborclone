@@ -14,7 +14,7 @@ use synclone_rclone::{ErrorKind, ListOpts, RcloneError, RemoteEntry};
 use super::Engine;
 use crate::compare::{remote_meta, Verdict, VersionRules};
 use crate::db::{Db, Item};
-use crate::names::{case_collisions, unsyncable_reason};
+use crate::names::{local_collisions, unsyncable_reason};
 use crate::types::*;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -292,11 +292,9 @@ impl Engine {
         let rules = VersionRules::for_drive(drive);
         let name_rules = self.provider.name_rules();
         let names: Vec<&str> = entries.iter().map(|e| e.name.as_str()).collect();
-        let collisions: HashSet<String> = if name_rules.case_insensitive {
-            case_collisions(names.iter().copied()).into_iter().collect()
-        } else {
-            HashSet::new()
-        };
+        // Names that would be one name here: by letter case where the disk
+        // ignores it, and once shown with look-alikes (D-071).
+        let collisions: HashMap<String, String> = local_collisions(names.iter().copied(), name_rules);
         let listed_names: HashSet<String> = entries.iter().map(|e| e.name.clone()).collect();
 
         let mut subdirs = Vec::new();
@@ -319,11 +317,7 @@ impl Engine {
                     continue;
                 }
                 let meta = remote_meta(e, drive.hash_type.as_deref());
-                let reason = unsyncable_reason(&e.name, name_rules).or_else(|| {
-                    collisions
-                        .contains(&e.name)
-                        .then(|| "another item differs from this name only in letter case".to_string())
-                });
+                let reason = unsyncable_reason(&e.name, name_rules).or_else(|| collisions.get(&e.name).cloned());
                 seen.insert(e.name.clone());
                 match known.get(&e.name) {
                     Some(k) if k.is_dir == meta.is_dir => {

@@ -522,7 +522,11 @@ impl Engine {
         };
         match self
             .api
-            .hashsum_file(&dir.display().to_string(), &name.to_string_lossy(), ht)
+            .hashsum_file(
+                &crate::names::rclone_local_path(&dir.display().to_string()),
+                &crate::names::rclone_local_path(&name.to_string_lossy()),
+                ht,
+            )
             .await
         {
             Ok(Some(h)) => h.eq_ignore_ascii_case(want),

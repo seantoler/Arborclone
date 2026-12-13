@@ -192,13 +192,39 @@ impl Inner {
             .find(|d| d.state == DriveState::Connected && d.display_name.eq_ignore_ascii_case(name))
     }
 
-    /// The drive and path inside it for a path on disk.
+    /// The drive and cloud path inside it for a path on disk.
     pub fn locate(&self, path: &Path) -> Option<(Drive, RelPath)> {
         match paths::place(&self.root, path) {
             Place::TopLevel(f) => Some((self.drive_by_folder(&f)?, RelPath::root())),
-            Place::Inside { folder, rel } => Some((self.drive_by_folder(&folder)?, rel)),
+            Place::Inside { folder, rel } => {
+                let d = self.drive_by_folder(&folder)?;
+                let rel = self.cloud_path(&d, &rel);
+                Some((d, rel))
+            }
             _ => None,
         }
+    }
+
+    /// The cloud path of `local`, a path inside the drive's folder as it is
+    /// on disk (D-071): a name with a look-alike is the cloud item shown
+    /// under it, or, for one the cloud does not have yet, the name with
+    /// the real characters. Other names are their own cloud name.
+    pub fn cloud_path(&self, d: &Drive, local: &RelPath) -> RelPath {
+        synclone_core::names::cloud_path(local, NameRules::WINDOWS, |parent| {
+            self.db
+                .children(d.id, parent)
+                .unwrap_or_default()
+                .into_iter()
+                .map(|c| c.path.name().to_string())
+                .collect()
+        })
+    }
+
+    /// The cloud path of `name`, as it is on disk, inside the cloud folder
+    /// `parent`.
+    pub fn cloud_child(&self, d: &Drive, parent: &RelPath, name: &str) -> RelPath {
+        let local = synclone_core::names::local_path(parent, NameRules::WINDOWS).join(name);
+        self.cloud_path(d, &local)
     }
 
     pub fn path_of(&self, d: &Drive, rel: &RelPath) -> PathBuf {
@@ -231,7 +257,7 @@ impl Inner {
         .written(t)
         .changed(t)
         .accessed(t);
-        PlaceholderCreateInfo::new(meta.path.name())
+        PlaceholderCreateInfo::new(&*paths::local_name(meta.path.name()))
             .metadata(md)
             .mark_in_sync()
             .blob(self.blob(d, meta.size, mtime))
@@ -240,13 +266,14 @@ impl Inner {
     /// Create one placeholder inside the existing folder `parent`.
     /// Something already there is left alone.
     pub fn create_placeholder(&self, d: &Drive, parent: &Path, meta: &ItemMeta) -> Result<()> {
-        if parent.join(meta.path.name()).exists() {
+        let here = parent.join(&*paths::local_name(meta.path.name()));
+        if here.exists() {
             return Ok(());
         }
         match self.create_info(d, meta).create(parent) {
             Ok(_) => Ok(()),
             // Raced with Windows filling the folder: fine.
-            Err(_) if parent.join(meta.path.name()).exists() => Ok(()),
+            Err(_) if here.exists() => Ok(()),
             Err(e) => Err(anyhow!("creating the placeholder for {}: {e}", meta.path)),
         }
     }
@@ -1175,7 +1202,8 @@ impl Provider for WindowsProvider {
             let Ok(rd) = std::fs::read_dir(dir) else { return };
             for e in rd.flatten() {
                 let name = e.file_name().to_string_lossy().to_string();
-                let rp = rel.join(&name);
+                // The cloud path (D-071).
+                let rp = p.inner.cloud_child(d, rel, &name);
                 let st = p.local_status(d, &rp).unwrap_or(LocalStatus::Absent);
                 out.push(LocalEntry {
                     path: rp.clone(),
@@ -1312,7 +1340,7 @@ impl Provider for WindowsProvider {
                 if rel.is_empty() {
                     Some(RelPath::root())
                 } else {
-                    RelPath::new(&rel)
+                    RelPath::new(&rel).map(|r| self.inner.cloud_path(drive, &r))
                 }
             })
             .collect()

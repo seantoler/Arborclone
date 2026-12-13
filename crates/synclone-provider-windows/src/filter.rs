@@ -387,7 +387,7 @@ impl Filter {
         let kids = self.inner.db.children(d.id, rel).unwrap_or_default();
         kids.into_iter()
             .filter(|c| c.local_state != LocalState::Trashed && c.unsyncable.is_none())
-            .filter(|c| !dir.join(c.path.name()).exists())
+            .filter(|c| !dir.join(&*paths::local_name(c.path.name())).exists())
             .map(|c| self.inner.create_info(d, &c.meta()))
             .collect()
     }

@@ -37,6 +37,9 @@ pub struct StubProvider {
     open_folders: Mutex<Vec<(DriveId, RelPath)>>,
     /// Paths a listing still shows although they are gone.
     lingering: Mutex<Vec<(DriveId, RelPath)>>,
+    /// The engine's records, for the cloud name of a name shown with a
+    /// look-alike (D-071).
+    db: std::sync::OnceLock<std::sync::Arc<synclone_core::db::Db>>,
 }
 
 pub fn fingerprint(meta: &std::fs::Metadata) -> LocalFingerprint {
@@ -71,6 +74,7 @@ impl StubProvider {
             recycled: Mutex::new(Vec::new()),
             open_folders: Mutex::new(Vec::new()),
             lingering: Mutex::new(Vec::new()),
+            db: std::sync::OnceLock::new(),
         }
     }
 
@@ -91,12 +95,31 @@ impl StubProvider {
         self.root.join(&d.display_name)
     }
 
+    /// Where the cloud path `p` is on disk, each name as it is shown here
+    /// (D-071).
     pub fn path_of(&self, d: &Drive, p: &RelPath) -> PathBuf {
         let mut x = self.drive_dir(d);
         for seg in p.as_str().split('/').filter(|s| !s.is_empty()) {
-            x.push(seg);
+            x.push(&*synclone_core::names::to_local(seg, self.rules));
         }
         x
+    }
+
+    /// The cloud path of `name`, a name on disk inside the cloud folder
+    /// `parent` (D-071).
+    fn cloud_child(&self, d: &Drive, parent: &RelPath, name: &str) -> RelPath {
+        let siblings: Vec<String> = if synclone_core::names::may_be_mapped(name) {
+            self.db
+                .get()
+                .and_then(|db| db.children(d.id, parent).ok())
+                .unwrap_or_default()
+                .into_iter()
+                .map(|c| c.path.name().to_string())
+                .collect()
+        } else {
+            Vec::new()
+        };
+        parent.join(&synclone_core::names::cloud_name(name, self.rules, &siblings))
     }
 
     fn stub_of(&self, d: &Drive, p: &RelPath) -> PathBuf {
@@ -193,14 +216,14 @@ impl StubProvider {
                 Err(_) => continue,
             };
             if meta.is_dir() {
-                let p = rel.join(&name);
+                let p = self.cloud_child(d, rel, &name);
                 out.push(LocalEntry {
                     path: p.clone(),
                     status: LocalStatus::Dir,
                 });
                 self.walk(d, &e.path(), &p, out)?;
             } else if let Some(base) = name.strip_suffix(STUB_EXT) {
-                let p = rel.join(base);
+                let p = self.cloud_child(d, rel, base);
                 // A real file next to a stub wins.
                 if !self.path_of(d, &p).exists() {
                     out.push(LocalEntry {
@@ -210,7 +233,7 @@ impl StubProvider {
                 }
             } else if meta.is_file() {
                 out.push(LocalEntry {
-                    path: rel.join(&name),
+                    path: self.cloud_child(d, rel, &name),
                     status: LocalStatus::File(fingerprint(&meta)),
                 });
             }
@@ -435,6 +458,10 @@ impl Provider for StubProvider {
 
     fn name_rules(&self) -> NameRules {
         self.rules
+    }
+
+    fn attach_db(&self, db: std::sync::Arc<synclone_core::db::Db>) {
+        let _ = self.db.set(db);
     }
 
     fn open_folders(&self, drive: &Drive) -> Vec<RelPath> {

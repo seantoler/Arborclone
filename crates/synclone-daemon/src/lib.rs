@@ -714,6 +714,7 @@ impl Daemon {
                     .filter(|t| t.state == synclone_core::engine::progress::TransferState::Running)
                     .count();
                 let state = headline_state(
+                    self.config.first_run || drives.is_empty(),
                     failed > 0 || conflicts > 0 || unsyncable > 0 || held > 0 || sign_in > 0 || empty > 0,
                     all_paused,
                     &waiting,
@@ -1485,9 +1486,19 @@ pub fn service_form(prov: &synclone_rclone::ProviderInfo) -> Value {
 /// The one line the tray shows first. Something that needs the user comes
 /// before everything; a service that refuses an account for now (D-055) is
 /// said by name, because "Syncing" would not be true and "Attention
-/// needed" would ask the user for something they cannot do.
-pub fn headline_state<S: AsRef<str>>(attention: bool, all_paused: bool, waiting_for: &[S], pending: usize) -> String {
-    if attention {
+/// needed" would ask the user for something they cannot do. Before any
+/// drive is set up (no Synclone folder chosen, a wizard left before its
+/// last step, the last drive removed) nothing can be up to date (D-070).
+pub fn headline_state<S: AsRef<str>>(
+    not_set_up: bool,
+    attention: bool,
+    all_paused: bool,
+    waiting_for: &[S],
+    pending: usize,
+) -> String {
+    if not_set_up {
+        "Not set up yet".into()
+    } else if attention {
         "Attention needed".into()
     } else if all_paused {
         "Paused".into()
@@ -1508,19 +1519,31 @@ mod headline_tests {
 
     #[test]
     fn a_service_that_refuses_for_now_is_named_and_is_not_attention() {
-        assert_eq!(headline_state(false, false, &["OneDrive"], 4), "Waiting for OneDrive");
-        assert_eq!(headline_state(false, false, &["OneDrive"], 0), "Waiting for OneDrive");
         assert_eq!(
-            headline_state(false, false, &["Google Drive", "OneDrive"], 0),
+            headline_state(false, false, false, &["OneDrive"], 4),
+            "Waiting for OneDrive"
+        );
+        assert_eq!(
+            headline_state(false, false, false, &["OneDrive"], 0),
+            "Waiting for OneDrive"
+        );
+        assert_eq!(
+            headline_state(false, false, false, &["Google Drive", "OneDrive"], 0),
             "Waiting for cloud services"
         );
     }
 
     #[test]
     fn the_other_headlines_are_as_before() {
-        assert_eq!(headline_state(true, false, &["OneDrive"], 4), "Attention needed");
-        assert_eq!(headline_state::<&str>(false, true, &[], 4), "Paused");
-        assert_eq!(headline_state::<&str>(false, false, &[], 4), "Syncing");
-        assert_eq!(headline_state::<&str>(false, false, &[], 0), "Up to date");
+        assert_eq!(headline_state(false, true, false, &["OneDrive"], 4), "Attention needed");
+        assert_eq!(headline_state::<&str>(false, false, true, &[], 4), "Paused");
+        assert_eq!(headline_state::<&str>(false, false, false, &[], 4), "Syncing");
+        assert_eq!(headline_state::<&str>(false, false, false, &[], 0), "Up to date");
+    }
+
+    #[test]
+    fn nothing_set_up_is_never_up_to_date() {
+        assert_eq!(headline_state::<&str>(true, false, false, &[], 0), "Not set up yet");
+        assert_eq!(headline_state(true, true, true, &["OneDrive"], 3), "Not set up yet");
     }
 }

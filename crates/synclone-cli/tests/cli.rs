@@ -718,7 +718,8 @@ fn first_run_without_an_rclone_config_or_synclone_data() {
     assert!(!conf.parent().unwrap().exists() && !state.exists());
     e.start();
     assert_eq!(e.ctl(&["drive", "list"]), Value::Array(vec![]));
-    assert_eq!(e.ctl(&["status"])["state"], "Up to date");
+    // Nothing set up yet is never "Up to date" (D-070).
+    assert_eq!(e.ctl(&["status"])["state"], "Not set up yet");
     write(&e.data().join("hello.txt"), b"hi");
     e.add_local_drive("First");
     let conf_text = std::fs::read_to_string(&conf).expect("rclone made its config file");
@@ -726,6 +727,7 @@ fn first_run_without_an_rclone_config_or_synclone_data() {
     assert!(state.join("state.db").exists());
     e.ctl(&["sync"]);
     assert!(e.root().join("First/hello.txt.sclstub").exists());
+    assert_eq!(e.ctl(&["status"])["state"], "Up to date");
 }
 
 /// Every file name under `dir`.

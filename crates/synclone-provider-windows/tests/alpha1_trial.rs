@@ -404,7 +404,12 @@ async fn a_deleted_conflict_copy_does_not_come_back() {
         h.item("cover.jpg").map(|i| i.local_state) == Some(LocalState::Downloaded)
     })
     .await;
-    // A real conflict: changed here and in the cloud.
+    // A real conflict: changed here and in the cloud. The drive is held
+    // while both edits are made: otherwise a look the download itself set
+    // off could find the cloud changed and this copy not yet, and rightly
+    // download the cloud's version first (PowerShell started slower after
+    // a .NET update on 13 Dec, and the edit here came after that look).
+    h.eng.set_paused(h.d.id, true).unwrap();
     h.put_cloud("cover.jpg", b"cloud v2, edited in the browser");
     ps(&format!(
         "[IO.File]::WriteAllText({}, 'local edit')",
@@ -424,6 +429,7 @@ async fn a_deleted_conflict_copy_does_not_come_back() {
         .spawn()
         .unwrap();
     tokio::time::sleep(Duration::from_secs(2)).await;
+    h.eng.set_paused(h.d.id, false).unwrap();
     h.poll().await;
     let copies = |dir: &Path| -> Vec<String> {
         std::fs::read_dir(dir)

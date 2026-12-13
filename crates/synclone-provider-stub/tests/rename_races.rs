@@ -223,3 +223,42 @@ async fn a_file_renamed_to_a_never_synced_name_is_not_renamed_in_the_cloud() {
     let trash = h.eng.trash_list().unwrap();
     assert_eq!(trash.len(), 1, "{trash:?}");
 }
+
+/// A file written into a synced folder just before the folder is renamed
+/// (13 Dec, the layer 3 test of #31 once the Windows update slowed its
+/// script). Windows reports the folder's rename at once, through the sync
+/// root, but the new file's change comes later from the folder watcher,
+/// under the folder's old name, which no longer exists. The file must
+/// still reach the cloud under the folder's new name, without waiting for
+/// the scan that runs every minute; the same for a file in a subfolder.
+#[tokio::test]
+async fn a_file_written_just_before_its_folder_is_renamed_is_uploaded() {
+    let h = harness().await;
+    h.write_local("x/old.txt", b"old");
+    h.write_local("x/sub/old2.txt", b"old2");
+    h.sync().await;
+    assert_eq!(h.remote("x/sub/old2.txt").as_deref(), Some(&b"old2"[..]));
+    // The writes, then the rename, on the disk; only the rename reported.
+    h.write_local("x/new.txt", b"new");
+    h.write_local("x/sub/new2.txt", b"new2");
+    rename(&h, "x", "y");
+    h.clock.advance(10_000);
+    h.eng.run_until_idle(false, 50).await.unwrap();
+    // The watcher's late reports, under the old name.
+    for p in ["x/new.txt", "x/sub/new2.txt"] {
+        h.eng
+            .handle_event(ProviderEvent::LocalModified {
+                drive: h.d.id,
+                path: rp(p),
+            })
+            .unwrap();
+    }
+    h.clock.advance(10_000);
+    h.eng.run_until_idle(false, 50).await.unwrap();
+    assert_eq!(
+        cloud_files(&h),
+        vec!["y/new.txt", "y/old.txt", "y/sub/new2.txt", "y/sub/old2.txt"]
+    );
+    assert_eq!(h.remote("y/new.txt").as_deref(), Some(&b"new"[..]));
+    assert_eq!(h.remote("y/sub/new2.txt").as_deref(), Some(&b"new2"[..]));
+}

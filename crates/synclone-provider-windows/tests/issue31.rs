@@ -120,9 +120,12 @@ async fn a_folder_renamed_onto_a_trashed_folders_name_and_on_then_trash_emptied(
     wait_for("placeholder", 30, || h.local("d/old.txt").exists()).await;
     ps(&format!("Remove-Item -LiteralPath {} -Recurse", q(&h.local("d"))));
     wait_for("in Synclone's Trash", 30, || h.eng.trash_list().unwrap().len() == 1).await;
-    std::fs::create_dir_all(h.local("x")).unwrap();
+    // The new folder is made in the same script as the rest, so all of it
+    // happens before Synclone looks: made here first, it was uploaded while
+    // PowerShell started (slower after a .NET update on 13 Dec), which is
+    // the other order, tested below.
     ps(&format!(
-        "[IO.File]::WriteAllText({n}, 'new'); [IO.Directory]::Move({x}, {d}); [IO.Directory]::Move({d}, {y})",
+        "[IO.Directory]::CreateDirectory({x}) | Out-Null; [IO.File]::WriteAllText({n}, 'new'); [IO.Directory]::Move({x}, {d}); [IO.Directory]::Move({d}, {y})",
         n = q(&h.local("x/new.txt")),
         x = q(&h.local("x")),
         d = q(&h.local("d")),
@@ -144,6 +147,56 @@ async fn a_folder_renamed_onto_a_trashed_folders_name_and_on_then_trash_emptied(
         "the deleted file is not carried into the new folder"
     );
     assert!(!h.local("y/old.txt").exists());
+    h.eng.request_empty_trash().unwrap();
+    wait_for("emptied", 30, || h.cloud_file("d/old.txt").is_none()).await;
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    assert_eq!(h.cloud_file("y/new.txt").as_deref(), Some(&b"new"[..]));
+    assert_eq!(std::fs::read(h.local("y/new.txt")).unwrap(), b"new");
+}
+
+/// The same, with the new folder already in the cloud when the file is
+/// written into it and the folder renamed onto the trashed folder's name
+/// and on (13 Dec). Windows reports the renames at once and the new file
+/// later, under the folder's first name: the file must still be uploaded
+/// into the renamed folder, without waiting for the minute's scan.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_synced_new_folder_written_into_then_renamed_onto_a_trashed_name_and_on() {
+    require_cloud_files!();
+    let h = harness_with(|c| {
+        std::fs::create_dir_all(c.join("d")).unwrap();
+        std::fs::write(c.join("d").join("old.txt"), b"old").unwrap();
+    })
+    .await;
+    names(&h.local("d"));
+    wait_for("placeholder", 30, || h.local("d/old.txt").exists()).await;
+    ps(&format!("Remove-Item -LiteralPath {} -Recurse", q(&h.local("d"))));
+    wait_for("in Synclone's Trash", 30, || h.eng.trash_list().unwrap().len() == 1).await;
+    std::fs::create_dir_all(h.local("x")).unwrap();
+    wait_for("x in the cloud", 30, || h.cloud_path("x").is_dir()).await;
+    wait_for("no step waiting", 30, || pending(&h).is_empty()).await;
+    ps(&format!(
+        "[IO.File]::WriteAllText({n}, 'new'); [IO.Directory]::Move({x}, {d}); [IO.Directory]::Move({d}, {y})",
+        n = q(&h.local("x/new.txt")),
+        x = q(&h.local("x")),
+        d = q(&h.local("d")),
+        y = q(&h.local("y")),
+    ));
+    wait_for("y/new.txt in the cloud", 30, || {
+        h.cloud_file("y/new.txt").as_deref() == Some(&b"new"[..])
+    })
+    .await;
+    wait_for("no step waiting", 30, || pending(&h).is_empty()).await;
+    assert!(!h.cloud_path("x").exists(), "the folder was renamed, not copied");
+    assert_eq!(
+        h.cloud_file("d/old.txt").as_deref(),
+        Some(&b"old"[..]),
+        "kept until Empty Trash"
+    );
+    assert_eq!(
+        h.cloud_file("y/old.txt"),
+        None,
+        "the deleted file is not carried into the new folder"
+    );
     h.eng.request_empty_trash().unwrap();
     wait_for("emptied", 30, || h.cloud_file("d/old.txt").is_none()).await;
     tokio::time::sleep(Duration::from_secs(3)).await;

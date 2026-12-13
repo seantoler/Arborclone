@@ -1023,3 +1023,24 @@ A new failure is a new step, so it has a new key. When a problem ends, what was 
 - Unit tests of the rules (`attention.rs`): a day, the next start, once only, ended and new, a newer conflict.
 - A service test through its requests (`dismiss_attention.rs`): one item, all of them, nothing changed anywhere, the headline, a newer conflict, and two restarts. It failed before the feature.
 - The UI layer's request allow-list, the CLI, and the WebDriver test of the window. That test checks that the Dismiss all button is in reach with the list scrolled anywhere, that a conflict's Dismiss hides it and leaves the conflict open, and the "still going on" line. It runs locally, like the other WebDriver tests.
+
+## D-073 Drime's 6a: the kit's check 11 replaced the file; Drime times stay Drime's for now
+
+**The finding.** Kit check 6a failed on Drime in every one-folder round of 11 and 12 Dec, and passed in every whole-cloud round. The failure: the file's Modified time became the moment Synclone renamed it in Drime.
+
+The cause is the kit's order, not Synclone. Check 11 (remove the drive and add it again) ran while 6a waited, and it runs only in one-folder mode. Removing the drive puts its downloaded files, 6a's file among them, in the Recycle Bin. Adding the drive back makes a new placeholder from Drime's listing, and the only time Drime's listing has is Drime's own. 6a then read that new placeholder.
+
+Measured on 13 Dec in the test machine (build 39bcdfe, Drime one-folder drive, Synclone logging at debug level):
+
+| Run | Result |
+|---|---|
+| Check 6 alone | 6a passed |
+| Checks 6 and 12 (the 4 GB file) | 6a passed |
+| Checks 6 and 11, old order | 6a failed the same way: 15:22:59.50 became 15:23:17.000 |
+| Checks 6 and 11, with 11 after 6a | Both passed |
+
+A layer 3 test of 6a's sequence (`provider-windows/tests/drime_times.rs`) passed before any change. It stamps the cloud copy as Drime does, the moment the renamed or moved file shows in the cloud. It stays as a guard.
+
+**The change.** The kit runs check 11 after 6a has finished. 6a stays a real check: what it checks is unchanged, and now nothing else replaces its file before it looks. Option A as first planned ("never write Drime's time onto a local file whose content did not change") has nothing left to fix: no path in Synclone writes a time onto a local file without new content, and the test shows it. A change to the placeholder rule (rule 1) was tried and dropped, because no test failed without it.
+
+**What stays.** A Drime file that comes to this PC from the cloud shows Drime's time for its last upload, rename or move. That includes a file shown again after a drive is added back. Only Drime's `client_last_modified` can do better: the rclone change of option C, prepared on this PC and not yet offered.

@@ -2585,8 +2585,11 @@ try {
     Invoke-Check10
     Invoke-Check13
     Invoke-Check12
-    Invoke-Check11
     Complete-Check6
+    # After 6a: check 11 removes the drive and adds it back, which puts the
+    # downloaded files (6a's among them) in the Recycle Bin, and 6a would
+    # then read a new placeholder showing Drime's own time (D-073).
+    Invoke-Check11
 } catch {
     Add-Result '-' '(the kit)' 'FAIL' 0 'The run stopped early' (Get-ErrorText $_)
 } finally {

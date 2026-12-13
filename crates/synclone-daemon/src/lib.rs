@@ -2,6 +2,7 @@
 //! background loops (ops, polling, local scans) and serves JSON-RPC to the
 //! CLI and, later, the tray app (PLAN.md §2.1).
 
+pub mod attention;
 pub mod loops;
 pub mod rpc;
 
@@ -220,6 +221,11 @@ pub struct Daemon {
     restart_now: Arc<Notify>,
     /// Connections being served, to end when the service stops listening.
     conns: std::sync::Mutex<Vec<tokio::task::AbortHandle>>,
+    /// When this run of the service started (ms), for dismissed items that
+    /// come back at the next start (D-072).
+    started_ms: i64,
+    /// One change to the dismissed items at a time.
+    dismissals: std::sync::Mutex<()>,
 }
 
 impl Daemon {
@@ -343,6 +349,8 @@ impl Daemon {
             restart: Default::default(),
             restart_now: Arc::new(Notify::new()),
             conns: Default::default(),
+            started_ms: synclone_core::db::now_ms(),
+            dismissals: Default::default(),
         }))
     }
 
@@ -661,6 +669,146 @@ impl Daemon {
         RelPath::new(s).ok_or_else(|| anyhow!("invalid path {s:?}"))
     }
 
+    /// Every item of "What needs attention", with what dismissing needs to
+    /// know of it (D-072).
+    fn attention_items(&self) -> Result<Vec<(attention::Shown, Value)>> {
+        let e = &self.engine;
+        let names = self.drive_names()?;
+        let name = |id: DriveId| names.get(&id).cloned().unwrap_or_else(|| "a cloud drive".into());
+        let mut items = Vec::new();
+        for d in e.drives()? {
+            if d.state == DriveState::Connected {
+                if let Some(why) = &d.attention {
+                    items.push(json!({
+                        "kind": "drive",
+                        "drive_id": d.id,
+                        "title": format!("{} is not syncing", d.display_name),
+                        "text": why,
+                    }));
+                }
+            }
+        }
+        // A sign-in that works and sees nothing at all where the
+        // drive held files (D-061).
+        for d in e.drives()? {
+            if let Some(held) = e.shows_nothing(&d).ok().flatten() {
+                let service = service_name(&d.provider_type);
+                let who = e.account_of(&d).map(|a| format!(" as {}", a.name)).unwrap_or_default();
+                let place = if d.root_path.is_empty() {
+                    format!("in {service}")
+                } else {
+                    format!("in the folder \u{201c}{}\u{201d} of {service}", d.root_path)
+                };
+                items.push(json!({
+                            "kind": "empty",
+                            "drive_id": d.id,
+                            "title": format!("{} shows nothing in the cloud", d.display_name),
+                            "text": format!(
+                                "Synclone is signed in to {service}{who} and finds nothing at all {place}, where there {}. Nothing was deleted from {service}. If you emptied it yourself, choose \u{201c}I emptied it\u{201d}. If you expected your files here, this may be another account than the one you meant: remove {} and add it again, signing in to the right account.",
+                                if held == 1 { "was 1 file".to_string() } else { format!("were {held} files") },
+                                d.display_name
+                            ),
+                        }));
+            }
+        }
+        // A sign-in that has to be made again: one item per
+        // sign-in, whatever number of folders is connected on it.
+        let mut asked: Vec<String> = Vec::new();
+        for d in e.drives()? {
+            if d.state != DriveState::Connected || asked.contains(&d.remote_name) {
+                continue;
+            }
+            if let Some(text) = e.sign_in_needed(d.id) {
+                asked.push(d.remote_name.clone());
+                let service = service_name(&d.provider_type);
+                items.push(json!({
+                    "kind": "sign_in",
+                    "drive_id": d.id,
+                    "remote": d.remote_name,
+                    "service": service,
+                    "title": format!("Sign in to {service} again"),
+                    "text": text,
+                }));
+            }
+        }
+        for op in e.failed_steps()? {
+            let what = synclone_core::engine::ops::failed_action(&op.kind);
+            let shown = if op.path.is_root() {
+                name(op.drive_id)
+            } else {
+                op.path.to_string()
+            };
+            items.push(json!({
+                        "kind": "failed",
+                        "id": op.id,
+                        "title": format!("Could not {what} \u{201c}{shown}\u{201d} in {}", name(op.drive_id)),
+                        "text": "Synclone tried several times and stopped. Nothing was deleted. Try again, for example once you are back online.",
+                        "details": op.last_error,
+                    }));
+        }
+        let conflicts = e.open_conflicts()?.len();
+        if conflicts > 0 {
+            items.push(json!({
+                        "kind": "conflicts",
+                        "title": format!("{conflicts} file{} changed in two places", if conflicts == 1 { "" } else { "s" }),
+                        "text": "These files changed on this computer and in the cloud at the same time. Synclone kept both versions. Open Conflicts to see them, and mark each one done when you have checked it.",
+                    }));
+        }
+        for d in e.drives()? {
+            for i in e.db.unsyncable_items(d.id)? {
+                items.push(json!({
+                    "kind": "unsyncable",
+                    "drive_id": d.id,
+                    "path": i.path,
+                    "title": format!("\u{201c}{}\u{201d} in {} is not synced", i.path, d.display_name),
+                    "text": i.unsyncable,
+                }));
+            }
+        }
+        let newest_conflict = e.open_conflicts()?.iter().map(|c| c.id).max().unwrap_or(0);
+        Ok(items
+            .into_iter()
+            .map(|mut v| {
+                let kind = v["kind"].as_str().unwrap_or("").to_string();
+                let (key, ongoing, upto) = match kind.as_str() {
+                    "conflicts" => ("conflicts".to_string(), false, newest_conflict),
+                    "sign_in" => (format!("sign_in:{}", v["remote"].as_str().unwrap_or("")), true, 0),
+                    "failed" => (format!("failed:{}", v["id"]), true, 0),
+                    "unsyncable" => (
+                        format!("unsyncable:{}:{}", v["drive_id"], v["path"].as_str().unwrap_or("")),
+                        true,
+                        0,
+                    ),
+                    other => (format!("{other}:{}", v["drive_id"]), true, 0),
+                };
+                v["key"] = json!(key);
+                (attention::Shown { key, ongoing, upto }, v)
+            })
+            .collect())
+    }
+
+    /// The items to show, and how many dismissed ones are still going on.
+    fn attention_view(&self) -> Result<(Vec<Value>, usize)> {
+        let all = self.attention_items()?;
+        let e = &self.engine;
+        let _one = self.dismissals.lock().unwrap();
+        let mut d = attention::parse(e.db.setting(attention::SETTING)?.as_deref());
+        let shown: Vec<attention::Shown> = all.iter().map(|(s, _)| s.clone()).collect();
+        if attention::update(&mut d, &shown, synclone_core::db::now_ms(), self.started_ms) {
+            e.db.set_setting(attention::SETTING, &serde_json::to_string(&d)?)?;
+        }
+        let mut out = Vec::new();
+        let mut still = 0;
+        for (s, v) in all {
+            if attention::hidden(&d, &s) {
+                still += usize::from(s.ongoing);
+            } else {
+                out.push(v);
+            }
+        }
+        Ok((out, still))
+    }
+
     /// One RPC method. `events` receives notifications for the caller.
     pub async fn dispatch(&self, method: &str, p: Value, events: mpsc::UnboundedSender<Value>) -> Result<Value> {
         let e = &self.engine;
@@ -713,9 +861,13 @@ impl Daemon {
                     .iter()
                     .filter(|t| t.state == synclone_core::engine::progress::TransferState::Running)
                     .count();
+                // Something needs the user: an item shown in "What needs
+                // attention", or a problem still going on, dismissed or not.
+                // Conflicts dismissed stay quiet until a new one (D-072).
+                let (shown, _) = self.attention_view()?;
                 let state = headline_state(
                     self.config.first_run || drives.is_empty(),
-                    failed > 0 || conflicts > 0 || unsyncable > 0 || held > 0 || sign_in > 0 || empty > 0,
+                    !shown.is_empty() || failed > 0 || unsyncable > 0 || held > 0 || sign_in > 0 || empty > 0,
                     all_paused,
                     &waiting,
                     pending + moving,
@@ -1197,96 +1349,39 @@ impl Daemon {
             // What "Attention needed" is about, in plain words (bug 9 of
             // the alpha.1 trial: the tray said so and nothing more).
             "attention" => {
-                let names = self.drive_names()?;
-                let name = |id: DriveId| names.get(&id).cloned().unwrap_or_else(|| "a cloud drive".into());
-                let mut items = Vec::new();
-                for d in e.drives()? {
-                    if d.state == DriveState::Connected {
-                        if let Some(why) = &d.attention {
-                            items.push(json!({
-                                "kind": "drive",
-                                "drive_id": d.id,
-                                "title": format!("{} is not syncing", d.display_name),
-                                "text": why,
-                            }));
-                        }
-                    }
+                let (items, still) = self.attention_view()?;
+                json!({ "items": items, "dismissed_still_going_on": still })
+            }
+            // Hide an item of "What needs attention" (D-072). Nothing else
+            // changes: no file, conflict copy, Trash entry or step.
+            "attention.dismiss" | "attention.dismiss_all" => {
+                let key = p.get("key").and_then(Value::as_str);
+                if method == "attention.dismiss" && key.is_none() {
+                    bail!("which item?");
                 }
-                // A sign-in that works and sees nothing at all where the
-                // drive held files (D-061).
-                for d in e.drives()? {
-                    if let Some(held) = e.shows_nothing(&d).ok().flatten() {
-                        let service = service_name(&d.provider_type);
-                        let who = e.account_of(&d).map(|a| format!(" as {}", a.name)).unwrap_or_default();
-                        let place = if d.root_path.is_empty() {
-                            format!("in {service}")
-                        } else {
-                            format!("in the folder \u{201c}{}\u{201d} of {service}", d.root_path)
-                        };
-                        items.push(json!({
-                            "kind": "empty",
-                            "drive_id": d.id,
-                            "title": format!("{} shows nothing in the cloud", d.display_name),
-                            "text": format!(
-                                "Synclone is signed in to {service}{who} and finds nothing at all {place}, where there {}. Nothing was deleted from {service}. If you emptied it yourself, choose \u{201c}I emptied it\u{201d}. If you expected your files here, this may be another account than the one you meant: remove {} and add it again, signing in to the right account.",
-                                if held == 1 { "was 1 file".to_string() } else { format!("were {held} files") },
-                                d.display_name
-                            ),
-                        }));
-                    }
-                }
-                // A sign-in that has to be made again: one item per
-                // sign-in, whatever number of folders is connected on it.
-                let mut asked: Vec<String> = Vec::new();
-                for d in e.drives()? {
-                    if d.state != DriveState::Connected || asked.contains(&d.remote_name) {
+                let all = self.attention_items()?;
+                let _one = self.dismissals.lock().unwrap();
+                let mut d = attention::parse(e.db.setting(attention::SETTING)?.as_deref());
+                let now = synclone_core::db::now_ms();
+                attention::update(
+                    &mut d,
+                    &all.iter().map(|(s, _)| s.clone()).collect::<Vec<_>>(),
+                    now,
+                    self.started_ms,
+                );
+                let mut n = 0;
+                for (shown, _) in &all {
+                    if key.is_some_and(|k| k != shown.key) || attention::hidden(&d, shown) {
                         continue;
                     }
-                    if let Some(text) = e.sign_in_needed(d.id) {
-                        asked.push(d.remote_name.clone());
-                        let service = service_name(&d.provider_type);
-                        items.push(json!({
-                            "kind": "sign_in",
-                            "drive_id": d.id,
-                            "service": service,
-                            "title": format!("Sign in to {service} again"),
-                            "text": text,
-                        }));
-                    }
+                    attention::dismiss(&mut d, shown, now);
+                    n += 1;
                 }
-                for op in e.failed_steps()? {
-                    let what = synclone_core::engine::ops::failed_action(&op.kind);
-                    let shown = if op.path.is_root() {
-                        name(op.drive_id)
-                    } else {
-                        op.path.to_string()
-                    };
-                    items.push(json!({
-                        "kind": "failed",
-                        "id": op.id,
-                        "title": format!("Could not {what} \u{201c}{shown}\u{201d} in {}", name(op.drive_id)),
-                        "text": "Synclone tried several times and stopped. Nothing was deleted. Try again, for example once you are back online.",
-                        "details": op.last_error,
-                    }));
+                if method == "attention.dismiss" && n == 0 && !all.iter().any(|(s, _)| Some(s.key.as_str()) == key) {
+                    bail!("There is no such item in What needs attention.");
                 }
-                let conflicts = e.open_conflicts()?.len();
-                if conflicts > 0 {
-                    items.push(json!({
-                        "kind": "conflicts",
-                        "title": format!("{conflicts} file{} changed in two places", if conflicts == 1 { "" } else { "s" }),
-                        "text": "These files changed on this computer and in the cloud at the same time. Synclone kept both versions. Open Conflicts to see them, and mark each one done when you have checked it.",
-                    }));
-                }
-                for d in e.drives()? {
-                    for i in e.db.unsyncable_items(d.id)? {
-                        items.push(json!({
-                            "kind": "unsyncable",
-                            "title": format!("\u{201c}{}\u{201d} in {} is not synced", i.path, d.display_name),
-                            "text": i.unsyncable,
-                        }));
-                    }
-                }
-                json!({ "items": items })
+                e.db.set_setting(attention::SETTING, &serde_json::to_string(&d)?)?;
+                json!({ "dismissed": n })
             }
             // Where the Synclone folder lives: chosen on first run, before
             // any cloud is added (retest item 8). The service then starts

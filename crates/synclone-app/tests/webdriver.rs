@@ -922,7 +922,7 @@ async fn attention_buttons_stay_in_reach_with_two_items() {
         ),
     ] {
         c.execute(scroll, vec![]).await.unwrap();
-        for button in ["close", "retry-all"] {
+        for button in ["close", "retry-all", "dismiss-all"] {
             assert_eq!(
                 c.execute(in_reach, vec![json!(button)]).await.unwrap(),
                 json!(true),
@@ -941,6 +941,45 @@ async fn attention_buttons_stay_in_reach_with_two_items() {
         "the last item's button is covered"
     );
     shot(&c, "attention-two-items-end").await;
+
+    // Dismiss (D-072): each item has its button; the conflict's hides it
+    // and the conflict stays open.
+    let dismiss_conflicts = "const s = document.querySelector(\"section[data-kind='conflicts']\"); \
+        const b = [...s.querySelectorAll('button')].find((x) => x.textContent === 'Dismiss'); b.click(); return true;";
+    c.execute(dismiss_conflicts, vec![]).await.unwrap();
+    wait_for("the conflict's item gone", 15, || async {
+        c.execute(
+            "return document.querySelectorAll(\"section[data-kind='conflicts']\").length;",
+            vec![],
+        )
+        .await
+        .unwrap()
+            == json!(0)
+    })
+    .await;
+    assert_eq!(
+        d.daemon.engine.open_conflicts().unwrap().len(),
+        1,
+        "the conflict stays open"
+    );
+    // Dismiss all: the list is empty, and the steps that keep failing are
+    // said to be still going on.
+    click(&c, "#dismiss-all").await;
+    wait_visible(&c, "#still", 15).await;
+    let still = c.find(Locator::Css("#still")).await.unwrap().text().await.unwrap();
+    assert!(still.starts_with("2 items you dismissed are still going on"), "{still}");
+    assert_eq!(
+        c.execute("return document.querySelectorAll('#items section').length;", vec![])
+            .await
+            .unwrap(),
+        json!(0)
+    );
+    shot(&c, "attention-dismissed").await;
+    assert_eq!(
+        d.client.ui_call("status", json!({})).await.unwrap()["state"],
+        "Attention needed",
+        "the steps still fail"
+    );
     c.close().await.unwrap();
 }
 

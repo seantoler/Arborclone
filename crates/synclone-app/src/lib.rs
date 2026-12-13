@@ -50,6 +50,8 @@ pub const UI_METHODS: &[&str] = &[
     "settings.set",
     "attention",
     "attention.retry",
+    "attention.dismiss",
+    "attention.dismiss_all",
 ];
 
 /// An error as a window shows it. The service not answering is said in

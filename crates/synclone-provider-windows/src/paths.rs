@@ -56,13 +56,19 @@ pub fn place(root: &Path, path: &Path) -> Place {
     }
 }
 
-/// `root\folder\a\b` for `a/b`.
+/// `root\folder\a\b` for the cloud path `a/b`, each name as it is shown
+/// on this computer (D-071: `a?` is `a？`).
 pub fn join(root: &Path, folder: &str, rel: &RelPath) -> PathBuf {
     let mut p = root.join(folder);
     for seg in rel.as_str().split('/').filter(|s| !s.is_empty()) {
-        p.push(seg);
+        p.push(&*local_name(seg));
     }
     p
+}
+
+/// The name a cloud item has on this computer (D-071).
+pub fn local_name(cloud: &str) -> std::borrow::Cow<'_, str> {
+    synclone_core::names::to_local(cloud, synclone_core::provider::NameRules::WINDOWS)
 }
 
 /// A key for maps of paths (NTFS is case-insensitive).

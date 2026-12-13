@@ -1383,6 +1383,51 @@ function Invoke-Check5 {
     )
 }
 
+# 13. Names Windows does not allow (D-071): made in the cloud with ? and *,
+# shown here with the look-alikes ？ and ＊, edited, renamed and made here,
+# and the cloud names keep the real characters. Two cloud names that would
+# have one name here (a?.txt and a？.txt) stay on the "can't sync" list.
+function Invoke-Check13 {
+    $q = [string][char]0xFF1F; $st = [string][char]0xFF0A; $bar = [string][char]0xFF5C
+    $a = Text "made in the cloud with a question mark`r`n"
+    $b = Text "edited on this PC, under its look-alike name`r`n"
+    $n = Text "made on this PC with a look-alike`r`n"
+    Invoke-Check -Id '13' -Title 'Names Windows does not allow: shown with look-alikes, edited, renamed and made here; the cloud names keep ? * |; two that would be one name here are not synced' -Stages @(
+        {
+            param($D, $S, $V)
+            $S.Rel = 'c13'
+            Set-CloudFile $D 'c13/what?.txt' $a
+            Set-CloudFile $D 'c13/star*.txt' $a
+            Set-CloudFile $D 'c13/a?.txt' $a
+            Set-CloudFile $D "c13/a$q.txt" $a
+            Invoke-Refresh $D
+        },
+        {
+            param($D, $S, $V)
+            Wait-Until { (Test-Path -LiteralPath (Get-LocalPath $D "c13/what$q.txt")) -and (Test-Path -LiteralPath (Get-LocalPath $D "c13/star$st.txt")) } -TimeoutSec 120 -What "what$q.txt and star$st.txt here" -Detail { "here: $((Get-LocalNames $D 'c13') -join ', ')" }
+            $want = @((Get-DrivePath 'c13/a?.txt'), (Get-DrivePath "c13/a$q.txt"))
+            Wait-Until { $u = @(@(Invoke-Rpc 'unsyncable') | Where-Object { $_.drive -eq $D.Name -and $want -contains "$($_.path)" }); $u.Count -eq 2 } -TimeoutSec 60 -What 'a?.txt and a?.txt (full width) on the "can''t sync" list' -Detail { @(Invoke-Rpc 'unsyncable') | ForEach-Object { "$($_.drive): $($_.path): $($_.reason)" } }
+            $here = @(Get-LocalNames $D 'c13')
+            Assert (-not ($here | Where-Object { $_ -like 'a*.txt' })) "a name that would be one of two is shown here: $($here -join ', ')"
+            Assert ((Get-Sha (Read-RunFile $D "c13/what$q.txt")) -eq (Get-Sha $a)) "what$q.txt does not open with the cloud's content"
+            $S.Mark2 = Get-ActivityMark
+            Write-RunFile $D "c13/what$q.txt" $b
+            Rename-Item -LiteralPath (Get-LocalPath $D "c13/star$st.txt") -NewName "why$st.txt"
+            Write-RunFile $D "c13/new$bar.txt" $n
+        },
+        {
+            param($D, $S, $V)
+            Wait-Until { $c = Get-CloudFiles $D 'c13'; $c['what?.txt'] -eq $b.Length -and $c.ContainsKey('why*.txt') -and -not $c.ContainsKey('star*.txt') -and $c['new|.txt'] -eq $n.Length } -TimeoutSec 180 -What 'the edit, the rename and the new file in the cloud under ? * |' -Detail { Show-Cloud $D 'c13' } -EveryMs 2000
+            Assert ((Get-CloudSha $D 'c13/what?.txt') -eq (Get-Sha $b)) 'the cloud''s what?.txt does not have the edit'
+            $names = @((Get-CloudFiles $D 'c13').Keys | Sort-Object)
+            $odd = @($names | Where-Object { $_ -match "[$st$bar]" -or ($_ -match $q -and $_ -ne "a$q.txt") })
+            Assert ($odd.Count -eq 0) "a cloud name took a look-alike: $($odd -join ', ')"
+            Assert ($names.Count -eq 5) "the cloud folder holds $($names -join ', ')"
+            $S.Note = "here: $((Get-LocalNames $D 'c13') -join ', '); in the cloud: $($names -join ', ')"
+        }
+    )
+}
+
 # 6. Drime: nothing is read back after an upload or a rename. Started
 # early and looked at last, so the minutes in between are not spent waiting.
 function Start-Check6 {
@@ -2537,6 +2582,7 @@ try {
     Invoke-Check7
     Invoke-Check8
     Invoke-Check10
+    Invoke-Check13
     Invoke-Check12
     Invoke-Check11
     Complete-Check6

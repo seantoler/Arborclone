@@ -954,3 +954,44 @@ Three changes, in the kit only. **Updates held for a round:** after the restore 
 ## D-070 "Not set up yet" until a drive is set up
 
 The tray said "Up to date" on a first run, before the Synclone folder was chosen, after the wizard was left before its last step (signed in, no folder of the cloud connected), and after the last drive was removed. Nothing can be up to date when nothing is set up. The service's headline is now "Not set up yet" while the Synclone folder is not chosen or no drive exists. It comes before every other headline, since none of them (Syncing, Paused, Waiting for…, Attention needed) can be true without a drive. A drive is set up when the wizard's last step (`drive.connect`, or `drive.add`) has made it; signing in alone makes none. A disconnected drive is still set up: the tray lists it as "(disconnected)" with "Connect again". The CLI's first-run test asserted "Up to date" with no drive, which was this bug; it now asserts "Not set up yet", then "Up to date" once the first drive is synced. The service's transfer-line test made up a download with no drive at all; it now connects one first, since a file cannot move on a drive that does not exist. Layer 2 (service, stub provider): a first run; signed in and then left; connected (up to date); the last drive removed.
+## D-071 Names Windows does not allow are shown with look-alikes; the cloud name never changes
+
+**Before.** A cloud name holding a character Windows refuses was listed as not synced ("Windows does not allow the character '?'"). OneDrive stores `?`, `*`, `:` and the rest as the full-width look-alikes `？`, `＊`, `：`, and rclone gives them back as `?`, `*`, `:`. So a OneDrive file made on the website as `what？.txt` reached Synclone as `what?.txt` and was not synced, although Windows can hold its real name. Google Drive and Drime allow a plain `?`.
+
+**The rule (the owner's, 12 Dec).** On Windows, a cloud name is shown with the look-alikes rclone's own local backend uses there (its encoding for Windows):
+- `<>:"|?*\` become `＜＞：＂｜？＊＼`;
+- control characters become `␁`…`␟`;
+- a trailing space becomes `␠`, and a trailing dot becomes `．`.
+
+The cloud name never changes. The database, the engine, the Trash, conflicts and every call to the cloud keep the cloud name. Only the provider maps, at the edge of the disk, in both directions:
+- **Out to disk:** `to_local`, in `paths::join` and the placeholders' names.
+- **Back from disk:** a name on disk holding a look-alike is the cloud item shown under it. That item is found among the folder's records, with the same letters first, then ignoring case as Windows does. A name with no such record (a file made here) gets the real characters, as rclone's local backend reads it. Names without a look-alike are their own cloud name, with no lookup.
+
+So rename, move, Trash, Restore and conflict copies all keep the mapping without code of their own. A file made here as `new｜.txt` reaches the cloud as `new|.txt`; OneDrive then stores it as `new｜.txt` itself. A real `？` in a Google name (`b？.txt`) is shown as it is and keeps its cloud name.
+
+**Not mapped:**
+- **Collisions.** Two cloud names that would have one name here, such as `a?.txt` and `a？.txt` (or two that differ only in letter case, as before), stay on the "can't sync" list, each saying which other name it would collide with.
+- **Reserved names.** `CON`, `NUL` and the like are not mapped by rclone either and stay on the list.
+
+rclone's own quoting of a real look-alike (`‛？`) would avoid collisions, but it would show names nobody typed, so it is not used here.
+
+**rclone and local paths.** rclone reads a local path through the same encoding: the file on disk `what？.txt` is rclone's `what?.txt`, and a look-alike given as it is would be looked for as `what‛？.txt`. Every local path the engine hands rclone (an upload's source, a download's staging folder, a hash of a local file) is now rclone's reading of the path on disk (`names::rclone_local_path`; on Windows only). The fake rclone stores local files the way real rclone does on Windows, so the stub's tests see the same thing.
+
+**Tests:**
+- **Layer 3** (`windows_names.rs`, real rclone, whose local backend on Windows stores names as OneDrive does):
+  - shown with look-alikes in Explorer's listing, opened, edited, renamed to another refused name, moved into a folder with a look-alike, made here, and renamed in the cloud;
+  - a collision pair not synced, while a real `？` alone syncs under its own name;
+  - Trash and Restore, and a conflict copy.
+  
+  Each also checks that no cloud name gained a look-alike.
+- **Layer 2:** the stub under Windows' rules, on every system.
+- **Unit tests** of the mapping.
+- **Changed tests.** The unit test and the stub test that asserted `a:b`, `what?` and `bad:name.txt` are never synced asserted the old rule; they now assert the new one.
+
+**The kit:**
+- **Check 13** makes `what?.txt`, `star*.txt`, `a?.txt` and `a？.txt` in each cloud, then checks that:
+  - the first two are shown with look-alikes, and the collision pair is not synced;
+  - an edit, a rename and a new file made here reach the cloud with `?`, `*` and `|`.
+- **Check D6** used `what?.txt` and `star*.txt` as OneDrive's two items needing attention. Those now sync, so its second pair is the collision `what?.txt` and `what？.txt`.
+
+**Not covered.** A cloud name holding a backslash (Google Drive allows one) is still not handled: the engine's paths treat `\` as a separator, and such an entry is left out of the listing, as before. Mapping it needs paths that keep `\` inside a name, and was left for later.

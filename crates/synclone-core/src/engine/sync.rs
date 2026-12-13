@@ -1524,7 +1524,11 @@ impl Engine {
         let staged = stage_dir.join(&stage_name);
         let cloud_sum = async {
             self.cloud(d)
-                .download(p, &stage_dir.display().to_string(), &stage_name)
+                .download(
+                    p,
+                    &crate::names::rclone_local_path(&stage_dir.display().to_string()),
+                    &stage_name,
+                )
                 .await
                 .with_context(|| format!("comparing {p} with the cloud"))?;
             if now.size >= 0 && std::fs::metadata(&staged)?.len() as i64 != now.size {
@@ -1627,7 +1631,11 @@ impl Engine {
         let staged = stage_dir.join(&stage_name);
         let result = async {
             self.cloud(d)
-                .download(p, &stage_dir.display().to_string(), &stage_name)
+                .download(
+                    p,
+                    &crate::names::rclone_local_path(&stage_dir.display().to_string()),
+                    &stage_name,
+                )
                 .await
                 .with_context(|| format!("comparing {p} with the cloud"))?;
             if r.size >= 0 && std::fs::metadata(&staged)?.len() as i64 != r.size {
@@ -1775,7 +1783,11 @@ impl Engine {
         let staged = stage_dir.join(&stage_name);
         let result = async {
             self.cloud(d)
-                .download(p, &stage_dir.display().to_string(), &stage_name)
+                .download(
+                    p,
+                    &crate::names::rclone_local_path(&stage_dir.display().to_string()),
+                    &stage_name,
+                )
                 .await
                 .with_context(|| format!("downloading {p}"))?;
             let meta = std::fs::metadata(&staged).with_context(|| format!("downloaded {p} is missing"))?;
@@ -1789,7 +1801,11 @@ impl Engine {
             if let (Some(ht), Some(rh)) = (&d.hash_type, &r.hash) {
                 if let Some(h) = self
                     .api
-                    .hashsum_file(&stage_dir.display().to_string(), &stage_name, ht)
+                    .hashsum_file(
+                        &crate::names::rclone_local_path(&stage_dir.display().to_string()),
+                        &stage_name,
+                        ht,
+                    )
                     .await?
                 {
                     if !h.eq_ignore_ascii_case(rh) {
@@ -2427,7 +2443,12 @@ pub(crate) fn split_local(path: &Path) -> Result<(String, String)> {
         .file_name()
         .and_then(|n| n.to_str())
         .ok_or_else(|| anyhow!("{} has no usable name", path.display()))?;
-    Ok((dir.display().to_string(), name.to_string()))
+    // As rclone's local backend names them (D-071: on Windows `a？` on disk
+    // is its `a?`).
+    Ok((
+        crate::names::rclone_local_path(&dir.display().to_string()),
+        crate::names::rclone_local_path(name),
+    ))
 }
 
 /// Whether two files hold the same bytes, read in chunks (audiobooks are

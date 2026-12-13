@@ -170,6 +170,63 @@ fn is_local(fs: &str) -> bool {
         || (b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && (b[2] == b'\\' || b[2] == b'/'))
 }
 
+/// The file on disk rclone's local backend means by `fs` and `remote`. On
+/// Windows it stores the characters Windows refuses as look-alikes (`?` as
+/// `？`) and a look-alike given as it is behind `‛` (D-071); the fake does
+/// the same, so a test sees what real rclone would do.
+fn local_file(fs: &str, remote: &str) -> PathBuf {
+    if !cfg!(windows) {
+        return Path::new(fs).join(remote);
+    }
+    let b = fs.as_bytes();
+    let vol = if fs.starts_with("\\\\?\\") && fs.len() >= 6 && fs.as_bytes()[5] == b':' {
+        6
+    } else if b.len() >= 2 && b[1] == b':' {
+        2
+    } else {
+        0
+    };
+    let mut out = String::from(&fs[..vol]);
+    let names = fs[vol..].split(['\\', '/']).chain(remote.split('/'));
+    for (i, n) in names.enumerate() {
+        if i > 0 || vol == 0 {
+            out.push('\\');
+        }
+        out.push_str(&windows_local_name(n));
+    }
+    PathBuf::from(out)
+}
+
+fn windows_local_name(n: &str) -> String {
+    const PAIRS: &[(char, char)] = &[
+        ('"', '\u{FF02}'),
+        ('*', '\u{FF0A}'),
+        (':', '\u{FF1A}'),
+        ('<', '\u{FF1C}'),
+        ('>', '\u{FF1E}'),
+        ('?', '\u{FF1F}'),
+        ('|', '\u{FF5C}'),
+    ];
+    let mut out = String::new();
+    let chars: Vec<char> = n.chars().collect();
+    for (i, c) in chars.iter().enumerate() {
+        let last = i + 1 == chars.len();
+        if let Some((_, b)) = PAIRS.iter().find(|(a, _)| a == c) {
+            out.push(*b);
+        } else if PAIRS.iter().any(|(_, b)| b == c) || *c == '\u{201B}' {
+            out.push('\u{201B}');
+            out.push(*c);
+        } else if last && *c == ' ' && n.len() > 1 {
+            out.push('\u{2420}');
+        } else if last && *c == '.' && n != "." && n != ".." {
+            out.push('\u{FF0E}');
+        } else {
+            out.push(*c);
+        }
+    }
+    out
+}
+
 fn parent_of(p: &str) -> &str {
     p.rfind('/').map(|i| &p[..i]).unwrap_or("")
 }
@@ -928,7 +985,7 @@ impl MockRclone {
 
     fn read_any(&self, fs: &str, remote: &str, method: &str) -> Result<(Vec<u8>, DateTime<Utc>)> {
         if is_local(fs) {
-            let p = Path::new(fs).join(remote);
+            let p = local_file(fs, remote);
             let before = std::fs::metadata(&p).map_err(|_| not_found(method, "object not found"))?;
             let data = std::fs::read(&p).map_err(|e| RcloneError::new(ErrorKind::Other, method, e.to_string()))?;
             let after = std::fs::metadata(&p).map_err(|_| not_found(method, "object not found"))?;
@@ -961,7 +1018,7 @@ impl MockRclone {
 
     fn write_any(&self, fs: &str, remote: &str, data: &[u8], t: DateTime<Utc>, method: &str) -> Result<()> {
         if is_local(fs) {
-            let p: PathBuf = Path::new(fs).join(remote);
+            let p: PathBuf = local_file(fs, remote);
             if let Some(parent) = p.parent() {
                 std::fs::create_dir_all(parent)
                     .map_err(|e| RcloneError::new(ErrorKind::Other, method, e.to_string()))?;
@@ -1332,7 +1389,7 @@ impl RcloneApi for MockRclone {
         self.enter("operations/stat")?;
         self.pause().await;
         if is_local(fs) {
-            let p = Path::new(fs).join(remote);
+            let p = local_file(fs, remote);
             return Ok(std::fs::metadata(&p).ok().map(|m| RemoteEntry {
                 path: remote.to_string(),
                 name: remote.rsplit('/').next().unwrap_or(remote).to_string(),
@@ -1470,9 +1527,7 @@ impl RcloneApi for MockRclone {
         // then three quarters (the last bytes are never reported before
         // the copy ends). The size is read without counting a call.
         let size = if is_local(src_fs) {
-            std::fs::metadata(Path::new(src_fs).join(src_remote))
-                .map(|m| m.len())
-                .ok()
+            std::fs::metadata(local_file(src_fs, src_remote)).map(|m| m.len()).ok()
         } else {
             let g = self.inner.lock().unwrap();
             g.stores
@@ -1560,7 +1615,7 @@ impl RcloneApi for MockRclone {
         let (data, t) = self.read_any(src_fs, src_remote, "operations/movefile")?;
         self.write_any(dst_fs, dst_remote, &data, t, "operations/movefile")?;
         if is_local(src_fs) {
-            let _ = std::fs::remove_file(Path::new(src_fs).join(src_remote));
+            let _ = std::fs::remove_file(local_file(src_fs, src_remote));
         } else {
             self.remove(src_fs, src_remote);
         }

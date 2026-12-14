@@ -72,6 +72,13 @@ pub struct Outcome {
     pub message: Option<String>,
 }
 
+/// What a later install needs from an uninstall that keeps Arborclone's
+/// data: whether Arborclone started at sign-in (`start_at_sign_in`, when
+/// known), and that dismissed items stay dismissed.
+pub fn keep_for_reinstall(_state_dir: &Path, _start_at_sign_in: Option<bool>) -> anyhow::Result<()> {
+    Ok(())
+}
+
 /// Run the uninstall steps. Never fails: the uninstaller goes on regardless,
 /// and anything that went wrong is in `problems` (and the returned text).
 pub async fn run(config: &arborclone_daemon::Config, opts: Options) -> Outcome {

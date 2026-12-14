@@ -1211,6 +1211,7 @@ impl Daemon {
                 json!({"cancelled": true})
             }
             "settings.get" => self.settings_json()?,
+            "settings.take_start_at_sign_in" => Value::Null,
             "settings.set" => {
                 if let Some(rate) = p.get("bandwidth_limit").and_then(Value::as_str) {
                     let rate = if rate.trim().is_empty() { "off" } else { rate.trim() };

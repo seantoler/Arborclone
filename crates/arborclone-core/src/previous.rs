@@ -71,6 +71,41 @@ pub fn kept_name(old_name: &str, new_name: &str) -> String {
     format!("{old_name} (kept after the move to {new_name})")
 }
 
+/// The previous name's folders kept under `parent` after moves
+/// (`... (kept after the move to ...)`, `... 2`, ...).
+pub fn kept_dirs(parent: &Path) -> Vec<PathBuf> {
+    let name = kept_name(PREVIOUS_APP_NAME, APP_NAME);
+    let Ok(rd) = std::fs::read_dir(parent) else {
+        return Vec::new();
+    };
+    let mut out: Vec<PathBuf> = rd
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+        .filter(|e| {
+            let n = e.file_name().to_string_lossy().to_string();
+            n == name
+                || n.strip_prefix(&name)
+                    .and_then(|r| r.strip_prefix(' '))
+                    .is_some_and(|r| !r.is_empty() && r.chars().all(|c| c.is_ascii_digit()))
+        })
+        .map(|e| e.path())
+        .collect();
+    out.sort();
+    out
+}
+
+/// The data folder in use under `parent`: this product's, or the previous
+/// name's while it has not been moved yet (a person who has not started
+/// this product since it was installed for everyone).
+pub fn data_dir_in_use(parent: &Path) -> PathBuf {
+    let (old, new) = data_dirs(parent);
+    if !new.join("state.db").is_file() && old.join("state.db").is_file() {
+        old
+    } else {
+        new
+    }
+}
+
 /// Move the previous name's data folder under `parent` to this product's,
 /// as described in the module documentation. Call it before anything opens
 /// or creates this product's data folder, with the previous version

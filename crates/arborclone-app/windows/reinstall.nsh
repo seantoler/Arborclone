@@ -105,7 +105,7 @@ Function PageReinstall
     Goto compare_version
   ${EndIf}
 
-  ; Arborclone: installing over a copy of Arborclone is a one-step upgrade (F1 of
+  ; Ours: installing over a copy of Arborclone is a one-step upgrade (F1 of
   ; the 5 Dec retest; D-045). No "Already Installed" page and no choice to
   ; uninstall first: the new files replace the old ones where they are,
   ; uninstall.exe included, and the previous copy's uninstaller is never
@@ -230,7 +230,7 @@ Function PageLeaveReinstall
     Goto reinst_done
   ${EndIf}
 
-  ; Arborclone: a copy in the data folder (before 0.1.0-alpha.2) always goes.
+  ; Ours: a copy in the data folder (before 0.1.0-alpha.2) always goes.
   ReadRegStr $PreviousInstallDir SHCTX "${MANUPRODUCTKEY}" ""
   ${If} $PreviousInstallDir == "$LOCALAPPDATA\${PRODUCTNAME}"
     Goto reinst_uninstall
@@ -266,7 +266,7 @@ Function PageLeaveReinstall
     ${Else}
       ReadRegStr $PreviousInstallDir SHCTX "${MANUPRODUCTKEY}" ""
       ReadRegStr $UninstallCommand SHCTX "${UNINSTKEY}" "UninstallString"
-      ; Arborclone: always /UPDATE, since an install follows (keeps the folder,
+      ; Ours: always /UPDATE, since an install follows (keeps the folder,
       ; its registration and Arborclone's data).
       StrCpy $UninstallCommand "$UninstallCommand /UPDATE" ; append /UPDATE
       ${IfThen} $PassiveMode = 1 ${|} StrCpy $UninstallCommand "$UninstallCommand /P" ${|} ; append /P

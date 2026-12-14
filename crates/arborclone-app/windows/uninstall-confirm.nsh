@@ -8,11 +8,11 @@
 ; can break the call (F11 of the 5 Dec retest; D-045).
 ; When tauri-cli is updated, copy the new file and apply it again.
 
-; Arborclone: the checkbox text.
-!define ARBORCLONE_DELETE_DATA_TEXT "Also delete settings and sync history"
-; Arborclone: what stays, under the checkbox. %APPDATA% is written as it is:
+; Ours: the checkbox text.
+!define APP_DELETE_DATA_TEXT "Also delete settings and sync history"
+; Ours: what stays, under the checkbox. %APPDATA% is written as it is:
 ; each person has their own, and this may run as an administrator.
-!define ARBORCLONE_KEPT_TEXT "Files in your ${PRODUCTNAME} folder are kept.$\r$\n$\r$\nYour cloud sign-ins are kept on this computer too, in %APPDATA%\rclone\rclone.conf. To remove them, delete that file."
+!define APP_KEPT_TEXT "Files in your ${PRODUCTNAME} folder are kept.$\r$\n$\r$\nYour cloud sign-ins are kept on this computer too, in %APPDATA%\rclone\rclone.conf. To remove them, delete that file."
 
 ; Functions used to add a `Delete app data` checkbox
 ; to the uninstaller confirmation page.
@@ -26,8 +26,8 @@
 ; the state is read by `Section Uninstall`
 Var DeleteAppDataCheckbox
 Var DeleteAppDataCheckboxState
-; Arborclone: the lines under the checkbox
-Var ArborcloneKeptLabel
+; Ours: the lines under the checkbox
+Var AppKeptLabel
 
 ; Window handle of the inner dialog of the confirmation page and its DPI
 Var ConfirmPageDialog
@@ -59,14 +59,14 @@ Function un.ConfirmShow ; Add a `Delete app data` check box
   ${ScaleToDpi} 400 $ConfirmPageDpi $CheckboxWidth
   ${ScaleToDpi} 20 $ConfirmPageDpi $CheckboxHeight
 
-  ; Arborclone: the text goes to the call in a register ($R0), never inside
+  ; Ours: the text goes to the call in a register ($R0), never inside
   ; the call's own quotes. In run #31 it was written into the single-quoted
   ; call, and the apostrophe in "Arborclone's" ended that string early: the
   ; System plug-in crashed on what was left, before the page was drawn, so
   ; the uninstaller did nothing at all unless run with /S (F11 of the 5 Dec
   ; retest; D-045).
   Push $R0
-  StrCpy $R0 "${ARBORCLONE_DELETE_DATA_TEXT}"
+  StrCpy $R0 "${APP_DELETE_DATA_TEXT}"
   System::Call `user32::CreateWindowExW(i $CheckboxExStyle, w "${__NSD_CheckBox_CLASS}", w R0, i ${__NSD_CheckBox_STYLE}, i $CheckboxX, i $CheckboxY, i $CheckboxWidth, i $CheckboxHeight, p $ConfirmPageDialog, p0, p0, p0) p .s`
   Exch
   Pop $R0
@@ -75,16 +75,16 @@ Function un.ConfirmShow ; Add a `Delete app data` check box
   SendMessage $HWNDPARENT ${WM_GETFONT} 0 0 $ConfirmPageFont
   SendMessage $DeleteAppDataCheckbox ${WM_SETFONT} $ConfirmPageFont 1
 
-  ; Arborclone: what is kept, in ordinary text under the checkbox (N3, N5).
+  ; Ours: what is kept, in ordinary text under the checkbox (N3, N5).
   ${ScaleToDpi} 124 $ConfirmPageDpi $CheckboxY
   ${ScaleToDpi} 80 $ConfirmPageDpi $CheckboxHeight
   Push $R0
-  StrCpy $R0 "${ARBORCLONE_KEPT_TEXT}"
+  StrCpy $R0 "${APP_KEPT_TEXT}"
   System::Call `user32::CreateWindowExW(i $CheckboxExStyle, w "STATIC", w R0, i ${WS_CHILD}|${WS_VISIBLE}, i $CheckboxX, i $CheckboxY, i $CheckboxWidth, i $CheckboxHeight, p $ConfirmPageDialog, p0, p0, p0) p .s`
   Exch
   Pop $R0
-  Pop $ArborcloneKeptLabel
-  SendMessage $ArborcloneKeptLabel ${WM_SETFONT} $ConfirmPageFont 1
+  Pop $AppKeptLabel
+  SendMessage $AppKeptLabel ${WM_SETFONT} $ConfirmPageFont 1
   ${If} $DeleteAppDataCheckboxState = 1 ; Pre-checked by `/DELETEAPPDATA`
     SendMessage $DeleteAppDataCheckbox ${BM_SETCHECK} ${BST_CHECKED} 0
   ${EndIf}

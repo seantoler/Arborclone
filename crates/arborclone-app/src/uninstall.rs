@@ -111,6 +111,16 @@ pub async fn run(config: &arborclone_daemon::Config, opts: Options) -> Outcome {
             let mut problems = Vec::new();
             clean_state_dir(&config.state_dir, &mut problems);
             remove_if_empty(&config.state_dir);
+            // The previous name's data, kept after the move (D-078).
+            for k in config
+                .state_dir
+                .parent()
+                .map(arborclone_core::previous::kept_dirs)
+                .unwrap_or_default()
+            {
+                clean_state_dir(&k, &mut problems);
+                remove_if_empty(&k);
+            }
             if problems.is_empty() || t.elapsed() > Duration::from_secs(30) {
                 out.data_deleted = problems.is_empty();
                 out.problems.extend(problems);
@@ -257,10 +267,21 @@ fn release_others(config: &arborclone_daemon::Config, opts: Options, out: &mut O
             out.problems.push(format!("left as it was: {} ({why})", p.display()));
         }
         // Their own data: the Arborclone folder under their profile.
-        if let Some(state) = profile_of(&r.sid).map(|p| p.join(r"AppData\Local").join(arborclone_core::APP_NAME)) {
+        // Theirs may still be under the previous name, if they have not
+        // started this product since it took its place (D-078).
+        let local = profile_of(&r.sid).map(|p| p.join(r"AppData\Local"));
+        if let Some(state) = local.as_deref().map(arborclone_core::previous::data_dir_in_use) {
             if opts.delete_data {
                 clean_state_dir(&state, &mut out.problems);
                 remove_if_empty(&state);
+                for k in local
+                    .as_deref()
+                    .map(arborclone_core::previous::kept_dirs)
+                    .unwrap_or_default()
+                {
+                    clean_state_dir(&k, &mut out.problems);
+                    remove_if_empty(&k);
+                }
             } else if let Some(root) = &r.path {
                 if let Err(e) = mark_for_resume(&state, root, &res.report.removed) {
                     out.problems

@@ -103,6 +103,42 @@ async fn uninstalling_keeps_arborclones_data_unless_asked_to_delete_it() {
     );
 }
 
+/// The data of the previous name, kept beside this product's after the
+/// move (D-078), is settings and sync history too: kept with them, and
+/// deleted with them when the box is ticked (Recovered files stay).
+#[tokio::test]
+async fn the_previous_names_kept_data_goes_only_with_the_box_ticked() {
+    let t = Tmp::new("kept");
+    let c = config(&t.0);
+    state(&c.state_dir);
+    let kept = t.0.join(arborclone_core::previous::kept_name(
+        arborclone_core::PREVIOUS_APP_NAME,
+        arborclone_core::APP_NAME,
+    ));
+    let kept2 = t.0.join(format!("{} 2", kept.file_name().unwrap().to_string_lossy()));
+    let other = t.0.join("Something else");
+    for d in [&kept, &kept2, &other] {
+        state(d);
+    }
+    let before = tree(&kept);
+    run(&c, Options::default()).await;
+    assert_eq!(tree(&kept), before, "kept with the settings");
+    assert_eq!(tree(&kept2), before);
+    let out = run(
+        &c,
+        Options {
+            delete_data: true,
+            ..Default::default()
+        },
+    )
+    .await;
+    assert!(out.data_deleted, "{out:?}");
+    for d in [&kept, &kept2] {
+        assert_eq!(tree(d), vec!["Recovered/", "Recovered/saved.txt"], "{}", d.display());
+    }
+    assert_eq!(tree(&other), before, "nothing else is touched");
+}
+
 /// Finding 3 (and what it did to the tester's own folder): an uninstall run
 /// as an administrator released that administrator's
 /// `%USERPROFILE%\Arborclone`, which was not an Arborclone folder at all: it

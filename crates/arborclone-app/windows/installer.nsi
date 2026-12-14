@@ -101,6 +101,10 @@ ${StrLoc}
 !define UNINSTALLERSIGNCOMMAND "{{uninstaller_sign_cmd}}"
 !define ESTIMATEDSIZE "{{estimated_size}}"
 !define STARTMENUFOLDER "{{start_menu_folder}}"
+; Ours: the name this product had up to 0.1.0-alpha.2 (D-078), to find and
+; take over that install. Never shown as this product's name.
+!define PREVIOUSNAME "Synclone"
+!define PREVIOUSUNINSTKEY "${WINDOWSUNINSTKEY}\${PREVIOUSNAME}"
 
 # additional plugins
 ;
@@ -139,9 +143,11 @@ Var ExistingVersion
 ; 0 if equal, 1 if we are upgrading and -1 if we are downgrading
 Var VersionCompareResult
 
-; Arborclone: how the copy already on this computer was installed, "AllUsers"
+; Ours: how the copy already on this computer was installed, "AllUsers"
 ; or "CurrentUser"; empty when there is none (F1 and F12 of the 5 Dec retest).
-Var ArborcloneExistingMode
+Var AppExistingMode
+; Ours: 1 when what is installed is the previous name's copy (D-078).
+Var AppFromPrevious
 
 ; Macros and variables only, with no instructions and no dependency on installer
 ; state, so that they stay safe to include from anywhere in a template
@@ -154,14 +160,19 @@ Var ArborcloneExistingMode
 ; Functions built on top of the macros above
 !include "shortcuts.nsh"
 
-; Arborclone: close the running app without asking, in place of Tauri's
+; Ours: close the running app without asking, in place of Tauri's
 ; CheckIfAppIsRunning and its message "Arborclone is running! Click OK to
 ; kill it" (N1 of the 6 Dec retest; D-046). The person has pressed Install
 ; or Uninstall already. Windows' Restart Manager asks the app to close,
 ; as it does at shutdown, and only then ends it; nothing is lost, the sync
 ; state is kept in a database that survives being stopped at any moment.
-!macro ArborcloneCloseApp executablePath
-  DetailPrint "Closing ${PRODUCTNAME}."
+!macro AppCloseApp executablePath
+  !insertmacro AppCloseNamed "${executablePath}" "${PRODUCTNAME}"
+!macroend
+
+; Ours: the same for a program called `name` (the previous name, D-078).
+!macro AppCloseNamed executablePath name
+  DetailPrint "Closing ${name}."
   !insertmacro RestartManager_StartSession $RestartManagerSession
   ${If} $RestartManagerSession != ""
     ; `RestartManager_RegisterFile` writes its result to `$0`
@@ -177,10 +188,10 @@ Var ArborcloneExistingMode
         ${If} $0 <> 0
           !insertmacro RestartManager_EndSession $RestartManagerSession
           ${If} ${Silent}
-            !insertmacro WriteErrorToConsole "${PRODUCTNAME} is still open and could not be closed.$\n"
+            !insertmacro WriteErrorToConsole "${name} is still open and could not be closed.$\n"
             Abort
           ${EndIf}
-          Abort "${PRODUCTNAME} is still open and could not be closed. Choose Quit from its icon next to the clock, then try again."
+          Abort "${name} is still open and could not be closed. Choose Quit from its icon next to the clock, then try again."
         ${EndIf}
       ${EndIf}
     ${EndIf}
@@ -188,11 +199,11 @@ Var ArborcloneExistingMode
   ${EndIf}
 !macroend
 
-; Arborclone: wait until a program file is no longer in use (up to 15
+; Ours: wait until a program file is no longer in use (up to 15
 ; seconds). rclone ends a moment after the app that started it, and a file
 ; deleted or replaced before then stays behind: an uninstall left
 ; rclone.exe and its folder in Program Files (N6 of the 6 Dec retest).
-!macro ArborcloneWaitUntilFree file
+!macro AppWaitUntilFree file
   Push $R8
   Push $R9
   StrCpy $R8 0
@@ -244,39 +255,39 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 !endif
 
 !if "${INSTALLMODE}" == "both"
-  ; Arborclone: no MultiUser.nsh (see the top of this file). The installer
+  ; Ours: no MultiUser.nsh (see the top of this file). The installer
   ; starts without administrator rights; the all-users choice relaunches it.
   RequestExecutionLevel user
   !include nsDialogs.nsh
   !include LogicLib.nsh
   Var MultiUser.InstallMode ; "AllUsers" or "CurrentUser", as MultiUser.nsh names them
-  Var ArborcloneIsAdmin
-  Var ArborcloneRadioMe
-  Var ArborcloneRadioAll
+  Var AppIsAdmin
+  Var AppRadioMe
+  Var AppRadioAll
 
   ; Whether this process has administrator rights now (an elevated token).
-  !macro ARBORCLONE_CHECK_ADMIN
+  !macro APP_CHECK_ADMIN
     UserInfo::GetAccountType
-    Pop $ArborcloneIsAdmin
+    Pop $AppIsAdmin
   !macroend
 
-  !macro ARBORCLONE_SET_ALLUSERS
+  !macro APP_SET_ALLUSERS
     StrCpy $MultiUser.InstallMode "AllUsers"
     SetShellVarContext all
   !macroend
 
-  !macro ARBORCLONE_SET_CURRENTUSER
+  !macro APP_SET_CURRENTUSER
     StrCpy $MultiUser.InstallMode "CurrentUser"
     SetShellVarContext current
   !macroend
 
   ; The default folder for the chosen mode, unless /D= gave one.
-  !macro ARBORCLONE_DEFAULT_INSTDIR
+  !macro APP_DEFAULT_INSTDIR
     ${If} $CmdLineInstallDir == ""
       ${If} $MultiUser.InstallMode == "AllUsers"
         StrCpy $INSTDIR "$PROGRAMFILES64\${PRODUCTNAME}"
       ${Else}
-        ; Arborclone: programs apart from Arborclone's data, which stays in
+        ; Ours: programs apart from Arborclone's data, which stays in
         ; %LOCALAPPDATA%\Arborclone (finding 1 of the 4 Dec retest; D-044).
         StrCpy $INSTDIR "$LOCALAPPDATA\Programs\${PRODUCTNAME}"
       ${EndIf}
@@ -289,15 +300,30 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
   ; "Software\<publisher>" key: that one stays after an uninstall that keeps
   ; settings, and made the installer offer "Anyone who uses this computer"
   ; on a computer that once had such a copy; F12 of the 5 Dec retest.)
-  !macro ARBORCLONE_FIND_EXISTING
-    StrCpy $ArborcloneExistingMode ""
+  ; A copy of the previous name (D-078) counts the same way: this product
+  ; takes its place, installed as it was.
+  !macro APP_FIND_EXISTING
+    StrCpy $AppExistingMode ""
+    StrCpy $AppFromPrevious 0
     ReadRegStr $R9 HKCU "${UNINSTKEY}" "UninstallString"
     ${If} $R9 != ""
-      StrCpy $ArborcloneExistingMode "CurrentUser"
+      StrCpy $AppExistingMode "CurrentUser"
     ${Else}
       ReadRegStr $R9 HKLM "${UNINSTKEY}" "UninstallString"
       ${If} $R9 != ""
-        StrCpy $ArborcloneExistingMode "AllUsers"
+        StrCpy $AppExistingMode "AllUsers"
+      ${Else}
+        ReadRegStr $R9 HKCU "${PREVIOUSUNINSTKEY}" "UninstallString"
+        ${If} $R9 != ""
+          StrCpy $AppExistingMode "CurrentUser"
+          StrCpy $AppFromPrevious 1
+        ${Else}
+          ReadRegStr $R9 HKLM "${PREVIOUSUNINSTKEY}" "UninstallString"
+          ${If} $R9 != ""
+            StrCpy $AppExistingMode "AllUsers"
+            StrCpy $AppFromPrevious 1
+          ${EndIf}
+        ${EndIf}
       ${EndIf}
     ${EndIf}
   !macroend
@@ -309,37 +335,37 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
   ; /ALLUSERS and administrator rights (the relaunch from the page below),
   ; and just this user in every other case.
   !macro MULTIUSER_INIT
-    !insertmacro ARBORCLONE_CHECK_ADMIN
-    !insertmacro ARBORCLONE_FIND_EXISTING
+    !insertmacro APP_CHECK_ADMIN
+    !insertmacro APP_FIND_EXISTING
     ${GetOptions} $CMDLINE "/ALLUSERS" $R9
     ${IfNot} ${Errors}
-    ${AndIf} $ArborcloneIsAdmin == "Admin"
-      !insertmacro ARBORCLONE_SET_ALLUSERS
-    ${ElseIf} $ArborcloneExistingMode == "AllUsers"
-    ${AndIf} $ArborcloneIsAdmin == "Admin"
-      !insertmacro ARBORCLONE_SET_ALLUSERS
-    ${ElseIf} $ArborcloneExistingMode == "AllUsers"
+    ${AndIf} $AppIsAdmin == "Admin"
+      !insertmacro APP_SET_ALLUSERS
+    ${ElseIf} $AppExistingMode == "AllUsers"
+    ${AndIf} $AppIsAdmin == "Admin"
+      !insertmacro APP_SET_ALLUSERS
+    ${ElseIf} $AppExistingMode == "AllUsers"
     ${AndIfNot} ${Silent}
       ${GetParameters} $R7
       ClearErrors
       ExecShell "runas" "$EXEPATH" "/ALLUSERS $R7"
       ${If} ${Errors}
-        MessageBox MB_ICONEXCLAMATION "Arborclone is installed for everyone who uses this computer, so updating it needs administrator rights. Nothing was changed."
+        MessageBox MB_ICONEXCLAMATION "${PRODUCTNAME} is installed for everyone who uses this computer, so updating it needs administrator rights. Nothing was changed."
       ${EndIf}
       Quit
     ${Else}
-      !insertmacro ARBORCLONE_SET_CURRENTUSER
+      !insertmacro APP_SET_CURRENTUSER
     ${EndIf}
-    !insertmacro ARBORCLONE_DEFAULT_INSTDIR
+    !insertmacro APP_DEFAULT_INSTDIR
   !macroend
 
   ; Uninstaller start: an all-users copy (its entry is in HKLM, pointing
   ; here) needs administrator rights; ask once, by starting again.
   !macro MULTIUSER_UNINIT
-    !insertmacro ARBORCLONE_CHECK_ADMIN
+    !insertmacro APP_CHECK_ADMIN
     ReadRegStr $R8 HKLM "${MANUPRODUCTKEY}" ""
     ${If} $R8 == $INSTDIR
-      ${If} $ArborcloneIsAdmin != "Admin"
+      ${If} $AppIsAdmin != "Admin"
         ; The folder is passed on (_?=, which must come last): this is
         ; usually the copy of the uninstaller that Windows runs from the
         ; temp folder, which would otherwise take the temp folder for the
@@ -350,13 +376,13 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
         ExecShell "runas" "$EXEPATH" "$R7 _?=$INSTDIR"
         ${If} ${Errors}
         ${AndIfNot} ${Silent}
-          MessageBox MB_ICONEXCLAMATION "Arborclone is installed for everyone who uses this computer, so removing it needs administrator rights. Nothing was removed."
+          MessageBox MB_ICONEXCLAMATION "${PRODUCTNAME} is installed for everyone who uses this computer, so removing it needs administrator rights. Nothing was removed."
         ${EndIf}
         Quit
       ${EndIf}
-      !insertmacro ARBORCLONE_SET_ALLUSERS
+      !insertmacro APP_SET_ALLUSERS
     ${Else}
-      !insertmacro ARBORCLONE_SET_CURRENTUSER
+      !insertmacro APP_SET_CURRENTUSER
     ${EndIf}
   !macroend
 !endif
@@ -415,17 +441,17 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 
 ; 3. Install mode (if it is set to `both`). Arborclone: its own page.
 !if "${INSTALLMODE}" == "both"
-  Page custom ArborcloneInstallModePage ArborcloneInstallModeLeave
+  Page custom AppInstallModePage AppInstallModeLeave
 !endif
 
 ; 4. Custom page to ask user if he wants to reinstall/uninstall
 ;    only if a previous installation was detected
-; Arborclone: its own copy (always /UPDATE; a copy in the data folder goes).
+; Ours: its own copy (always /UPDATE; a copy in the data folder goes).
 !include "${TAURIDIR}\windows\reinstall.nsh"
 Page custom PageReinstall PageLeaveReinstall
 
 ; 5. Choose install directory page
-; Arborclone: not when installing over a copy, which stays where it is (F1).
+; Ours: not when installing over a copy, which stays where it is (F1).
 !define MUI_PAGE_CUSTOMFUNCTION_PRE SkipIfPassiveOrUpgrade
 !insertmacro MUI_PAGE_DIRECTORY
 
@@ -454,20 +480,20 @@ Page custom PageReinstall PageLeaveReinstall
 !define MUI_FINISHPAGE_RUN
 !define MUI_FINISHPAGE_RUN_FUNCTION RunMainBinary
 !define MUI_PAGE_CUSTOMFUNCTION_PRE SkipIfPassive
-; Arborclone: no "Create desktop shortcut" box when installing over a copy (N2).
-!define MUI_PAGE_CUSTOMFUNCTION_SHOW ArborcloneFinishShow
+; Ours: no "Create desktop shortcut" box when installing over a copy (N2).
+!define MUI_PAGE_CUSTOMFUNCTION_SHOW AppFinishShow
 ; Allow hooks to `!undef` or redefine the finish page defines above
 !ifmacrodef NSIS_HOOK_PREFINISHPAGE
   !insertmacro NSIS_HOOK_PREFINISHPAGE
 !endif
 !insertmacro MUI_PAGE_FINISH
 
-; Arborclone: installing over a copy is not the moment to offer a desktop
+; Ours: installing over a copy is not the moment to offer a desktop
 ; shortcut again: the person chose the first time, and a shortcut they
 ; have stays as it is (N2 of the 6 Dec retest). The box is unticked and
 ; hidden; a new install shows it as before.
-Function ArborcloneFinishShow
-  ${If} $ArborcloneExistingMode != ""
+Function AppFinishShow
+  ${If} $AppExistingMode != ""
     SendMessage $mui.FinishPage.ShowReadme ${BM_SETCHECK} ${BST_UNCHECKED} 0
     ShowWindow $mui.FinishPage.ShowReadme ${SW_HIDE}
   ${EndIf}
@@ -479,7 +505,7 @@ FunctionEnd
 
 ; Uninstaller Pages
 ; 1. Confirm uninstall page
-; Arborclone: its own copy (the checkbox text, finding 9).
+; Ours: its own copy (the checkbox text, finding 9).
 !include "${TAURIDIR}\windows\uninstall-confirm.nsh"
 !define MUI_PAGE_CUSTOMFUNCTION_SHOW un.ConfirmShow
 !define MUI_PAGE_CUSTOMFUNCTION_LEAVE un.ConfirmLeave
@@ -602,11 +628,11 @@ Section Install
     !insertmacro NSIS_HOOK_PREINSTALL
   !endif
 
-  ; Arborclone: closed without asking (N1), and rclone has ended before its
+  ; Ours: closed without asking (N1), and rclone has ended before its
   ; file is replaced.
-  !insertmacro ArborcloneCloseApp "$INSTDIR\${MAINBINARYNAME}.exe"
-  !insertmacro ArborcloneWaitUntilFree "$INSTDIR\${MAINBINARYNAME}.exe"
-  !insertmacro ArborcloneWaitUntilFree "$INSTDIR\rclone.exe"
+  !insertmacro AppCloseApp "$INSTDIR\${MAINBINARYNAME}.exe"
+  !insertmacro AppWaitUntilFree "$INSTDIR\${MAINBINARYNAME}.exe"
+  !insertmacro AppWaitUntilFree "$INSTDIR\rclone.exe"
 
   ; Copy main executable
   File "${MAINBINARYSRCPATH}"
@@ -760,13 +786,13 @@ Section Uninstall
     !insertmacro NSIS_HOOK_PREUNINSTALL
   !endif
 
-  ; Arborclone: closed without asking (N1). `Arborclone.exe --uninstall` (the
+  ; Ours: closed without asking (N1). `Arborclone.exe --uninstall` (the
   ; hook above) has stopped the service and rclone for everyone already;
   ; an update does not run it. Either way nothing is deleted while it is
   ; still in use (N6).
-  !insertmacro ArborcloneCloseApp "$INSTDIR\${MAINBINARYNAME}.exe"
-  !insertmacro ArborcloneWaitUntilFree "$INSTDIR\${MAINBINARYNAME}.exe"
-  !insertmacro ArborcloneWaitUntilFree "$INSTDIR\rclone.exe"
+  !insertmacro AppCloseApp "$INSTDIR\${MAINBINARYNAME}.exe"
+  !insertmacro AppWaitUntilFree "$INSTDIR\${MAINBINARYNAME}.exe"
+  !insertmacro AppWaitUntilFree "$INSTDIR\rclone.exe"
 
   ; Delete the app directory and its content from disk
   ; Copy main executable
@@ -882,8 +908,8 @@ Section Uninstall
 SectionEnd
 
 !if "${INSTALLMODE}" == "both"
-; Arborclone: "Who should Arborclone be installed for?"
-Function ArborcloneInstallModePage
+; Ours: "Who should Arborclone be installed for?"
+Function AppInstallModePage
   ; Not asked when installing without questions, when updating, when this
   ; is already the relaunch for all users, or when installing over a copy
   ; (which keeps how it was installed; F1 of the 5 Dec retest).
@@ -891,40 +917,40 @@ Function ArborcloneInstallModePage
   ${OrIf} $PassiveMode = 1
   ${OrIf} $UpdateMode = 1
   ${OrIf} $MultiUser.InstallMode == "AllUsers"
-  ${OrIf} $ArborcloneExistingMode != ""
+  ${OrIf} $AppExistingMode != ""
     Abort
   ${EndIf}
-  !insertmacro MUI_HEADER_TEXT "Who should Arborclone be installed for?" "You can change this only by uninstalling and installing again."
+  !insertmacro MUI_HEADER_TEXT "Who should ${PRODUCTNAME} be installed for?" "You can change this only by uninstalling and installing again."
   nsDialogs::Create 1018
   Pop $0
   ${NSD_CreateRadioButton} 0 10u 100% 12u "Just for me (recommended)"
-  Pop $ArborcloneRadioMe
+  Pop $AppRadioMe
   ${NSD_CreateLabel} 12u 24u -12u 20u "Installs in your own user folder. No administrator rights are needed."
   Pop $0
   ${NSD_CreateRadioButton} 0 50u 100% 12u "Anyone who uses this computer"
-  Pop $ArborcloneRadioAll
-  ${NSD_CreateLabel} 12u 64u -12u 30u "Installs in Program Files and needs administrator rights. Each person still adds their own cloud storage and has their own Arborclone folder."
+  Pop $AppRadioAll
+  ${NSD_CreateLabel} 12u 64u -12u 30u "Installs in Program Files and needs administrator rights. Each person still adds their own cloud storage and has their own ${PRODUCTNAME} folder."
   Pop $0
   ; Always "Just for me" to begin with (F12 of the 5 Dec retest). A copy
   ; already installed for everyone never gets here: it is upgraded as it is.
-  ${NSD_Check} $ArborcloneRadioMe
+  ${NSD_Check} $AppRadioMe
   nsDialogs::Show
 FunctionEnd
 
-Function ArborcloneInstallModeLeave
-  ${NSD_GetState} $ArborcloneRadioAll $0
+Function AppInstallModeLeave
+  ${NSD_GetState} $AppRadioAll $0
   ${If} $0 == ${BST_CHECKED}
-    ${If} $ArborcloneIsAdmin == "Admin"
-      !insertmacro ARBORCLONE_SET_ALLUSERS
-      !insertmacro ARBORCLONE_DEFAULT_INSTDIR
+    ${If} $AppIsAdmin == "Admin"
+      !insertmacro APP_SET_ALLUSERS
+      !insertmacro APP_DEFAULT_INSTDIR
     ${Else}
       ; Start again with administrator rights, for all users.
       ExecShell "runas" "$EXEPATH" "/ALLUSERS"
       Quit
     ${EndIf}
   ${Else}
-    !insertmacro ARBORCLONE_SET_CURRENTUSER
-    !insertmacro ARBORCLONE_DEFAULT_INSTDIR
+    !insertmacro APP_SET_CURRENTUSER
+    !insertmacro APP_DEFAULT_INSTDIR
   ${EndIf}
 FunctionEnd
 !endif
@@ -937,7 +963,7 @@ Function RestorePreviousInstallLocation
   ${EndIf}
 
   ReadRegStr $PreviousInstallDir SHCTX "${MANUPRODUCTKEY}" ""
-  ; Arborclone: a copy in the data folder (before 0.1.0-alpha.2) moves to the
+  ; Ours: a copy in the data folder (before 0.1.0-alpha.2) moves to the
   ; new place; the reinstall page uninstalls the old one first.
   ${If} $PreviousInstallDir == "$LOCALAPPDATA\${PRODUCTNAME}"
     Return
@@ -953,10 +979,10 @@ FunctionEnd
 Function SkipIfPassive
   ${IfThen} $PassiveMode = 1  ${|} Abort ${|}
 FunctionEnd
-; Arborclone: the location page, skipped when installing over a copy (F1).
+; Ours: the location page, skipped when installing over a copy (F1).
 Function SkipIfPassiveOrUpgrade
   ${IfThen} $PassiveMode = 1  ${|} Abort ${|}
-  ${IfThen} $ArborcloneExistingMode != ""  ${|} Abort ${|}
+  ${IfThen} $AppExistingMode != ""  ${|} Abort ${|}
 FunctionEnd
 Function un.SkipIfPassive
   ${IfThen} $PassiveMode = 1  ${|} Abort ${|}

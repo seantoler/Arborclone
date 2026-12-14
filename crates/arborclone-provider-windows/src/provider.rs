@@ -1298,14 +1298,13 @@ impl Provider for WindowsProvider {
             return Ok(());
         }
         match in_sync(&full) {
-            Some(true) => Ok(()),
+            Some(true) => {}
             Some(false) => {
                 let mut ph = win32_placeholder(&full, false)?;
                 ph.update(UpdateOptions::default().mark_in_sync(), None)
                     .with_context(|| format!("marking the folder {path} as synced"))?;
                 drop(ph);
                 win::notify_shell(&full);
-                Ok(())
             }
             None => {
                 // A folder made here: an ordinary folder until now. Its
@@ -1323,9 +1322,17 @@ impl Provider for WindowsProvider {
                 // A folder moved in carries the pin attribute it had.
                 self.inner.settle_new_pin(&full)?;
                 win::notify_shell(&full);
-                Ok(())
             }
         }
+        // A folder recorded as kept on this device shows so: released and
+        // connected again (Disconnect, or an uninstall that kept the
+        // settings and a new install), it came back an ordinary folder
+        // without the mark (reinstall check of the alpha.3 round, 13 Dec).
+        let kept = self.inner.db.item(drive.id, path)?.is_some_and(|i| i.pinned);
+        if kept && !win::attributes(&full).is_some_and(win::Attr::pinned) {
+            self.inner.set_pin(&full, PinState::Pinned)?;
+        }
+        Ok(())
     }
 
     fn open_folders(&self, drive: &Drive) -> Vec<RelPath> {

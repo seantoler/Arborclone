@@ -30,7 +30,10 @@ async fn always_keep_on_a_folder_holds_after_it_is_released_and_connected_again(
         std::fs::write(c.join("other.txt"), b"other").unwrap();
     })
     .await;
-    ps(&format!("(Get-ChildItem -LiteralPath {} -Force).Count | Out-Null", q(&h.local(""))));
+    ps(&format!(
+        "(Get-ChildItem -LiteralPath {} -Force).Count | Out-Null",
+        q(&h.local(""))
+    ));
     ps(&format!("attrib +P {}", q(&h.local("keep"))));
     wait_for("the kept folder's files downloaded", 30, || {
         ["keep/k1.txt", "keep/k2.txt"]

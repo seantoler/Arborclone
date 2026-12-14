@@ -32,7 +32,9 @@
       about closing Arborclone; the program is gone, settings and the
       Arborclone folder stay.
   I6  Installed again: asks who it is for ("Just for me" selected);
-      Arborclone comes back with the same folder and drives.
+      Arborclone comes back with the same folder and drives, starts at
+      sign-in as before, folders marked "Always keep on this device" keep
+      the mark, and dismissed items stay dismissed.
 
   Writes report.txt under C:\Users\Public\arborclone-installer-check-<time>\.
   Exit code 0 only if every check passed.
@@ -190,6 +192,25 @@ function Get-Setup {
         FirstRun = [bool]$set.first_run
         Drives = @($drives | Sort-Object)
         State = "$($s.state)"
+    }
+}
+
+# What an uninstall that keeps the settings must keep too (the reinstall
+# check of the alpha.3 upgrade round, 13 Dec): whether Arborclone starts at
+# sign-in, the folders kept on this device (two levels into each drive, so
+# nothing is fetched from a cloud), and how many dismissed items are still
+# going on.
+function Get-Kept {
+    $run = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue
+    $folder = "$((Invoke-Rpc 'settings.get').sync_root)"
+    $pinned = 0x80000
+    $kept = @(Get-ChildItem -LiteralPath $folder -Directory -Recurse -Depth 2 -Force -ErrorAction SilentlyContinue |
+        Where-Object { [int]$_.Attributes -band $pinned } | ForEach-Object { $_.FullName } | Sort-Object)
+    $a = Invoke-Rpc 'attention'
+    @{
+        StartsAtSignIn = [bool]($run -and $run.PSObject.Properties['Arborclone'])
+        KeptFolders = $kept
+        Dismissed = [int]$a.dismissed_still_going_on
     }
 }
 
@@ -380,6 +401,7 @@ if ($AlsoUninstall -and $go) {
         # Files with content here (not cloud-only ones) are what must
         # stay. An Arborclone folder holding none is removed by design.
         $recall = 0x400000 -bor 0x1000
+        $script:keptBefore = Get-Kept
         $kept = @(Get-ChildItem -LiteralPath $script:before.Folder -Recurse -File -Force -ErrorAction SilentlyContinue |
             Where-Object { -not ([int]$_.Attributes -band $recall) } | Select-Object -First 1).Count
         $u = Start-Uninstaller $Matches[1] $null
@@ -431,7 +453,18 @@ if ($AlsoUninstall -and $go) {
         $now = Wait-Service 180 'after installing again (the last page starts it)'
         Test-SameSetup $now 'after installing again'
         Test-InstalledCopy
-        "asked who it is for (Just for me); version $($now.Version); same folder; $($now.Drives.Count) drive(s) as before; status: $($now.State)"
+        $b = $script:keptBefore
+        $until = (Get-Now).AddSeconds(90)
+        while ($true) {
+            $k = Get-Kept
+            $same = ($k.StartsAtSignIn -eq $b.StartsAtSignIn) -and (($k.KeptFolders -join '|') -eq ($b.KeptFolders -join '|'))
+            if ($same -or (Get-Now) -gt $until) { break }
+            Start-Sleep -Seconds 3
+        }
+        Need ($k.StartsAtSignIn -eq $b.StartsAtSignIn) "Arborclone $(if ($b.StartsAtSignIn) { 'started' } else { 'did not start' }) at sign-in before the uninstall and $(if ($k.StartsAtSignIn) { 'does' } else { 'does not' }) now"
+        Need (($k.KeptFolders -join '|') -eq ($b.KeptFolders -join '|')) "folders kept on this device before: $(if ($b.KeptFolders.Count) { $b.KeptFolders -join ', ' } else { 'none' }); now: $(if ($k.KeptFolders.Count) { $k.KeptFolders -join ', ' } else { 'none' })"
+        Need ($k.Dismissed -eq $b.Dismissed) "dismissed items still going on: $($b.Dismissed) before, $($k.Dismissed) now (a dismissed item shows again)"
+        "asked who it is for (Just for me); version $($now.Version); same folder; $($now.Drives.Count) drive(s) as before; starts at sign-in: $(if ($k.StartsAtSignIn) { 'yes' } else { 'no' }), as before; $($k.KeptFolders.Count) folder(s) kept on this device, as before; $($k.Dismissed) dismissed item(s) still dismissed; status: $($now.State)"
     }
     if (-not $again) { [void]$script:Notes.Add('If Arborclone is not installed now, run the installer yourself (Just for me); its settings and the Arborclone folder were kept.') }
 } elseif ($AlsoUninstall) {

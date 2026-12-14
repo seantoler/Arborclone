@@ -1,6 +1,6 @@
 # Progress
 
-_Last updated: 2026-12-13 (#46, #47 and #48 merged at the owner's word; the test machine updated, its new snapshot the start point for rounds; three Windows-level tests in #49 with a rename race fixed; rclone's Drime change tested live in the test machine; next: the owner's word on #49 and on offering the rclone change)._
+_Last updated: 2026-12-13 (#49 merged at the owner's word; option C superseded by rclone #10116 (D-077); next: the Arborclone rename, when the owner sends it)._
 
 ## Done: three small fixes and the Drime time investigation (asked 12 Dec); merged 13 Dec
 
@@ -20,11 +20,13 @@ One PR each, based on main, not stacked; version still 0.1.0-alpha.2.
 - [x] **The round on #46 and #47 together** (local build 85708ce, over the alpha.2 snapshot, run `20261213-104549`): installer check 4 of 4; desktop checks 22 of 22 in each mode; kit, whole clouds 80 passed, 0 failed; one folder 83 passed, 0 failed (6a and 11 passed on Drime). No service told Synclone or the kit to slow down or refused. Requests (Synclone, kit), whole clouds: Google 1257, 96; Drime 1204, 98; OneDrive 1374, 92; one folder: 1394, 97; 1296, 99; 1663, 93.
 - [x] **The test machine updated (D-076):** from the alpha.2 snapshot, every pending Windows update installed (December's security update KB5143579, .NET Framework KB5137299, Defender definitions; build 26300.10248 to 26300.10251), restarted until none was pending. alpha.2 ran with all three drives connected. Snapshot **"Agent - alpha.2 installed, Windows updated (13 Dec)"**, taken with tester signed in (the owner signed in after the restarts), recorded for the trash guard; rounds start from it now. The kit's update hold during rounds (D-068) is unchanged.
 
-## In progress (asked 13 Dec)
+- [x] **#49** (D-075): three Windows-level tests that failed every time on the owner's PC after a .NET update now hold the order of their edits; the #31 test showed a real race (a file written into a synced folder just before the folder's rename was not uploaded until the minute's scan), fixed with failing tests first. Merged as a683355.
+- [x] **The rclone change (option C), tested and then superseded (D-077).** Branch `drime-modtime` in `C:\Users\talle\dev\rclone`, commit 29dd4857b (author the owner, Claude as co-author). Its live tests ran in the test machine against the throwaway Drime account, through an alias onto `_synclone-test-rclone/run-<time>` after the kit's guard; the folder and this run's entries in Drime's trash were removed afterwards, through the guard. Backend tests: as rclone without the change (146 passed) plus the 8 new tests, after one fix the live run found (`ObjectSetModTime`). `fs/operations`: 235 passed, 0 failed; `fs/sync`: 161 passed, 0 failed. Not offered: rclone's open pull request #10116 covers it and adds SHA-256 hashes. The branch is kept on the owner's PC for reference only.
 
-- **#49** (D-075): three Windows-level tests that failed every time on the owner's PC after a .NET update now hold the order of their edits; the #31 test showed a real race (a file written into a synced folder just before the folder's rename was not uploaded until the minute's scan), fixed with failing tests first.
-- **The rclone change (option C)**, on the owner's PC only: branch `drime-modtime` in `C:\Users\talle\dev\rclone`, commit 29dd4857b (author the owner, Claude as co-author), not offered to the rclone project. Its live tests ran in the test machine against the throwaway Drime account, through an alias onto `_synclone-test-rclone/run-<time>` after the kit's guard; the folder and this run's entries in Drime's trash were removed afterwards, through the guard. Backend tests: as rclone without the change (146 passed) plus the 8 new tests, after one fix the live run found (`ObjectSetModTime`: the time kept in memory after setting it is now Drime's millisecond time, as a listing reads it). The only failures, in both, are three checks of the remote's own name and root that an alias cannot pass. `fs/operations`: 235 passed, 0 failed; `fs/sync`: 161 passed, 0 failed.
-- **Next:** the owner's word on #49, and on offering the rclone change.
+## Waiting
+
+- **Check rclone's releases for #10116** ("drime: add modification time and SHA-256 hash support"). When a release includes it: bundle that rclone, then use Drime's real modified times and consider Drime's SHA-256 hash as the content signal in place of D-048's `file_name` signal (D-077), each with its own tests.
+- **The Arborclone rename:** the owner sends it next.
 
 ## Earlier: branch `progressive-hydration` (#41), asked 11 Dec; Full hydration again since 12 Dec (D-069); merged 12 Dec as 4135cd8
 
@@ -538,7 +540,7 @@ The Windows kill-and-restart test was also checked the other way round: with the
 ## Known gaps / failures
 - **CI, seen once (13 Dec, #49):** `index_100k_items_with_bounded_memory_and_fast_listing` failed on a macOS runner: the top folder of 100,000 items listed from the database in 152 ms (limit 50 ms). The re-run passed (10 to 17 ms). Unrelated to #49; watched.
 - **Seen once, watched:** `files_of_a_deleted_folder_are_in_the_recycle_bin_and_cloud_only_entries_are_just_removed` failed once in a full local run on 12 Dec: the test's own removal of its stand-in cloud folder got "file in use" (os error 32). It passed 5 times alone and in the next full runs. If it shows again, find what holds the file.
-- **Drime times (D-073):** a file that comes to this PC from Drime, or comes back after its drive is added again, shows Drime's time for its last upload, rename or move. Only the rclone change (option C) can do better.
+- **Drime times (D-073):** a file that comes to this PC from Drime, or comes back after its drive is added again, shows Drime's time for its last upload, rename or move. Fixed once Synclone bundles an rclone release that includes rclone #10116 (D-077).
 - **For the bug list (D-069): Explorer's copy dialog doesn't move during a download with the installed app**, although it does with Synclone's test harness and with Microsoft's OneDrive app (both Full hydration). Something differs between the harness and the installed app. When this is fixed, check 12 goes back to requiring the dialog to move during the download.
 - **Drime asked the kit to slow down once in the 12 Dec round** (run `20261212-142716`, one-folder pass: "the kit told to slow down 1"; Synclone itself was not). The first such answer to the kit in the rounds so far. Future reports keep showing these counts per service, for Synclone and for the kit apart.
 - **Not reproduced (D-039):** the paused Drime upload of the PR #9 retest. Pause is now enforced at every cloud call; checklist item 27 covers it.

@@ -343,7 +343,7 @@ mod tests {
             method("mega", None, false),
             method("drime", None, false),
         ] {
-            let text = m.describe();
+            let text = crate::without_app_name(&m.describe());
             for word in ["remote", "backend", "hash", "rclone", "VFS"] {
                 assert!(!text.contains(word), "{text}");
             }

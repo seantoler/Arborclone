@@ -35,7 +35,9 @@ pub fn system_bin_name() -> &'static str {
     }
 }
 
-pub use arborclone_name::{app_id, app_name, APP_ID, APP_NAME, PREVIOUS_APP_NAME, SYNC_ROOT_PROVIDER};
+pub use arborclone_name::{
+    app_id, app_name, without_app_name, APP_ID, APP_NAME, PREVIOUS_APP_NAME, SYNC_ROOT_PROVIDER,
+};
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// The commit this build was made from (its first 12 characters), when the

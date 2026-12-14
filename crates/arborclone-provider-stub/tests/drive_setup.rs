@@ -245,6 +245,7 @@ async fn failed_sign_in(mock: &MockRclone, kind: &str) -> (String, String) {
 }
 
 fn assert_plain(plain: &str) {
+    let words = arborclone_core::without_app_name(plain);
     for word in [
         "config/",
         "rclone",
@@ -257,7 +258,7 @@ fn assert_plain(plain: &str) {
         "ObjectHandle",
         "failed:",
     ] {
-        assert!(!plain.contains(word), "{word:?} in the plain sentence: {plain}");
+        assert!(!words.contains(word), "{word:?} in the plain sentence: {plain}");
     }
     assert!(
         plain.len() < 260 && !plain.contains('\n'),

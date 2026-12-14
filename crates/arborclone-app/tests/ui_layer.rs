@@ -738,7 +738,9 @@ async fn a_sign_in_that_is_gone_is_one_item_in_what_needs_attention() {
     assert!(text.contains("Nothing has been changed or removed"), "{text}");
     for word in ["rclone", "remote", "token", "invalid_grant"] {
         assert!(
-            !format!("{title} {text}").to_lowercase().contains(word),
+            !arborclone_core::without_app_name(&format!("{title} {text}"))
+                .to_lowercase()
+                .contains(word),
             "{word} in: {title} {text}"
         );
     }

@@ -379,7 +379,7 @@ async fn sign_in_opens_the_page_once_and_ends_on_a_arborclone_page() {
         "rclone opened a browser tab of its own:\n{log}"
     );
     assert!(page.contains("Arborclone"), "{page}");
-    assert!(!page.contains("rclone"), "{page}");
+    assert!(!arborclone_name::without_app_name(&page).contains("rclone"), "{page}");
     let conf = std::fs::read_to_string(dir.path().join("rclone.conf")).unwrap();
     assert!(
         !conf.contains("config_template") && !conf.contains("config_auth"),

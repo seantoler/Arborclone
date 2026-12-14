@@ -2,6 +2,8 @@
 
 Your cloud storage as folders on your computer, with files that download when you open them. Built on rclone.
 
+Arborclone is built on rclone and is not affiliated with or endorsed by the rclone project.
+
 Arborclone puts one folder on your computer with a subfolder for each cloud storage you connect (Google Drive, OneDrive, Drime, and anything else rclone supports). Every file shows up without using disk space; open one and it downloads. Downloads stay until you remove them from the device. Changes you make upload automatically, and deleting a file locally never deletes it from the cloud until you empty Arborclone's trash.
 
 ![Explorer showing Arborclone's status icons](docs/evidence/windows-explorer-status.png)
@@ -17,6 +19,10 @@ You need Windows 10 version 22H2 or Windows 11. Nothing else needs to be install
 2. Run the installer. The first time, Windows SmartScreen says **"Windows protected your PC"**: Arborclone's signature is new, and SmartScreen warns until enough people have installed it. Click **More info**. It shows **Publisher: US, al, Foley, Sean Toler, Sean Toler** (the signature of Arborclone's developer). Then click **Run anyway**.
 3. The installer asks who Arborclone is for. **Just for me** (the default) does not ask for administrator rights and puts Arborclone in `%LOCALAPPDATA%\Programs\Arborclone`. **Anyone who uses this computer** asks for an administrator (Windows shows **Verified publisher: Sean Toler**) and puts it in `C:\Program Files\Arborclone`; each person still adds their own cloud storage and has their own Arborclone folder. Either way, Arborclone's settings and sync history are kept in `%LOCALAPPDATA%\Arborclone`, apart from the program, so installing a newer version keeps your Arborclone folder, its location and your cloud drives. If Microsoft Edge WebView2 is missing (rare on Windows 10, built into Windows 11), the installer downloads it.
 4. Arborclone starts. Its icon (a white cloud on blue) is in the system tray, at the bottom right of the screen; it may be hidden under the **^** arrow. The **Add cloud storage** window opens and first asks where your Arborclone folder should be (`%USERPROFILE%\Arborclone` unless you choose another place). Nothing is connected before you choose, not even sign-ins you already have. Arborclone starts by itself when you sign in to this computer; you can turn that off in Settings.
+
+### Upgrading from Synclone
+
+Arborclone was called Synclone up to version 0.1.0-alpha.2. Installing Arborclone over it is an upgrade: the installer closes Synclone, and Arborclone takes its place. Its settings and sync history (with any changes still waiting to upload) move to `%LOCALAPPDATA%\Arborclone`, and the old folder is kept as `%LOCALAPPDATA%\Synclone (kept after the move to Arborclone)` until you delete it (or tick **Also delete settings and sync history** when uninstalling). Your folder stays where it is, with the same files, and nothing downloads or uploads again. It shows as **Arborclone** in Explorer. Sign-ins carry over. Synclone's entry in **Installed apps**, its Start menu shortcut and its startup entry are replaced by Arborclone's; if Synclone started when you signed in, so does Arborclone.
 
 ## First steps: connect one test folder
 
@@ -165,7 +171,7 @@ Arborclone uses your existing rclone config file, so remotes you already have ap
 
 ## Credits
 
-- **[rclone](https://rclone.org)** does all the talking to cloud providers. Arborclone is built on rclone and is **not affiliated with the rclone project**. rclone is MIT-licensed; see [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md).
+- **[rclone](https://rclone.org)** does all the talking to cloud providers. rclone is MIT-licensed; see [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md).
 - **[OpenCfDrive](https://github.com/dkgs2000/OpenCfDrive)** by dkgs2000 (MIT) showed how to drive `rclone rcd` safely and how to tell file versions apart across backends. Arborclone adapts several of its designs; they are listed in [`DECISIONS.md`](DECISIONS.md) (D-006).
 - Nimbus and Cascade were studied for design ideas only (no code used).
 

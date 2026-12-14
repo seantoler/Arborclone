@@ -4,7 +4,7 @@
 
 Arborclone bundles and runs [rclone](https://rclone.org) (pinned version in `scripts/rclone-version.txt`). rclone is distributed under the MIT license; its full notice is in [`licenses/rclone-COPYING.txt`](licenses/rclone-COPYING.txt) and must ship with every package that includes the rclone binary.
 
-Arborclone is built on rclone but is not affiliated with or endorsed by the rclone project.
+Arborclone is built on rclone and is not affiliated with or endorsed by the rclone project.
 
 ## OpenCfDrive
 

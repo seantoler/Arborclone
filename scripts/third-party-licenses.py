@@ -3,7 +3,7 @@
 
     python scripts/third-party-licenses.py [--target x86_64-pc-windows-msvc] [--out FILE]
 
-Walks `cargo metadata` from the `synclone-app` package through its normal
+Walks `cargo metadata` from the `arborclone-app` package through its normal
 (not dev or build) dependencies for one target, and writes one text file:
 each crate's name, version, license expression and repository, followed by
 the license and notice files the crate ships (LICENSE*, COPYING*, NOTICE*).
@@ -18,7 +18,7 @@ import os
 import subprocess
 import sys
 
-ROOT_PACKAGE = "synclone-app"
+ROOT_PACKAGE = "arborclone-app"
 NOTICE_PREFIXES = ("license", "licence", "copying", "notice", "unlicense", "copyright")
 
 
@@ -52,12 +52,12 @@ def main():
     crates = sorted((pkgs[i] for i in seen if i not in workspace), key=lambda p: (p["name"], p["version"]))
     missing = []
     out = [
-        "Third-party software in Synclone",
+        "Third-party software in Arborclone",
         "================================",
         "",
-        "Synclone itself is licensed under MIT OR Apache-2.0 (LICENSE-MIT, LICENSE-APACHE).",
+        "Arborclone itself is licensed under MIT OR Apache-2.0 (LICENSE-MIT, LICENSE-APACHE).",
         "The bundled rclone binary's notice is in rclone-COPYING.txt.",
-        f"Below: the {len(crates)} Rust crates compiled into Synclone.exe, with the license",
+        f"Below: the {len(crates)} Rust crates compiled into Arborclone.exe, with the license",
         "and notice files each one ships.",
         "",
     ]

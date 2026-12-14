@@ -1,6 +1,6 @@
-# Synclone — agent instructions
+# Arborclone — agent instructions
 
-Synclone is an open-source, odrive-style multi-cloud sync client for Windows and macOS, written in Rust on top of rclone. The full brief is `PLAN.md`. Every session starts by reading this file, `PROGRESS.md` and `DECISIONS.md`.
+Arborclone is an open-source, odrive-style multi-cloud sync client for Windows and macOS, written in Rust on top of rclone. The full brief is `PLAN.md`. Every session starts by reading this file, `PROGRESS.md` and `DECISIONS.md`.
 
 ## Operating rules (PLAN.md §9)
 
@@ -28,8 +28,8 @@ Synclone is an open-source, odrive-style multi-cloud sync client for Windows and
 
 ## Project conventions
 
-- The product name lives in one constant: `synclone_core::APP_NAME` (and `APP_ID` for file and socket names). Never hard-code it elsewhere.
-- Crates are named `synclone-*`; the CLI binary is `synclonectl` (a different name from the future `Synclone` app binary, which matters on case-insensitive file systems).
+- The product name lives in one constant: `arborclone_core::APP_NAME` (and `APP_ID` for file and socket names). Never hard-code it elsewhere.
+- Crates are named `arborclone-*`; the CLI binary is `arborclonectl` (a different name from the future `Arborclone` app binary, which matters on case-insensitive file systems).
 - Default UI vocabulary follows PLAN.md §6.2 and §6.4: no "remote", "backend", "mount", "VFS" or "hydrate" in user-facing default text. The CLI and logs may use rclone terms.
-- Fetch rclone with `scripts/fetch-rclone` (pinned version and SHA-256 in `scripts/`). Tests locate it through `SYNCLONE_RCLONE` or `vendor/rclone/<os>-<arch>/`.
+- Fetch rclone with `scripts/fetch-rclone` (pinned version and SHA-256 in `scripts/`). Tests locate it through `ARBORCLONE_RCLONE` or `vendor/rclone/<os>-<arch>/`.
 - Before pushing: `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`.

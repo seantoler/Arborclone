@@ -1,0 +1,47 @@
+[package]
+name = "arborclone-provider-windows"
+description = "Windows Cloud Files API provider for Arborclone"
+version.workspace = true
+edition.workspace = true
+# cloud-filter 0.1 needs 1.93.
+rust-version = "1.93"
+license.workspace = true
+publish = false
+
+[target.'cfg(windows)'.dependencies]
+anyhow.workspace = true
+cloud-filter = "0.1.0"
+dirs.workspace = true
+flagset = "0.4"
+md-5.workspace = true
+sha1 = "0.10"
+sha2.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+arborclone-core.workspace = true
+arborclone-rclone.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+windows = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com",
+    "Win32_System_Ole",
+    "Win32_System_Variant",
+    "Win32_Storage_CloudFilters",
+    "Win32_System_IO",
+    "Win32_System_Registry",
+    "Win32_Devices_DeviceAndDriverInstallation",
+    "Win32_Devices_Properties",
+    "Win32_System_Threading",
+    "Win32_System_ProcessStatus",
+    "Win32_UI_Shell",
+] }
+
+[target.'cfg(windows)'.dev-dependencies]
+tempfile.workspace = true
+tracing-subscriber.workspace = true
+# The layer 3 tests listen for the Shell's change notifications.
+windows = { workspace = true, features = ["Win32_Graphics_Gdi", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging"] }

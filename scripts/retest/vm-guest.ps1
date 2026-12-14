@@ -6,7 +6,7 @@
 
 .DESCRIPTION
   One step per call:
-    install   installs the given installer silently and waits for Synclone
+    install   installs the given installer silently and waits for Arborclone
     mark      writes the mark of an account made for testing at the top of
               every signed-in cloud, and makes the folder _synclone-test
     connect   makes the test drives for the mode asked for, with the
@@ -16,8 +16,8 @@
               the service names for it (never the address): for
               vm-run.ps1 -RecordTestAccounts (test-accounts.ps1, D-064)
 
-  It talks to Synclone through the service's own interface and to the
-  clouds through the rclone Synclone ships. It never reads or prints a
+  It talks to Arborclone through the service's own interface and to the
+  clouds through the rclone Arborclone ships. It never reads or prints a
   sign-in.
 #>
 param(
@@ -40,7 +40,7 @@ $script:TestFolder = '_synclone-test'
 $script:ThrowawayMark = 'synclone-throwaway-account.txt'
 
 function Ask([string]$method, $params, [int]$timeoutSec = 120) {
-    $pipe = New-Object System.IO.Pipes.NamedPipeClientStream('.', "synclone-$($env:USERNAME -replace '[^A-Za-z0-9_\-]', '')", [System.IO.Pipes.PipeDirection]::InOut)
+    $pipe = New-Object System.IO.Pipes.NamedPipeClientStream('.', "arborclone-$($env:USERNAME -replace '[^A-Za-z0-9_\-]', '')", [System.IO.Pipes.PipeDirection]::InOut)
     try {
         $pipe.Connect(5000)
         if ($null -eq $params) { $params = @{} }
@@ -61,8 +61,13 @@ function Ask([string]$method, $params, [int]$timeoutSec = 120) {
 }
 
 function Get-ProgramFolder {
+    foreach ($p in @((Join-Path $env:LOCALAPPDATA 'Programs\Arborclone'), (Join-Path $env:ProgramFiles 'Arborclone'))) {
+        if (Test-Path -LiteralPath (Join-Path $p 'Arborclone.exe')) { return $p }
+    }
+    # Before the upgrade from the name it had until 0.1.0-alpha.2 (D-078):
+    # its rclone, for reading the sign-ins.
     foreach ($p in @((Join-Path $env:LOCALAPPDATA 'Programs\Synclone'), (Join-Path $env:ProgramFiles 'Synclone'))) {
-        if (Test-Path -LiteralPath (Join-Path $p 'Synclone.exe')) { return $p }
+        if (Test-Path -LiteralPath (Join-Path $p 'rclone.exe')) { return $p }
     }
     return $null
 }
@@ -71,7 +76,7 @@ function Wait-Service([int]$Seconds = 150) {
     $until = (Get-Now).AddSeconds($Seconds)
     while ($true) {
         try { return (Ask 'status' @{} 20) } catch {
-            if ((Get-Now) -gt $until) { throw "Synclone did not answer in $Seconds s: $($_.Exception.Message)" }
+            if ((Get-Now) -gt $until) { throw "Arborclone did not answer in $Seconds s: $($_.Exception.Message)" }
             Start-Sleep -Seconds 2
         }
     }
@@ -134,9 +139,9 @@ switch ($Step) {
         $p = Start-Process -FilePath $Setup -ArgumentList '/S' -Wait -PassThru
         if ($p.ExitCode -ne 0) { throw "the installer ended with code $($p.ExitCode)" }
         $prog = Get-ProgramFolder
-        if (-not $prog) { throw 'the installer ended well, and Synclone.exe is nowhere it installs to' }
+        if (-not $prog) { throw 'the installer ended well, and Arborclone.exe is nowhere it installs to' }
         Start-Sleep -Seconds 3
-        if (-not (Get-Process Synclone -ErrorAction SilentlyContinue)) { Start-Process (Join-Path $prog 'Synclone.exe') }
+        if (-not (Get-Process Arborclone -ErrorAction SilentlyContinue)) { Start-Process (Join-Path $prog 'Arborclone.exe') }
         [void](Wait-Service)
         Show-State
     }
@@ -145,7 +150,7 @@ switch ($Step) {
         # Copied from a file: text piped into rclone was never taken by
         # Drime (the step hung, 10 Dec).
         $file = Join-Path ([IO.Path]::GetTempPath()) $script:ThrowawayMark
-        [IO.File]::WriteAllText($file, "This account was made only for testing Synclone. Everything in it may be created, changed and deleted by the test kit (retest.ps1 -WholeCloud).`r`n")
+        [IO.File]::WriteAllText($file, "This account was made only for testing Arborclone. Everything in it may be created, changed and deleted by the test kit (retest.ps1 -WholeCloud).`r`n")
         foreach ($r in Get-SignIns) {
             $a = Invoke-Cloud @('copyto', $file, "${r}:$($script:ThrowawayMark)")
             $b = Invoke-Cloud @('mkdir', "${r}:$($script:TestFolder)")
@@ -168,7 +173,7 @@ switch ($Step) {
             # the way goes first. Disconnecting changes nothing in the cloud.
             foreach ($d in $mine) {
                 [void](Ask 'drive.remove' @{ drive_id = $d.id; forget = $true } 300)
-                "${r}: removed the drive '$($d.name)' (cloud folder '$($d.cloud_folder)') from Synclone"
+                "${r}: removed the drive '$($d.name)' (cloud folder '$($d.cloud_folder)') from Arborclone"
             }
             if ($want) {
                 $m = Invoke-Cloud @('mkdir', "${r}:$want")

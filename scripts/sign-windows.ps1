@@ -1,7 +1,7 @@
 # Sign one Windows executable with Microsoft Artifact Signing (D-039).
 #
 # Used by the "Windows release" workflow: for rclone.exe before the build,
-# and by Tauri (bundle.windows.signCommand) for Synclone.exe, the
+# and by Tauri (bundle.windows.signCommand) for Arborclone.exe, the
 # uninstaller and the installer. Signing in is done beforehand by
 # azure/login with GitHub OIDC (no client secret); the Artifact Signing
 # client finds that sign-in through the Azure CLI.
@@ -15,7 +15,7 @@
 # Timestamps come from Microsoft's timestamp server, so signatures stay
 # valid after the short-lived certificate expires.
 #
-# Check mode (unsigned builds, D-040): when SYNCLONE_SIGN_CHECK names a log
+# Check mode (unsigned builds, D-040): when ARBORCLONE_SIGN_CHECK names a log
 # file, nothing is signed. The script confirms it was started with one
 # existing file, writes the signing metadata exactly as a real run would
 # (with placeholder values) and checks it, then appends the file's path to
@@ -29,7 +29,7 @@
 # as UTF-8 without a BOM.
 param([Parameter(Mandatory = $true)][string]$File)
 $ErrorActionPreference = 'Stop'
-$check = [bool]$env:SYNCLONE_SIGN_CHECK
+$check = [bool]$env:ARBORCLONE_SIGN_CHECK
 
 # Started as Windows PowerShell 5.1 from a pwsh 7 process, the script
 # inherits pwsh 7's PSModulePath and cannot autoload 5.1's own modules
@@ -50,7 +50,7 @@ if (-not $check) {
   }
 }
 
-$meta = Join-Path ([IO.Path]::GetTempPath()) 'synclone-artifact-signing.json'
+$meta = Join-Path ([IO.Path]::GetTempPath()) 'arborclone-artifact-signing.json'
 $json = [ordered]@{
   Endpoint               = if ($check) { 'https://check.invalid/' } else { $env:ARTIFACT_SIGNING_ENDPOINT }
   CodeSigningAccountName = if ($check) { 'check' } else { $env:ARTIFACT_SIGNING_ACCOUNT }
@@ -67,7 +67,7 @@ if ($bytes.Length -eq 0 -or $bytes[0] -ne [byte][char]'{') { throw "signing meta
 if ($check) {
   # The command used after signing must load in this host.
   $null = Get-AuthenticodeSignature -LiteralPath $File
-  Add-Content -LiteralPath $env:SYNCLONE_SIGN_CHECK -Value (Resolve-Path -LiteralPath $File).Path -Encoding utf8
+  Add-Content -LiteralPath $env:ARBORCLONE_SIGN_CHECK -Value (Resolve-Path -LiteralPath $File).Path -Encoding utf8
   Write-Host "Sign command check: would sign $File"
   exit 0
 }

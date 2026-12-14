@@ -25,8 +25,8 @@ if (-not (Get-Command Get-Now -ErrorAction SilentlyContinue)) {
     function Get-Now { return $script:NowBase + $script:NowClock.Elapsed }
 }
 
-if (-not ('SyncloneGui.Win' -as [type])) {
-    Add-Type -Namespace SyncloneGui -Name Win -MemberDefinition @'
+if (-not ('ArborcloneGui.Win' -as [type])) {
+    Add-Type -Namespace ArborcloneGui -Name Win -MemberDefinition @'
     public delegate bool EnumProc(System.IntPtr h, System.IntPtr l);
     [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc f, System.IntPtr l);
     [DllImport("user32.dll")] public static extern bool EnumChildWindows(System.IntPtr p, EnumProc f, System.IntPtr l);
@@ -75,17 +75,17 @@ function Find-UninstallerProcess([datetime]$since) {
 
 # The visible NSIS window of a process (title given as a wildcard), or zero.
 function Get-SetupWindow([int]$processId, [string]$title) {
-    foreach ($h in [SyncloneGui.Win]::Top($processId)) {
-        if ([SyncloneGui.Win]::Class($h) -eq '#32770' -and [SyncloneGui.Win]::Text($h) -like $title) { return $h }
+    foreach ($h in [ArborcloneGui.Win]::Top($processId)) {
+        if ([ArborcloneGui.Win]::Class($h) -eq '#32770' -and [ArborcloneGui.Win]::Text($h) -like $title) { return $h }
     }
     [IntPtr]::Zero
 }
 
 # Any other visible window of the process (a message box), as its texts.
 function Get-OtherWindowText([int]$processId, [IntPtr]$main) {
-    foreach ($h in [SyncloneGui.Win]::Top($processId)) {
+    foreach ($h in [ArborcloneGui.Win]::Top($processId)) {
         if ($h -ne $main) {
-            return (@([SyncloneGui.Win]::Text($h)) + @([SyncloneGui.Win]::Children($h) | ForEach-Object { [SyncloneGui.Win]::Text($_) }) | Where-Object { $_ }) -join ' | '
+            return (@([ArborcloneGui.Win]::Text($h)) + @([ArborcloneGui.Win]::Children($h) | ForEach-Object { [ArborcloneGui.Win]::Text($_) }) | Where-Object { $_ }) -join ' | '
         }
     }
     $null
@@ -93,33 +93,33 @@ function Get-OtherWindowText([int]$processId, [IntPtr]$main) {
 
 # Everything the window says now: the texts of its visible controls.
 function Get-PageText([IntPtr]$window) {
-    @([SyncloneGui.Win]::Children($window) |
-        Where-Object { [SyncloneGui.Win]::IsWindowVisible($_) } |
-        ForEach-Object { [SyncloneGui.Win]::Text($_) } | Where-Object { $_ })
+    @([ArborcloneGui.Win]::Children($window) |
+        Where-Object { [ArborcloneGui.Win]::IsWindowVisible($_) } |
+        ForEach-Object { [ArborcloneGui.Win]::Text($_) } | Where-Object { $_ })
 }
 
 # A visible control of the window by its text (wildcard), or zero.
 function Find-Control([IntPtr]$window, [string]$text) {
-    foreach ($h in [SyncloneGui.Win]::Children($window)) {
-        if ([SyncloneGui.Win]::IsWindowVisible($h) -and [SyncloneGui.Win]::Text($h) -like $text) { return $h }
+    foreach ($h in [ArborcloneGui.Win]::Children($window)) {
+        if ([ArborcloneGui.Win]::IsWindowVisible($h) -and [ArborcloneGui.Win]::Text($h) -like $text) { return $h }
     }
     [IntPtr]::Zero
 }
 
-function Test-Checked([IntPtr]$control) { [SyncloneGui.Win]::Send($control, 0x00F0, 0) -eq 1 }      # BM_GETCHECK
-function Set-Checked([IntPtr]$control, [bool]$on) { [void][SyncloneGui.Win]::Send($control, 0x00F1, [int]$on) } # BM_SETCHECK
+function Test-Checked([IntPtr]$control) { [ArborcloneGui.Win]::Send($control, 0x00F0, 0) -eq 1 }      # BM_GETCHECK
+function Set-Checked([IntPtr]$control, [bool]$on) { [void][ArborcloneGui.Win]::Send($control, 0x00F1, [int]$on) } # BM_SETCHECK
 
 # Press one of the outer dialog's buttons (1 = Next/Install/Uninstall/Close/
 # Finish, 2 = Cancel) once it is enabled. Returns the button's text.
 function Push-Button([IntPtr]$window, [int]$id, [int]$timeoutSec = 30) {
-    $b = [SyncloneGui.Win]::GetDlgItem($window, $id)
+    $b = [ArborcloneGui.Win]::GetDlgItem($window, $id)
     $until = (Get-Now).AddSeconds($timeoutSec)
-    while (-not ([SyncloneGui.Win]::IsWindowEnabled($b) -and [SyncloneGui.Win]::IsWindowVisible($b))) {
+    while (-not ([ArborcloneGui.Win]::IsWindowEnabled($b) -and [ArborcloneGui.Win]::IsWindowVisible($b))) {
         if ((Get-Now) -gt $until) { throw "button $id of the window stayed disabled for $timeoutSec s" }
         Start-Sleep -Milliseconds 200
     }
-    $text = [SyncloneGui.Win]::Text($b)
-    [void][SyncloneGui.Win]::PostMessage($window, 0x0111, [IntPtr]$id, $b) # WM_COMMAND, BN_CLICKED
+    $text = [ArborcloneGui.Win]::Text($b)
+    [void][ArborcloneGui.Win]::PostMessage($window, 0x0111, [IntPtr]$id, $b) # WM_COMMAND, BN_CLICKED
     $text
 }
 

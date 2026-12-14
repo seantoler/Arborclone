@@ -1,7 +1,7 @@
 <#
   The guard before the kit deletes anything for good from a cloud
   service's own trash (DECISIONS.md D-064). Dot-sourced by retest.ps1;
-  tested by crates/synclone-cli/tests/kit_trash_guard.rs.
+  tested by crates/arborclone-cli/tests/kit_trash_guard.rs.
 
   Emptying a service's trash cannot be undone, and rclone's "cleanup"
   empties the whole account's trash, not only the kit's files. The mark
@@ -35,7 +35,7 @@ function Get-AccountHash([string]$Name) {
 }
 
 # The email address a service names for the signed-in account, read as
-# Synclone reads it (crates/synclone-rclone/src/account.rs). Only an email
+# Arborclone reads it (crates/arborclone-rclone/src/account.rs). Only an email
 # address counts: a display name does not tell two accounts apart.
 function Read-AccountEmail([string]$Type, $Answer) {
     if ($null -eq $Answer) { return $null }
@@ -54,7 +54,7 @@ function Read-AccountEmail([string]$Type, $Answer) {
     return $null
 }
 
-# Where each service is asked, read-only, as Synclone asks it.
+# Where each service is asked, read-only, as Arborclone asks it.
 function Get-AccountUrls([string]$Type, [string]$DriveId) {
     switch ($Type) {
         'drive' { return @('https://www.googleapis.com/drive/v3/about?fields=user(displayName,emailAddress)') }

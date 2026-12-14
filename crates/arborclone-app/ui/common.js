@@ -2,6 +2,26 @@
 // tests check it for rclone vocabulary (PLAN.md §6.2).
 const invoke = window.__TAURI__.core.invoke;
 
+// The product's name, set by the app before the page loads (D-078); it is
+// defined once, in Rust. The pages write {app} where it goes, and scripts
+// use APP. Filled in here, before anything is shown.
+const APP = window.__APP_NAME__;
+
+function fillAppName(root) {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    if (n.nodeValue.includes('{app}')) n.nodeValue = n.nodeValue.replaceAll('{app}', APP);
+  }
+  for (const e of root.querySelectorAll('[title], [placeholder], [aria-label], [alt]')) {
+    for (const a of ['title', 'placeholder', 'aria-label', 'alt']) {
+      const v = e.getAttribute(a);
+      if (v && v.includes('{app}')) e.setAttribute(a, v.replaceAll('{app}', APP));
+    }
+  }
+  if (document.title.includes('{app}')) document.title = document.title.replaceAll('{app}', APP);
+}
+fillAppName(document.body);
+
 function rpc(method, params) {
   return invoke('rpc', { method, params: params || {} });
 }

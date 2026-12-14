@@ -207,6 +207,8 @@ fn open_page_now(app: &AppHandle, page: &str, query: Option<&str>) {
         None => format!("{page}.html"),
     };
     if let Err(e) = WebviewWindowBuilder::new(app, &label, WebviewUrl::App(url.into()))
+        // The pages take the name from here (D-078): `{app}` and `APP`.
+        .initialization_script(app_name_script())
         .title(format!("{title} — {APP_NAME}"))
         .inner_size(w, h)
         .min_inner_size(420.0, 300.0)
@@ -215,6 +217,12 @@ fn open_page_now(app: &AppHandle, page: &str, query: Option<&str>) {
     {
         tracing::warn!("opening {page}: {e}");
     }
+}
+
+/// Run in every window before its page: the product's name, defined once in
+/// Rust, for the pages' `{app}` and scripts' `APP` (D-078).
+pub(crate) fn app_name_script() -> String {
+    format!("window.__APP_NAME__ = {};", serde_json::Value::from(APP_NAME))
 }
 
 fn on_menu(app: &AppHandle, id: &str) {

@@ -8,13 +8,13 @@
 <body>
 <main>
   <h1>Trash</h1>
-  <p class="lead">Files and folders you deleted here are in Arborclone's Trash and still in the cloud. Restore
+  <p class="lead">Files and folders you deleted here are in {app}'s Trash and still in the cloud. Restore
     them, or delete them from the cloud too (to the service's own trash where it has one).</p>
   <table>
     <thead><tr><th><input type="checkbox" id="all" aria-label="Select all"></th><th>Name</th><th>Cloud drive</th><th>Deleted</th><th class="num">Size</th></tr></thead>
     <tbody id="rows"></tbody>
   </table>
-  <div id="empty" class="empty hidden">Arborclone's Trash is empty.</div>
+  <div id="empty" class="empty hidden">{app}'s Trash is empty.</div>
   <div id="confirm" class="confirm hidden">
     <p id="confirm-text"></p>
     <div class="actions">
@@ -157,7 +157,7 @@ $('confirm-yes').onclick = async () => {
     const r = await rpc('trash.empty', ids === null ? { confirm: true } : { confirm: true, ids });
     const kept = count - r.deleted;
     $('done').textContent =
-      (ids === null && kept === 0 ? "Arborclone's Trash was emptied." : `Deleted ${plural(r.deleted)} from the cloud.`) +
+      (ids === null && kept === 0 ? `${APP}'s Trash was emptied.` : `Deleted ${plural(r.deleted)} from the cloud.`) +
       (kept > 0 ? ` ${plural(kept)} had changed or gone in the cloud and ${kept === 1 ? 'was' : 'were'} not deleted; see Recent activity.` : '');
   } catch (e) {
     show('done', false);

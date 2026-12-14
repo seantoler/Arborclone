@@ -33,7 +33,7 @@ async function load() {
   const drives = await rpc('drive.list');
   drive = drives.find((d) => d.id === id);
   if (!drive) {
-    $('text').textContent = 'This cloud drive is not in Arborclone any more.';
+    $('text').textContent = `This cloud drive is not in ${APP} any more.`;
     $('go').disabled = true;
     return;
   }
@@ -48,11 +48,11 @@ async function load() {
       : 'It holds no downloaded files.',
   ];
   if (p.trash) {
-    parts.push(`${plural(p.trash, 'item', 'items')} waiting in Arborclone's Trash for ${drive.name} ${p.trash === 1 ? 'is' : 'are'} dropped from the Trash and ${p.trash === 1 ? 'stays' : 'stay'} in ${p.service}.`);
+    parts.push(`${plural(p.trash, 'item', 'items')} waiting in ${APP}'s Trash for ${drive.name} ${p.trash === 1 ? 'is' : 'are'} dropped from the Trash and ${p.trash === 1 ? 'stays' : 'stay'} in ${p.service}.`);
   }
   parts.push(`Nothing is deleted from ${p.service}.`);
   parts.push(p.deletes_sign_in
-    ? `Arborclone also forgets its sign-in to ${p.service}; you can add ${p.service} again later.`
+    ? `${APP} also forgets its sign-in to ${p.service}; you can add ${p.service} again later.`
     : `The sign-in to ${p.service} stays, and you can add ${drive.name} again later.`);
   $('text').textContent = parts.join(' ');
   const n = p.unsynced.length;

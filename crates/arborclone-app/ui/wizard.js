@@ -103,7 +103,7 @@ async function choose(type) {
   $('form-box').replaceChildren(...main.map(field));
   $('advanced').replaceChildren(...adv.map(field));
   show('advanced-box', adv.length > 0);
-  // A copy built without Arborclone's Google sign-in (D-036): say so up front.
+  // A copy built without the app's own Google sign-in (D-036): say so up front.
   $('advanced-box').open = !!service.unavailable;
   if (service.unavailable) fail('signin-error', service.unavailable);
   await loadAccounts(type);
@@ -297,7 +297,7 @@ $('add-another').onclick = () => {
   chosen = null;
   step('pick');
 };
-// First run, before any cloud is added: where the Arborclone folder lives
+// First run, before any cloud is added: where the app's folder lives
 // (retest item 8). Afterwards it cannot change (moving it is not built).
 async function startWhere() {
   let s = null;
@@ -323,17 +323,17 @@ async function startWhere() {
 
 // The folder that will be used for what is typed or chosen: the folder
 // itself, or, for a whole drive or a folder already in use, a new
-// "Arborclone" folder inside it (retest items 8 and 2). `{ path }` or
+// folder named after the app inside it (retest items 8 and 2). `{ path }` or
 // `{ reason }` (why neither can be used).
 async function finalPath(path) {
   const r = await rpc('location.check', { path });
   if (r.ok) return { path: r.path };
-  const inside = `${path.replace(/[\\/]+$/, '')}\\Arborclone`;
+  const inside = `${path.replace(/[\\/]+$/, '')}\\${APP}`;
   const r2 = await rpc('location.check', { path: inside });
   return r2.ok ? { path: r2.path } : { reason: r.reason };
 }
 
-// Shown before Next: where the Arborclone folder will be.
+// Shown before Next: where the app's folder will be.
 let whereSeq = 0;
 async function showFinal() {
   const seq = ++whereSeq;
@@ -350,7 +350,7 @@ async function showFinal() {
   }
   if (seq !== whereSeq) return null;
   if (f.path) {
-    $('where-final').textContent = `Your Arborclone folder will be: ${f.path}`;
+    $('where-final').textContent = `Your ${APP} folder will be: ${f.path}`;
     show('where-final', true);
   } else {
     show('where-final', false);

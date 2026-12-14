@@ -98,6 +98,9 @@ struct Inner {
     upload_latency_ms: u64,
     /// Time between a rename being done in the cloud and its answer.
     rename_answer_latency_ms: u64,
+    /// Time each step of a rename that goes through a temporary name
+    /// takes ([`MockRclone::set_rename_step_latency`]).
+    rename_step_latency_ms: u64,
     /// The account the next new sign-in reaches (`fs` of a remote).
     next_sign_in_account: Option<String>,
     /// Asking about a path whose folder is gone fails as OneDrive does
@@ -510,6 +513,21 @@ impl MockRclone {
         Self::rename_locked(&mut g, fs, from, to);
     }
 
+    /// The first two steps of a Drime-like move (see
+    /// [`MockRclone::set_rename_step_latency`]): to the temporary name in
+    /// the old folder, then into the new folder; the caller does the last.
+    async fn drime_temp_steps(&self, fs: &str, src: &str, dst: &str) {
+        let ms = self.inner.lock().unwrap().rename_step_latency_ms;
+        let Some((tmp_here, tmp_there)) = drime_steps(src, dst) else { return };
+        if !self.like_drime || ms == 0 {
+            return;
+        }
+        Self::rename_locked(&mut self.inner.lock().unwrap(), fs, src, &tmp_here);
+        tokio::time::sleep(std::time::Duration::from_millis(ms)).await;
+        Self::rename_locked(&mut self.inner.lock().unwrap(), fs, &tmp_here, &tmp_there);
+        tokio::time::sleep(std::time::Duration::from_millis(ms)).await;
+    }
+
     fn rename_locked(g: &mut Inner, fs: &str, from: &str, to: &str) {
         let from = from.trim_matches('/').to_string();
         let to = to.trim_matches('/').to_string();
@@ -745,6 +763,17 @@ impl MockRclone {
     /// (2d on OneDrive in the round of 10 Dec, D-056).
     pub fn set_rename_answer_latency(&self, ms: u64) {
         self.inner.lock().unwrap().rename_answer_latency_ms = ms;
+    }
+
+    /// In `like_drime` mode, a move to another folder under a new name
+    /// goes as rclone's Drime backend does it (`moveTo`): the item is
+    /// renamed to `<new name>.<8 letters>` in its folder, moved to the new
+    /// folder under that name, then renamed to the new name; each step
+    /// takes `ms`. A look at the cloud meanwhile sees the temporary name
+    /// (10b on Drime in the round of 13 Dec). The temporary suffix is
+    /// [`DRIME_TEMP_SUFFIX`].
+    pub fn set_rename_step_latency(&self, ms: u64) {
+        self.inner.lock().unwrap().rename_step_latency_ms = ms;
     }
 
     /// Asking about a path whose folder no longer exists fails the way
@@ -1595,9 +1624,14 @@ impl RcloneApi for MockRclone {
             if !self.exists(src_fs, src_remote) {
                 return Err(not_found("operations/movefile", "object not found"));
             }
+            self.drime_temp_steps(src_fs, src_remote, dst_remote).await;
             let wait = {
                 let mut g = self.inner.lock().unwrap();
-                Self::rename_locked(&mut g, src_fs, src_remote, dst_remote);
+                let src_remote = match drime_steps(src_remote, dst_remote) {
+                    Some((_, tmp)) if self.like_drime && g.rename_step_latency_ms > 0 => tmp,
+                    _ => src_remote.trim_matches('/').to_string(),
+                };
+                Self::rename_locked(&mut g, src_fs, &src_remote, dst_remote);
                 if self.like_drime {
                     // The server stamps the rename's time; the ID stays.
                     let now = Self::now(&g);
@@ -1706,10 +1740,34 @@ impl RcloneApi for MockRclone {
         if !s.dirs.contains_key(src.trim_matches('/')) && !s.files.keys().any(|k| k.starts_with(&prefix)) {
             return Err(not_found("sync/move", "directory not found"));
         }
+        self.drime_temp_steps(fs, src, dst).await;
         let mut g = self.inner.lock().unwrap();
-        Self::rename_locked(&mut g, fs, src, dst);
+        let src = match drime_steps(src, dst) {
+            Some((_, tmp)) if self.like_drime && g.rename_step_latency_ms > 0 => tmp,
+            _ => src.trim_matches('/').to_string(),
+        };
+        Self::rename_locked(&mut g, fs, &src, dst);
         Ok(())
     }
+}
+
+/// The temporary suffix of the mock's Drime-like moves
+/// ([`MockRclone::set_rename_step_latency`]), as seen in the round of 13 Dec.
+pub const DRIME_TEMP_SUFFIX: &str = "yorebic6";
+
+/// The names a Drime-like move from `src` to `dst` passes through: the new
+/// name with a temporary suffix in the old folder, then in the new folder.
+/// None when it is one step (same folder, or same name).
+fn drime_steps(src: &str, dst: &str) -> Option<(String, String)> {
+    let (src, dst) = (src.trim_matches('/'), dst.trim_matches('/'));
+    let (sp, dp) = (parent_of(src), parent_of(dst));
+    let leaf = |p: &str| p.rsplit('/').next().unwrap_or(p).to_string();
+    if sp == dp || leaf(src) == leaf(dst) {
+        return None;
+    }
+    let tmp = format!("{}.{DRIME_TEMP_SUFFIX}", leaf(dst));
+    let join = |dir: &str| if dir.is_empty() { tmp.clone() } else { format!("{dir}/{tmp}") };
+    Some((join(sp), join(dp)))
 }
 
 /// Convenience: join a drive root and a relative path the way the engine does.

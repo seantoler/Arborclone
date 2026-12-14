@@ -164,6 +164,10 @@ pub struct Engine {
     /// Files and folders that came into a drive from another drive and
     /// are still at that name: never the new name of a rename (D-056).
     pub(crate) came_in: std::sync::Mutex<std::collections::HashSet<(crate::types::DriveId, String)>>,
+    /// Renames made here whose call to the cloud is under way now, by
+    /// their old path: the cloud may show the item at neither name, or,
+    /// on Drime, at a temporary one (D-080).
+    pub(crate) renaming: std::sync::Mutex<std::collections::HashSet<(crate::types::DriveId, String)>>,
     /// Folders the cloud would not list (OneDrive's locked Personal
     /// Vault): what the cloud reported of the folder then (size, time),
     /// and when. Not listed again while that holds, for a day at most
@@ -205,6 +209,7 @@ impl Engine {
             accounts_busy: Default::default(),
             refused: Default::default(),
             came_in: Default::default(),
+            renaming: Default::default(),
             closed: Default::default(),
             transfers,
         })

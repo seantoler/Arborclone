@@ -148,7 +148,9 @@ impl Engine {
     ///   temporary suffix, in the old folder or the new one: rclone's Drime
     ///   backend moves to another folder under a new name in three steps
     ///   through that name (10b on Drime in the round of 13 Dec, D-080);
-    /// - running, whatever `seen` is: the cloud is in the middle of it.
+    /// - being done in the cloud now, whatever `seen` is: the cloud is in
+    ///   the middle of it. (Before its call, the step itself looks at the
+    ///   cloud, and a rename made there then is rule 11's.)
     pub(crate) fn own_rename_under_way(&self, d: DriveId, from: &RelPath, seen: &RelPath) -> Result<bool> {
         for op in self.db.ops_for(d)? {
             if op.kind != "move" || op.state == "failed" {
@@ -160,7 +162,7 @@ impl Engine {
             if !from.starts_with(&op_from) {
                 continue;
             }
-            if op.state == "running" {
+            if self.renaming_now(d, &op_from) {
                 return Ok(true);
             }
             // Where `from` goes with this rename, and where the item that
@@ -185,20 +187,17 @@ impl Engine {
     }
 
     /// Whether a rename made here of `p` (or of a folder above it) is
-    /// running: the cloud may not show it at `p` any more, nor yet at its
-    /// new name. What a look finds missing then is left to that rename;
-    /// the next look sees it done (D-080).
+    /// being done in the cloud now: the cloud may not show it at `p` any
+    /// more, nor yet at its new name. What a look finds missing then is
+    /// left to that rename; the next look sees it done (D-080).
     pub(crate) fn own_rename_running(&self, d: DriveId, p: &RelPath) -> Result<bool> {
-        for op in self.db.ops_for(d)? {
-            if op.kind != "move" || op.state != "running" {
-                continue;
-            }
-            let from = op.payload.get("from").and_then(|f| f.as_str()).and_then(RelPath::new);
-            if from.is_some_and(|f| p.starts_with(&f)) {
-                return Ok(true);
-            }
-        }
-        Ok(false)
+        Ok(self.renaming_now(d, p))
+    }
+
+    fn renaming_now(&self, d: DriveId, p: &RelPath) -> bool {
+        let r = self.renaming.lock().unwrap();
+        r.iter()
+            .any(|(rd, from)| *rd == d && RelPath::new(from).is_some_and(|f| p.starts_with(&f)))
     }
 
     /// Ask for a reconcile of `p`, `delay_ms` from now (debounce).
@@ -2341,14 +2340,18 @@ impl Engine {
             (Some(r), Some(s)) => !it.is_dir && self.rules(d).same(s, r),
             _ => false,
         };
-        if it.is_dir {
-            self.cloud(d).movedir(from, to).await?;
+        // While the call is under way a look at the cloud may find the
+        // item at neither name, or at Drime's temporary one (D-080).
+        let renaming = Renaming::start(self, d.id, from);
+        let moved = if it.is_dir {
+            self.cloud(d).movedir(from, to).await.map_err(anyhow::Error::from)
         } else {
             self.cloud(d)
                 .movefile(from, to)
                 .await
-                .with_context(|| format!("renaming {from} to {to}"))?;
-        }
+                .with_context(|| format!("renaming {from} to {to}"))
+        };
+        moved?;
         // The record follows, unless a look at the cloud between the
         // rename and its answer has taken it to the new name already:
         // moving "nothing" there would remove it, and the next rename of
@@ -2367,6 +2370,8 @@ impl Engine {
                 self.db.upsert_item(&back)?;
             }
         }
+        // The record is at the new name: a look now finds it there.
+        drop(renaming);
         // Remote metadata at the new path (IDs usually survive a move).
         if let Some(nr) = self.stat_remote(d, to).await? {
             if let Some(mut moved) = self.db.item(d.id, to)? {
@@ -2588,4 +2593,26 @@ pub fn is_retryable(e: &anyhow::Error) -> bool {
         }
     }
     true
+}
+
+/// A rename made here being done in the cloud, in [`Engine::renaming`]
+/// from its call until its record is at the new name (or the step ends
+/// any other way).
+struct Renaming<'a> {
+    eng: &'a Engine,
+    key: (DriveId, String),
+}
+
+impl<'a> Renaming<'a> {
+    fn start(eng: &'a Engine, d: DriveId, from: &RelPath) -> Self {
+        let key = (d, from.as_str().to_string());
+        eng.renaming.lock().unwrap().insert(key.clone());
+        Renaming { eng, key }
+    }
+}
+
+impl Drop for Renaming<'_> {
+    fn drop(&mut self) {
+        self.eng.renaming.lock().unwrap().remove(&self.key);
+    }
 }

@@ -91,6 +91,12 @@ where
 }
 
 pub fn default_pipe_name() -> String {
+    pipe_name_for(arborclone_core::APP_ID)
+}
+
+/// The pipe a service named `app_id` listens on for this user (also the
+/// previous name's, to ask it to stop: D-078).
+pub fn pipe_name_for(app_id: &str) -> String {
     let user = std::env::var("USERNAME")
         .or_else(|_| std::env::var("USER"))
         .unwrap_or_else(|_| "user".into());
@@ -98,7 +104,7 @@ pub fn default_pipe_name() -> String {
         .chars()
         .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
         .collect();
-    format!(r"\\.\pipe\{}-{}", arborclone_core::APP_ID, user)
+    format!(r"\\.\pipe\{app_id}-{user}")
 }
 
 /// The service does not answer at all (not started, or stopping). Its

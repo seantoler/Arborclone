@@ -5,6 +5,7 @@
 pub mod attention;
 pub mod loops;
 pub mod rpc;
+pub mod take_over;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

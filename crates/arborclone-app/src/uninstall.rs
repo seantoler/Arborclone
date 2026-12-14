@@ -423,13 +423,19 @@ fn is_program_file(p: &Path) -> bool {
 /// output). Not in tests or silent uninstalls.
 #[cfg(windows)]
 pub fn tell(text: &str) {
+    tell_titled(&format!("{APP_NAME} uninstall"), text);
+}
+
+/// A plain message box with `title` (Windows).
+#[cfg(windows)]
+pub fn tell_titled(title: &str, text: &str) {
     use windows::core::HSTRING;
     use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONWARNING, MB_OK, MB_SETFOREGROUND};
     unsafe {
         MessageBoxW(
             None,
             &HSTRING::from(text),
-            &HSTRING::from(format!("{} uninstall", arborclone_core::APP_NAME)),
+            &HSTRING::from(title),
             MB_OK | MB_ICONWARNING | MB_SETFOREGROUND,
         );
     }
@@ -437,5 +443,10 @@ pub fn tell(text: &str) {
 
 #[cfg(not(windows))]
 pub fn tell(text: &str) {
+    eprintln!("{text}");
+}
+
+#[cfg(not(windows))]
+pub fn tell_titled(_title: &str, text: &str) {
     eprintln!("{text}");
 }

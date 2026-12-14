@@ -12,6 +12,7 @@ name = "arborclone-daemon"
 path = "src/bin/arborclone-daemon.rs"
 
 [dependencies]
+chrono.workspace = true
 anyhow.workspace = true
 dirs.workspace = true
 serde.workspace = true

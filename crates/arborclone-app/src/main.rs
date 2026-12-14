@@ -4,11 +4,51 @@
 #[cfg(any(windows, target_os = "macos"))]
 mod gui;
 
+/// Take over from the previous name (D-078) before anything opens the
+/// data folder; a no-op once done, and in developer builds. `false` when
+/// it failed: the person is told, and nothing may start, since running on
+/// without the moved data would look like a first run.
+fn take_over(rt: &tokio::runtime::Runtime, tell: bool) -> bool {
+    match rt.block_on(arborclone_daemon::take_over::take_over_if_installed()) {
+        Ok(Some(r)) => {
+            r.log();
+            true
+        }
+        Ok(None) => true,
+        Err(e) => {
+            tracing::error!("taking over from {}: {e:#}", arborclone_core::PREVIOUS_APP_NAME);
+            if tell {
+                arborclone_app::uninstall::tell_titled(
+                    arborclone_core::APP_NAME,
+                    &format!(
+                        "{app} could not move {old}'s settings and sync history, so it has not started. \
+                         Nothing was changed: {old}'s data is where it was.\n\n{e:#}\n\n\
+                         Close any window that shows files from %LOCALAPPDATA%\\{old}, then start {app} again.",
+                        app = arborclone_core::APP_NAME,
+                        old = arborclone_core::PREVIOUS_APP_NAME
+                    ),
+                );
+            }
+            false
+        }
+    }
+}
+
 fn main() {
+    // The installer runs `Arborclone --take-over` once the program files
+    // are in place (D-078).
+    if std::env::args().any(|a| a == "--take-over") {
+        arborclone_daemon::init_logging();
+        let rt = tokio::runtime::Runtime::new().expect("starting the take-over runtime");
+        std::process::exit(if take_over(&rt, false) { 0 } else { 1 });
+    }
     // The app starts its background service as `Arborclone --service`.
     if std::env::args().any(|a| a == "--service") {
         arborclone_daemon::init_logging();
         let rt = tokio::runtime::Runtime::new().expect("starting the service runtime");
+        if !take_over(&rt, false) {
+            std::process::exit(1);
+        }
         if let Err(e) = rt.block_on(arborclone_daemon::run_from_env()) {
             tracing::error!("{e:#}");
             std::process::exit(1);
@@ -37,7 +77,14 @@ fn main() {
         return;
     }
     #[cfg(any(windows, target_os = "macos"))]
-    gui::run();
+    {
+        let rt = tokio::runtime::Runtime::new().expect("starting the take-over runtime");
+        if !take_over(&rt, true) {
+            std::process::exit(1);
+        }
+        drop(rt);
+        gui::run();
+    }
     #[cfg(not(any(windows, target_os = "macos")))]
     {
         eprintln!(

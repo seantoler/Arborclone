@@ -18,6 +18,8 @@ pub mod location;
 #[cfg(windows)]
 mod paths;
 #[cfg(windows)]
+pub mod previous_install;
+#[cfg(windows)]
 mod provider;
 #[cfg(windows)]
 pub mod recycle_bin;

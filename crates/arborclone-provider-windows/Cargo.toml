@@ -11,6 +11,7 @@ publish = false
 [target.'cfg(windows)'.dependencies]
 anyhow.workspace = true
 cloud-filter = "0.1.0"
+dirs.workspace = true
 flagset = "0.4"
 md-5.workspace = true
 sha1 = "0.10"

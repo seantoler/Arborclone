@@ -2,6 +2,58 @@
 
 Each item has exact steps. Items are removed once done.
 
+## 0. The rename to Arborclone (D-078): in this order, right after the rename PR is merged, before any release
+
+Nothing here can be done before the merge: the code on `main` must already say Arborclone when the repository's name changes. Nothing may be tagged or released between the merge and step 2, because signing fails until the Azure subject matches the new name.
+
+**1. Rename the repository** (right after merging, before anything else)
+
+1. Open https://github.com/seantoler/Synclone/settings (repository **Settings**, **General**).
+2. Under **Repository name**, type `Arborclone`, then **Rename**.
+3. Check afterwards:
+   - https://github.com/seantoler/Synclone now redirects to https://github.com/seantoler/Arborclone (GitHub keeps this redirect for the web, `git` and the API until a new repository takes the old name: never create a repository called Synclone).
+   - **Settings**, **Environments**: `release` and `pull-request` are still there, with their rules.
+   - **Settings**, **Secrets and variables**, **Actions**: the secrets `SYNCLONE_GOOGLE_CLIENT_ID` and `SYNCLONE_GOOGLE_CLIENT_SECRET` and the five `AZURE_*` / `ARTIFACT_SIGNING_*` variables are still there. Keep the secrets' names: the workflow reads them under those names on purpose.
+   - **Actions**: the CI workflow of the merge commit shows, and a new run (**Run workflow** on the "release" workflow, branch `main`) starts. It stops at the Azure sign-in until step 2 is done; that is expected.
+   - In the PC's clone: `git remote set-url origin https://github.com/seantoler/Arborclone.git`, then `git fetch` works.
+
+**2. Azure: the federated credential's subject** (the sign-in GitHub uses for signing)
+
+1. https://portal.azure.com, **Microsoft Entra ID**, **App registrations**, **All applications**, open `synclone-github-signing` (its name can stay).
+2. **Certificates & secrets**, **Federated credentials**, open `github-release`, then **Edit**.
+3. Set the subject to exactly:
+   `repo:seantoler@24786854/Arborclone@1474765023:environment:release`
+   (the owner and repository IDs do not change with the name; only `Synclone` becomes `Arborclone`). If the form asks for organization and repository instead, enter `seantoler` and `Arborclone`, entity **Environment**, `release`, and check that the subject it shows is the line above. **Update**.
+4. Check: on GitHub, **Actions**, the "release" workflow, **Run workflow** on `main`. The step "Azure sign-in" passes. (A run on `main` builds and signs but publishes nothing; only a `v*` tag publishes.)
+
+**3. Google: the OAuth consent screen**
+
+1. https://console.cloud.google.com, the project of the Google client, then **Google Auth Platform**, **Branding** (older consoles: **APIs & Services**, **OAuth consent screen**, **Edit app**).
+2. **App name:** `Arborclone`.
+3. **Application home page:** `https://seantoler.github.io/Arborclone/`.
+4. **Application privacy policy link:** `https://seantoler.github.io/Arborclone/privacy.html`.
+5. **Authorized domains:** `seantoler.github.io` stays as it is (add it if it is not there). **Save**.
+6. Check: open both links in a browser after step 4 below; both pages say Arborclone. A sign-in from the next Arborclone build shows "Arborclone wants access". Google may ask to verify the changed name again (**Verification center**); if verification is under way, reply there that the app was renamed and give the new pages.
+
+**4. GitHub Pages**
+
+1. https://github.com/seantoler/Arborclone/settings/pages: the source is as before (the site is `docs/` on `main`). If it says the site is not published, choose **Deploy from a branch**, `main`, `/docs`, then **Save**.
+2. The site moves to https://seantoler.github.io/Arborclone/ (and `.../privacy.html`). The old address https://seantoler.github.io/Synclone/ stops working; GitHub does not redirect Pages.
+3. What links to it: the Google consent screen (step 3, the only place outside the repository). The README and the installer's homepage link to the repository, which redirects.
+4. Check: both pages open and show the line about rclone at the bottom.
+
+**5. The clone folder on this PC** (last, with no Claude Code session open in it)
+
+1. Close every Claude Code session and editor that has `C:\Users\talle\dev\Synclone` open.
+2. In PowerShell:
+   ```powershell
+   Rename-Item C:\Users\talle\dev\Synclone Arborclone
+   Copy-Item -Recurse "$env:USERPROFILE\.claude\projects\C--Users-talle-dev-Synclone" "$env:USERPROFILE\.claude\projects\C--Users-talle-dev-Arborclone"
+   ```
+   Claude Code keeps a project's memory and past sessions in a folder named after the project's path; the copy keeps them for the new path. Keep the old copy until the new one works.
+3. Reopen: `cd C:\Users\talle\dev\Arborclone`, then `claude` (or `claude --resume` to pick this session). Ask it to read `CLAUDE.md`, `PROGRESS.md` and `DECISIONS.md` as usual.
+4. The first build after the move rebuilds everything (the build folder records the old path); that is expected.
+
 ## 1. Get Synclone's Google OAuth client verified (before public release)
 
 The client exists, is published, and is wired into builds through `SYNCLONE_GOOGLE_CLIENT_ID` / `SYNCLONE_GOOGLE_CLIENT_SECRET` (D-030). Until Google verifies it, sign-in shows "Google hasn't verified this app" (Advanced, then "Go to Synclone (unsafe)"), and the restricted Drive scope caps the app at 100 users in total.

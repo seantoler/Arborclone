@@ -1,6 +1,15 @@
 # Progress
 
-_Last updated: 2026-12-13 (#49 merged at the owner's word; option C superseded by rclone #10116 (D-077); next: the Arborclone rename, when the owner sends it)._
+_Last updated: 2026-12-13 (#50 merged; the Arborclone rename in progress on branch `arborclone`, version 0.1.0-alpha.3, D-078)._
+
+## In progress: Synclone becomes Arborclone (asked 13 Dec), branch `arborclone`, 0.1.0-alpha.3
+
+- [x] **The name in one place** (D-078): crate `arborclone-name`; Rust text, windows (`{app}`), installer (`${PRODUCTNAME}`, `PREVIOUSNAME`); `one_name.rs` checks that nothing else writes it and that `tauri.conf.json` agrees. Crates `arborclone-*`, CLI `arborclonectl`, `Arborclone.exe`, identifier `app.arborclone.desktop`.
+- [x] **The sync root keeps its id** (`Synclone!<SID>!<account>`), new display name and icon in place: Layer 3 `previous_name.rs` (fails when the id follows the name).
+- [x] **Taking over Synclone:** stop it, move its startup entry, copy and verify its data (original kept), remove its install; installer closes it first and runs `--take-over`; uninstall with the box ticked also deletes the kept folder. Tests: `take_over_data.rs` (9), `daemon/tests/take_over.rs` (6), `app/tests/uninstall.rs` (+1).
+- [x] README, site and notices: the rclone line; "Upgrading from Synclone". Kit host files fall back to `.synclone-*`. HUMAN_TODO 0 (repository, Azure subject, Google consent screen, Pages, clone folder). Release notes for alpha.3 drafted.
+- [ ] Full local checks, PR, CI.
+- [ ] Test machine: alpha.2 with state, snapshot, upgrade checks, uninstall and reinstall, the full round.
 
 ## Done: three small fixes and the Drime time investigation (asked 12 Dec); merged 13 Dec
 

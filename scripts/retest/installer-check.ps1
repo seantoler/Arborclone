@@ -151,9 +151,9 @@ function Invoke-Step([string]$id, [string]$title, [scriptblock]$body) {
 
 function Need([bool]$ok, [string]$what) { if (-not $ok) { throw $what } }
 
-# Three read-only questions to Arborclone's service, nothing else.
+# Four read-only questions to Arborclone's service, nothing else.
 function Invoke-Rpc([string]$method) {
-    if (@('status', 'drive.list', 'settings.get') -notcontains $method) { throw "this script does not call '$method'" }
+    if (@('status', 'drive.list', 'settings.get', 'attention') -notcontains $method) { throw "this script does not call '$method'" }
     $user = ($env:USERNAME -replace '[^A-Za-z0-9_\-]', '')
     if (-not $user) { $user = 'user' }
     $pipe = New-Object System.IO.Pipes.NamedPipeClientStream('.', "arborclone-$user", [System.IO.Pipes.PipeDirection]::InOut)

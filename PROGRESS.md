@@ -1,6 +1,6 @@
 # Progress
 
-_Last updated: 2026-12-14 (PR #51, the Arborclone rename, 0.1.0-alpha.3, D-078: the upgrade checked in the test machine, migration 9 added from it; the full round run on #51's final build: one failure, 10b on Drime one folder, a race with Drime's rename through a temporary name, not caused by the rename; the three reinstall bugs fixed in #52, from main, D-079; next: the owner's word on #51 and on the Drime finding)._
+_Last updated: 2026-12-14 (PR #52: the reinstall keeps the startup entry, folders kept on this device and dismissals, D-079; checked on the test machine; next: the owner's word on #52)._
 
 ## In progress: Synclone becomes Arborclone (asked 13 Dec), branch `arborclone`, 0.1.0-alpha.3
 

@@ -1,6 +1,18 @@
 # Progress
 
-_Last updated: 2026-12-14 (#51, the Arborclone rename, merged; PR #52, the reinstall keeps the startup entry, folders kept on this device and dismissals, D-079, rebased on it with the Arborclone names; next: #52's CI, then the Drime 10b fix)._
+_Last updated: 2026-12-14 (#51 and #52 merged; PR #53, the Drime 10b fix, D-080; the round on main plus #53: 10b passed on all six drives; a new finding, 8a on Drime, a move out read as a delete first; next: the owner's word on #53 and on 8a)._
+
+## In progress: Drime's rename steps (10b), PR #53, D-080 (asked 14 Dec)
+
+- [x] **Worst case, checked first:** yes. In the state 10b left, Empty Trash would have deleted the good `a.txt` from Drime (the Trash entry held the renamed file's record: same ID, same content). A test failed on exactly that before the fix.
+- [x] **Cause:** rclone's Drime `moveTo` goes through `<new name>.<8 letters>` in the old folder, then the move, then the new name; a look between the calls was taken for a rename in the cloud (rule 11). Fixed: from a rename's cloud call until its record moves, the cloud showing it elsewhere or nowhere is that rename half done; while it waits, its new name and Drime's temporary name for it are too. Rule 11 still holds before the call.
+- [x] **Google Drive and OneDrive** move in one call (rclone source), so no temporary name; seeing the new name early was D-056; the missing-at-both-names guard applies to all.
+- [x] Tests: `drime_midway_rename.rs` (3, the mock does Drime's steps; two failed first, the folder one passed before too), `is_drime_temporary_name`. Release notes for alpha.3: #52 and #53.
+- [x] **The round on main plus #53** (local distribution build b32b6c5, installer SHA-256 4fbfa25d…59aca88; from "Agent - alpha.2 installed, Windows updated (13 Dec)"; this PC's free memory watched, never below 3 GB). **10b passed on all six drives**, and again on the three whole-cloud drives in the rerun.
+  - Run `20261214-105440`, both modes. Install over Synclone alpha.2 (the take-over) done; installer check 4 of 4. One folder: kit 80 passed, 0 failed (4 skipped, 1 not applicable); desktop checks 22 of 22. Whole clouds: kit 76 passed, 1 failed (9b), desktop checks 19 of 22 (D6 on each drive): all four from my own leftovers, the `_retest-*` folders of #52's test-machine check with `Clash.txt`/`clash.txt` pairs in Google's `_synclone-test`, which only the one-folder cleanup removes (it did, through the guard, in this run).
+  - Rerun `20261214-123300`, whole clouds only, the cloud clean: installer check 4 of 4; desktop checks 22 of 22; kit 76 passed, **1 failed: 8a on Drime** (4 skipped, 4 not applicable).
+  - Requests (Arborclone, kit), told to slow down or refused: none, for Arborclone or the kit, in either run. Kit one folder: Google 1096, 92; Drime 1227, 96; OneDrive 1414, 88. Kit whole clouds (rerun): Google 944, 91; Drime 807, 94; OneDrive 1141, 87. Desktop checks (Arborclone): one folder 241, 288, 244; whole clouds (rerun) 220, 243, 227.
+  - **8a on Drime (found, not in the code #53 changes):** the file moved by `File.Move` from the Drime drive to the Google drive went into Arborclone's Trash on Drime, then the "moved out" notice came; `moved_out` skips a row already in the Trash, so the Trash entry stayed (still in the cloud; Empty Trash would delete it from Drime). An ordering race between a reconcile and the move-out notice. It passed in run `20261214-105440` on the same build. Not fixed; waiting for the owner's word.
 
 ## Done: Synclone becomes Arborclone (asked 13 Dec), 0.1.0-alpha.3; merged 14 Dec as #51 (94b72d7)
 
@@ -24,7 +36,7 @@ _Last updated: 2026-12-14 (#51, the Arborclone rename, merged; PR #52, the reins
 - [x] **The three reinstall bugs** found in the upgrade check: fixed in **#52**, a separate PR from main (D-079), failing tests first.
 
 
-## In progress: the reinstall keeps the settings (asked 13 Dec), PR #52, D-079
+## Done: the reinstall keeps the settings (asked 13 Dec), D-079; merged 14 Dec as #52 (d62196d)
 
 - [x] After uninstalling with settings kept and installing again: the startup entry comes back as it was, "Always keep" on a folder stays, dismissed items stay dismissed. Failing tests first (b37f793), then the fix; local suite 493 passed, 0 failed.
 - [x] Test machine, from "Agent - alpha.2 installed, Windows updated (13 Dec)", this branch's build: dismissed a "not synced" item, kept a folder on this device, uninstalled silently with settings kept and installed again: all three as before. Then the kit's installer check with -AlsoUninstall: 6 of 6, I6 comparing all three. Test files only in run folders (`_retest-<time>` in Google's `_synclone-test`, removed by the next round's cleanup).

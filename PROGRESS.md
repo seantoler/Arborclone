@@ -1,12 +1,20 @@
 # Progress
 
-_Last updated: 2026-12-14 (#51, #52 and #53 merged; PR #54, 8a, D-081: the round on main plus #54 passed, 8a and 10b included; 8a stays a known issue on main until #54 merges; next: the owner's word on #54)._
+_Last updated: 2026-12-14 (#51 to #54 merged; PR: the kit's 8a moves between every pair of drives, OneDrive included; two tests flaky under the full parallel run, noted below; the final round waits for the owner's word that HUMAN_TODO 0 is done)._
 
-## Known issue on main until #54 merges: a file moved to another drive can land in Arborclone's Trash (8a)
+## In progress: the kit's 8a with OneDrive (asked 14 Dec), kit only
 
-Found in the whole-cloud rerun of 14 Dec on Drime. When a file or folder is moved from one cloud drive's folder to another's, Arborclone can look at the first drive before Windows' "moved out" notice is handled, take the file for deleted and put it into its Trash; the notice is then skipped. The file stays in the first cloud, but **emptying Arborclone's Trash would delete it from there**, although it was only moved. Any service can be the first drive: the order is Windows' and the engine's, not the cloud's. **Workaround:** after moving files between drives, open Arborclone's Trash before emptying it, and Restore anything you moved rather than deleted.
+- [ ] 8a moves a file between every pair of drives, both ways: with three, Google and Drime as before, plus OneDrive to Google, Google to OneDrive, OneDrive to Drime and Drime to OneDrive. Each file is named for both ends (`from <drive> to <drive>.txt`), and each move is reported as `<from> > <to>`. Checked on the test machine on main's head, 8a only, both modes.
 
-## In progress: 8a, a move to another drive seen as a delete first, PR #54, D-081 (asked 14 Dec)
+## Known flaky tests (14 Dec)
+
+Two tests failed once each in a local `cargo test --workspace --no-fail-fast` on #54's branch, and passed when run alone right after; neither touches what #54 changed. Not skipped, weakened or changed; a failure in CI is reported.
+- `arborclone-provider-windows` `pr9_retest::files_added_from_a_kept_or_freed_folder_are_ordinary_downloads` (Layer 3, a real sync root; failed at line 41 under the full parallel run).
+- `arborclone-rclone` `rcd::sign_in_opens_the_page_once_and_ends_on_a_arborclone_page` (a real rclone; failed at lines 342 and 374 under the full parallel run).
+
+## Done: 8a, a move to another drive seen as a delete first, D-081 (asked 14 Dec); merged 14 Dec as #54 (aa8427d)
+
+Was a known issue on main until #54 merged (workaround then: check Arborclone's Trash after moving files between drives, before emptying it).
 
 - [x] **Worst case, checked first:** yes. In that state Empty Trash deleted the moved file from the first cloud; `emptying_the_trash_after_a_move_to_another_drive_seen_as_a_delete_first_keeps_the_file_in_the_first_cloud` failed on exactly that.
 - [x] **Fix:** the "moved out" notice is always handled, even when the scan got there first. It takes the file (or anything under a moved folder) out of the Trash, cancelled with the note "moved out of the drive, not deleted", and shows it again as a placeholder, as D-037's rule says. A file deleted here, with no such notice, still goes into the Trash.

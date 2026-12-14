@@ -8,9 +8,9 @@
 
 mod common;
 
-use common::*;
 use arborclone_core::*;
 use arborclone_provider_windows::{is_dehydrated, is_pinned};
+use common::*;
 
 macro_rules! require_cloud_files {
     () => {

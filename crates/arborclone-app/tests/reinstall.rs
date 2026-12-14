@@ -9,9 +9,9 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use serde_json::{json, Value};
 use arborclone_app::uninstall::{keep_for_reinstall, run, Options};
 use arborclone_daemon::{Config, Daemon, ProviderKind};
+use serde_json::{json, Value};
 
 fn config(base: &Path) -> Config {
     let mut c = Config::from_env();

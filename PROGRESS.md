@@ -1,8 +1,8 @@
 # Progress
 
-_Last updated: 2026-12-14 (PR #52: the reinstall keeps the startup entry, folders kept on this device and dismissals, D-079; checked on the test machine; next: the owner's word on #52)._
+_Last updated: 2026-12-14 (#51, the Arborclone rename, merged; PR #52, the reinstall keeps the startup entry, folders kept on this device and dismissals, D-079, rebased on it with the Arborclone names; next: #52's CI, then the Drime 10b fix)._
 
-## In progress: Synclone becomes Arborclone (asked 13 Dec), branch `arborclone`, 0.1.0-alpha.3
+## Done: Synclone becomes Arborclone (asked 13 Dec), 0.1.0-alpha.3; merged 14 Dec as #51 (94b72d7)
 
 - [x] **The name in one place** (D-078): crate `arborclone-name`; Rust text, windows (`{app}`), installer (`${PRODUCTNAME}`, `PREVIOUSNAME`); `one_name.rs` checks that nothing else writes it and that `tauri.conf.json` agrees. Crates `arborclone-*`, CLI `arborclonectl`, `Arborclone.exe`, identifier `app.arborclone.desktop`.
 - [x] **The sync root keeps its id** (`Synclone!<SID>!<account>`), new display name and icon in place: Layer 3 `previous_name.rs` (fails when the id follows the name).
@@ -28,7 +28,8 @@ _Last updated: 2026-12-14 (PR #52: the reinstall keeps the startup entry, folder
 
 - [x] After uninstalling with settings kept and installing again: the startup entry comes back as it was, "Always keep" on a folder stays, dismissed items stay dismissed. Failing tests first (b37f793), then the fix; local suite 493 passed, 0 failed.
 - [x] Test machine, from "Agent - alpha.2 installed, Windows updated (13 Dec)", this branch's build: dismissed a "not synced" item, kept a folder on this device, uninstalled silently with settings kept and installed again: all three as before. Then the kit's installer check with -AlsoUninstall: 6 of 6, I6 comparing all three. Test files only in run folders (`_retest-<time>` in Google's `_synclone-test`, removed by the next round's cleanup).
-- [x] CI's windows-installer failed once: the kit refused its own new question (`attention`); fixed in 39467a7.
+- [x] CI's windows-installer failed once: the kit refused its own new question (`attention`); fixed (39467a7 before the rebase).
+- [x] Rebased on main after #51 (14 Dec): the new code takes the Arborclone names (crates, the startup entry's name `Arborclone`, the kit's texts); DECISIONS keeps D-078 and D-079 both.
 
 ## Done: three small fixes and the Drime time investigation (asked 12 Dec); merged 13 Dec
 

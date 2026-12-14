@@ -22,6 +22,8 @@ Arborclone is built on rclone and is not affiliated with or endorsed by the rclo
 - **Dismiss in What needs attention** (#45). Each item has **Dismiss**, and there is **Dismiss all**. Dismissing only hides the item: no file, conflict or Trash entry changes.
 - **The account a drive is signed in to is looked up again** (#47) when the first try fails, in the background, so "Signed in as …" no longer stays empty until the next start.
 - **Fixed: a file written just before its folder was renamed** could wait up to a minute before uploading (#49). It uploads straight away now.
+- **Uninstalling and installing again keeps your choices** (#52). If you uninstall without ticking **Also delete settings and sync history** and install again, Arborclone starts when you sign in if it did before, folders set to "Always keep on this device" keep that setting, and items you dismissed in What needs attention stay dismissed.
+- **Fixed: on Drime, a file moved to another folder under a new name could be lost from this PC** (#53). If Arborclone checked Drime while the move was still in progress, it put the file in its Trash and a copy in the Recycle Bin, and emptying Arborclone's Trash afterwards would have deleted the file from Drime as well. The file now stays where you put it.
 
 ### Install or upgrade
 

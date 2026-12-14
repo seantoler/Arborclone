@@ -1,6 +1,14 @@
 # Progress
 
-_Last updated: 2026-12-14 (#51, the Arborclone rename, merged; PR #52, the reinstall keeps the startup entry, folders kept on this device and dismissals, D-079, rebased on it with the Arborclone names; next: #52's CI, then the Drime 10b fix)._
+_Last updated: 2026-12-14 (#51 and #52 merged; PR #53, the Drime 10b fix, D-080: Empty Trash could have deleted the renamed file from Drime; next: the full round on main plus #53, then the owner's word on #53)._
+
+## In progress: Drime's rename steps (10b), PR #53, D-080 (asked 14 Dec)
+
+- [x] **Worst case, checked first:** yes. In the state 10b left, Empty Trash would have deleted the good `a.txt` from Drime (the Trash entry held the renamed file's record: same ID, same content). A test failed on exactly that before the fix.
+- [x] **Cause:** rclone's Drime `moveTo` goes through `<new name>.<8 letters>` in the old folder, then the move, then the new name; a look between the calls was taken for a rename in the cloud (rule 11). Fixed: from a rename's cloud call until its record moves, the cloud showing it elsewhere or nowhere is that rename half done; while it waits, its new name and Drime's temporary name for it are too. Rule 11 still holds before the call.
+- [x] **Google Drive and OneDrive** move in one call (rclone source), so no temporary name; seeing the new name early was D-056; the missing-at-both-names guard applies to all.
+- [x] Tests: `drime_midway_rename.rs` (3, the mock does Drime's steps; two failed first, the folder one passed before too), `is_drime_temporary_name`. Release notes for alpha.3: #52 and #53.
+- [ ] The full round on main plus #53 (three clouds, both modes, installer check with the take-over from Synclone alpha.2), 10b passing on all six drives.
 
 ## Done: Synclone becomes Arborclone (asked 13 Dec), 0.1.0-alpha.3; merged 14 Dec as #51 (94b72d7)
 
@@ -24,7 +32,7 @@ _Last updated: 2026-12-14 (#51, the Arborclone rename, merged; PR #52, the reins
 - [x] **The three reinstall bugs** found in the upgrade check: fixed in **#52**, a separate PR from main (D-079), failing tests first.
 
 
-## In progress: the reinstall keeps the settings (asked 13 Dec), PR #52, D-079
+## Done: the reinstall keeps the settings (asked 13 Dec), D-079; merged 14 Dec as #52 (d62196d)
 
 - [x] After uninstalling with settings kept and installing again: the startup entry comes back as it was, "Always keep" on a folder stays, dismissed items stay dismissed. Failing tests first (b37f793), then the fix; local suite 493 passed, 0 failed.
 - [x] Test machine, from "Agent - alpha.2 installed, Windows updated (13 Dec)", this branch's build: dismissed a "not synced" item, kept a folder on this device, uninstalled silently with settings kept and installed again: all three as before. Then the kit's installer check with -AlsoUninstall: 6 of 6, I6 comparing all three. Test files only in run folders (`_retest-<time>` in Google's `_synclone-test`, removed by the next round's cleanup).

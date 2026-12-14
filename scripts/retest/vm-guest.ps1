@@ -64,6 +64,11 @@ function Get-ProgramFolder {
     foreach ($p in @((Join-Path $env:LOCALAPPDATA 'Programs\Arborclone'), (Join-Path $env:ProgramFiles 'Arborclone'))) {
         if (Test-Path -LiteralPath (Join-Path $p 'Arborclone.exe')) { return $p }
     }
+    # Before the upgrade from the name it had until 0.1.0-alpha.2 (D-078):
+    # its rclone, for reading the sign-ins.
+    foreach ($p in @((Join-Path $env:LOCALAPPDATA 'Programs\Synclone'), (Join-Path $env:ProgramFiles 'Synclone'))) {
+        if (Test-Path -LiteralPath (Join-Path $p 'rclone.exe')) { return $p }
+    }
     return $null
 }
 

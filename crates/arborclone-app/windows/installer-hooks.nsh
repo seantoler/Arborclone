@@ -53,6 +53,21 @@ Var AppHadPreviousDesktopShortcut
 !macroend
 
 !macro NSIS_HOOK_PREINSTALL
+  ; A copy installed in its own data folder (before 0.1.0-alpha.2, D-044)
+  ; moves out of it; its data stays.
+  ${If} $MultiUser.InstallMode == "CurrentUser"
+  ${AndIf} $INSTDIR != "$LOCALAPPDATA\${PRODUCTNAME}"
+  ${AndIf} ${FileExists} "$LOCALAPPDATA\${PRODUCTNAME}\${MAINBINARYNAME}.exe"
+    DetailPrint "Moving ${PRODUCTNAME} out of its data folder."
+    !insertmacro AppCloseApp "$LOCALAPPDATA\${PRODUCTNAME}\${MAINBINARYNAME}.exe"
+    !insertmacro AppWaitUntilFree "$LOCALAPPDATA\${PRODUCTNAME}\${MAINBINARYNAME}.exe"
+    !insertmacro AppWaitUntilFree "$LOCALAPPDATA\${PRODUCTNAME}\rclone.exe"
+    Delete "$LOCALAPPDATA\${PRODUCTNAME}\${MAINBINARYNAME}.exe"
+    Delete "$LOCALAPPDATA\${PRODUCTNAME}\rclone.exe"
+    Delete "$LOCALAPPDATA\${PRODUCTNAME}\uninstall.exe"
+    RMDir /r "$LOCALAPPDATA\${PRODUCTNAME}\licenses"
+  ${EndIf}
+  ; The previous name (D-078).
   StrCpy $AppHadPreviousDesktopShortcut 0
   ${If} ${FileExists} "$DESKTOP\${PREVIOUSNAME}.lnk"
     StrCpy $AppHadPreviousDesktopShortcut 1

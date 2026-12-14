@@ -91,7 +91,7 @@ Options: `-Mode Folder` (default), `WholeCloud` or `Both`; `-Only <checks>` (pas
 
 How it gets onto the desktop: the snapshots are taken while tester is signed in, so a restored snapshot comes back with the desktop there. Each step is then started as a scheduled task that runs "only when the user is logged on", which Windows starts in that signed-in session with a standard user's rights and without a password. Nothing is set to sign in automatically and no password is stored in the machine.
 
-It needs the tester account's credential at `%USERPROFILE%\.arborclone-vm-tester.xml` on the host (made once with `Get-Credential | Export-Clixml`, readable only by the Windows account that made it). The scripts never print it. Nothing is read from or copied out of the machine's own files.
+It needs the tester account's credential at `%USERPROFILE%\.arborclone-vm-tester.xml` on the host (or the older `.synclone-vm-tester.xml`, read when only that exists) (made once with `Get-Credential | Export-Clixml`, readable only by the Windows account that made it). The scripts never print it. Nothing is read from or copied out of the machine's own files.
 
 To build an installer from a branch on the host (about ten minutes; it is not signed, and the runner tells the installer check so):
 
@@ -119,5 +119,5 @@ By hand, in the machine's window (Hyper-V Manager, Connect), signed in as tester
 
 A new cloud account for testing needs, once: `vm-run.ps1 -MarkThrowawayAccounts` (it writes the mark and makes `_synclone-test`).
 
-**The record of the test accounts** (`%USERPROFILE%\.arborclone-vm-test-accounts.json` on the host, beside the tester's credential; never in the repository) lists, per service, the SHA-256 of the test account's email address (never the address) and the snapshots that hold only test accounts. `vm-run.ps1 -Snapshot "<name>" -RecordTestAccounts` adds that snapshot and the signed-in accounts; use it only on a snapshot where nothing but the test accounts was ever signed in. It refuses, and writes nothing, when a service already has a different account recorded. Snapshots where a real account was ever signed in are never added, so the kit empties no trash there.
+**The record of the test accounts** (`%USERPROFILE%\.arborclone-vm-test-accounts.json` on the host, or the older `.synclone-vm-test-accounts.json` when only that exists, beside the tester's credential; never in the repository) lists, per service, the SHA-256 of the test account's email address (never the address) and the snapshots that hold only test accounts. `vm-run.ps1 -Snapshot "<name>" -RecordTestAccounts` adds that snapshot and the signed-in accounts; use it only on a snapshot where nothing but the test accounts was ever signed in. It refuses, and writes nothing, when a service already has a different account recorded. Snapshots where a real account was ever signed in are never added, so the kit empties no trash there.
 

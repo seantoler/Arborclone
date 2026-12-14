@@ -16,7 +16,7 @@
 #>
 param(
     [Parameter(Mandatory = $true, Position = 0)][string[]]$Remotes,
-    [string]$Out = (Join-Path $env:USERPROFILE '.arborclone-live-test\rclone.conf')
+    [string]$Out = $(& { $new = Join-Path $env:USERPROFILE '.arborclone-live-test\rclone.conf'; $old = Join-Path $env:USERPROFILE '.synclone-live-test\rclone.conf'; if ((-not (Test-Path -LiteralPath $new)) -and (Test-Path -LiteralPath $old)) { $old } else { $new } })
 )
 $ErrorActionPreference = 'Stop'
 

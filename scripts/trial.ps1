@@ -31,6 +31,8 @@ $repo = Resolve-Path (Join-Path $PSScriptRoot '..')
 $trial = Join-Path $env:USERPROFILE '.arborclone-trial'
 $folder = Join-Path $env:USERPROFILE 'Arborclone-trial'
 $source = Join-Path $env:USERPROFILE '.arborclone-live-test\rclone.conf'
+# The name until 0.1.0-alpha.2, when only that exists (D-078).
+if (-not (Test-Path -LiteralPath $source)) { $source = Join-Path $env:USERPROFILE '.synclone-live-test\rclone.conf' }
 $conf = Join-Path $trial 'rclone.conf'
 $exe = Join-Path $repo $(if ($Release) { 'target\release\Arborclone.exe' } else { 'target\debug\Arborclone.exe' })
 

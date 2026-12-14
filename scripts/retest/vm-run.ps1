@@ -29,7 +29,8 @@
   built on this PC from a branch; which it is, is read from the file.
 
   It needs the tester account's credential at
-  %USERPROFILE%\.arborclone-vm-tester.xml (Export-Clixml). It never prints
+  %USERPROFILE%\.arborclone-vm-tester.xml (Export-Clixml; the older name
+  .synclone-vm-tester.xml is read when only that exists). It never prints
   it. Nothing is copied out of the machine's own files (D:\VM).
 
 .PARAMETER Snapshot
@@ -96,8 +97,10 @@ param(
     # Keep the machine running after the round (it is shut down by
     # default: the owner's rule of 10 Dec, D-057).
     [switch]$LeaveRunning,
-    [string]$CredentialPath = (Join-Path $env:USERPROFILE '.arborclone-vm-tester.xml'),
-    [string]$TestAccountsPath = (Join-Path $env:USERPROFILE '.arborclone-vm-test-accounts.json'),
+    # The host files under this product's name, or under the name it had
+    # until 0.1.0-alpha.2 when only those exist (D-078).
+    [string]$CredentialPath = $(& { $new = Join-Path $env:USERPROFILE '.arborclone-vm-tester.xml'; $old = Join-Path $env:USERPROFILE '.synclone-vm-tester.xml'; if ((-not (Test-Path -LiteralPath $new)) -and (Test-Path -LiteralPath $old)) { $old } else { $new } }),
+    [string]$TestAccountsPath = $(& { $new = Join-Path $env:USERPROFILE '.arborclone-vm-test-accounts.json'; $old = Join-Path $env:USERPROFILE '.synclone-vm-test-accounts.json'; if ((-not (Test-Path -LiteralPath $new)) -and (Test-Path -LiteralPath $old)) { $old } else { $new } }),
     [switch]$RecordTestAccounts,
     [string]$OutRoot
 )

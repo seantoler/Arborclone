@@ -1111,6 +1111,12 @@ pub fn sanitize_folder_name(s: &str) -> String {
 /// (finding 1 of the 4 Dec retest); the next start connects them again.
 pub const RESUME_AFTER_UNINSTALL: &str = "resume_after_uninstall";
 
+/// Setting: whether Arborclone started at sign-in when an uninstall that kept
+/// its data ran ("on" or "off"). The uninstaller removes the entry itself;
+/// the next install puts it back as it was, and reads this once
+/// (reinstall check of the alpha.3 upgrade round, 13 Dec).
+pub const START_AT_SIGN_IN_KEPT: &str = "start_at_sign_in_kept";
+
 /// What an uninstall that keeps Arborclone's data records (no engine, no
 /// rclone: the service is stopped). Every connected drive becomes
 /// disconnected, as Disconnect leaves it: queued work is dropped (it is

@@ -1211,6 +1211,19 @@ impl Daemon {
                 json!({"cancelled": true})
             }
             "settings.get" => self.settings_json()?,
+            // Read once by the app at its start (an uninstall kept it).
+            "settings.take_start_at_sign_in" => {
+                use arborclone_core::engine::drives::START_AT_SIGN_IN_KEPT;
+                let kept = e.db.setting(START_AT_SIGN_IN_KEPT)?;
+                if kept.as_deref().is_some_and(|k| !k.is_empty()) {
+                    e.db.set_setting(START_AT_SIGN_IN_KEPT, "")?;
+                }
+                match kept.as_deref() {
+                    Some("on") => json!(true),
+                    Some("off") => json!(false),
+                    _ => Value::Null,
+                }
+            }
             "settings.set" => {
                 if let Some(rate) = p.get("bandwidth_limit").and_then(Value::as_str) {
                     let rate = if rate.trim().is_empty() { "off" } else { rate.trim() };

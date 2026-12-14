@@ -110,8 +110,16 @@ pub fn run() {
                     .await
                     .map(|s| s["first_run"] == true)
                     .unwrap_or(false);
+                // After an uninstall that kept the settings: as it was then
+                // (the uninstaller removes the entry itself).
+                let kept = st
+                    .client
+                    .call("settings.take_start_at_sign_in", json!({}))
+                    .await
+                    .ok()
+                    .and_then(|v| v.as_bool());
                 let al = handle.autolaunch();
-                if autostart_entry_wanted(new_install, al.is_enabled().unwrap_or(false)) {
+                if autostart_entry_wanted(new_install, al.is_enabled().unwrap_or(false), kept) {
                     if let Err(e) = al.enable() {
                         tracing::warn!("starting {APP_NAME} at sign-in: {e}");
                     } else if new_install {
@@ -534,8 +542,11 @@ async fn browser_sign_in(
 /// Whether to write the start-at-sign-in entry at start: on by default for
 /// a new install (finding 10), and rewritten when it is on so it points at
 /// this copy of the program. Off stays off.
-fn autostart_entry_wanted(new_install: bool, enabled: bool) -> bool {
-    new_install || enabled
+fn autostart_entry_wanted(new_install: bool, enabled: bool, kept: Option<bool>) -> bool {
+    match kept {
+        Some(on) => on,
+        None => new_install || enabled,
+    }
 }
 
 /// Bring `w` in front of the window that has the keyboard (the browser,
@@ -675,8 +686,23 @@ mod tests {
 
     #[test]
     fn start_at_sign_in_is_on_for_new_installs_and_off_stays_off() {
-        assert!(autostart_entry_wanted(true, false), "a new install starts at sign-in");
-        assert!(autostart_entry_wanted(false, true), "kept on, pointing at this copy");
-        assert!(!autostart_entry_wanted(false, false), "turned off stays off");
+        assert!(
+            autostart_entry_wanted(true, false, None),
+            "a new install starts at sign-in"
+        );
+        assert!(
+            autostart_entry_wanted(false, true, None),
+            "kept on, pointing at this copy"
+        );
+        assert!(!autostart_entry_wanted(false, false, None), "turned off stays off");
+    }
+
+    /// After an uninstall that kept the settings, the uninstaller has
+    /// removed the entry: the choice the uninstall recorded decides
+    /// (reinstall check of the alpha.3 upgrade round, 13 Dec).
+    #[test]
+    fn start_at_sign_in_after_installing_again_is_as_it_was() {
+        assert!(autostart_entry_wanted(false, false, Some(true)), "was on: on again");
+        assert!(!autostart_entry_wanted(false, false, Some(false)), "was off: stays off");
     }
 }

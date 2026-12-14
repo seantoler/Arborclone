@@ -72,6 +72,51 @@ pub struct Outcome {
     pub message: Option<String>,
 }
 
+/// What a later install needs from an uninstall that keeps Arborclone's
+/// data: whether Arborclone started at sign-in (`start_at_sign_in`, when
+/// known), and that dismissed items stay dismissed.
+pub fn keep_for_reinstall(state_dir: &Path, start_at_sign_in: Option<bool>) -> anyhow::Result<()> {
+    let db_path = state_dir.join("state.db");
+    if !db_path.exists() {
+        return Ok(());
+    }
+    let db = arborclone_core::db::Db::open(&db_path)?;
+    if let Some(on) = start_at_sign_in {
+        db.set_setting(
+            arborclone_core::engine::drives::START_AT_SIGN_IN_KEPT,
+            if on { "on" } else { "off" },
+        )?;
+    }
+    arborclone_daemon::attention::keep_over_reinstall_in(&db)?;
+    Ok(())
+}
+
+/// Whether Arborclone starts at sign-in for the person running the
+/// uninstall: its value in HKCU's Run key, which the uninstaller removes
+/// right after this program ends. Read only.
+#[cfg(windows)]
+fn starts_at_sign_in() -> Option<bool> {
+    use windows::core::HSTRING;
+    use windows::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_SZ};
+    let r = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            &HSTRING::from(r"Software\Microsoft\Windows\CurrentVersion\Run"),
+            &HSTRING::from(arborclone_core::APP_NAME),
+            RRF_RT_REG_SZ,
+            None,
+            None,
+            None,
+        )
+    };
+    Some(r.is_ok())
+}
+
+#[cfg(not(windows))]
+fn starts_at_sign_in() -> Option<bool> {
+    None
+}
+
 /// Run the uninstall steps. Never fails: the uninstaller goes on regardless,
 /// and anything that went wrong is in `problems` (and the returned text).
 pub async fn run(config: &arborclone_daemon::Config, opts: Options) -> Outcome {
@@ -133,6 +178,10 @@ pub async fn run(config: &arborclone_daemon::Config, opts: Options) -> Outcome {
             out.data_deleted
         );
     } else {
+        if let Err(e) = keep_for_reinstall(&config.state_dir, starts_at_sign_in()) {
+            out.problems
+                .push(format!("keeping settings for the next install: {e:#}"));
+        }
         tracing::info!(
             "uninstall: {APP_NAME}'s settings and sync history kept in {}",
             config.state_dir.display()

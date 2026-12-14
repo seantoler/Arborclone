@@ -14,7 +14,10 @@
 //!   problem coming back later is new and shows.
 //!
 //! What was dismissed is kept in the settings table, so it holds across
-//! restarts.
+//! restarts. An uninstall that keeps Arborclone's settings marks every
+//! dismissal as kept over the reinstall: the first start of the new install
+//! does not count as a next start, so nothing dismissed shows again because
+//! of the reinstall (reinstall check of the alpha.3 upgrade round, 13 Dec).
 
 use std::collections::BTreeMap;
 
@@ -46,6 +49,38 @@ pub struct Dismissal {
     /// was dismissed. A newer one shows again.
     #[serde(default)]
     pub upto: i64,
+    /// Kept over an uninstall and a new install ([`keep_over_reinstall`]):
+    /// the next start is the new install's first, which does not bring it
+    /// back.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reinstalled: bool,
+    /// The start of the run it counts as dismissed in, when later than
+    /// `at` (the first run after a reinstall).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub run: i64,
+}
+
+fn is_zero(v: &i64) -> bool {
+    *v == 0
+}
+
+/// An uninstall that keeps Arborclone's settings: what was dismissed stays
+/// dismissed in the new install.
+pub fn keep_over_reinstall(d: &mut Dismissals) {
+    for rec in d.values_mut() {
+        rec.reinstalled = true;
+    }
+}
+
+/// [`keep_over_reinstall`] on the dismissals kept in `db`.
+pub fn keep_over_reinstall_in(db: &arborclone_core::db::Db) -> anyhow::Result<()> {
+    let mut d = parse(db.setting(SETTING)?.as_deref());
+    if d.is_empty() {
+        return Ok(());
+    }
+    keep_over_reinstall(&mut d);
+    db.set_setting(SETTING, &serde_json::to_string(&d)?)?;
+    Ok(())
 }
 
 /// What was dismissed, by item key.
@@ -78,8 +113,14 @@ pub fn update(d: &mut Dismissals, items: &[Shown], now: i64, started: i64) -> bo
         Some(_) => true,
     });
     for (key, rec) in d.iter_mut() {
+        // The first start after a reinstall: counted as dismissed in it.
+        if rec.reinstalled {
+            rec.reinstalled = false;
+            rec.run = started;
+        }
         let ongoing = items.iter().any(|i| &i.key == key && i.ongoing);
-        if ongoing && rec.stage == Stage::Hidden && (rec.at < started || now - rec.at >= COMES_BACK_AFTER_MS) {
+        let before_this_start = rec.at.max(rec.run) < started;
+        if ongoing && rec.stage == Stage::Hidden && (before_this_start || now - rec.at >= COMES_BACK_AFTER_MS) {
             rec.stage = Stage::CameBack;
         }
     }
@@ -106,6 +147,8 @@ pub fn dismiss(d: &mut Dismissals, item: &Shown, now: i64) {
             at: now,
             stage,
             upto: item.upto,
+            reinstalled: false,
+            run: 0,
         },
     );
 }

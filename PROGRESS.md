@@ -1,6 +1,6 @@
 # Progress
 
-_Last updated: 2026-12-14 (#51, #52 and #53 merged; PR #54, 8a: a move to another drive seen as a delete first, D-081; known issue on main until it merges, with a workaround below; next: the round on main plus #54)._
+_Last updated: 2026-12-14 (#51, #52 and #53 merged; PR #54, 8a, D-081: the round on main plus #54 passed, 8a and 10b included; 8a stays a known issue on main until #54 merges; next: the owner's word on #54)._
 
 ## Known issue on main until #54 merges: a file moved to another drive can land in Arborclone's Trash (8a)
 
@@ -12,7 +12,8 @@ Found in the whole-cloud rerun of 14 Dec on Drime. When a file or folder is move
 - [x] **Fix:** the "moved out" notice is always handled, even when the scan got there first. It takes the file (or anything under a moved folder) out of the Trash, cancelled with the note "moved out of the drive, not deleted", and shows it again as a placeholder, as D-037's rule says. A file deleted here, with no such notice, still goes into the Trash.
 - [x] **Google Drive and OneDrive:** the same race, since it does not depend on the service; each test runs with a cloud like theirs (hashes, kept times) and with a Drime-like one.
 - [x] Tests: `moved_out_after_scan.rs` (4: Empty Trash keeps the file; nothing stays in the Trash and the file shows as a placeholder; a folder; a file deleted here still goes into the Trash and is emptied). The first three failed before the fix. Release notes for alpha.3: the 8a fix.
-- [ ] The full round on main plus #54, with 8a and 10b passing on all six drives.
+- [x] **The round on main plus #54, `20261214-150614`: passed** (local distribution build e2f230c, installer SHA-256 8abbb814…fddfa44a6; from "Agent - alpha.2 installed, Windows updated (13 Dec)"; this PC's free memory watched, never below 3 GB). Install over Synclone alpha.2 (the take-over) done; installer check 4 of 4. Kit: whole clouds 77 passed, one folder 80 passed, 0 failed (4 skipped; 4 and 1 not applicable). Desktop checks 22 of 22 in each mode. **10b passed on all six drives. 8a passed in all four of its moves** (Google to Drime and Drime to Google, in each mode); the kit moves only between the first two drives, so OneDrive is not in 8a, and the race is not the service's (the engine tests cover a cloud like OneDrive's).
+  - Requests (Arborclone, kit): whole clouds Google 921, 91; Drime 794, 96; OneDrive 1092, 87. One folder: Google 1110, 92; Drime 1042, 96; OneDrive 1453, 88. Desktop checks (Arborclone): whole clouds 218, 248, 225; one folder 251, 281, 236. No service told Arborclone to slow down or refused; Drime told the kit to slow down once (one folder).
 
 ## Done: Drime's rename steps (10b), D-080 (asked 14 Dec); merged 14 Dec as #53 (70f8cc2)
 

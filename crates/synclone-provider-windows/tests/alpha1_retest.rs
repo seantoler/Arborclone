@@ -298,6 +298,13 @@ async fn a_conflict_on_a_drime_like_drive_ends_in_sync() {
     // changed and this copy not, and rightly downloaded the cloud's version
     // first, so there was no conflict to see (CI on #29, 10 Dec).
     wait_for("no step waiting", 15, || h.eng.db.ops(None).unwrap().is_empty()).await;
+    // An empty queue was not enough: what the download itself sets off
+    // (Windows reports the placeholder's new state as a change) is queued
+    // a moment later, and its look found the cloud changed and this copy
+    // not, whenever the edit here came later than that look (PowerShell
+    // starting slower after a .NET update on 13 Dec). The drive is held
+    // while both edits are made, so both are there when it looks.
+    h.eng.set_paused(h.d.id, true).unwrap();
     h.put_cloud("Test file for Synclone.txt", b"cloud v2, edited on the website");
     ps(&format!("[IO.File]::WriteAllText({}, 'edited here')", q(&file)));
     let mut reader = std::process::Command::new("powershell.exe")
@@ -313,6 +320,7 @@ async fn a_conflict_on_a_drime_like_drive_ends_in_sync() {
         .spawn()
         .unwrap();
     tokio::time::sleep(Duration::from_secs(1)).await;
+    h.eng.set_paused(h.d.id, false).unwrap();
     h.poll().await;
     let _ = reader.wait();
     // As `wait_for`, but saying what the engine was doing if it times out

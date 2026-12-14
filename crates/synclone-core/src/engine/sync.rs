@@ -2346,8 +2346,22 @@ impl Engine {
         );
         // Rule 10: the content may have changed remotely too.
         if it.is_dir {
+            // Something written into the folder just before the rename is
+            // reported by Windows' folder watcher after the rename, under
+            // the old name, which no longer exists: look in the folder and
+            // each known subfolder for what is not recorded yet (13 Dec),
+            // rather than leave it to the scan a minute later. Only folders
+            // Windows has filled: reading one it has not would make it ask
+            // for the cloud's listing, and nothing new can be in it.
+            if self.provider.is_populated(d, to) {
+                self.queue_local_children(d, to)?;
+            }
             for c in self.db.subtree(d.id, to)? {
-                if !c.is_dir && c.local_state != LocalState::Placeholder {
+                if c.is_dir {
+                    if c.path != *to && self.provider.is_populated(d, &c.path) {
+                        self.queue_local_children(d, &c.path)?;
+                    }
+                } else if c.local_state != LocalState::Placeholder {
                     self.enqueue_reconcile(d.id, &c.path, 0)?;
                 }
             }

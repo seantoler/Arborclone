@@ -23,6 +23,13 @@ _Last updated: 2026-12-14 (PR #51, the Arborclone rename, 0.1.0-alpha.3, D-078: 
   - **10b on Drime (one folder), found, not caused by the rename:** delete `c.txt`, rename `sub/f.txt` to `c.txt` and then to `a.txt`. Arborclone's rename reached the cloud correctly (`a.txt` with the right content), but Drime renames in steps through a temporary name (`sub/a.txt.yorebic6`), and a look at the open folder in between saw that name: Arborclone took it for a second rename made in the cloud, then moved the local `a.txt` to Arborclone's Trash, and when the temporary name went, moved a copy to the Recycle Bin. Nothing was lost (the cloud holds `a.txt`; the copies are in Arborclone's Trash and the Recycle Bin), but `a.txt` was missing here. Passed on Drime in whole-cloud mode the same round, and in every earlier round. Not fixed yet.
 - [x] **The three reinstall bugs** found in the upgrade check: fixed in **#52**, a separate PR from main (D-079), failing tests first.
 
+
+## In progress: the reinstall keeps the settings (asked 13 Dec), PR #52, D-079
+
+- [x] After uninstalling with settings kept and installing again: the startup entry comes back as it was, "Always keep" on a folder stays, dismissed items stay dismissed. Failing tests first (b37f793), then the fix; local suite 493 passed, 0 failed.
+- [x] Test machine, from "Agent - alpha.2 installed, Windows updated (13 Dec)", this branch's build: dismissed a "not synced" item, kept a folder on this device, uninstalled silently with settings kept and installed again: all three as before. Then the kit's installer check with -AlsoUninstall: 6 of 6, I6 comparing all three. Test files only in run folders (`_retest-<time>` in Google's `_synclone-test`, removed by the next round's cleanup).
+- [x] CI's windows-installer failed once: the kit refused its own new question (`attention`); fixed in 39467a7.
+
 ## Done: three small fixes and the Drime time investigation (asked 12 Dec); merged 13 Dec
 
 One PR each, based on main, not stacked; version still 0.1.0-alpha.2.

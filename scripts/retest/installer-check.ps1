@@ -197,15 +197,23 @@ function Get-Setup {
 
 # What an uninstall that keeps the settings must keep too (the reinstall
 # check of the alpha.3 upgrade round, 13 Dec): whether Arborclone starts at
-# sign-in, the folders kept on this device (two levels into each drive, so
-# nothing is fetched from a cloud), and how many dismissed items are still
-# going on.
+# sign-in, the folders kept on this device (inside the drives' folders,
+# three levels down), and how many dismissed items are still going on. I3
+# restarted Arborclone before this is read, which by D-072 brings an item
+# still going on back once; I5 reads the state just before the uninstall.
 function Get-Kept {
     $run = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue
     $folder = "$((Invoke-Rpc 'settings.get').sync_root)"
     $pinned = 0x80000
-    $kept = @(Get-ChildItem -LiteralPath $folder -Directory -Recurse -Depth 2 -Force -ErrorAction SilentlyContinue |
-        Where-Object { [int]$_.Attributes -band $pinned } | ForEach-Object { $_.FullName } | Sort-Object)
+    # Only inside the drives' folders: anything else in the Arborclone folder
+    # is no drive's, and an uninstall releases it for good.
+    $kept = @(foreach ($d in @(Invoke-Rpc 'drive.list')) {
+        $top = Join-Path $folder "$($d.name)"
+        if ([int](Get-Item -LiteralPath $top -Force -ErrorAction SilentlyContinue).Attributes -band $pinned) { $top }
+        Get-ChildItem -LiteralPath $top -Directory -Recurse -Depth 2 -Force -ErrorAction SilentlyContinue |
+            Where-Object { [int]$_.Attributes -band $pinned } | ForEach-Object { $_.FullName }
+    })
+    $kept = @($kept | Sort-Object)
     $a = Invoke-Rpc 'attention'
     @{
         StartsAtSignIn = [bool]($run -and $run.PSObject.Properties['Arborclone'])
@@ -440,7 +448,7 @@ if ($AlsoUninstall -and $go) {
         else { [void]$script:Notes.Add("The Arborclone folder held no file with content on this computer, so the uninstaller removed it (by design).") }
         $entries = Get-ExplorerEntries
         Need ($entries.Count -eq 0) "Explorer still has Arborclone's entry for this account: $($entries -join ', ')"
-        "no question about closing Arborclone; program and its Explorer entry gone; settings and sync history kept; the Arborclone folder $(if ($kept) { 'kept' } else { 'held nothing to keep' })"
+        "no question about closing Arborclone; program and its Explorer entry gone; settings and sync history kept; the Arborclone folder $(if ($kept) { 'kept' } else { 'held nothing to keep' }); before it: starts at sign-in: $(if ($script:keptBefore.StartsAtSignIn) { 'yes' } else { 'no' }), $($script:keptBefore.KeptFolders.Count) folder(s) kept on this device, $($script:keptBefore.Dismissed) dismissed item(s) still going on"
     }
     if (-not $go) { [void]$script:Notes.Add('The uninstall did not go as expected. Look at Settings > Apps > Installed apps before installing again.') }
     $again = Invoke-Step 'I6' 'Installed again: asks who it is for; the same folder and drives come back' {

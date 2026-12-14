@@ -24,6 +24,7 @@ Arborclone is built on rclone and is not affiliated with or endorsed by the rclo
 - **Fixed: a file written just before its folder was renamed** could wait up to a minute before uploading (#49). It uploads straight away now.
 - **Uninstalling and installing again keeps your choices** (#52). If you uninstall without ticking **Also delete settings and sync history** and install again, Arborclone starts when you sign in if it did before, folders set to "Always keep on this device" keep that setting, and items you dismissed in What needs attention stay dismissed.
 - **Fixed: on Drime, a file moved to another folder under a new name could be lost from this PC** (#53). If Arborclone checked Drime while the move was still in progress, it put the file in its Trash and a copy in the Recycle Bin, and emptying Arborclone's Trash afterwards would have deleted the file from Drime as well. The file now stays where you put it.
+- **Fixed: a file moved from one cloud drive's folder to another's could land in Arborclone's Trash** (#54). The file stayed in the first cloud, but emptying Arborclone's Trash would have deleted it from there, although moving between drives copies. It now shows again where it was, as a cloud-only file, and nothing goes into the Trash.
 
 ### Install or upgrade
 

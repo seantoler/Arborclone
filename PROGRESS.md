@@ -1,8 +1,21 @@
 # Progress
 
-_Last updated: 2026-12-14 (#51 and #52 merged; PR #53, the Drime 10b fix, D-080; the round on main plus #53: 10b passed on all six drives; a new finding, 8a on Drime, a move out read as a delete first; next: the owner's word on #53 and on 8a)._
+_Last updated: 2026-12-14 (#51, #52 and #53 merged; PR #54, 8a, D-081: the round on main plus #54 passed, 8a and 10b included; 8a stays a known issue on main until #54 merges; next: the owner's word on #54)._
 
-## In progress: Drime's rename steps (10b), PR #53, D-080 (asked 14 Dec)
+## Known issue on main until #54 merges: a file moved to another drive can land in Arborclone's Trash (8a)
+
+Found in the whole-cloud rerun of 14 Dec on Drime. When a file or folder is moved from one cloud drive's folder to another's, Arborclone can look at the first drive before Windows' "moved out" notice is handled, take the file for deleted and put it into its Trash; the notice is then skipped. The file stays in the first cloud, but **emptying Arborclone's Trash would delete it from there**, although it was only moved. Any service can be the first drive: the order is Windows' and the engine's, not the cloud's. **Workaround:** after moving files between drives, open Arborclone's Trash before emptying it, and Restore anything you moved rather than deleted.
+
+## In progress: 8a, a move to another drive seen as a delete first, PR #54, D-081 (asked 14 Dec)
+
+- [x] **Worst case, checked first:** yes. In that state Empty Trash deleted the moved file from the first cloud; `emptying_the_trash_after_a_move_to_another_drive_seen_as_a_delete_first_keeps_the_file_in_the_first_cloud` failed on exactly that.
+- [x] **Fix:** the "moved out" notice is always handled, even when the scan got there first. It takes the file (or anything under a moved folder) out of the Trash, cancelled with the note "moved out of the drive, not deleted", and shows it again as a placeholder, as D-037's rule says. A file deleted here, with no such notice, still goes into the Trash.
+- [x] **Google Drive and OneDrive:** the same race, since it does not depend on the service; each test runs with a cloud like theirs (hashes, kept times) and with a Drime-like one.
+- [x] Tests: `moved_out_after_scan.rs` (4: Empty Trash keeps the file; nothing stays in the Trash and the file shows as a placeholder; a folder; a file deleted here still goes into the Trash and is emptied). The first three failed before the fix. Release notes for alpha.3: the 8a fix.
+- [x] **The round on main plus #54, `20261214-150614`: passed** (local distribution build e2f230c, installer SHA-256 8abbb814…fddfa44a6; from "Agent - alpha.2 installed, Windows updated (13 Dec)"; this PC's free memory watched, never below 3 GB). Install over Synclone alpha.2 (the take-over) done; installer check 4 of 4. Kit: whole clouds 77 passed, one folder 80 passed, 0 failed (4 skipped; 4 and 1 not applicable). Desktop checks 22 of 22 in each mode. **10b passed on all six drives. 8a passed in all four of its moves** (Google to Drime and Drime to Google, in each mode); the kit moves only between the first two drives, so OneDrive is not in 8a, and the race is not the service's (the engine tests cover a cloud like OneDrive's).
+  - Requests (Arborclone, kit): whole clouds Google 921, 91; Drime 794, 96; OneDrive 1092, 87. One folder: Google 1110, 92; Drime 1042, 96; OneDrive 1453, 88. Desktop checks (Arborclone): whole clouds 218, 248, 225; one folder 251, 281, 236. No service told Arborclone to slow down or refused; Drime told the kit to slow down once (one folder).
+
+## Done: Drime's rename steps (10b), D-080 (asked 14 Dec); merged 14 Dec as #53 (70f8cc2)
 
 - [x] **Worst case, checked first:** yes. In the state 10b left, Empty Trash would have deleted the good `a.txt` from Drime (the Trash entry held the renamed file's record: same ID, same content). A test failed on exactly that before the fix.
 - [x] **Cause:** rclone's Drime `moveTo` goes through `<new name>.<8 letters>` in the old folder, then the move, then the new name; a look between the calls was taken for a rename in the cloud (rule 11). Fixed: from a rename's cloud call until its record moves, the cloud showing it elsewhere or nowhere is that rename half done; while it waits, its new name and Drime's temporary name for it are too. Rule 11 still holds before the call.

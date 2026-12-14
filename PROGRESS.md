@@ -1,6 +1,6 @@
 # Progress
 
-_Last updated: 2026-12-13 (#50 merged; the Arborclone rename in progress on branch `arborclone`, version 0.1.0-alpha.3, D-078)._
+_Last updated: 2026-12-13 (#50 merged; PR #51, the Arborclone rename, 0.1.0-alpha.3, D-078: the upgrade checked in the test machine, migration 9 added from it; the full round stopped partway by low memory on this PC; next: the owner's word on #51, on removing four test files in Google, and on running the round again)._
 
 ## In progress: Synclone becomes Arborclone (asked 13 Dec), branch `arborclone`, 0.1.0-alpha.3
 
@@ -14,7 +14,12 @@ _Last updated: 2026-12-13 (#50 merged; the Arborclone rename in progress on bran
   - Second run (build c02e991): 15 of 17, zero uploads and downloads, the cloud unchanged; the two differences are the fix (one waiting step in place of 18 failed; the stale items gone). The clouds still held the first run's files, including the stray duplicate in Google, which Arborclone lists as not synced (a collision pair); left there, since the kit's guard deletes only in a run's own folder.
   - OneDrive (clean for that file) resumed: exactly two uploads, `unsynced.txt` and `report:final.txt`, no duplicate, no failed item. A dismissed item, then installer-check -AlsoUninstall: 6 of 6 (install over, uninstall keeping settings, install again). After it: same drives, Trash, conflicts, file contents and states, sign-ins; the kept backup there; one Installed apps entry.
 - **Found, not caused by the rename (the same in alpha.2), left for a follow-up:** after uninstalling and installing again with settings kept, (1) the start-at-sign-in entry is gone (the uninstaller deletes it, and a start with kept settings writes it only if it is still there); (2) "Always keep" on a folder is gone (its files stay kept); (3) a dismissed attention item shows again.
-- [ ] The full round (three clouds, both modes) from "Agent - alpha.2 installed, Windows updated (13 Dec)": running.
+- [ ] **The full round (three clouds, both modes)**, build c02e991, from "Agent - alpha.2 installed, Windows updated (13 Dec)", run of 13 Dec 18:30: **stopped partway** (Claude Code ended the runner when this PC ran low on memory, during the whole-cloud desktop checks; not restarted without the owner's word; the machine shut down). Finished before that:
+  - Install (silent, over Synclone alpha.2: the take-over) and connecting the whole-cloud drives: done.
+  - Installer check: 4 of 4.
+  - Kit, whole clouds: 76 passed, 1 failed, 4 skipped, 4 not applicable. The failure, 9b ("Up to date, nothing needing attention"), is the test files the upgrade check left in Google's `_synclone-test/rename-state`: the `Clash.txt`/`clash.txt` pair made on purpose and the `report:final.txt`/`report：final.txt` pair from the first upgrade run, both correctly "not synced". They fail 9b in every round until removed (the kit's guard deletes only in a run's own folder: the owner's word needed).
+  - Requests (Arborclone, kit), whole clouds: Google 945, 91; Drime 969, 94; OneDrive 1126, 87. No service told either to slow down or refused.
+  - Not run: whole-cloud desktop checks, the one-folder pass (kit and desktop checks).
 
 ## Done: three small fixes and the Drime time investigation (asked 12 Dec); merged 13 Dec
 

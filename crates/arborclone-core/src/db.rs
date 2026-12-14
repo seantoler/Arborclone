@@ -180,6 +180,20 @@ const MIGRATIONS: &[&str] = &[
     r#"
     ALTER TABLE items ADD COLUMN synced_tag TEXT;
     "#,
+    // 9: data from 0.1.0-alpha.2 and before (Synclone, D-078). It wrote a
+    // name made on this PC as it is on disk; since D-071 the database holds
+    // cloud names, where a look-alike (the characters rclone's local
+    // backend uses for <>:"|?*\\, control characters, a trailing space or
+    // dot) is a real character. Every alpha.2 step on such a path failed
+    // (rclone read the look-alike as the plain character); retried now it
+    // would upload a second file under the look-alike name. The steps go,
+    // and so do records of such names that never reached the cloud; the
+    // folder scan finds the files again under the new mapping. A cloud
+    // item really named with a look-alike (it has a cloud ID) stays.
+    r#"
+    DELETE FROM ops WHERE path GLOB '*[＜＞：＂｜？＊＼．␁␂␃␄␅␆␇␈␉␊␋␌␍␎␏␐␑␒␓␔␕␖␗␘␙␚␛␜␝␞␟␠]*' OR payload_json GLOB '*[＜＞：＂｜？＊＼．␁␂␃␄␅␆␇␈␉␊␋␌␍␎␏␐␑␒␓␔␕␖␗␘␙␚␛␜␝␞␟␠]*';
+    DELETE FROM items WHERE remote_id IS NULL AND path GLOB '*[＜＞：＂｜？＊＼．␁␂␃␄␅␆␇␈␉␊␋␌␍␎␏␐␑␒␓␔␕␖␗␘␙␚␛␜␝␞␟␠]*';
+    "#,
 ];
 
 pub fn now_ms() -> i64 {
@@ -1280,6 +1294,72 @@ mod tests {
             attention: None,
         })
         .unwrap()
+    }
+
+    /// Schema 9 (D-078): data from 0.1.0-alpha.2 and before, which wrote
+    /// names made on this PC as they are on disk. Since D-071 the database
+    /// holds cloud names, and a look-alike in one is a real character in
+    /// the cloud: alpha.2's steps for such a file (all failed, as rclone
+    /// reads the look-alike as the plain character) would now upload a
+    /// second file under the look-alike name, which the upgrade round of
+    /// 13 Dec did on retry. They go; a cloud item really named with a
+    /// look-alike stays, and so does everything else.
+    #[test]
+    fn migration_9_drops_alpha2_steps_for_names_with_look_alikes() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("s.db");
+        {
+            let c = Connection::open(&p).unwrap();
+            for m in &MIGRATIONS[..8] {
+                c.execute_batch(m).unwrap();
+            }
+            c.pragma_update(None, "user_version", 8).unwrap();
+            c.execute(
+                "INSERT INTO drives (id, remote_name, display_name, added_at) VALUES (1, 'gd', 'Google Drive', 1)",
+                [],
+            )
+            .unwrap();
+            for (path, state, payload) in [
+                ("rename-state/report\u{FF1A}final.txt", "failed", "{}"),
+                ("rename-state/report\u{FF1A}final.txt", "pending", "{}"),
+                ("a/what\u{FF1F}.txt", "failed", "{}"),
+                ("a/old.txt", "failed", "{\"to\":\"a/new\u{FF5C}.txt\"}"),
+                ("a/x\u{2401}.txt", "pending", "{}"),
+                ("rename-state/unsynced.txt", "pending", "{}"),
+                ("a/plain.txt", "failed", "{}"),
+            ] {
+                c.execute(
+                    "INSERT INTO ops (kind, drive_id, path, payload_json, state, created_at) VALUES ('reconcile', 1, ?1, ?2, ?3, 1)",
+                    rusqlite::params![path, payload, state],
+                )
+                .unwrap();
+            }
+            for (path, remote_id) in [
+                ("a/b\u{FF1F}.txt", Some("cloud-1")),
+                ("a/made-here\u{FF1A}.txt", None),
+                ("a/plain.txt", Some("cloud-2")),
+                ("a/plain-new.txt", None),
+            ] {
+                c.execute(
+                    "INSERT INTO items (drive_id, path, parent_path, is_dir, remote_id, local_state) VALUES (1, ?1, 'a', 0, ?2, 'downloaded')",
+                    rusqlite::params![path, remote_id],
+                )
+                .unwrap();
+            }
+        }
+        let db = Db::open(&p).unwrap();
+        assert_eq!(db.schema_version(), MIGRATIONS.len() as i64);
+        let ops: Vec<String> = db
+            .ops(None)
+            .unwrap()
+            .iter()
+            .map(|o| format!("{} {}", o.path, o.state))
+            .collect();
+        assert_eq!(ops, vec!["rename-state/unsynced.txt pending", "a/plain.txt failed"]);
+        let c = db.lock();
+        let mut st = c.prepare("SELECT path FROM items ORDER BY path").unwrap();
+        let items: Vec<String> = st.query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
+        assert_eq!(items, vec!["a/b\u{FF1F}.txt", "a/plain-new.txt", "a/plain.txt"]);
     }
 
     /// Schema 7 (D-047): rows from before have no digest of what was

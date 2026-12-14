@@ -1,6 +1,6 @@
 # Point Tauri's bundle.windows.signCommand at a signing script (D-040).
 #
-# Tauri signs Synclone.exe, the NSIS uninstaller and the installer with this
+# Tauri signs Arborclone.exe, the NSIS uninstaller and the installer with this
 # command (%1 is the file). It is written in the object form, { cmd, args },
 # never as one string: tauri-cli splits a string on bare spaces and keeps any
 # quotes inside the arguments, which broke the first signed build
@@ -9,10 +9,10 @@
 # !uninstfinalize line is built from the same argument list.
 #
 # Used by the "Windows release" workflow both for the real signing build and
-# for the unsigned builds' check of this exact command (SYNCLONE_SIGN_CHECK).
+# for the unsigned builds' check of this exact command (ARBORCLONE_SIGN_CHECK).
 param(
   [Parameter(Mandatory = $true)][string]$Script,
-  [string]$Config = 'crates/synclone-app/tauri.release.conf.json'
+  [string]$Config = 'crates/arborclone-app/tauri.release.conf.json'
 )
 $ErrorActionPreference = 'Stop'
 

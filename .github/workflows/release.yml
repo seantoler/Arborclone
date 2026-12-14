@@ -12,7 +12,7 @@ name: Windows release
 # when the repository variable ARTIFACT_SIGNING_ACCOUNT is set, and only for
 # tags and manual runs, in the "release" environment, which is what the
 # federated credential trusts. Pull requests always build unsigned. Signed:
-# rclone.exe (MIT licensed, published unsigned), Synclone.exe, the
+# rclone.exe (MIT licensed, published unsigned), Arborclone.exe, the
 # uninstaller and the installer, each timestamped by Microsoft.
 # HUMAN_TODO 8 has the Azure and GitHub setup.
 
@@ -23,8 +23,8 @@ on:
     paths:
       - '.github/workflows/release.yml'
       - '.github/release-notes.md'
-      - 'crates/synclone-app/tauri*.json'
-      - 'crates/synclone-app/windows/**'
+      - 'crates/arborclone-app/tauri*.json'
+      - 'crates/arborclone-app/windows/**'
       - 'scripts/third-party-licenses.py'
       - 'scripts/installer-test.ps1'
       - 'scripts/installer-gui.ps1'
@@ -47,8 +47,8 @@ env:
   # the development PC, and runners have fewer processors (D-057).
   CARGO_BUILD_JOBS: default
   # A build for users: developer and test overrides are ignored, and Google
-  # Drive needs Synclone's own client (D-036).
-  SYNCLONE_DISTRIBUTION: '1'
+  # Drive needs Arborclone's own client (D-036).
+  ARBORCLONE_DISTRIBUTION: '1'
 
 jobs:
   windows-installer:
@@ -75,7 +75,7 @@ jobs:
         id: version
         shell: bash
         run: |
-          v=$(python -c "import json; print(json.load(open('crates/synclone-app/tauri.conf.json'))['version'])")
+          v=$(python -c "import json; print(json.load(open('crates/arborclone-app/tauri.conf.json'))['version'])")
           echo "version=$v" >> "$GITHUB_OUTPUT"
           if [[ "$GITHUB_REF" == refs/tags/* && "$GITHUB_REF_NAME" != "v$v" ]]; then
             echo "::error::tag $GITHUB_REF_NAME does not match the app version $v"
@@ -83,7 +83,7 @@ jobs:
           fi
       - name: Install the Tauri CLI
         shell: bash
-        # 2.13.0: crates/synclone-app/windows/installer.nsi is a copy of its
+        # 2.13.0: crates/arborclone-app/windows/installer.nsi is a copy of its
         # NSIS template; update both together.
         run: cargo tauri --version 2>/dev/null || cargo install tauri-cli --version 2.13.0 --locked
       - name: Sign in to Azure (OIDC, for code signing)
@@ -103,7 +103,7 @@ jobs:
           $dlib = Get-ChildItem -Recurse "$dir\*\bin\x64\Azure.CodeSigning.Dlib.dll" | Select-Object -First 1
           if (-not $dlib) { throw 'Azure.CodeSigning.Dlib.dll not found' }
           "ARTIFACT_SIGNING_DLIB=$($dlib.FullName)" >> $env:GITHUB_ENV
-          # Tauri signs Synclone.exe, the uninstaller and the installer with
+          # Tauri signs Arborclone.exe, the uninstaller and the installer with
           # this command (bundle.windows.signCommand; %1 is the file).
           ./scripts/set-windows-sign-command.ps1 -Script scripts/sign-windows.ps1
       - name: Sign rclone.exe
@@ -127,16 +127,16 @@ jobs:
           New-Item -ItemType Directory -Force $dir | Out-Null
           Copy-Item scripts/sign-windows.ps1 $dir
           ./scripts/set-windows-sign-command.ps1 -Script (Join-Path $dir 'sign-windows.ps1')
-          "SYNCLONE_SIGN_CHECK=$(Join-Path $env:RUNNER_TEMP 'sign-check.log')" >> $env:GITHUB_ENV
+          "ARBORCLONE_SIGN_CHECK=$(Join-Path $env:RUNNER_TEMP 'sign-check.log')" >> $env:GITHUB_ENV
       - name: Third-party license notices
         run: python scripts/third-party-licenses.py
       - name: Build the installer
-        working-directory: crates/synclone-app
+        working-directory: crates/arborclone-app
         env:
-          # Synclone's Google OAuth client (D-030). Never printed: GitHub masks
+          # Arborclone's Google OAuth client (D-030). Never printed: GitHub masks
           # secrets in logs, and the build script only passes them to rustc.
-          SYNCLONE_GOOGLE_CLIENT_ID: ${{ secrets.SYNCLONE_GOOGLE_CLIENT_ID }}
-          SYNCLONE_GOOGLE_CLIENT_SECRET: ${{ secrets.SYNCLONE_GOOGLE_CLIENT_SECRET }}
+          ARBORCLONE_GOOGLE_CLIENT_ID: ${{ secrets.SYNCLONE_GOOGLE_CLIENT_ID }}
+          ARBORCLONE_GOOGLE_CLIENT_SECRET: ${{ secrets.SYNCLONE_GOOGLE_CLIENT_SECRET }}
         run: cargo tauri build --ci --config tauri.release.conf.json
       - name: Google sign-in in this build
         shell: bash
@@ -145,9 +145,9 @@ jobs:
           HAS_SECRET: ${{ secrets.SYNCLONE_GOOGLE_CLIENT_SECRET != '' }}
         run: |
           if [[ "$HAS_ID" == true && "$HAS_SECRET" == true ]]; then
-            echo "::notice::Built with Synclone's Google client."
+            echo "::notice::Built with Arborclone's Google client."
           else
-            echo "::warning::Built WITHOUT Synclone's Google client: Google Drive shows as not available in this installer."
+            echo "::warning::Built WITHOUT Arborclone's Google client: Google Drive shows as not available in this installer."
           fi
       - name: Name the installer and write its checksum
         id: dist
@@ -157,7 +157,7 @@ jobs:
           $src = @(Get-ChildItem target/release/bundle/nsis/*-setup.exe)
           if ($src.Count -ne 1) { throw "expected one installer, found $($src.Count)" }
           New-Item -ItemType Directory -Force dist | Out-Null
-          $name = "Synclone-$v-windows-x64-setup.exe"
+          $name = "Arborclone-$v-windows-x64-setup.exe"
           Copy-Item $src[0].FullName "dist/$name"
           $hash = (Get-FileHash "dist/$name" -Algorithm SHA256).Hash.ToLower()
           [IO.File]::WriteAllText("$PWD/dist/$name.sha256", "$hash  $name`n")
@@ -181,10 +181,10 @@ jobs:
           $setup = (Get-ChildItem dist/*-setup.exe)[0].FullName
           $p = Start-Process $setup -ArgumentList '/S' -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "the installer exited with $($p.ExitCode)" }
-          $prog = Join-Path $env:LOCALAPPDATA 'Programs\Synclone'
+          $prog = Join-Path $env:LOCALAPPDATA 'Programs\Arborclone'
           $base = Join-Path $env:GITHUB_WORKSPACE 'target\tmp'
           $out = Join-Path $env:GITHUB_WORKSPACE 'target\retest-reports'
-          ./scripts/retest/retest.ps1 -Local -InstalledCopy -ServiceExe (Join-Path $prog 'Synclone.exe') -LocalBase $base -OutRoot $out
+          ./scripts/retest/retest.ps1 -Local -InstalledCopy -ServiceExe (Join-Path $prog 'Arborclone.exe') -LocalBase $base -OutRoot $out
           $code = $LASTEXITCODE
           $u = Start-Process (Join-Path $prog 'uninstall.exe') -ArgumentList '/S', '/DELETEAPPDATA', "_?=$prog" -Wait -PassThru
           if ($u.ExitCode -ne 0) { throw "the uninstaller exited with $($u.ExitCode)" }
@@ -199,15 +199,15 @@ jobs:
           $setup = (Get-ChildItem dist/*-setup.exe)[0].FullName
           $p = Start-Process $setup -ArgumentList '/S' -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "the installer exited with $($p.ExitCode)" }
-          $prog = Join-Path $env:LOCALAPPDATA 'Programs\Synclone'
+          $prog = Join-Path $env:LOCALAPPDATA 'Programs\Arborclone'
           $env:RCLONE_CONFIG = Join-Path $env:RUNNER_TEMP 'installer-check-rclone.conf'
-          Start-Process (Join-Path $prog 'Synclone.exe')
-          # The wizard's first step, where the Synclone folder goes, asked
+          Start-Process (Join-Path $prog 'Arborclone.exe')
+          # The wizard's first step, where the Arborclone folder goes, asked
           # of the service as the wizard asks it.
-          $folder = Join-Path $env:GITHUB_WORKSPACE 'target\tmp\installer-check\Synclone'
+          $folder = Join-Path $env:GITHUB_WORKSPACE 'target\tmp\installer-check\Arborclone'
           New-Item -ItemType Directory -Force (Split-Path $folder -Parent) | Out-Null
           function Ask([string]$method, $params) {
-            $pipe = New-Object System.IO.Pipes.NamedPipeClientStream('.', "synclone-$($env:USERNAME -replace '[^A-Za-z0-9_\-]', '')", [System.IO.Pipes.PipeDirection]::InOut)
+            $pipe = New-Object System.IO.Pipes.NamedPipeClientStream('.', "arborclone-$($env:USERNAME -replace '[^A-Za-z0-9_\-]', '')", [System.IO.Pipes.PipeDirection]::InOut)
             try {
               $pipe.Connect(3000)
               $bytes = [Text.Encoding]::UTF8.GetBytes((@{ jsonrpc = '2.0'; id = 1; method = $method; params = $params } | ConvertTo-Json -Compress) + "`n")
@@ -224,7 +224,7 @@ jobs:
             } finally { $pipe.Dispose() }
           }
           $until = (Get-Date).AddSeconds(120); $set = $null
-          while (-not $set) { try { $set = Ask 'settings.get' @{} } catch { if ((Get-Date) -gt $until) { throw "Synclone did not start: $_" }; Start-Sleep -Milliseconds 500 } }
+          while (-not $set) { try { $set = Ask 'settings.get' @{} } catch { if ((Get-Date) -gt $until) { throw "Arborclone did not start: $_" }; Start-Sleep -Milliseconds 500 } }
           if ($set.first_run) {
             $r = Ask 'location.set' @{ path = $folder }
             if (-not $r.ok) { throw "the folder was refused: $($r.reason)" }
@@ -236,8 +236,8 @@ jobs:
           while ($true) {
             try { $set = Ask 'settings.get' @{}; if (-not $set.first_run) { break }; $last = "still asking for a folder; $($set.location_error)" } catch { $last = "$_" }
             if ((Get-Date) -gt $until) {
-              Get-Content (Join-Path $env:LOCALAPPDATA 'Synclone\logs\daemon.log') -Tail 40 -ErrorAction SilentlyContinue
-              throw "Synclone did not start again on its folder in 300 s ($last)"
+              Get-Content (Join-Path $env:LOCALAPPDATA 'Arborclone\logs\daemon.log') -Tail 40 -ErrorAction SilentlyContinue
+              throw "Arborclone did not start again on its folder in 300 s ($last)"
             }
             Start-Sleep -Milliseconds 500
           }
@@ -245,7 +245,7 @@ jobs:
           if ((Get-AuthenticodeSignature $setup).Status -ne 'Valid') { $more['AllowUnsigned'] = $true }
           ./scripts/retest/installer-check.ps1 -Setup $setup -AlsoUninstall -OutRoot (Join-Path $env:GITHUB_WORKSPACE 'target\retest-reports') @more
           $code = $LASTEXITCODE
-          $prog = Join-Path $env:LOCALAPPDATA 'Programs\Synclone'
+          $prog = Join-Path $env:LOCALAPPDATA 'Programs\Arborclone'
           if (Test-Path (Join-Path $prog 'uninstall.exe')) {
             $u = Start-Process (Join-Path $prog 'uninstall.exe') -ArgumentList '/S', '/DELETEAPPDATA', "_?=$prog" -Wait -PassThru
             if ($u.ExitCode -ne 0) { throw "the uninstaller exited with $($u.ExitCode)" }
@@ -272,7 +272,7 @@ jobs:
           Get-ChildItem kit | ForEach-Object Name
       - uses: actions/upload-artifact@v7
         with:
-          name: synclone-retest-kit
+          name: arborclone-retest-kit
           path: kit/*
           if-no-files-found: error
       - name: Check the installer's contents
@@ -289,9 +289,9 @@ jobs:
           # requests check the extraction the signature check relies on.
           $out = Join-Path $env:RUNNER_TEMP 'installer-contents'
           $setup = @(Get-ChildItem dist/*-setup.exe)[0].FullName
-          7z x -y "-o$out" $setup Synclone.exe rclone.exe uninstall.exe | Out-Null
+          7z x -y "-o$out" $setup Arborclone.exe rclone.exe uninstall.exe | Out-Null
           if ($LASTEXITCODE -ne 0) { throw "7z could not extract $setup" }
-          foreach ($f in 'Synclone.exe', 'rclone.exe', 'uninstall.exe') {
+          foreach ($f in 'Arborclone.exe', 'rclone.exe', 'uninstall.exe') {
             if (-not (Test-Path (Join-Path $out $f))) { throw "missing in the installer: $f" }
           }
           "INSTALLER_CONTENTS=$out" >> $env:GITHUB_ENV
@@ -299,11 +299,11 @@ jobs:
         if: env.SIGN != 'true'
         shell: pwsh
         run: |
-          $log = $env:SYNCLONE_SIGN_CHECK
+          $log = $env:ARBORCLONE_SIGN_CHECK
           if (-not (Test-Path -LiteralPath $log)) { throw 'Tauri never ran the sign command' }
           $signed = @(Get-Content -LiteralPath $log | Where-Object { $_ })
           $signed | ForEach-Object { "sign command ran for: $_" }
-          if (-not ($signed | Where-Object { (Split-Path $_ -Leaf) -eq 'Synclone.exe' })) { throw 'not run for Synclone.exe' }
+          if (-not ($signed | Where-Object { (Split-Path $_ -Leaf) -eq 'Arborclone.exe' })) { throw 'not run for Arborclone.exe' }
           if (-not ($signed | Where-Object { (Split-Path $_ -Leaf) -eq 'rclone.exe' })) { throw 'not run for rclone.exe' }
           if (-not ($signed | Where-Object { $_ -like '*-setup.exe' })) { throw 'not run for the installer' }
           # The uninstaller is signed from inside makensis (!uninstfinalize,
@@ -311,7 +311,7 @@ jobs:
           # under a temporary name such as nst70E.tmp.
           $uninst = @($signed | Where-Object { (Split-Path $_ -Leaf) -like 'nst*.tmp' })
           if ($uninst.Count -ne 1) { throw "expected the sign command to run once for the uninstaller, found $($uninst.Count)" }
-          "::notice::Sign command check passed: Tauri ran it for Synclone.exe, rclone.exe, the uninstaller and the installer (nothing signed)."
+          "::notice::Sign command check passed: Tauri ran it for Arborclone.exe, rclone.exe, the uninstaller and the installer (nothing signed)."
       - name: Check the signatures
         if: env.SIGN == 'true'
         shell: pwsh
@@ -319,7 +319,7 @@ jobs:
           # The installer and the programs inside it (extracted in "Check
           # the installer's contents"), not target/release (D-043).
           $files = @(Get-ChildItem dist/*.exe | ForEach-Object FullName) +
-            @('Synclone.exe', 'rclone.exe', 'uninstall.exe' | ForEach-Object { Join-Path $env:INSTALLER_CONTENTS $_ })
+            @('Arborclone.exe', 'rclone.exe', 'uninstall.exe' | ForEach-Object { Join-Path $env:INSTALLER_CONTENTS $_ })
           $signers = @{}
           foreach ($f in $files) {
             $s = Get-AuthenticodeSignature -LiteralPath $f
@@ -331,7 +331,7 @@ jobs:
           "::notice::Signed with Artifact Signing."
       - uses: actions/upload-artifact@v7
         with:
-          name: synclone-windows-installer
+          name: arborclone-windows-installer
           path: dist/*
           if-no-files-found: error
       - name: Create a DRAFT pre-release
@@ -342,5 +342,5 @@ jobs:
         run: |
           gh release create "$GITHUB_REF_NAME" dist/* \
             --draft --prerelease \
-            --title "Synclone ${{ steps.version.outputs.version }} (early alpha, Windows)" \
+            --title "Arborclone ${{ steps.version.outputs.version }} (early alpha, Windows)" \
             --notes-file .github/release-notes.md

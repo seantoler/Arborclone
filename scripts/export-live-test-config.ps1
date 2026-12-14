@@ -16,7 +16,7 @@
 #>
 param(
     [Parameter(Mandatory = $true, Position = 0)][string[]]$Remotes,
-    [string]$Out = (Join-Path $env:USERPROFILE '.synclone-live-test\rclone.conf')
+    [string]$Out = (Join-Path $env:USERPROFILE '.arborclone-live-test\rclone.conf')
 )
 $ErrorActionPreference = 'Stop'
 
@@ -82,6 +82,6 @@ $body = ($sections.Values | ForEach-Object { $_.Text }) -join "`n`n"
 Write-Host ""
 Write-Host "Wrote $($sections.Count) remotes to $Out"
 Write-Host "Run the live tests with:"
-Write-Host "  `$env:SYNCLONE_LIVE_TEST_CONFIG = '$Out'"
-Write-Host "  `$env:SYNCLONE_LIVE_TEST_REMOTES = '$(($Remotes | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() }) -join ',')'"
-Write-Host "  cargo test -p synclone-provider-stub --test live -- --nocapture"
+Write-Host "  `$env:ARBORCLONE_LIVE_TEST_CONFIG = '$Out'"
+Write-Host "  `$env:ARBORCLONE_LIVE_TEST_REMOTES = '$(($Remotes | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() }) -join ',')'"
+Write-Host "  cargo test -p arborclone-provider-stub --test live -- --nocapture"

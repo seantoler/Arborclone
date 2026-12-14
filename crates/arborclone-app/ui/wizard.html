@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Add cloud storage</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <!-- First run only, before any cloud is added: where the Arborclone folder
+       lives (retest item 8). -->
+  <section id="step-where" class="hidden">
+    <h1>Where should the Arborclone folder be?</h1>
+    <p class="lead">Your cloud drives appear as folders inside it. Choose it now: it stays where it is once you
+      add your first cloud.</p>
+    <label for="where-path">Arborclone folder</label>
+    <input type="text" id="where-path" autocomplete="off" spellcheck="false">
+    <div class="hint">A folder on a drive inside this computer, for example D:\Arborclone. If the folder you
+      choose already has files in it, Arborclone makes a new folder called Arborclone inside it.</div>
+    <p id="where-final" class="hint hidden" role="status"></p>
+    <p id="where-busy" class="hidden" role="status"><span class="spinner"></span> Setting up the Arborclone folder…</p>
+    <div id="where-error" class="error hidden"></div>
+    <div class="actions">
+      <button id="where-browse" class="left">Choose a folder…</button>
+      <button id="where-retry" class="hidden">Try again</button>
+      <button id="where-next" class="primary">Next</button>
+    </div>
+  </section>
+
+  <!-- Step 1: pick a service -->
+  <section id="step-pick">
+    <h1>Add cloud storage</h1>
+    <p class="lead">Pick the service where your files are.</p>
+    <div class="tiles">
+      <button class="tile" data-type="drive">Google Drive<small>Sign in with your browser</small></button>
+      <button class="tile" data-type="onedrive">OneDrive<small>Sign in with your browser</small></button>
+      <button class="tile" data-type="drime">Drime<small>Paste an access token</small></button>
+      <button class="tile" id="other-tile">Other services<small>Dropbox, Box, pCloud and more</small></button>
+    </div>
+  </section>
+
+  <!-- Step 1b: every other service -->
+  <section id="step-other" class="hidden">
+    <h1>Other cloud storage</h1>
+    <p class="lead">Search for your service.</p>
+    <input type="search" id="search" placeholder="Search services" autocomplete="off">
+    <div class="list" id="services"><div class="empty">Loading…</div></div>
+    <div class="actions"><button id="other-back" class="left">Back</button></div>
+  </section>
+
+  <!-- Step 2: sign in -->
+  <section id="step-signin" class="hidden">
+    <h1 id="signin-title">Sign in</h1>
+    <p class="lead" id="signin-lead"></p>
+
+    <div id="accounts-box" class="hidden">
+      <p>You are already signed in to this service. To connect another folder, use the same account:</p>
+      <div class="list" id="accounts"></div>
+      <p class="muted">Or sign in again, for example with another account:</p>
+    </div>
+
+    <div id="browser-box" class="hidden">
+      <p>Your browser opens the sign-in page. Sign in there and allow access, then come back here.</p>
+      <div id="waiting" class="hidden">
+        <p class="muted">Waiting for you to finish signing in…</p>
+        <p><a id="signin-again">Open the sign-in page again</a></p>
+      </div>
+    </div>
+
+    <div id="token-box" class="hidden">
+      <label for="token">Access token</label>
+      <input type="password" id="token" autocomplete="off" spellcheck="false">
+      <div class="hint">Create one in the service's web settings and paste it here.
+        <a id="token-help" class="hidden">Where do I find this?</a></div>
+    </div>
+
+    <div id="form-box"></div>
+    <details id="advanced-box" class="hidden">
+      <summary>Advanced</summary>
+      <div id="advanced"></div>
+    </details>
+
+    <div class="note rclone-terms">What does this do? Arborclone saves these settings as an rclone remote in your
+      rclone configuration file, so the rclone command line can use this cloud storage too.</div>
+
+    <div id="signin-error" class="error hidden"></div>
+    <div class="actions">
+      <button id="signin-back" class="left">Back</button>
+      <button id="signin-cancel" class="hidden">Cancel</button>
+      <button id="signin" class="primary hidden">Sign in with your browser</button>
+      <button id="connect" class="primary hidden">Connect</button>
+    </div>
+  </section>
+
+  <!-- Step 3: the whole cloud, or just one folder of it -->
+  <section id="step-what" class="hidden">
+    <h1>What should Arborclone sync?</h1>
+    <p class="lead">Connect the whole cloud, or just one folder of it.</p>
+    <label for="what-whole"><input type="radio" name="what" id="what-whole" checked> The whole cloud</label>
+    <div class="hint">Every file and folder in it.</div>
+    <label for="what-folder"><input type="radio" name="what" id="what-folder"> Just one folder</label>
+    <div class="hint">That folder becomes the cloud drive's folder. Nothing outside it is shown, downloaded,
+      uploaded or deleted. A good way to start: try Arborclone on a test folder first.</div>
+
+    <div id="folder-box" class="hidden">
+      <p class="muted" id="crumbs"></p>
+      <div class="list" id="folders"><div class="empty">Loading…</div></div>
+      <label for="folder-path">Folder</label>
+      <input type="text" id="folder-path" autocomplete="off" spellcheck="false" placeholder="For example: Work/Projects">
+      <div class="hint">Open a folder above to choose it, or type its path. Separate subfolders with /.</div>
+    </div>
+
+    <div class="note rclone-terms" id="what-note">What does this do? "Just one folder" works like an rclone path
+      such as remote:Folder/Subfolder: that folder is the top of this cloud drive.</div>
+
+    <div id="what-error" class="error hidden"></div>
+    <div class="actions"><button id="what-next" class="primary">Next</button></div>
+  </section>
+
+  <!-- Step 4: name it -->
+  <section id="step-name" class="hidden">
+    <h1>Name this cloud drive</h1>
+    <p class="lead">It appears as a folder with this name in your Arborclone folder.</p>
+    <label for="name">Name</label>
+    <input type="text" id="name" autocomplete="off">
+    <div id="name-error" class="error hidden"></div>
+    <div class="actions"><button id="finish" class="primary">Finish</button></div>
+  </section>
+
+  <!-- Step 5: done -->
+  <section id="step-done" class="hidden">
+    <h1>All set</h1>
+    <p class="lead" id="done-text"></p>
+    <p class="muted">Files show up right away and download when you open them. Right-click a file or folder
+      and choose "Always keep on this device" to keep it, or "Free up space" to remove it from this
+      computer. Nothing is deleted from the cloud unless you empty Arborclone's Trash.</p>
+    <div class="actions">
+      <button id="add-another" class="left">Add another</button>
+      <button id="done-folder">Open folder</button>
+      <button id="done-close" class="primary">Close</button>
+    </div>
+  </section>
+</main>
+<script src="common.js"></script>
+<script src="wizard.js"></script>
+</body>
+</html>

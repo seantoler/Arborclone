@@ -1,0 +1,30 @@
+[package]
+name = "arborclone-daemon"
+description = "The Arborclone background process: hosts the engine and serves JSON-RPC"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[[bin]]
+name = "arborclone-daemon"
+path = "src/bin/arborclone-daemon.rs"
+
+[dependencies]
+anyhow.workspace = true
+dirs.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+arborclone-core.workspace = true
+arborclone-provider-stub.workspace = true
+arborclone-rclone.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+arborclone-provider-windows.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

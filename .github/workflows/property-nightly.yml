@@ -3,7 +3,7 @@ name: Property test (random seeds)
 # Fresh random seeds for the sync engine's property test, every night and on
 # demand. Not a pull-request check, so a failure here never blocks a merge.
 # It files (or updates) one issue with the seed and the shrunk case; add the
-# case to REGRESSIONS in crates/synclone-provider-stub/tests/property.rs when
+# case to REGRESSIONS in crates/arborclone-provider-stub/tests/property.rs when
 # fixing it (D-028).
 
 on:
@@ -41,10 +41,10 @@ jobs:
       - name: Property test, fresh seed
         shell: bash
         env:
-          SYNCLONE_PROPTEST_SEED: random
+          ARBORCLONE_PROPTEST_SEED: random
           PROPTEST_CASES: ${{ inputs.cases || '30000' }}
-          SYNCLONE_PROPTEST_REPORT: ${{ runner.temp }}/property-report.txt
-        run: cargo test --release -p synclone-provider-stub --test property no_content_is_ever_lost -- --nocapture
+          ARBORCLONE_PROPTEST_REPORT: ${{ runner.temp }}/property-report.txt
+        run: cargo test --release -p arborclone-provider-stub --test property no_content_is_ever_lost -- --nocapture
       - name: Keep the report and the new regression seed
         if: failure()
         uses: actions/upload-artifact@v7
@@ -52,7 +52,7 @@ jobs:
           name: property-failure-${{ matrix.os }}
           path: |
             ${{ runner.temp }}/property-report.txt
-            crates/synclone-provider-stub/tests/property.proptest-regressions
+            crates/arborclone-provider-stub/tests/property.proptest-regressions
           if-no-files-found: ignore
 
   report:
@@ -88,7 +88,7 @@ jobs:
               echo '```'
             done
             echo
-            echo "Replay locally with the line above, then add the shrunk case to REGRESSIONS in crates/synclone-provider-stub/tests/property.rs."
+            echo "Replay locally with the line above, then add the shrunk case to REGRESSIONS in crates/arborclone-provider-stub/tests/property.rs."
           } > body.md
           n=$(gh issue list --state open --search "\"$title\" in:title" --json number --jq '.[0].number // empty')
           if [ -n "$n" ]; then

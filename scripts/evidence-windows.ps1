@@ -1,11 +1,11 @@
 # Regenerates docs/evidence/windows-explorer-status.png (PLAN.md §10 Phase 4
-# exit): Explorer showing Synclone's status icons for cloud-only,
+# exit): Explorer showing Arborclone's status icons for cloud-only,
 # downloaded, kept-on-device and syncing items.
 #
 # Everything is sandboxed under target\demo: its own rclone config (an
 # alias remote onto demo files), its own state dir, and its own sync root
 # registration (account "demo"), removed at the end. The user's real rclone
-# config and Synclone folder are never touched. Only Explorer's file list is
+# config and Arborclone folder are never touched. Only Explorer's file list is
 # captured (not the navigation pane or address bar).
 #
 # Usage (from the repo root, after `cargo build`):
@@ -14,24 +14,24 @@
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
 $base = Join-Path $repo 'target\demo'
-$ctl = Join-Path $repo 'target\debug\synclonectl.exe'
+$ctl = Join-Path $repo 'target\debug\arborclonectl.exe'
 $rclone = Join-Path $repo 'vendor\rclone\windows-amd64\rclone.exe'
 $out = Join-Path $repo 'docs\evidence\windows-explorer-status.png'
 if (-not (Test-Path $ctl)) { throw "build first: cargo build" }
 
-$env:SYNCLONE_STATE_DIR = Join-Path $base 'state'
-$env:SYNCLONE_ROOT = Join-Path $base 'Synclone'
-$env:SYNCLONE_SOCKET = '\\.\pipe\synclone-evidence-demo'
-$env:SYNCLONE_RCLONE_CONFIG = Join-Path $base 'rclone.conf'
-$env:RCLONE_CONFIG = $env:SYNCLONE_RCLONE_CONFIG
-$env:SYNCLONE_RCLONE = $rclone
-$env:SYNCLONE_PROVIDER = 'native'
-$env:SYNCLONE_SYNC_ROOT_ACCOUNT = 'demo'
-$env:SYNCLONE_DEBOUNCE_MS = '500'
-$env:SYNCLONE_NO_BROWSER = '1'
+$env:ARBORCLONE_STATE_DIR = Join-Path $base 'state'
+$env:ARBORCLONE_ROOT = Join-Path $base 'Arborclone'
+$env:ARBORCLONE_SOCKET = '\\.\pipe\arborclone-evidence-demo'
+$env:ARBORCLONE_RCLONE_CONFIG = Join-Path $base 'rclone.conf'
+$env:RCLONE_CONFIG = $env:ARBORCLONE_RCLONE_CONFIG
+$env:ARBORCLONE_RCLONE = $rclone
+$env:ARBORCLONE_PROVIDER = 'native'
+$env:ARBORCLONE_SYNC_ROOT_ACCOUNT = 'demo'
+$env:ARBORCLONE_DEBOUNCE_MS = '500'
+$env:ARBORCLONE_NO_BROWSER = '1'
 
 # Windows PowerShell turns a native program's stderr into an error under
-# 'Stop'; run synclonectl with that relaxed and report its exit code.
+# 'Stop'; run arborclonectl with that relaxed and report its exit code.
 function Invoke-Ctl {
     $ErrorActionPreference = 'Continue'
     & $ctl @args 2>$null
@@ -54,8 +54,8 @@ foreach ($f in @('Audiobooks\Chapter 01.m4b', 'Audiobooks\Chapter 02.m4b', 'Phot
     $rnd.NextBytes($bytes)
     [IO.File]::WriteAllBytes((Join-Path $cloud $f), $bytes)
 }
-[IO.File]::WriteAllText((Join-Path $cloud 'Notes.txt'), 'Synclone demo notes')
-New-Item -ItemType File -Force $env:SYNCLONE_RCLONE_CONFIG | Out-Null
+[IO.File]::WriteAllText((Join-Path $cloud 'Notes.txt'), 'Arborclone demo notes')
+New-Item -ItemType File -Force $env:ARBORCLONE_RCLONE_CONFIG | Out-Null
 
 $daemon = Start-Process -FilePath $ctl -ArgumentList 'daemon' -PassThru -WindowStyle Hidden `
     -RedirectStandardError (Join-Path $base 'daemon.log')
@@ -67,7 +67,7 @@ try {
     }
     Invoke-Ctl drive add alias --name 'Demo Cloud' --param "remote=$cloud" | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'adding the demo drive failed; see target\demo\daemon.log' }
-    $drive = Join-Path $env:SYNCLONE_ROOT 'Demo Cloud'
+    $drive = Join-Path $env:ARBORCLONE_ROOT 'Demo Cloud'
     Invoke-Ctl sync | Out-Null
 
     # Browse (placeholders appear), open two files (downloaded, kept),

@@ -1,12 +1,12 @@
 ﻿<#
 .SYNOPSIS
-  Synclone's retest kit: does the file work of a retest round in the test
+  Arborclone's retest kit: does the file work of a retest round in the test
   drives, checks the results itself and writes one report (DECISIONS.md
   D-049).
 
 .DESCRIPTION
   Run it in the test account, as a standard user, in Windows PowerShell 5.1,
-  with Synclone installed and running and the test drives connected by hand
+  with Arborclone installed and running and the test drives connected by hand
   (each on a cloud folder named _synclone-test):
 
     powershell -ExecutionPolicy Bypass -File retest.ps1
@@ -15,18 +15,18 @@
   - ordinary file operations inside a per-run subfolder (_retest-<time>) of
     each test drive's folder, and the attributes Explorer's "Always keep on
     this device" and "Free up space" set;
-  - reads Synclone's state through the service's own interface (the one the
+  - reads Arborclone's state through the service's own interface (the one the
     tray and the windows use), and takes only actions a person can take
     from the tray: Refresh, Pause, Resume, Disconnect, connect again, the
     Trash's Restore selected and Delete selected, marking a conflict done,
-    and renaming a test drive's folder in the Synclone folder (and back);
-  - lists and changes the cloud side with the rclone that Synclone ships,
+    and renaming a test drive's folder in the Arborclone folder (and back);
+  - lists and changes the cloud side with the rclone that Arborclone ships,
     using the account's existing sign-ins, only inside that subfolder. It
     never reads, prints or copies the sign-ins themselves.
 
   It never empties the whole Trash and needs no administrator rights. A
   failed check does not stop the run. Output: a folder
-  C:\Users\Public\synclone-retest-<time>\ with report.txt (paste it into a
+  C:\Users\Public\arborclone-retest-<time>\ with report.txt (paste it into a
   chat) and logs.zip (logs and database copies, taken before any cleanup).
   Exit code 0 only if no check failed. A check that ran without a fault
   while the thing it is about did not happen (an upload that was over
@@ -59,9 +59,9 @@
   Leave the run's subfolders (here and in the cloud) for inspection.
 
 .PARAMETER Local
-  Prove the kit itself: start a developer build of Synclone's service on
+  Prove the kit itself: start a developer build of Arborclone's service on
   two drives backed by rclone's local backend, in a folder of its own, and
-  run the same checks there. No cloud account, no real Synclone folder and
+  run the same checks there. No cloud account, no real Arborclone folder and
   no real rclone settings are used. Needs -ServiceExe.
 
 .EXAMPLE
@@ -69,7 +69,7 @@
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File retest.ps1 -Drives Drime_synclone-test -LargeFile
 .EXAMPLE
-  powershell -ExecutionPolicy Bypass -File scripts\retest\retest.ps1 -Local -ServiceExe target\debug\synclonectl.exe
+  powershell -ExecutionPolicy Bypass -File scripts\retest\retest.ps1 -Local -ServiceExe target\debug\arborclonectl.exe
 #>
 [CmdletBinding()]
 param(
@@ -92,13 +92,13 @@ param(
     # Every timeout is multiplied by this (a slow connection: 2).
     [double]$TimeoutScale = 1,
     [switch]$Local,
-    # -Local: a developer build of the service (synclonectl.exe or Synclone.exe).
+    # -Local: a developer build of the service (arborclonectl.exe or Arborclone.exe).
     [string]$ServiceExe,
     # -Local: the rclone to use (default: the repository's pinned copy).
     [string]$Rclone,
     # -Local: where the test drives live (default: target\tmp of the repository).
     [string]$LocalBase,
-    # -Local, CI only: -ServiceExe is an installed Synclone.exe (a build
+    # -Local, CI only: -ServiceExe is an installed Arborclone.exe (a build
     # for users). Its own data folder and Explorer entry are used.
     [switch]$InstalledCopy,
     # Run only these checks (1 to 8), for working on the kit; the cleanup
@@ -142,7 +142,7 @@ $script:RunName = if ($PrepareManual -or $RemoveManual) { '_retest-manual' } els
 # The name of a run's folder: what -CleanUpEarlierRuns may remove, and only
 # that; also the folder the OneDrive-app benchmark of 12 Dec wrote at the
 # top of the test OneDrive (D-069), removed by a whole-cloud run.
-$script:RunNamePattern = '^(_retest-\d{8}-\d{6}|_synclone-benchmark)$'
+$script:RunNamePattern = '^(_retest-\d{8}-\d{6}|_arborclone-benchmark)$'
 $script:Started = Get-Now
 $script:Results = New-Object System.Collections.ArrayList
 $script:StatusLog = New-Object System.Collections.ArrayList
@@ -209,7 +209,7 @@ function Invoke-Rpc {
     }
     $pipe = New-Object System.IO.Pipes.NamedPipeClientStream('.', $script:PipeName, [System.IO.Pipes.PipeDirection]::InOut)
     try {
-        try { $pipe.Connect(5000) } catch { throw "Synclone's service does not answer (is Synclone running?)" }
+        try { $pipe.Connect(5000) } catch { throw "Arborclone's service does not answer (is Arborclone running?)" }
         $req = @{ jsonrpc = '2.0'; id = 1; method = $Method; params = $Params } | ConvertTo-Json -Compress -Depth 8
         $bytes = [Text.Encoding]::UTF8.GetBytes($req + "`n")
         $pipe.Write($bytes, 0, $bytes.Length)
@@ -219,9 +219,9 @@ function Invoke-Rpc {
         while ($true) {
             $task = $reader.ReadLineAsync()
             $left = [int][Math]::Max(1, ($until - (Get-Now)).TotalMilliseconds)
-            if (-not $task.Wait($left)) { throw "Synclone's service did not answer '$Method' in $([int]($TimeoutSec * $script:Scale)) s" }
+            if (-not $task.Wait($left)) { throw "Arborclone's service did not answer '$Method' in $([int]($TimeoutSec * $script:Scale)) s" }
             $line = $task.Result
-            if ($null -eq $line) { throw "Synclone's service closed the connection during '$Method'" }
+            if ($null -eq $line) { throw "Arborclone's service closed the connection during '$Method'" }
             $msg = $line | ConvertFrom-Json
             if ($msg.method -eq 'event') { continue }
             if ($msg.error) { throw "${Method}: $($msg.error.message)" }
@@ -307,7 +307,7 @@ function Get-LocalPath($D, [string]$Rel) {
     return (Join-Path $D.RunLocal ($r -replace '/', '\'))
 }
 
-# The same file as Synclone names it: relative to the drive.
+# The same file as Arborclone names it: relative to the drive.
 function Get-DrivePath([string]$Rel) {
     $r = Test-RunRel $Rel
     if ($r -eq '') { return $script:RunName }
@@ -406,7 +406,7 @@ function Invoke-Rclone([string[]]$Arguments, [int]$TimeoutSec = 300) {
     }
 }
 
-# Requests to each cloud sign-in: Synclone's own (asked of the service,
+# Requests to each cloud sign-in: Arborclone's own (asked of the service,
 # which counts them since it started) and the kit's rclone commands.
 function Get-ServiceCalls {
     try { return (Invoke-Rpc 'cloud.calls' @{} 30) } catch { return $null }
@@ -424,9 +424,9 @@ function Get-CallLines {
             # The service started again during the run: its count began anew.
             $again = [int64]$now.$n.calls -lt [int64]$b.calls
             if ($again) { $b = @{ calls = 0; told_to_slow_down = 0; refused = 0 } }
-            $out += "CALLS  $n ($kind): Synclone $([int64]$now.$n.calls - [int64]$b.calls), the kit $kit, told to slow down $([int64]$now.$n.told_to_slow_down - [int64]$b.told_to_slow_down), refused $([int64]$now.$n.refused - [int64]$b.refused), the kit told to slow down $([int]$script:KitSlowed[$n])$(if ($again) { ' (the service started again during the run; counted from then)' })"
+            $out += "CALLS  $n ($kind): Arborclone $([int64]$now.$n.calls - [int64]$b.calls), the kit $kit, told to slow down $([int64]$now.$n.told_to_slow_down - [int64]$b.told_to_slow_down), refused $([int64]$now.$n.refused - [int64]$b.refused), the kit told to slow down $([int]$script:KitSlowed[$n])$(if ($again) { ' (the service started again during the run; counted from then)' })"
         } else {
-            $out += "CALLS  $n ($kind): Synclone not counted (a build before the count), the kit $kit, the kit told to slow down $([int]$script:KitSlowed[$n])"
+            $out += "CALLS  $n ($kind): Arborclone not counted (a build before the count), the kit $kit, the kit told to slow down $([int]$script:KitSlowed[$n])"
         }
     }
     return $out
@@ -579,7 +579,7 @@ function Wait-Icon($D, [string]$Rel, [int[]]$Want, [string]$When) {
 }
 
 # ---------------------------------------------------------------------
-# Synclone's own account of what it did.
+# Arborclone's own account of what it did.
 
 function Get-ActivityMark {
     $a = @(Invoke-Rpc 'activity' @{ limit = 1 })
@@ -656,7 +656,7 @@ function Wait-Uploaded {
     Wait-Until { $c = Get-CloudFiles $D $folder; $c.ContainsKey($leaf) -and $c[$leaf] -eq $Size } -TimeoutSec 60 -What "$Rel in the cloud with $Size bytes" -Detail { Show-Cloud $D $folder } -EveryMs 1000
 }
 
-# What Synclone says about a file that is not getting anywhere.
+# What Arborclone says about a file that is not getting anywhere.
 function Show-Stuck($D, [string]$Rel) {
     $out = @()
     foreach ($o in @(Get-RunOps $D $Rel @('pending', 'running', 'failed'))) {
@@ -665,7 +665,7 @@ function Show-Stuck($D, [string]$Rel) {
     $d = Get-DriveNow $D
     if ($d.paused) { $out += 'the drive is paused' }
     if ($d.attention) { $out += "the drive needs attention: $($d.attention)" }
-    if (-not $out.Count) { $out += 'Synclone has no step waiting for it' }
+    if (-not $out.Count) { $out += 'Arborclone has no step waiting for it' }
     return $out
 }
 
@@ -717,7 +717,7 @@ function Test-Wanted([string]$Id) {
     return ($script:Only -contains $Id) -or ($script:Only -contains ($Id -replace '[a-z]+$', ''))
 }
 
-# Lines for a failed check: what Synclone's Recent activity and log say
+# Lines for a failed check: what Arborclone's Recent activity and log say
 # about the files it used.
 function Get-FailureContext($D, [int64]$Mark, [int64]$LogFrom, [string]$Folder) {
     $out = @()
@@ -726,17 +726,17 @@ function Get-FailureContext($D, [int64]$Mark, [int64]$LogFrom, [string]$Folder) 
             $out += "activity: $($a.line)" + $(if ($a.details) { " [$(($a.details -split "`n")[0])]" } else { '' })
         }
         foreach ($l in @(Get-LogLines $LogFrom @((Get-DrivePath $Folder)) 10)) { $out += "log: $l" }
-    } catch { $out += "(could not read Synclone's activity or log: $($_.Exception.Message))" }
+    } catch { $out += "(could not read Arborclone's activity or log: $($_.Exception.Message))" }
     return $out
 }
 
 # One check: every stage runs for every drive (and variant) before the next
 # stage starts, so the waits of one drive pass while the other works.
-# A service that holds an account, or keeps telling Synclone or the kit to
+# A service that holds an account, or keeps telling Arborclone or the kit to
 # slow down, is not pushed through (owner, 10 Dec): its drives are left
 # out of the checks still to come, with the reason, and the other services
 # go on. Looked at before every check. Limits, counted since the run began:
-# Synclone held by the service (the drive says "waiting for ..."), refused
+# Arborclone held by the service (the drive says "waiting for ..."), refused
 # 3 times, told to slow down 30 times, or the kit told to slow down 3 times
 # (each of those already waited 15, 30 and 60 s).
 function Test-ServiceHolds {
@@ -748,14 +748,14 @@ function Test-ServiceHolds {
         if ($d.Broken) { continue }
         $n = $d.Remote
         $why = $null
-        if ($waiting[[int64]$d.Id]) { $why = 'the service is holding the account (Synclone says it is waiting for it)' }
+        if ($waiting[[int64]$d.Id]) { $why = 'the service is holding the account (Arborclone says it is waiting for it)' }
         elseif ($now -and $now.$n) {
             $b = if ($script:CallsBefore -and $script:CallsBefore.$n) { $script:CallsBefore.$n } else { @{ told_to_slow_down = 0; refused = 0 } }
             if ([int64]$now.$n.calls -ge [int64]$b.calls) {
                 $refused = [int64]$now.$n.refused - [int64]$b.refused
                 $slowed = [int64]$now.$n.told_to_slow_down - [int64]$b.told_to_slow_down
-                if ($refused -ge 3) { $why = "the service refused Synclone $refused times" }
-                elseif ($slowed -ge 30) { $why = "the service told Synclone to slow down $slowed times" }
+                if ($refused -ge 3) { $why = "the service refused Arborclone $refused times" }
+                elseif ($slowed -ge 30) { $why = "the service told Arborclone to slow down $slowed times" }
             }
         }
         if (-not $why -and [int]$script:KitSlowed[$n] -ge 3) { $why = "the service told the kit to slow down $([int]$script:KitSlowed[$n]) times" }
@@ -818,7 +818,7 @@ function Invoke-Check {
 # backend. Its folder, settings, pipe and Explorer entry are its own.
 
 function Start-LocalService {
-    if (-not $ServiceExe) { throw '-Local needs -ServiceExe (a developer build: target\debug\synclonectl.exe or Synclone.exe)' }
+    if (-not $ServiceExe) { throw '-Local needs -ServiceExe (a developer build: target\debug\arborclonectl.exe or Arborclone.exe)' }
     $exe = (Resolve-Path -LiteralPath $ServiceExe).Path
     $repo = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
     if ($InstalledCopy -and -not $env:GITHUB_ACTIONS) {
@@ -831,7 +831,7 @@ function Start-LocalService {
     $script:RcloneExe = (Resolve-Path -LiteralPath $rc).Path
     $baseRoot = $LocalBase
     if (-not $baseRoot) {
-        # Windows refuses a Synclone folder under %TEMP%; the repository's
+        # Windows refuses an Arborclone folder under %TEMP%; the repository's
         # own temp folder is the place.
         if (-not (Test-Path -LiteralPath (Join-Path $repo 'Cargo.toml'))) { throw '-Local outside the repository needs -LocalBase (a folder for the test drives, not under %TEMP%)' }
         $baseRoot = Join-Path $repo 'target\tmp'
@@ -841,12 +841,12 @@ function Start-LocalService {
     if (Test-Path -LiteralPath $base) { throw "$base exists already" }
     $account = "test-$PID-retest"
     $conf = Join-Path $base 'rclone.conf'
-    $root = Join-Path $base 'Synclone'
-    $state = if ($InstalledCopy) { Join-Path $env:LOCALAPPDATA 'Synclone' } else { Join-Path $base 'state' }
+    $root = Join-Path $base 'Arborclone'
+    $state = if ($InstalledCopy) { Join-Path $env:LOCALAPPDATA 'Arborclone' } else { Join-Path $base 'state' }
     foreach ($p in $base, $state, (Join-Path $state 'logs')) { [void](New-Item -ItemType Directory -Path $p -Force) }
     if (-not $InstalledCopy) { [void](New-Item -ItemType Directory -Path $root -Force) }
     # Each "cloud" is a folder, reached through an rclone alias. The alias
-    # points below a folder named _synclone-test, which Synclone never
+    # points below a folder named _synclone-test, which Arborclone never
     # takes over by itself as a drive (the live-test rule, D-034); the
     # drives are connected below, each on its own _synclone-test folder,
     # as a person does in the wizard.
@@ -864,17 +864,17 @@ function Start-LocalService {
         $script:PipeName = Get-PipeName
         $vars = @{ RCLONE_CONFIG = $conf }
     } else {
-        $script:PipeName = "synclone-retest-$PID"
+        $script:PipeName = "arborclone-retest-$PID"
         $vars = @{
-            SYNCLONE_STATE_DIR = $state; SYNCLONE_ROOT = $root; SYNCLONE_SOCKET = "\\.\pipe\$($script:PipeName)"
-            SYNCLONE_RCLONE_CONFIG = $conf; SYNCLONE_RCLONE = $script:RcloneExe; SYNCLONE_SYNC_ROOT_ACCOUNT = $account
+            ARBORCLONE_STATE_DIR = $state; ARBORCLONE_ROOT = $root; ARBORCLONE_SOCKET = "\\.\pipe\$($script:PipeName)"
+            ARBORCLONE_RCLONE_CONFIG = $conf; ARBORCLONE_RCLONE = $script:RcloneExe; ARBORCLONE_SYNC_ROOT_ACCOUNT = $account
             RCLONE_CONFIG = $conf
             # A folder on this disk is copied in no time; a limit makes an
             # upload last long enough to be renamed while it runs.
-            SYNCLONE_RCLONE_ARGS = '--bwlimit 3M'
+            ARBORCLONE_RCLONE_ARGS = '--bwlimit 3M'
         }
     }
-    $arg = if ((Split-Path $exe -Leaf) -like 'synclonectl*') { 'daemon' } else { '--service' }
+    $arg = if ((Split-Path $exe -Leaf) -like 'arborclonectl*') { 'daemon' } else { '--service' }
     $script:LocalService = @{ Base = $base; BaseRoot = (Resolve-Path -LiteralPath $baseRoot).Path; Account = $account; Exe = $exe; Process = $null; Installed = [bool]$InstalledCopy }
     # Through cmd only so that the service's log goes to a file; no window.
     $psi = New-Object System.Diagnostics.ProcessStartInfo
@@ -887,7 +887,7 @@ function Start-LocalService {
     $script:LocalService.Process = $proc
     $script:StateDir = $state
     Say "Local mode: started $(Split-Path $exe -Leaf) (process $($proc.Id)) on $base"
-    # The first registration of a Synclone folder can be refused for a
+    # The first registration of an Arborclone folder can be refused for a
     # while on some machines ("do not attach the filter"); the service
     # retries, and so does this wait.
     $answers = {
@@ -900,7 +900,7 @@ function Start-LocalService {
         # first step); the service then starts again on that folder.
         if ((Invoke-Rpc 'settings.get').first_run) {
             $r = Invoke-Rpc 'location.set' @{ path = $root } 60 -Setup
-            if (-not $r.ok) { throw "the Synclone folder $root was refused: $($r.reason)" }
+            if (-not $r.ok) { throw "the Arborclone folder $root was refused: $($r.reason)" }
             $moved = {
                 if ($proc.HasExited) { throw "the service stopped while moving to its folder (exit code $($proc.ExitCode))" }
                 try { $st = Invoke-Rpc 'settings.get'; (-not $st.first_run) -and ("$($st.sync_root)".TrimEnd('\') -eq $root) } catch { $false }
@@ -946,12 +946,12 @@ function Stop-LocalService {
 }
 
 # ---------------------------------------------------------------------
-# Start: where Synclone is, which drives, where the report goes.
+# Start: where Arborclone is, which drives, where the report goes.
 
 function Get-PipeName {
     $user = ($env:USERNAME -replace '[^A-Za-z0-9_\-]', '')
     if (-not $user) { $user = 'user' }
-    return "synclone-$user"
+    return "arborclone-$user"
 }
 
 function Initialize-Run {
@@ -964,20 +964,20 @@ function Initialize-Run {
         $script:OutRootUsed = if ($OutRoot) { $OutRoot } else { Join-Path $env:PUBLIC '' }
     }
     $script:OutRootUsed = $script:OutRootUsed.TrimEnd('\')
-    $script:OutDir = Join-Path $script:OutRootUsed "synclone-retest-$($script:Stamp)"
+    $script:OutDir = Join-Path $script:OutRootUsed "arborclone-retest-$($script:Stamp)"
     [void](New-Item -ItemType Directory -Path $script:OutDir -Force)
 
     if ($script:LocalMode) {
         Start-LocalService
-        $script:SyncloneExe = $script:LocalService.Exe
+        $script:ArborcloneExe = $script:LocalService.Exe
     } else {
         $script:PipeName = Get-PipeName
-        try { [void](Get-Status) } catch { throw "Synclone is not running in this account (its service does not answer). Start Synclone, wait for its icon next to the clock, and run this again." }
-        $proc = @(Get-Process -Name Synclone -ErrorAction SilentlyContinue | Where-Object { $_.Path }) | Select-Object -First 1
-        if (-not $proc) { throw 'Synclone.exe is not running in this account.' }
-        $script:SyncloneExe = $proc.Path
+        try { [void](Get-Status) } catch { throw "Arborclone is not running in this account (its service does not answer). Start Arborclone, wait for its icon next to the clock, and run this again." }
+        $proc = @(Get-Process -Name Arborclone -ErrorAction SilentlyContinue | Where-Object { $_.Path }) | Select-Object -First 1
+        if (-not $proc) { throw 'Arborclone.exe is not running in this account.' }
+        $script:ArborcloneExe = $proc.Path
         $script:RcloneExe = Join-Path (Split-Path $proc.Path -Parent) 'rclone.exe'
-        if (-not (Test-Path -LiteralPath $script:RcloneExe)) { throw "the rclone that Synclone ships was not found next to $($proc.Path)" }
+        if (-not (Test-Path -LiteralPath $script:RcloneExe)) { throw "the rclone that Arborclone ships was not found next to $($proc.Path)" }
         $script:StateDir = "$((Invoke-Rpc 'settings.get').state_dir)"
     }
 
@@ -1038,7 +1038,7 @@ function Get-BuildLines {
     $commit = if ($s.commit) { ", commit $($s.commit)" } else { '' }
     $out += "Build: $($s.app) $($s.version)$commit"
     try {
-        $exe = $script:SyncloneExe
+        $exe = $script:ArborcloneExe
         $hash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLower()
         $sig = Get-AuthenticodeSignature -LiteralPath $exe
         $signed = if ($sig.Status -eq 'Valid') { "signed by $($sig.SignerCertificate.Subject)" } else { "not signed ($($sig.Status))" }
@@ -1052,7 +1052,7 @@ function Get-BuildLines {
     $os = [Environment]::OSVersion.Version
     $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
     $out += "Windows $os, PowerShell $($PSVersionTable.PSVersion), account $env:USERNAME ($(if ($admin) { 'running as administrator' } else { 'standard rights' }))"
-    $out += "Synclone folder: $($s.sync_root)"
+    $out += "Arborclone folder: $($s.sync_root)"
     foreach ($d in $script:AllDrives) { $out += "Drive: $($d.Name) ($($d.Type), $(if ($d.CloudFolder) { "cloud folder $($d.CloudFolder)" } else { 'the whole cloud of an account marked as made for testing' }))" }
     return $out
 }
@@ -1076,7 +1076,7 @@ function Invoke-Preflight {
     }
     $s = Get-Status
     if ($s.state -eq 'Attention needed') {
-        [void]$script:Notes.Add("Before the run Synclone already said ""Attention needed"" (failed: $($s.failed), conflicts: $($s.conflicts), not synced: $($s.unsyncable)); checks that look at the status are affected.")
+        [void]$script:Notes.Add("Before the run Arborclone already said ""Attention needed"" (failed: $($s.failed), conflicts: $($s.conflicts), not synced: $($s.unsyncable)); checks that look at the status are affected.")
     }
     $script:TrashBefore = @(@(Invoke-Rpc 'trash.list') | ForEach-Object { [int64]$_.id })
 }
@@ -1191,7 +1191,7 @@ function Invoke-Check2 {
                     # Written here, not with the other files: in the 8 Dec
                     # run its upload was long over when this stage came
                     # round, and the check passed having shown nothing.
-                    # Renamed once Synclone has been sending it for a
+                    # Renamed once Arborclone has been sending it for a
                     # moment (its step runs, past the first look at the
                     # cloud, and no "Uploaded" yet).
                     Write-RunFile $D "$f/movie.bin" $V.Body
@@ -1245,7 +1245,7 @@ function Invoke-Check2 {
             $here = @(Get-LocalNames $D $f)
             Assert (($here -join '|') -eq ((@($V.Final.Keys | Sort-Object)) -join '|')) "this PC holds: $($here -join ', '); expected only: $((@($V.Final.Keys)) -join ', ')"
             $tr = @(Get-OwnTrash $D $f)
-            Assert ($tr.Count -eq 0) "Synclone's Trash holds: $((@($tr | ForEach-Object { $_.path })) -join ', ')"
+            Assert ($tr.Count -eq 0) "Arborclone's Trash holds: $((@($tr | ForEach-Object { $_.path })) -join ', ')"
             $failed = @(Get-RunOps $D $f @('failed'))
             Assert ($failed.Count -eq 0) "a ""Could not sync"" item: $((@($failed | ForEach-Object { "$($_.kind) $($_.path): $($_.last_error)" })) -join ' / ')"
             $errs = @(Get-Act $D $f -Mark $S.Mark -Under | Where-Object { $_.is_error })
@@ -1374,7 +1374,7 @@ function Invoke-Check5 {
         },
         {
             param($D, $S, $V)
-            # First that Synclone noticed by itself; only then is it read.
+            # First that Arborclone noticed by itself; only then is it read.
             Wait-Until { @(Get-Act $D $S.Rel 'download' $S.Mark2).Count -ge 1 } -TimeoutSec 120 -What "a ""Downloaded"" entry for $($S.Rel)" -Detail { Show-Stuck $D $S.Rel }
             Assert ((Get-Sha (Read-RunFile $D $S.Rel)) -eq (Get-Sha $v2)) 'the file here still has the old content'
             $up = @(Get-Act $D $S.Rel 'upload' $S.Mark2)
@@ -1464,9 +1464,9 @@ function Complete-Check6 {
     $title = 'Drime: an uploaded and renamed file is not downloaded or compared, its time unchanged'
     # 6b is the part that needs Drime to move the file's time by itself
     # (it did on 6 Dec, D-046; not in any round since). When Drime does not,
-    # there is nothing for Synclone to answer: not applicable, with the
+    # there is nothing for Arborclone to answer: not applicable, with the
     # reason, rather than a permanent INCONCLUSIVE on 6a (owner, 10 Dec).
-    $titleB = 'Drime: when Drime moves a renamed file''s time by itself, Synclone asks Drime for its content''s name and downloads nothing'
+    $titleB = 'Drime: when Drime moves a renamed file''s time by itself, Arborclone asks Drime for its content''s name and downloads nothing'
     foreach ($d in $script:AllDrives) {
         $c = $d.Store.C6
         if ($script:LocalMode) { foreach ($i in '6a', '6b') { Add-Result $i $d.Name 'SKIP' 0 $(if ($i -eq '6a') { $title } else { $titleB }) 'the local backend does not move a file''s time by itself as Drime does' }; continue }
@@ -1478,7 +1478,7 @@ function Complete-Check6 {
             if ($left -gt 0) { Say "Drime: waiting $left s more, so that $DrimeWaitMinutes minutes have passed since the rename" }
             Wait-Quiet $c.RenamedAt ($DrimeWaitMinutes * 60)
             Invoke-Refresh $d
-            Wait-Until { @(Get-RunOps $d 'c6').Count -eq 0 } -TimeoutSec 120 -What 'Synclone to finish with the renamed file' -Detail { Show-Stuck $d 'c6' }
+            Wait-Until { @(Get-RunOps $d 'c6').Count -eq 0 } -TimeoutSec 120 -What 'Arborclone to finish with the renamed file' -Detail { Show-Stuck $d 'c6' }
             $cl = Get-CloudFiles $d 'c6'
             Assert ($cl['picture renamed.bin'] -eq $c.Bytes.Length -and -not $cl.ContainsKey('picture.bin')) "the rename did not arrive: $(Show-Cloud $d 'c6')"
             $dl = @(Get-Act $d 'c6' 'download' $c.Mark -Under | Where-Object { "$($_.path)" -like '*picture*' })
@@ -1494,9 +1494,9 @@ function Complete-Check6 {
             $secs = ((Get-Now) - $c.T0).TotalSeconds
             Add-Result '6a' $d.Name 'PASS' $secs $title "$after s after the rename: no download, nothing read back, Modified unchanged"
             if ($asked -gt 0) {
-                Add-Result '6b' $d.Name 'PASS' $secs $titleB "Drime moved the file's time by itself $asked time(s) in the $after s after the rename; Synclone asked Drime for its content's name, downloaded nothing and read nothing back"
+                Add-Result '6b' $d.Name 'PASS' $secs $titleB "Drime moved the file's time by itself $asked time(s) in the $after s after the rename; Arborclone asked Drime for its content's name, downloaded nothing and read nothing back"
             } else {
-                Add-Result '6b' $d.Name 'N/A' $secs $titleB "Drime did not move the file's time in the $after s after the rename (it did on 6 Dec, not in any round since), so there was nothing for Synclone to answer. The engine's answer to it is covered by the tests of D-046 and D-048 against a stand-in that does move it."
+                Add-Result '6b' $d.Name 'N/A' $secs $titleB "Drime did not move the file's time in the $after s after the rename (it did on 6 Dec, not in any round since), so there was nothing for Arborclone to answer. The engine's answer to it is covered by the tests of D-046 and D-048 against a stand-in that does move it."
             }
         } catch {
             Add-Result '6a' $d.Name 'FAIL' ((Get-Now) - $c.T0).TotalSeconds $title "$($_.Exception.Message)" (Get-FailureContext $d $c.Mark $c.LogFrom 'c6')
@@ -1507,7 +1507,7 @@ function Complete-Check6 {
 
 # 12. A large file there and back (D-062): free space looked at first;
 # written here with its SHA-256; uploaded (timed, with the percentages
-# Synclone's service reports); freed up; copied back by File Explorer's
+# Arborclone's service reports); freed up; copied back by File Explorer's
 # own copy (the copy dialog's remaining-size figure read through UI
 # Automation; not in -Local, which never opens windows); the hash
 # compared. Sizes per service, and why: Drime and Google Drive 4097 MB,
@@ -1566,25 +1566,25 @@ function ConvertFrom-ItemsRemaining([string]$Text) {
 }
 
 # Check 12's demand on the copy back (D-069). Explorer's own copy dialog
-# cannot be made to move while Synclone downloads a cloud-only file for it
+# cannot be made to move while Arborclone downloads a cloud-only file for it
 # (it sits at 0 % until the file is here, then copies in seconds), so what
 # is demanded is what can be achieved, and the dialog's readings are kept
 # in the report as they were:
-# - Synclone's own progress for the download was shown, rose (a reading
+# - Arborclone's own progress for the download was shown, rose (a reading
 #   strictly between 0 and 100 %), never went back, and reached 100 %;
 # - Explorer finished the copy promptly once the download was complete:
-#   within $MaxAfter seconds of Synclone reaching 100 %.
+#   within $MaxAfter seconds of Arborclone reaching 100 %.
 # (The SHA-256 of the copy is compared apart.)
 function Assert-CopyBack($Percents, $EndedAt, $CopiedAt, [int]$MaxAfter = 30) {
     $p = @($Percents | Where-Object { $null -ne $_ })
-    if ($p.Count -eq 0) { throw "Synclone showed no progress for the download" }
+    if ($p.Count -eq 0) { throw "Arborclone showed no progress for the download" }
     $shown = ($p | ForEach-Object { "$_%" }) -join ', '
     for ($i = 1; $i -lt $p.Count; $i++) {
-        if ($p[$i] -lt $p[$i - 1]) { throw "Synclone's progress for the download went backwards: $shown" }
+        if ($p[$i] -lt $p[$i - 1]) { throw "Arborclone's progress for the download went backwards: $shown" }
     }
-    if (@($p | Where-Object { $_ -gt 100 }).Count) { throw "Synclone's progress for the download passed 100: $shown" }
-    if (@($p | Where-Object { $_ -gt 0 -and $_ -lt 100 }).Count -eq 0) { throw "Synclone's progress for the download did not rise: $shown (no reading between 0 and 100 %)" }
-    if ($p[$p.Count - 1] -ne 100) { throw "Synclone's progress for the download stopped at $($p[$p.Count - 1])%: $shown" }
+    if (@($p | Where-Object { $_ -gt 100 }).Count) { throw "Arborclone's progress for the download passed 100: $shown" }
+    if (@($p | Where-Object { $_ -gt 0 -and $_ -lt 100 }).Count -eq 0) { throw "Arborclone's progress for the download did not rise: $shown (no reading between 0 and 100 %)" }
+    if ($p[$p.Count - 1] -ne 100) { throw "Arborclone's progress for the download stopped at $($p[$p.Count - 1])%: $shown" }
     if ($null -eq $EndedAt) { throw "when the download was complete was not seen ($shown)" }
     $after = [double]$CopiedAt - [double]$EndedAt
     if ($after -gt $MaxAfter) {
@@ -1592,7 +1592,7 @@ function Assert-CopyBack($Percents, $EndedAt, $CopiedAt, [int]$MaxAfter = 30) {
     }
 }
 
-# The percentages Synclone's service reports for a file now.
+# The percentages Arborclone's service reports for a file now.
 function Get-TransferPercent($D, [string]$Name, [string]$Direction) {
     try {
         foreach ($t in @(Invoke-Rpc 'transfers')) {
@@ -1671,7 +1671,7 @@ function Invoke-Check12 {
             # that differs from the one before, with the seconds since
             # the copy began.
             $readings = New-Object System.Collections.ArrayList
-            # Whether Synclone's own download has ended (reached 100 %, or
+            # Whether Arborclone's own download has ended (reached 100 %, or
             # gone from its list after showing): readings after that are not
             # "during the download". When it reached 100 %, in seconds
             # since the copy began.
@@ -1736,7 +1736,7 @@ function Invoke-Check12 {
             $downSecs = [Math]::Max(0.1, ((Get-Now) - $copyAt).TotalSeconds)
             $got = (Get-FileHash -LiteralPath $back -Algorithm SHA256).Hash
             Assert ($got -eq $want) "the copy back differs: SHA-256 $got, written $want"
-            # Synclone's progress rose to 100 %, and the copy ended promptly
+            # Arborclone's progress rose to 100 %, and the copy ended promptly
             # after the download (Assert-CopyBack, D-069).
             Assert-CopyBack $downSeen $endedAt $downSecs
             $doneText = "download complete at {0:0} s, copy finished at {1:0} s" -f $endedAt, $downSecs
@@ -1745,7 +1745,7 @@ function Invoke-Check12 {
             } else {
                 # The dialog's readings, for the record (D-062, D-069).
                 $shown = ($readings | ForEach-Object {
-                        '{0} at {1:0} s (Synclone {2}{3})' -f $_.Text, $_.At, $(if ($null -ne $_.Service) { "$($_.Service)%" } else { 'not shown' }), $(if ($_.During) { '' } else { ', download ended' })
+                        '{0} at {1:0} s (Arborclone {2}{3})' -f $_.Text, $_.At, $(if ($null -ne $_.Service) { "$($_.Service)%" } else { 'not shown' }), $(if ($_.During) { '' } else { ', download ended' })
                     }) -join ', '
                 $explorer = "$doneText; Explorer's dialog, items remaining (size left): $(if ($shown) { $shown } else { 'not read' })"
             }
@@ -1755,7 +1755,7 @@ function Invoke-Check12 {
             # Every Explorer reading is kept in the report, failed or not.
             $seenText = if ($readings -and $readings.Count) {
                 '; Explorer read: ' + (($readings | ForEach-Object {
-                            '{0} at {1:0} s (Synclone {2}{3})' -f $_.Text, $_.At, $(if ($null -ne $_.Service) { "$($_.Service)%" } else { 'not shown' }), $(if ($_.During) { '' } else { ', download ended' })
+                            '{0} at {1:0} s (Arborclone {2}{3})' -f $_.Text, $_.At, $(if ($null -ne $_.Service) { "$($_.Service)%" } else { 'not shown' }), $(if ($_.During) { '' } else { ', download ended' })
                         }) -join ', ')
             } else { '' }
             Add-Result '12' $d.Name 'FAIL' ((Get-Now) - $t0).TotalSeconds $title "$($_.Exception.Message)$seenText" (Get-FailureContext $d $mark $logFrom 'c12')
@@ -1833,11 +1833,11 @@ function Invoke-Check7 {
         {
             param($D, $S, $V)
             Wait-Until { -not (Test-RunFile $D $S.Rel) } -TimeoutSec 120 -What 'the file to go from this PC' -Detail { Show-Stuck $D $S.Rel }
-            Assert (@(Get-OwnTrash $D $S.Rel).Count -eq 0) "it went into Synclone's Trash, though it was deleted in the cloud"
+            Assert (@(Get-OwnTrash $D $S.Rel).Count -eq 0) "it went into Arborclone's Trash, though it was deleted in the cloud"
             $S.Note = "its copy here went to the Windows Recycle Bin"
         }
     )
-    Invoke-Check -Id '7b' -Title 'Deleted here: into Synclone''s Trash and still in the cloud; Restore selected; Delete selected removes only that one' -Stages @(
+    Invoke-Check -Id '7b' -Title 'Deleted here: into Arborclone''s Trash and still in the cloud; Restore selected; Delete selected removes only that one' -Stages @(
         {
             param($D, $S, $V)
             $S.Folder = 'c7t'
@@ -1851,7 +1851,7 @@ function Invoke-Check7 {
         },
         {
             param($D, $S, $V)
-            Wait-Until { @(Get-OwnTrash $D 'c7t').Count -eq 3 } -TimeoutSec 60 -What "three entries in Synclone's Trash" -Detail { "it holds: $((@(Get-OwnTrash $D 'c7t' | ForEach-Object { $_.path })) -join ', ')" }
+            Wait-Until { @(Get-OwnTrash $D 'c7t').Count -eq 3 } -TimeoutSec 60 -What "three entries in Arborclone's Trash" -Detail { "it holds: $((@(Get-OwnTrash $D 'c7t' | ForEach-Object { $_.path })) -join ', ')" }
             Wait-Quiet $S.DeletedAt 10
             $c = Get-CloudFiles $D 'c7t'
             Assert ($c.Count -eq 3) "a local delete changed the cloud: $(Show-Cloud $D 'c7t')"
@@ -1867,7 +1867,7 @@ function Invoke-Check7 {
             $c = Get-CloudFiles $D 'c7t'
             Assert ($c.ContainsKey('restore me.txt') -and $c.ContainsKey('leave me.txt')) "more than the selected file went from the cloud: $(Show-Cloud $D 'c7t')"
             $left = @(Get-OwnTrash $D 'c7t' | ForEach-Object { Split-Path "$($_.path)" -Leaf })
-            Assert (($left -join '|') -eq 'leave me.txt') "Synclone's Trash should hold only 'leave me.txt' of these; it holds: $($left -join ', ')"
+            Assert (($left -join '|') -eq 'leave me.txt') "Arborclone's Trash should hold only 'leave me.txt' of these; it holds: $($left -join ', ')"
             Assert ((Get-Sha (Read-RunFile $D 'c7t/restore me.txt')) -eq (Get-Sha $body)) 'the restored file does not have its content'
             $S.Note = 'restored 1, deleted 1 from the cloud, 1 left in the Trash'
         }
@@ -1927,13 +1927,13 @@ function Invoke-Check10 {
             $c = Get-CloudFiles $D $f
             if ($V.Key -eq 'a') {
                 Assert (-not $c.ContainsKey('c.txt')) "the deleted new file reached the cloud: $(Show-Cloud $D $f)"
-                Assert (@(Get-OwnTrash $D $f).Count -eq 0) "Synclone's Trash holds an entry for a file never uploaded"
+                Assert (@(Get-OwnTrash $D $f).Count -eq 0) "Arborclone's Trash holds an entry for a file never uploaded"
                 $S.Note = 'a.txt uploaded, nothing else'
                 return
             }
             Assert ($c.ContainsKey('c.txt')) "the deleted file left the cloud before Empty Trash: $(Show-Cloud $D $f)"
             $own = @(Get-OwnTrash $D "$f/c.txt")
-            Assert ($own.Count -eq 1) "Synclone's Trash should hold c.txt; it holds: $((@(Get-OwnTrash $D $f | ForEach-Object { $_.path })) -join ', ')"
+            Assert ($own.Count -eq 1) "Arborclone's Trash should hold c.txt; it holds: $((@(Get-OwnTrash $D $f | ForEach-Object { $_.path })) -join ', ')"
             $r = Invoke-Rpc 'trash.empty' @{ confirm = $true; ids = @([int64]$own[0].id) } 300
             Assert ([int]$r.deleted -eq 1) "Delete selected reported $($r.deleted) deleted, expected 1"
             Wait-Until { -not (Get-CloudFiles $D $f).ContainsKey('c.txt') } -TimeoutSec 90 -What 'c.txt to go from the cloud' -Detail { Show-Cloud $D $f } -EveryMs 1000
@@ -1968,7 +1968,7 @@ function Invoke-Check11 {
             # one-folder round.
             if (-not $script:LocalMode -and -not (@($D.CloudFolder -split '/') -contains '_synclone-test')) { $S.NotApplicable = 'a whole-cloud drive: the kit removes only a drive on a folder named _synclone-test (checked in the one-folder round)'; return }
             $p = Invoke-Rpc 'drive.remove_preview' @{ drive_id = $D.Id }
-            if ($p.deletes_sign_in) { $S.NotApplicable = 'Remove would delete the sign-in Synclone made, and the kit cannot sign in again (covered by remove_drive.rs against a stand-in)'; return }
+            if ($p.deletes_sign_in) { $S.NotApplicable = 'Remove would delete the sign-in Arborclone made, and the kit cannot sign in again (covered by remove_drive.rs against a stand-in)'; return }
             Assert (@($p.unsynced).Count -eq 0) "files not uploaded: $(@($p.unsynced) -join ', ')"
             $S.Cloud = Get-CloudFiles $D ''
             [void]$script:Removed.Add(@{ Remote = $D.Remote; Root = $D.CloudFolder; Name = $D.Name })
@@ -2027,7 +2027,7 @@ function Invoke-Check8 {
                         Wait-Until { (Get-CloudFiles $p.To 'c8')[$n] -eq $body.Length } -TimeoutSec 120 -What "the file in the cloud of $($p.To.Name)" -Detail { @(Show-Cloud $p.To 'c8') + @(Show-Stuck $p.To "c8/$n") } -EveryMs 1000
                         Wait-Quiet $p.MovedAt 10
                         Assert ((Get-CloudFiles $p.From 'c8')[$n] -eq $body.Length) "it is gone from the cloud of $($p.From.Name)"
-                        Assert (@(Get-OwnTrash $p.From "c8/$n").Count -eq 0) "it went into Synclone's Trash on $($p.From.Name)"
+                        Assert (@(Get-OwnTrash $p.From "c8/$n").Count -eq 0) "it went into Arborclone's Trash on $($p.From.Name)"
                         Wait-Until { Test-RunFile $p.From "c8/$n" } -TimeoutSec 60 -What "the file to show again in $($p.From.Name), as a cloud-only file"
                         Assert ((Get-Sha (Read-RunFile $p.To "c8/$n")) -eq (Get-Sha $body)) 'the moved file does not have its content'
                     } catch { $p.Fail = "$($_.Exception.Message)" }
@@ -2102,7 +2102,7 @@ function Invoke-Check8 {
             $S.Note = 'no uploads, downloads or conflicts on the whole drive'
         }
     )
-    # Renaming a drive: its folder in the Synclone folder is renamed, as in
+    # Renaming a drive: its folder in the Arborclone folder is renamed, as in
     # Explorer. The drive takes the folder's name (D-022); the cloud is not
     # touched. Renamed back before the check ends.
     Invoke-Check -Id '8d' -Title 'The drive''s folder renamed: the drive takes the new name, nothing uploaded, downloaded or lost; and back' -Stages @(
@@ -2183,7 +2183,7 @@ function Save-Evidence {
     } catch { [void]$script:Notes.Add("Copying the logs failed: $($_.Exception.Message)") }
 }
 
-# What this run sent to the Windows Recycle Bin (files Synclone removed
+# What this run sent to the Windows Recycle Bin (files Arborclone removed
 # here because they were deleted in the cloud): only entries that came from
 # a run folder are removed.
 function Clear-OwnRecycleBin {
@@ -2226,7 +2226,7 @@ function Restore-Drives {
                 }
                 $script:Renamed.Remove($d.Id)
             }
-        } catch { [void]$script:Notes.Add("$($d.Name): its folder may still be named '$(Split-Path $r.From -Leaf)'; rename it back to '$($r.Back)' in the Synclone folder: $($_.Exception.Message)") }
+        } catch { [void]$script:Notes.Add("$($d.Name): its folder may still be named '$(Split-Path $r.From -Leaf)'; rename it back to '$($r.Back)' in the Arborclone folder: $($_.Exception.Message)") }
         try { if ($script:Paused[$d.Id]) { Resume-Drive $d } } catch { [void]$script:Notes.Add("$($d.Name) may still be paused: $($_.Exception.Message)") }
         try {
             if ($script:Disconnected[$d.Id]) { [void](Invoke-Rpc 'drive.connect' @{ drive_id = $d.Id } 300); $script:Disconnected.Remove($d.Id) }
@@ -2268,7 +2268,7 @@ function Invoke-Cleanup {
             foreach ($c in @(Get-OwnConflicts $d '')) { [void](Invoke-Rpc 'conflicts.resolve' @{ id = [int64]$c.id }) }
             Wait-Until { @(Get-RunOps $d '').Count -eq 0 } -TimeoutSec 120 -What 'the drive to be idle before cleaning up' -Detail { Show-Stuck $d '' }
             Remove-RunLocal $d
-            # The deletes arrive in Synclone's Trash; "Delete selected from
+            # The deletes arrive in Arborclone's Trash; "Delete selected from
             # the cloud" on exactly those entries, until none come any more.
             $quietSince = Get-Now
             $rounds = 0
@@ -2282,22 +2282,22 @@ function Invoke-Cleanup {
                 Watch-Status
                 Start-Sleep -Milliseconds 700
             }
-            # What Synclone did not remove (it never knew it, or kept it
+            # What Arborclone did not remove (it never knew it, or kept it
             # because it changed): the run's own cloud folder is removed
-            # with rclone, and Synclone is told to look.
+            # with rclone, and Arborclone is told to look.
             $probe = Invoke-Rclone @('lsjson', '--max-depth', '1', (Get-CloudPath $d '')) 120
             $purged = $false
             if ($probe.Code -eq 0) {
                 $was = @(try { @($probe.Out | ConvertFrom-Json) | ForEach-Object { $_.Name } } catch { })
-                [void]$script:Notes.Add("$($d.Name): after Synclone's Trash was emptied, the run's cloud folder still held $(if ($was.Count) { $was -join ', ' } else { 'nothing listed' }); the kit removed it with rclone.")
+                [void]$script:Notes.Add("$($d.Name): after Arborclone's Trash was emptied, the run's cloud folder still held $(if ($was.Count) { $was -join ', ' } else { 'nothing listed' }); the kit removed it with rclone.")
                 $r = Invoke-Rclone @('purge', (Get-CloudPath $d '')) 300
                 if ($r.Code -ne 0 -and $r.Code -ne 3) { $left += "the cloud folder $($script:RunName) could not be removed: $(Get-LastLine $r.Err)" }
                 else { $purged = $true }
                 Invoke-Refresh $d
             }
             Wait-Until { @(Get-RunOps $d '').Count -eq 0 } -TimeoutSec 120 -What 'the drive to be idle after cleaning up' -Detail { Show-Stuck $d '' }
-            # Removing it outside Synclone can leave a one-folder drive's
-            # cloud folder empty: Synclone then says the drive shows nothing
+            # Removing it outside Arborclone can leave a one-folder drive's
+            # cloud folder empty: Arborclone then says the drive shows nothing
             # (D-061), rightly, since files it knew went from the cloud
             # without it. The kit emptied it on purpose and answers as a
             # person would, with "I emptied it".
@@ -2314,13 +2314,13 @@ function Invoke-Cleanup {
             if ($probe.Code -eq 0) { $left += "NOT CLEANED UP: the folder $($script:RunName) is still in the cloud folder of $($d.Name)" }
             elseif ($probe.Code -ne 3) { $left += "could not ask the cloud whether $($script:RunName) is gone from $($d.Name): $(Get-LastLine $probe.Err)" }
             $own = @(Get-OwnTrash $d '')
-            if ($own.Count) { $left += "$($own.Count) of this run's items are still in Synclone's Trash (delete or restore them there): $((@($own | Select-Object -First 3 | ForEach-Object { $_.path })) -join ', ')" }
+            if ($own.Count) { $left += "$($own.Count) of this run's items are still in Arborclone's Trash (delete or restore them there): $((@($own | Select-Object -First 3 | ForEach-Object { $_.path })) -join ', ')" }
         } catch { $left += "$($_.Exception.Message)" }
         if ($left.Count) { Add-Result '9a' $d.Name 'FAIL' ((Get-Now) - $t).TotalSeconds $title ($left -join '; ') }
-        else { Add-Result '9a' $d.Name 'PASS' ((Get-Now) - $t).TotalSeconds $title 'looked: not on this PC, not in the cloud folder, not in Synclone''s Trash (deleted items are in the service''s own trash, where it has one)' }
+        else { Add-Result '9a' $d.Name 'PASS' ((Get-Now) - $t).TotalSeconds $title 'looked: not on this PC, not in the cloud folder, not in Arborclone''s Trash (deleted items are in the service''s own trash, where it has one)' }
     }
     $n = Clear-OwnRecycleBin
-    if ($n) { [void]$script:Notes.Add("Removed $n of this run's files from the Windows Recycle Bin (files Synclone put there when they were deleted in the cloud).") }
+    if ($n) { [void]$script:Notes.Add("Removed $n of this run's files from the Windows Recycle Bin (files Arborclone put there when they were deleted in the cloud).") }
     # Entries in the Trash that were there before the run are untouched.
     $now = @(@(Invoke-Rpc 'trash.list') | ForEach-Object { [int64]$_.id })
     $gone = @($script:TrashBefore | Where-Object { $now -notcontains $_ })
@@ -2328,7 +2328,7 @@ function Invoke-Cleanup {
 }
 
 # A drive whose cloud folder the kit emptied with rclone (Invoke-Cleanup):
-# Synclone's "shows nothing in the cloud" for it is answered with "I emptied
+# Arborclone's "shows nothing in the cloud" for it is answered with "I emptied
 # it", once, and said in the report's notes.
 $script:KitEmptied = @{}
 function Confirm-KitEmptied {
@@ -2337,7 +2337,7 @@ function Confirm-KitEmptied {
         $id = [int64]$it.drive_id
         if (-not $script:KitEmptied.ContainsKey($id)) { continue }
         [void](Invoke-Rpc 'drive.emptied_ok' @{ drive_id = $id })
-        [void]$script:Notes.Add("$($script:KitEmptied[$id]): Synclone said ""$($it.title)"" after the kit removed the run's folder outside it; the kit answered ""I emptied it"".")
+        [void]$script:Notes.Add("$($script:KitEmptied[$id]): Arborclone said ""$($it.title)"" after the kit removed the run's folder outside it; the kit answered ""I emptied it"".")
         $script:KitEmptied.Remove($id)
     }
 }
@@ -2427,10 +2427,10 @@ function New-Picture([string]$Label) {
 
 function Invoke-PrepareManual {
     $files = @(
-        @{ Name = 'home picture.png'; Bytes = (New-Picture 'Synclone manual check: Home'); State = 'cloud' }
+        @{ Name = 'home picture.png'; Bytes = (New-Picture 'Arborclone manual check: Home'); State = 'cloud' }
         @{ Name = 'zip one.txt'; Bytes = (Text "The first file to zip. If you can read this inside the zip, it worked.`r`n"); State = 'cloud' }
         @{ Name = 'zip two.txt'; Bytes = (Text "The second file to zip.`r`n"); State = 'cloud' }
-        @{ Name = 'zip picture.png'; Bytes = (New-Picture 'Synclone manual check: zip'); State = 'cloud' }
+        @{ Name = 'zip picture.png'; Bytes = (New-Picture 'Arborclone manual check: zip'); State = 'cloud' }
         @{ Name = 'compress to.txt'; Bytes = (Text "For Windows 11's own Compress to > ZIP file.`r`n"); State = 'cloud' }
         @{ Name = 'look cloud only.txt'; Bytes = (Text "This one should show the cloud icon.`r`n"); State = 'cloud' }
         @{ Name = 'look on this device.txt'; Bytes = (Text "This one should show the outlined check.`r`n"); State = 'device' }
@@ -2495,9 +2495,9 @@ function Write-Report {
     $na = @($script:Results | Where-Object { $_.Status -eq 'N/A' }).Count
     $took = (Get-Now) - $script:Started
     $out = New-Object System.Collections.ArrayList
-    [void]$out.Add("Synclone retest report (kit $($script:KitVersion))")
+    [void]$out.Add("Arborclone retest report (kit $($script:KitVersion))")
     [void]$out.Add("Run $($script:RunName), started $($script:Started.ToString('yyyy-MM-dd HH:mm:ss')) this computer's time (UTC$(Get-UtcOffset $script:Started)), took $([int]$took.TotalMinutes) min $($took.Seconds) s")
-    [void]$out.Add($(if ($script:LocalMode) { 'Mode: LOCAL TEST DRIVES (rclone''s local backend, a developer build; no cloud account)' } else { 'Mode: the installed Synclone and its connected test drives' }))
+    [void]$out.Add($(if ($script:LocalMode) { 'Mode: LOCAL TEST DRIVES (rclone''s local backend, a developer build; no cloud account)' } else { 'Mode: the installed Arborclone and its connected test drives' }))
     foreach ($l in $script:BuildLines) { [void]$out.Add($l) }
     $opts = @()
     if ($LargeFileMB -gt 0) { $opts += "large file $LargeFileMB MB" } elseif ($LargeFile) { $opts += 'large file (sizes per service)' }

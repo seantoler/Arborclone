@@ -6,16 +6,16 @@
 
 .DESCRIPTION
   Part of the retest kit (D-049). Run it in the test account, in Windows
-  PowerShell, not as administrator, with Synclone installed "Just for me"
+  PowerShell, not as administrator, with Arborclone installed "Just for me"
   and running. It starts the installer and the uninstaller the way a person
   does and presses their buttons with window messages, changing nothing on
   any page (the helpers are in installer-gui.ps1, the ones the release
   workflow uses).
 
-  It asks Synclone only three read-only questions (status, drives,
+  It asks Arborclone only three read-only questions (status, drives,
   settings). It deletes nothing itself: what goes is what the uninstaller
   removes with its box NOT ticked, which keeps settings, sync history, the
-  Synclone folder and the cloud sign-ins.
+  Arborclone folder and the cloud sign-ins.
 
   It does not walk: a copy installed for everyone (the administrator
   prompt), the uninstaller with "Also delete settings and sync history"
@@ -23,22 +23,22 @@
   Those are on the manual page.
 
   I1  The installer is signed and is the same version or newer.
-  I2  Before: Synclone runs, installed just for this account.
+  I2  Before: Arborclone runs, installed just for this account.
   I3  Installed over the running copy: one step (welcome, installing,
       done), no question, no message, no "Create desktop shortcut" box.
-  I4  Afterwards Synclone runs again with the same folder and drives.
+  I4  Afterwards Arborclone runs again with the same folder and drives.
   With -AlsoUninstall:
   I5  Uninstalled from its own window with the box not ticked: no question
-      about closing Synclone; the program is gone, settings and the
-      Synclone folder stay.
+      about closing Arborclone; the program is gone, settings and the
+      Arborclone folder stay.
   I6  Installed again: asks who it is for ("Just for me" selected);
-      Synclone comes back with the same folder and drives.
+      Arborclone comes back with the same folder and drives.
 
-  Writes report.txt under C:\Users\Public\synclone-installer-check-<time>\.
+  Writes report.txt under C:\Users\Public\arborclone-installer-check-<time>\.
   Exit code 0 only if every check passed.
 
 .PARAMETER Setup
-  The installer to check (Synclone-<version>-windows-x64-setup.exe). Left
+  The installer to check (Arborclone-<version>-windows-x64-setup.exe). Left
   out, the newest such file in C:\Users\Public\Downloads is used, then the
   newest in C:\Users\Public, then in this account's Downloads folder; if there is none, the script
   says what it needs and ends with exit code 2. It never asks.
@@ -46,14 +46,14 @@
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File .\installer-check.ps1
 .EXAMPLE
-  powershell -ExecutionPolicy Bypass -File .\installer-check.ps1 -Setup "$env:USERPROFILE\Downloads\Synclone-0.1.0-alpha.1-windows-x64-setup.exe"
+  powershell -ExecutionPolicy Bypass -File .\installer-check.ps1 -Setup "$env:USERPROFILE\Downloads\Arborclone-0.1.0-alpha.1-windows-x64-setup.exe"
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File .\installer-check.ps1 -Setup <installer> -AlsoUninstall
 #>
 [CmdletBinding()]
 param(
     # The installer to check. Default: the newest
-    # Synclone-*-windows-x64-setup.exe in C:\Users\Public\Downloads, then in
+    # Arborclone-*-windows-x64-setup.exe in C:\Users\Public\Downloads, then in
     # C:\Users\Public, then in this account's Downloads folder.
     [string]$Setup,
     # Also uninstall (settings kept) and install again.
@@ -84,15 +84,15 @@ if (-not $Setup) {
     $found = @()
     foreach ($p in $places) {
         if (Test-Path -LiteralPath $p) {
-            $found = @(Get-ChildItem -LiteralPath $p -Filter 'Synclone-*-windows-x64-setup.exe' -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending)
+            $found = @(Get-ChildItem -LiteralPath $p -Filter 'Arborclone-*-windows-x64-setup.exe' -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending)
             if ($found.Count) { break }
         }
     }
     if (-not $found.Count) {
         Write-Host 'installer-check.ps1 needs the installer to check, and found none.'
-        Write-Host "Looked for Synclone-*-windows-x64-setup.exe in: $($places -join ', ')"
+        Write-Host "Looked for Arborclone-*-windows-x64-setup.exe in: $($places -join ', ')"
         Write-Host 'Either put the installer there, or name it:'
-        Write-Host '  powershell -ExecutionPolicy Bypass -File .\installer-check.ps1 -Setup <path to Synclone-...-setup.exe>'
+        Write-Host '  powershell -ExecutionPolicy Bypass -File .\installer-check.ps1 -Setup <path to Arborclone-...-setup.exe>'
         Write-Host 'Add -AlsoUninstall to also uninstall (settings kept) and install again.'
         exit 2
     }
@@ -102,7 +102,7 @@ if (-not $Setup) {
 }
 if (-not (Test-Path -LiteralPath $Setup -PathType Leaf)) {
     Write-Host "The installer was not found: $Setup"
-    Write-Host 'Name it with -Setup <path to Synclone-...-setup.exe>.'
+    Write-Host 'Name it with -Setup <path to Arborclone-...-setup.exe>.'
     exit 2
 }
 
@@ -116,14 +116,14 @@ $script:Notes = New-Object System.Collections.ArrayList
 $stamp = (Get-Date).ToString('yyyyMMdd-HHmmss')
 $started = Get-Now
 if (-not $OutRoot) { $OutRoot = $env:PUBLIC }
-$outDir = Join-Path $OutRoot "synclone-installer-check-$stamp"
+$outDir = Join-Path $OutRoot "arborclone-installer-check-$stamp"
 [void](New-Item -ItemType Directory -Path $outDir -Force)
 
-$uninstKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Synclone'
-$allKey = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Synclone'
+$uninstKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Arborclone'
+$allKey = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Arborclone'
 $boxText = 'Also delete settings and sync history'
-$keptText = 'Files in your Synclone folder are kept.', 'Your cloud sign-ins are kept on this computer too, in %APPDATA%\rclone\rclone.conf. To remove them, delete that file.'
-$notOnAnUpgrade = 'Already Installed', 'Who should Synclone be installed for', 'Choose Install Location', 'Destination Folder', 'Uninstall before installing', 'Do not uninstall', 'Add/Reinstall'
+$keptText = 'Files in your Arborclone folder are kept.', 'Your cloud sign-ins are kept on this computer too, in %APPDATA%\rclone\rclone.conf. To remove them, delete that file.'
+$notOnAnUpgrade = 'Already Installed', 'Who should Arborclone be installed for', 'Choose Install Location', 'Destination Folder', 'Uninstall before installing', 'Do not uninstall', 'Add/Reinstall'
 
 function Say([string]$text) { Write-Host $text }
 
@@ -149,14 +149,14 @@ function Invoke-Step([string]$id, [string]$title, [scriptblock]$body) {
 
 function Need([bool]$ok, [string]$what) { if (-not $ok) { throw $what } }
 
-# Three read-only questions to Synclone's service, nothing else.
+# Three read-only questions to Arborclone's service, nothing else.
 function Invoke-Rpc([string]$method) {
     if (@('status', 'drive.list', 'settings.get') -notcontains $method) { throw "this script does not call '$method'" }
     $user = ($env:USERNAME -replace '[^A-Za-z0-9_\-]', '')
     if (-not $user) { $user = 'user' }
-    $pipe = New-Object System.IO.Pipes.NamedPipeClientStream('.', "synclone-$user", [System.IO.Pipes.PipeDirection]::InOut)
+    $pipe = New-Object System.IO.Pipes.NamedPipeClientStream('.', "arborclone-$user", [System.IO.Pipes.PipeDirection]::InOut)
     try {
-        try { $pipe.Connect(3000) } catch { throw "Synclone's service does not answer" }
+        try { $pipe.Connect(3000) } catch { throw "Arborclone's service does not answer" }
         $bytes = [Text.Encoding]::UTF8.GetBytes((@{ jsonrpc = '2.0'; id = 1; method = $method; params = @{} } | ConvertTo-Json -Compress) + "`n")
         $pipe.Write($bytes, 0, $bytes.Length)
         $pipe.Flush()
@@ -165,9 +165,9 @@ function Invoke-Rpc([string]$method) {
         while ($true) {
             $task = $reader.ReadLineAsync()
             $left = [int][Math]::Max(1, ($until - (Get-Now)).TotalMilliseconds)
-            if (-not $task.Wait($left)) { throw "Synclone's service did not answer '$method' in 60 s" }
+            if (-not $task.Wait($left)) { throw "Arborclone's service did not answer '$method' in 60 s" }
             $line = $task.Result
-            if ($null -eq $line) { throw "Synclone's service closed the connection during '$method'" }
+            if ($null -eq $line) { throw "Arborclone's service closed the connection during '$method'" }
             $msg = $line | ConvertFrom-Json
             if ($msg.PSObject.Properties['method'] -and $msg.method -eq 'event') { continue }
             if ($msg.PSObject.Properties['error'] -and $msg.error) { throw "${method}: $($msg.error.message)" }
@@ -200,7 +200,7 @@ function Wait-Service([int]$seconds, [string]$when) {
         try { return (Get-Setup) } catch { $last = "$($_.Exception.Message)" }
         Start-Sleep -Milliseconds 500
     }
-    throw "Synclone did not answer within $seconds s $when ($last)"
+    throw "Arborclone did not answer within $seconds s $when ($last)"
 }
 
 function Get-InstalledFolder {
@@ -211,14 +211,14 @@ function Get-InstalledFolder {
 }
 
 function Get-ProcessesIn([string]$dir) {
-    @(Get-Process -Name Synclone, rclone -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$dir\*" })
+    @(Get-Process -Name Arborclone, rclone -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$dir\*" })
 }
 
 function Test-DesktopShortcut {
-    Test-Path -LiteralPath (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Synclone.lnk')
+    Test-Path -LiteralPath (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Arborclone.lnk')
 }
 
-# This account's Synclone entries in Explorer (the registered folder).
+# This account's Arborclone entries in Explorer (the registered folder).
 function Get-ExplorerEntries {
     $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
     @(Get-ChildItem 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\SyncRootManager' -ErrorAction SilentlyContinue |
@@ -240,8 +240,8 @@ function Install-ThroughItsWindows {
         if ((Get-Now) -gt $until) { $p | Stop-Process -Force; throw "the installer did not finish. Pages: $($pages -join ' // ')" }
         $box = Get-OtherWindowText $p.Id $w
         if ($box) { throw "the installer showed a message and waits for an answer (answer it yourself; this script presses nothing there): $box" }
-        $b = [SyncloneGui.Win]::GetDlgItem($w, 1)
-        if (-not ([SyncloneGui.Win]::IsWindowEnabled($b) -and [SyncloneGui.Win]::IsWindowVisible($b))) { Start-Sleep -Milliseconds 300; continue }
+        $b = [ArborcloneGui.Win]::GetDlgItem($w, 1)
+        if (-not ([ArborcloneGui.Win]::IsWindowEnabled($b) -and [ArborcloneGui.Win]::IsWindowVisible($b))) { Start-Sleep -Milliseconds 300; continue }
         Start-Sleep -Milliseconds 700
         $text = Get-PageText $w
         if (-not $text) { continue }
@@ -249,7 +249,7 @@ function Install-ThroughItsWindows {
         Say "  page: $page"
         $pages += $page
         if ((Find-Control $w '*desktop shortcut*') -ne [IntPtr]::Zero) { $script:shortcutBox = $true }
-        if ($page -like '*Who should Synclone be installed for*') {
+        if ($page -like '*Who should Arborclone be installed for*') {
             $me = Find-Control $w 'Just for me*'
             $script:whoAsked = if ($me -ne [IntPtr]::Zero -and (Test-Checked $me)) { 'Just for me' } else { 'not Just for me' }
             # Never go on to an install for everyone: that is not this script's.
@@ -270,7 +270,7 @@ function Write-Report {
     $kit = 'from the repository'
     $vf = Join-Path $PSScriptRoot 'VERSION.txt'
     if (Test-Path -LiteralPath $vf) { $kit = (Get-Content -LiteralPath $vf -TotalCount 1).Trim() }
-    [void]$out.Add("Synclone installer check (kit $kit)")
+    [void]$out.Add("Arborclone installer check (kit $kit)")
     [void]$out.Add("Started $($started.ToString('yyyy-MM-dd HH:mm:ss')), took $([int]((Get-Now) - $started).TotalSeconds) s; account $env:USERNAME; Windows $([Environment]::OSVersion.Version); PowerShell $($PSVersionTable.PSVersion)")
     foreach ($n in $script:Head) { [void]$out.Add($n) }
     [void]$out.Add('')
@@ -312,20 +312,20 @@ $go = Invoke-Step 'I1' 'The installer is signed' {
 # An unsigned build can still be walked; the check above has said so.
 $go = $true
 
-$go = Invoke-Step 'I2' 'Before: Synclone runs, installed just for this account' {
+$go = Invoke-Step 'I2' 'Before: Arborclone runs, installed just for this account' {
     $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
     # (A CI runner's account is an administrator; there is no other there.)
     Need ((-not $admin) -or $env:GITHUB_ACTIONS) 'this PowerShell runs as administrator; run it as the test account itself'
-    Need (-not (Test-Path $allKey)) 'Synclone is installed for everyone on this computer; that copy is on the manual page, not here'
+    Need (-not (Test-Path $allKey)) 'Arborclone is installed for everyone on this computer; that copy is on the manual page, not here'
     $script:prog = Get-InstalledFolder
-    Need ($null -ne $script:prog) 'Synclone is not installed just for this account (no entry in Installed apps for it)'
-    Need (Test-Path -LiteralPath (Join-Path $script:prog 'Synclone.exe')) "Synclone.exe is not in $script:prog"
+    Need ($null -ne $script:prog) 'Arborclone is not installed just for this account (no entry in Installed apps for it)'
+    Need (Test-Path -LiteralPath (Join-Path $script:prog 'Arborclone.exe')) "Arborclone.exe is not in $script:prog"
     $running = Get-ProcessesIn $script:prog
-    Need (@($running | Where-Object { $_.Name -eq 'Synclone' }).Count -ge 1) 'Synclone is not running; start it from the Start menu first'
+    Need (@($running | Where-Object { $_.Name -eq 'Arborclone' }).Count -ge 1) 'Arborclone is not running; start it from the Start menu first'
     $script:before = Wait-Service 30 'before the install'
-    Need (-not $script:before.FirstRun) 'Synclone has no folder yet (the first window is still open)'
-    $script:Head += "Before: Synclone $($script:before.Version)$(if ($script:before.Commit) { ", commit $($script:before.Commit)" }) in $script:prog"
-    $script:Head += "  Synclone folder $($script:before.Folder); drives: $(if ($script:before.Drives.Count) { $script:before.Drives -join '; ' } else { 'none' })"
+    Need (-not $script:before.FirstRun) 'Arborclone has no folder yet (the first window is still open)'
+    $script:Head += "Before: Arborclone $($script:before.Version)$(if ($script:before.Commit) { ", commit $($script:before.Commit)" }) in $script:prog"
+    $script:Head += "  Arborclone folder $($script:before.Folder); drives: $(if ($script:before.Drives.Count) { $script:before.Drives -join '; ' } else { 'none' })"
     $script:shortcutBefore = Test-DesktopShortcut
     "version $($script:before.Version); $($script:before.Drives.Count) drive(s); desktop shortcut: $(if ($script:shortcutBefore) { 'yes' } else { 'no' })"
 }
@@ -346,14 +346,14 @@ if ($go) {
 }
 
 function Test-SameSetup($now, [string]$when) {
-    Need ($now.Folder -eq $script:before.Folder) "the Synclone folder is $($now.Folder) $when; it was $($script:before.Folder)"
-    Need (-not $now.FirstRun) "Synclone asks where its folder goes $when"
+    Need ($now.Folder -eq $script:before.Folder) "the Arborclone folder is $($now.Folder) $when; it was $($script:before.Folder)"
+    Need (-not $now.FirstRun) "Arborclone asks where its folder goes $when"
     Need (($now.Drives -join '; ') -eq ($script:before.Drives -join '; ')) "the drives $when are: $($now.Drives -join '; '). Before: $($script:before.Drives -join '; ')"
 }
 
 function Test-InstalledCopy {
     Need ((Get-InstalledFolder) -eq $script:prog) "Installed apps points at $(Get-InstalledFolder), not $script:prog"
-    foreach ($f in 'Synclone.exe', 'rclone.exe', 'uninstall.exe') {
+    foreach ($f in 'Arborclone.exe', 'rclone.exe', 'uninstall.exe') {
         $path = Join-Path $script:prog $f
         Need (Test-Path -LiteralPath $path) "$f is missing from $script:prog"
         $sig = Get-AuthenticodeSignature -LiteralPath $path
@@ -362,23 +362,23 @@ function Test-InstalledCopy {
 }
 
 if ($go) {
-    $go = Invoke-Step 'I4' 'Afterwards: Synclone runs again with the same folder and drives' {
+    $go = Invoke-Step 'I4' 'Afterwards: Arborclone runs again with the same folder and drives' {
         $now = Wait-Service 120 'after the install (the last page starts it)'
         Test-SameSetup $now 'after the install'
         Test-InstalledCopy
-        Need ((Get-ProcessesIn $script:prog).Count -ge 2) "Synclone and its service are not both running from $script:prog"
-        Need ((Get-ItemProperty $uninstKey).DisplayVersion -eq $now.Version) "Installed apps says version $((Get-ItemProperty $uninstKey).DisplayVersion), Synclone says $($now.Version)"
-        $script:Head += "After: Synclone $($now.Version)$(if ($now.Commit) { ", commit $($now.Commit)" })"
+        Need ((Get-ProcessesIn $script:prog).Count -ge 2) "Arborclone and its service are not both running from $script:prog"
+        Need ((Get-ItemProperty $uninstKey).DisplayVersion -eq $now.Version) "Installed apps says version $((Get-ItemProperty $uninstKey).DisplayVersion), Arborclone says $($now.Version)"
+        $script:Head += "After: Arborclone $($now.Version)$(if ($now.Commit) { ", commit $($now.Commit)" })"
         "version $($now.Version)$(if ($now.Commit) { ", commit $($now.Commit)" }); same folder; $($now.Drives.Count) drive(s) as before; program files $(if ($AllowUnsigned) { 'present' } else { 'signed' }); status: $($now.State)"
     }
 }
 
 if ($AlsoUninstall -and $go) {
-    $go = Invoke-Step 'I5' 'Uninstalled from its window, box not ticked: settings and the Synclone folder stay' {
+    $go = Invoke-Step 'I5' 'Uninstalled from its window, box not ticked: settings and the Arborclone folder stay' {
         $cmd = "$((Get-ItemProperty $uninstKey).UninstallString)"
         Need ($cmd -match '^"([^"]+uninstall\.exe)"$') "the uninstall entry is not the uninstaller alone: $cmd"
         # Files with content here (not cloud-only ones) are what must
-        # stay. A Synclone folder holding none is removed by design.
+        # stay. An Arborclone folder holding none is removed by design.
         $recall = 0x400000 -bor 0x1000
         $kept = @(Get-ChildItem -LiteralPath $script:before.Folder -Recurse -File -Force -ErrorAction SilentlyContinue |
             Where-Object { -not ([int]$_.Attributes -band $recall) } | Select-Object -First 1).Count
@@ -398,8 +398,8 @@ if ($AlsoUninstall -and $go) {
             if ((Get-Now) -gt $until) { throw "the uninstaller did not finish: $((Get-PageText $w) -join ' | ')" }
             $msg = Get-OtherWindowText $u.Process.Id $w
             if ($msg) { throw "the uninstaller showed a message and waits for an answer (answer it yourself): $msg" }
-            $b = [SyncloneGui.Win]::GetDlgItem($w, 1)
-            if (-not $closed -and [SyncloneGui.Win]::IsWindowEnabled($b) -and [SyncloneGui.Win]::Text($b) -like '*Close*') {
+            $b = [ArborcloneGui.Win]::GetDlgItem($w, 1)
+            if (-not $closed -and [ArborcloneGui.Win]::IsWindowEnabled($b) -and [ArborcloneGui.Win]::Text($b) -like '*Close*') {
                 Say "  page: $((Get-PageText $w) -join ' | ')"
                 [void](Push-Button $w 1)
                 $closed = $true
@@ -407,33 +407,33 @@ if ($AlsoUninstall -and $go) {
             Start-Sleep -Milliseconds 300
         }
         Need $closed 'the uninstaller did not reach its last page'
-        Need (-not (Test-Path -LiteralPath (Join-Path $script:prog 'Synclone.exe'))) "Synclone.exe is still in $script:prog"
-        Need (-not (Test-Path $uninstKey)) 'Synclone is still listed in Installed apps'
+        Need (-not (Test-Path -LiteralPath (Join-Path $script:prog 'Arborclone.exe'))) "Arborclone.exe is still in $script:prog"
+        Need (-not (Test-Path $uninstKey)) 'Arborclone is still listed in Installed apps'
         $left = Get-ProcessesIn $script:prog
         Need ($left.Count -eq 0) "still running from ${script:prog}: $(($left | ForEach-Object { $_.Name }) -join ', ')"
-        $data = Join-Path $env:LOCALAPPDATA 'Synclone'
+        $data = Join-Path $env:LOCALAPPDATA 'Arborclone'
         Need (Test-Path -LiteralPath (Join-Path $data 'state.db')) "the settings and sync history are gone from $data though the box was not ticked"
-        if ($kept) { Need (Test-Path -LiteralPath $script:before.Folder) "the Synclone folder $($script:before.Folder) is gone, though it held files that were on this computer" }
-        elseif (Test-Path -LiteralPath $script:before.Folder) { [void]$script:Notes.Add("The Synclone folder held no file with content on this computer and was left in place.") }
-        else { [void]$script:Notes.Add("The Synclone folder held no file with content on this computer, so the uninstaller removed it (by design).") }
+        if ($kept) { Need (Test-Path -LiteralPath $script:before.Folder) "the Arborclone folder $($script:before.Folder) is gone, though it held files that were on this computer" }
+        elseif (Test-Path -LiteralPath $script:before.Folder) { [void]$script:Notes.Add("The Arborclone folder held no file with content on this computer and was left in place.") }
+        else { [void]$script:Notes.Add("The Arborclone folder held no file with content on this computer, so the uninstaller removed it (by design).") }
         $entries = Get-ExplorerEntries
-        Need ($entries.Count -eq 0) "Explorer still has Synclone's entry for this account: $($entries -join ', ')"
-        "no question about closing Synclone; program and its Explorer entry gone; settings and sync history kept; the Synclone folder $(if ($kept) { 'kept' } else { 'held nothing to keep' })"
+        Need ($entries.Count -eq 0) "Explorer still has Arborclone's entry for this account: $($entries -join ', ')"
+        "no question about closing Arborclone; program and its Explorer entry gone; settings and sync history kept; the Arborclone folder $(if ($kept) { 'kept' } else { 'held nothing to keep' })"
     }
     if (-not $go) { [void]$script:Notes.Add('The uninstall did not go as expected. Look at Settings > Apps > Installed apps before installing again.') }
     $again = Invoke-Step 'I6' 'Installed again: asks who it is for; the same folder and drives come back' {
         $pages = Install-ThroughItsWindows
-        Need ($script:whoAsked -eq 'Just for me') 'the installer did not ask who Synclone is for with "Just for me" selected'
+        Need ($script:whoAsked -eq 'Just for me') 'the installer did not ask who Arborclone is for with "Just for me" selected'
         Need $script:shortcutBox 'a new install did not offer "Create desktop shortcut"'
         $script:prog = Get-InstalledFolder
-        Need ($null -ne $script:prog) 'Synclone is not listed in Installed apps for this account after the install'
-        Need (-not (Test-Path $allKey)) 'Synclone is now installed for everyone'
+        Need ($null -ne $script:prog) 'Arborclone is not listed in Installed apps for this account after the install'
+        Need (-not (Test-Path $allKey)) 'Arborclone is now installed for everyone'
         $now = Wait-Service 180 'after installing again (the last page starts it)'
         Test-SameSetup $now 'after installing again'
         Test-InstalledCopy
         "asked who it is for (Just for me); version $($now.Version); same folder; $($now.Drives.Count) drive(s) as before; status: $($now.State)"
     }
-    if (-not $again) { [void]$script:Notes.Add('If Synclone is not installed now, run the installer yourself (Just for me); its settings and the Synclone folder were kept.') }
+    if (-not $again) { [void]$script:Notes.Add('If Arborclone is not installed now, run the installer yourself (Just for me); its settings and the Arborclone folder were kept.') }
 } elseif ($AlsoUninstall) {
     [void]$script:Notes.Add('Not uninstalled: an earlier check failed.')
 }

@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>What needs attention</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <h1>What needs attention</h1>
+  <p class="lead">Arborclone needs you to look at these. Nothing has been deleted from the cloud.</p>
+  <div id="items" class="wrap"></div>
+  <div id="empty" class="empty hidden">Nothing needs attention right now.</div>
+  <p id="still" class="muted hidden"></p>
+  <div id="error" class="error hidden"></div>
+  <div class="actions pinned">
+    <button id="retry-all" class="left hidden">Try all again</button>
+    <button id="dismiss-all" class="left hidden">Dismiss all</button>
+    <button id="close" class="primary">Close</button>
+  </div>
+</main>
+<script src="common.js"></script>
+<script>
+async function retry(id) {
+  try {
+    await rpc('attention.retry', id === undefined ? {} : { id });
+  } catch (e) {
+    $('error').textContent = errorText(e);
+    show('error', true);
+  }
+  load();
+}
+let signingIn = false;
+async function signInAgain(a) {
+  if (signingIn) return;
+  signingIn = true;
+  delete $('error').dataset.kept;
+  show('error', false);
+  load();
+  try {
+    await invoke('sign_in_again', { params: { drive_id: a.drive_id } });
+  } catch (e) {
+    // Stays until the next try: the list is read again every few seconds.
+    $('error').dataset.kept = '1';
+    $('error').textContent = errorText(e);
+    show('error', true);
+  }
+  signingIn = false;
+  load();
+}
+function item(a) {
+  const buttons = [];
+  if (a.kind === 'sign_in') {
+    const b = el('button', { onclick: () => signInAgain(a), text: signingIn ? 'Waiting for the sign-in in your browser\u2026' : 'Sign in again' });
+    b.disabled = signingIn;
+    buttons.push(b);
+  }
+  if (a.kind === 'failed') buttons.push(el('button', { onclick: () => retry(a.id), text: 'Try again' }));
+  if (a.kind === 'empty') buttons.push(el('button', { onclick: () => rpc('drive.emptied_ok', { drive_id: a.drive_id }).then(load), text: 'I emptied it' }));
+  if (a.kind === 'empty') buttons.push(el('button', { onclick: () => invoke('open_window', { page: 'remove', driveId: a.drive_id }), text: 'Remove\u2026' }));
+  if (a.kind === 'conflicts') buttons.push(el('button', { onclick: () => invoke('open_window', { page: 'conflicts' }), text: 'Open Conflicts' }));
+  // Hides the item; nothing else changes (D-072).
+  buttons.push(el('button', { onclick: () => dismiss(a.key), text: 'Dismiss' }));
+  const parts = [el('h2', { text: a.title }), el('p', { text: a.text || '' })];
+  if (a.details) {
+    parts.push(el('details', { 'data-key': `${a.kind}-${a.id}` }, el('summary', { text: 'Details' }), el('p', { class: 'muted', text: a.details })));
+  }
+  if (buttons.length) parts.push(el('div', { class: 'actions' }, ...buttons));
+  return el('section', { 'data-kind': a.kind }, ...parts);
+}
+async function dismiss(key) {
+  try {
+    await rpc(key === undefined ? 'attention.dismiss_all' : 'attention.dismiss', key === undefined ? {} : { key });
+  } catch (e) {
+    $('error').textContent = errorText(e);
+    show('error', true);
+  }
+  load();
+}
+async function load() {
+  let r;
+  try {
+    r = await rpc('attention');
+  } catch (e) {
+    $('error').textContent = errorText(e);
+    show('error', true);
+    return;
+  }
+  if (!$('error').dataset.kept) show('error', false);
+  replaceKeepingOpen($('items'), r.items.map(item));
+  show('empty', r.items.length === 0);
+  show('retry-all', r.items.filter((a) => a.kind === 'failed').length > 1);
+  show('dismiss-all', r.items.length > 1);
+  const still = r.dismissed_still_going_on || 0;
+  $('still').textContent = still === 1
+    ? 'One item you dismissed is still going on, so the tray still says that something needs attention.'
+    : `${still} items you dismissed are still going on, so the tray still says that something needs attention.`;
+  show('still', still > 0);
+}
+$('retry-all').onclick = () => retry();
+$('dismiss-all').onclick = () => dismiss();
+$('close').onclick = () => invoke('close_self');
+load();
+setInterval(load, 5000);
+</script>
+</body>
+</html>

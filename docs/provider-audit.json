@@ -9,7 +9,7 @@
    "measured_by_rclone": true,
    "wrapper": true,
    "hashes": [],
-   "hash_synclone_uses": null,
+   "hash_arborclone_uses": null,
    "slow_hash": false,
    "time_precision_ns": null,
    "keeps_times": false,
@@ -29,7 +29,7 @@
    "group": "wrapper",
    "care": [],
    "why_not_a_drive": null,
-   "note": "A short name for a folder of another storage; behaves as that storage, but Synclone records its type as alias."
+   "note": "A short name for a folder of another storage; behaves as that storage, but Arborclone records its type as alias."
   },
   {
    "type": "archive",
@@ -53,7 +53,7 @@
     "mailru",
     "quickxor"
    ],
-   "hash_synclone_uses": "sha1",
+   "hash_arborclone_uses": "sha1",
    "slow_hash": false,
    "time_precision_ns": null,
    "keeps_times": false,
@@ -100,7 +100,7 @@
    "hashes": [
     "md5"
    ],
-   "hash_synclone_uses": "md5",
+   "hash_arborclone_uses": "md5",
    "slow_hash": false,
    "time_precision_ns": 1,
    "keeps_times": true,
@@ -154,7 +154,7 @@
    "hashes": [
     "md5"
    ],
-   "hash_synclone_uses": null,
+   "hash_arborclone_uses": null,
    "slow_hash": true,
    "time_precision_ns": 100,
    "keeps_times": true,
@@ -200,7 +200,7 @@
    "hashes": [
     "sha1"
    ],
-   "hash_synclone_uses": "sha1",
+   "hash_arborclone_uses": "sha1",
    "slow_hash": false,
    "time_precision_ns": 1000000,
    "keeps_times": true,
@@ -251,7 +251,7 @@
    "hashes": [
     "sha1"
    ],
-   "hash_synclone_uses": "sha1",
+   "hash_arborclone_uses": "sha1",
    "slow_hash": false,
    "time_precision_ns": 1000000000,
    "keeps_times": true,
@@ -311,7 +311,7 @@
     "mailru",
     "quickxor"
    ],
-   "hash_synclone_uses": "sha1",
+   "hash_arborclone_uses": "sha1",
    "slow_hash": false,
    "time_precision_ns": null,
    "keeps_times": false,
@@ -353,7 +353,7 @@
    "measured_by_rclone": true,
    "wrapper": true,
    "hashes": [],
-   "hash_synclone_uses": null,
+   "hash_arborclone_uses": null,
    "slow_hash": false,
    "time_precision_ns": null,
    "keeps_times": false,
@@ -385,7 +385,7 @@
    "hashes": [
     "md5"
    ],
-   "hash_synclone_uses": "md5",
+   "hash_arborclone_uses": "md5",
    "slow_hash": false,
    "time_precision_ns": 3153600000000000000,
    "keeps_times": false,
@@ -433,7 +433,7 @@
     "mailru",
     "quickxor"
    ],
-   "hash_synclone_uses": null,
+   "hash_arborclone_uses": null,
    "slow_hash": true,
    "time_precision_ns": null,
    "keeps_times": false,
@@ -486,7 +486,7 @@
    "hashes": [
     "md5"
    ],
-   "hash_synclone_uses": "md5",
+   "hash_arborclone_uses": "md5",
    "slow_hash": false,
    "time_precision_ns": null,
    "keeps_times": false,
@@ -539,7 +539,7 @@
    "measured_by_rclone": true,
    "wrapper": true,
    "hashes": [],
-   "hash_synclone_uses": null,
+   "hash_arborclone_uses": null,
    "slow_hash": false,
    "time_precision_ns": null,
    "keeps_times": false,
@@ -569,7 +569,7 @@
    "measured_by_rclone": false,
    "wrapper": false,
    "hashes": [],
-   "hash_synclone_uses": null,
+   "hash_arborclone_uses": null,
    "slow_hash": false,
    "time_precision_ns": null,
    "keeps_times": false,
@@ -601,7 +601,7 @@
    "hashes": [
     "sha256"
    ],
-   "hash_synclone_uses": "sha256",
+   "hash_arborclone_uses": "sha256",
    "slow_hash": false,
    "time_precision_ns": 1000000000,
    "keeps_times": true,
@@ -641,7 +641,7 @@
    "measured_by_rclone": true,
    "wrapper": false,
    "hashes": [],
-   "hash_synclone_uses": null,
+   "hash_arborclone_uses": null,
    "slow_hash": false,
    "time_precision_ns": 3153600000000000000,
    "keeps_times": false,
@@ -676,7 +676,7 @@
     "no hash and times are not kept: a doubtful change is read back"
    ],
    "why_not_a_drive": null,
-   "note": "Its time is the entry's, not the content's: it moves at a rename and after an upload. Synclone asks Drime for its own name of the content (D-048)."
+   "note": "Its time is the entry's, not the content's: it moves at a rename and after an upload. Arborclone asks Drime for its own name of the content (D-048)."
   },
   {
    "type": "drive",
@@ -690,7 +690,7 @@
     "sha1",
     "sha256"
    ],
-   "hash_synclone_uses": "sha1",
+   "hash_arborclone_uses": "sha1",
    "slow_hash": false,
    "time_precision_ns": 1000000,
    "keeps_times": true,
@@ -754,7 +754,7 @@
    "hashes": [
     "dropbox"
    ],
-   "hash_synclone_uses": "dropbox",
+   "hash_arborclone_uses": "dropbox",
    "slow_hash": false,
    "time_precision_ns": 1000000000,
    "keeps_times": true,
@@ -799,7 +799,7 @@
    "hashes": [
     "whirlpool"
    ],
-   "hash_synclone_uses": "whirlpool",
+   "hash_arborclone_uses": "whirlpool",
    "slow_hash": false,
    "time_precision_ns": 3153600000000000000,
    "keeps_times": false,
@@ -841,7 +841,7 @@
    "measured_by_rclone": true,
    "wrapper": false,
    "hashes": [],
-   "hash_synclone_uses": null,
+   "hash_arborclone_uses": null,
    "slow_hash": false,
    "time_precision_ns": 1000000000,
    "keeps_times": true,
@@ -882,7 +882,7 @@
    "measured_by_rclone": true,
    "wrapper": false,
    "hashes": [],
-   "hash_synclone_uses": null,
+   "hash_arborclone_uses": null,
    "slow_hash": true,
    "time_precision_ns": 3153600000000000000,
    "keeps_times": false,
@@ -923,7 +923,7 @@
    "hashes": [
     "blake3"
    ],
-   "hash_synclone_uses": "blake3",
+   "hash_arborclone_uses": "blake3",
    "slow_hash": false,
    "time_precision_ns": 1000000,
    "keeps_times": true,
@@ -969,7 +969,7 @@
     "md5",
     "crc32"
    ],
-   "hash_synclone_uses": "md5",
+   "hash_arborclone_uses": "md5",
    "slow_hash": false,
    "time_precision_ns": 1000000000,
    "keeps_times": true,
@@ -1011,7 +1011,7 @@
    "measured_by_rclone": true,
    "wrapper": false,
    "hashes": [],
-   "hash_synclone_uses": null,
+   "hash_arborclone_uses": null,
    "slow_hash": false,
    "time_precision_ns": 1000000000,
    "keeps_times": true,
@@ -1038,7 +1038,7 @@
    "group": "should work",
    "care": [],
    "why_not_a_drive": null,
-   "note": "No hashes. Times are kept only on servers that let a client set them; on others Synclone finds out when the drive is connected and reads back when in doubt."
+   "note": "No hashes. Times are kept only on servers that let a client set them; on others Arborclone finds out when the drive is connected and reads back when in doubt."
   },
   {
    "type": "gofile",
@@ -1050,7 +1050,7 @@
    "hashes": [
     "md5"
    ],
-   "hash_synclone_uses": "md5",
+   "hash_arborclone_uses": "md5",
    "slow_hash": false,
    "time_precision_ns": 1000000000,
    "keeps_times": true,
@@ -1102,7 +1102,7 @@
    "hashes": [
     "md5"
    ],
-   "hash_synclone_uses": "md5",
+   "hash_arborclone_uses": "md5",
    "slow_hash": false,
    "time_precision_ns": 1,
    "keeps_times": true,
@@ -1145,7 +1145,7 @@
    "measured_by_rclone": true,
    "wrapper": false,
    "hashes": [],
-   "hash_synclone_uses": null,
+   "hash_arborclone_uses": null,
    "slow_hash": false,
    "time_precision_ns": 3153600000000000000,
    "keeps_times": false,
@@ -1184,7 +1184,7 @@
    "measured_by_rclone": true,
    "wrapper": true,
    "hashes": [],
-   "hash_synclone_uses": null,
+   "hash_arborclone_uses": null,
    "slow_hash": false,
    "time_precision_ns": null,
    "keeps_times": false,
@@ -1214,7 +1214,7 @@
    "measured_by_rclone": true,
    "wrapper": false,
    "hashes": [],
-   "hash_synclone_uses": null,
+   "hash_arborclone_uses": null,
    "slow_hash": false,
    "time_precision_ns": 1000000000,
    "keeps_times": true,
@@ -1253,7 +1253,7 @@
    "hashes": [
     "hidrive"
    ],
-   "hash_synclone_uses": "hidrive",
+   "hash_arborclone_uses": "hidrive",
    "slow_hash": false,
    "time_precision_ns": 1000000000,
    "keeps_times": true,
@@ -1292,7 +1292,7 @@
    "measured_by_rclone": true,
    "wrapper": false,
    "hashes": [],
-   "hash_synclone_uses": null,
+   "hash_arborclone_uses": null,
    "slow_hash": false,
    "time_precision_ns": 1000000000,
    "keeps_times": true,
@@ -1331,7 +1331,7 @@
    "hashes": [
     "sha256"
    ],
-   "hash_synclone_uses": "sha256",
+   "hash_arborclone_uses": "sha256",
    "slow_hash": false,
    "time_precision_ns": 3153600000000000000,
    "keeps_times": false,
@@ -1380,7 +1380,7 @@
    "measured_by_rclone": false,
    "wrapper": false,
    "hashes": [],
-   "hash_synclone_uses": null,
+   "hash_arborclone_uses": null,
    "slow_hash": false,
    "time_precision_ns": null,
    "keeps_times": false,
@@ -1410,7 +1410,7 @@
    "measured_by_rclone": true,
    "wrapper": false,
    "hashes": [],
-   "hash_synclone_uses": null,
+   "hash_arborclone_uses": null,
    "slow_hash": true,
    "time_precision_ns": 3153600000000000000,
    "keeps_times": false,
@@ -1455,7 +1455,7 @@
     "sha1",
     "crc32"
    ],
-   "hash_synclone_uses": "sha1",
+   "hash_arborclone_uses": "sha1",
    "slow_hash": false,
    "time_precision_ns": 1,
    "keeps_times": true,
@@ -1499,7 +1499,7 @@
    "measured_by_rclone": true,
    "wrapper": false,
    "hashes": [],
-   "hash_synclone_uses": null,
+   "hash_arborclone_uses": null,
    "slow_hash": false,
    "time_precision_ns": 3153600000000000000,
    "keeps_times": false,
@@ -1538,7 +1538,7 @@
    "hashes": [
     "md5"
    ],
-   "hash_synclone_uses": "md5",
+   "hash_arborclone_uses": "md5",
    "slow_hash": false,
    "time_precision_ns": 1000000000,
    "keeps_times": true,
@@ -1586,7 +1586,7 @@
    "hashes": [
     "xxh3"
    ],
-   "hash_synclone_uses": "xxh3",
+   "hash_arborclone_uses": "xxh3",
    "slow_hash": false,
    "time_precision_ns": 1000000000,
    "keeps_times": true,
@@ -1631,7 +1631,7 @@
    "hashes": [
     "md5"
    ],
-   "hash_synclone_uses": "md5",
+   "hash_arborclone_uses": "md5",
    "slow_hash": false,
    "time_precision_ns": 1000000,
    "keeps_times": true,
@@ -1670,7 +1670,7 @@
    "measured_by_rclone": true,
    "wrapper": false,
    "hashes": [],
-   "hash_synclone_uses": null,
+   "hash_arborclone_uses": null,
    "slow_hash": false,
    "time_precision_ns": 3153600000000000000,
    "keeps_times": false,
@@ -1722,7 +1722,7 @@
     "mailru",
     "quickxor"
    ],
-   "hash_synclone_uses": null,
+   "hash_arborclone_uses": null,
    "slow_hash": true,
    "time_precision_ns": 1,
    "keeps_times": true,
@@ -1776,7 +1776,7 @@
    "hashes": [
     "mailru"
    ],
-   "hash_synclone_uses": "mailru",
+   "hash_arborclone_uses": "mailru",
    "slow_hash": false,
    "time_precision_ns": 1000000000,
    "keeps_times": true,
@@ -1817,7 +1817,7 @@
    "measured_by_rclone": true,
    "wrapper": false,
    "hashes": [],
-   "hash_synclone_uses": null,
+   "hash_arborclone_uses": null,
    "slow_hash": false,
    "time_precision_ns": 3153600000000000000,
    "keeps_times": false,
@@ -1864,7 +1864,7 @@
    "hashes": [
     "md5"
    ],
-   "hash_synclone_uses": "md5",
+   "hash_arborclone_uses": "md5",
    "slow_hash": false,
    "time_precision_ns": 1,
    "keeps_times": true,
@@ -1909,7 +1909,7 @@
    "hashes": [
     "md5"
    ],
-   "hash_synclone_uses": "md5",
+   "hash_arborclone_uses": "md5",
    "slow_hash": false,
    "time_precision_ns": 1000000000,
    "keeps_times": true,
@@ -1949,7 +1949,7 @@
    "hashes": [
     "quickxor"
    ],
-   "hash_synclone_uses": "quickxor",
+   "hash_arborclone_uses": "quickxor",
    "slow_hash": false,
    "time_precision_ns": 1000000000,
    "keeps_times": true,
@@ -1991,7 +1991,7 @@
    "group": "tested",
    "care": [],
    "why_not_a_drive": null,
-   "note": "Business and SharePoint libraries rewrite Office files after upload, so Synclone compares those by size and time (D-019)."
+   "note": "Business and SharePoint libraries rewrite Office files after upload, so Arborclone compares those by size and time (D-019)."
   },
   {
    "type": "opendrive",
@@ -2003,7 +2003,7 @@
    "hashes": [
     "md5"
    ],
-   "hash_synclone_uses": "md5",
+   "hash_arborclone_uses": "md5",
    "slow_hash": false,
    "time_precision_ns": 1000000000,
    "keeps_times": true,
@@ -2044,7 +2044,7 @@
    "hashes": [
     "md5"
    ],
-   "hash_synclone_uses": "md5",
+   "hash_arborclone_uses": "md5",
    "slow_hash": false,
    "time_precision_ns": 1000000,
    "keeps_times": true,
@@ -2099,7 +2099,7 @@
     "sha1",
     "sha256"
    ],
-   "hash_synclone_uses": "sha1",
+   "hash_arborclone_uses": "sha1",
    "slow_hash": false,
    "time_precision_ns": 1000000000,
    "keeps_times": true,
@@ -2145,7 +2145,7 @@
    "hashes": [
     "md5"
    ],
-   "hash_synclone_uses": "md5",
+   "hash_arborclone_uses": "md5",
    "slow_hash": false,
    "time_precision_ns": 3153600000000000000,
    "keeps_times": false,
@@ -2191,7 +2191,7 @@
    "hashes": [
     "sha256"
    ],
-   "hash_synclone_uses": "sha256",
+   "hash_arborclone_uses": "sha256",
    "slow_hash": false,
    "time_precision_ns": 1000000,
    "keeps_times": true,
@@ -2234,7 +2234,7 @@
    "measured_by_rclone": true,
    "wrapper": false,
    "hashes": [],
-   "hash_synclone_uses": null,
+   "hash_arborclone_uses": null,
    "slow_hash": false,
    "time_precision_ns": 3153600000000000000,
    "keeps_times": false,
@@ -2280,7 +2280,7 @@
    "hashes": [
     "sha1"
    ],
-   "hash_synclone_uses": "sha1",
+   "hash_arborclone_uses": "sha1",
    "slow_hash": false,
    "time_precision_ns": 1000000000,
    "keeps_times": true,
@@ -2323,7 +2323,7 @@
    "hashes": [
     "crc32"
    ],
-   "hash_synclone_uses": "crc32",
+   "hash_arborclone_uses": "crc32",
    "slow_hash": false,
    "time_precision_ns": 1000000000,
    "keeps_times": true,
@@ -2369,7 +2369,7 @@
    "hashes": [
     "md5"
    ],
-   "hash_synclone_uses": "md5",
+   "hash_arborclone_uses": "md5",
    "slow_hash": false,
    "time_precision_ns": 3153600000000000000,
    "keeps_times": false,
@@ -2412,7 +2412,7 @@
    "measured_by_rclone": true,
    "wrapper": false,
    "hashes": [],
-   "hash_synclone_uses": null,
+   "hash_arborclone_uses": null,
    "slow_hash": false,
    "time_precision_ns": 1000,
    "keeps_times": true,
@@ -2453,7 +2453,7 @@
    "hashes": [
     "md5"
    ],
-   "hash_synclone_uses": "md5",
+   "hash_arborclone_uses": "md5",
    "slow_hash": false,
    "time_precision_ns": 1,
    "keeps_times": true,
@@ -2508,7 +2508,7 @@
    "measured_by_rclone": true,
    "wrapper": false,
    "hashes": [],
-   "hash_synclone_uses": null,
+   "hash_arborclone_uses": null,
    "slow_hash": false,
    "time_precision_ns": 3153600000000000000,
    "keeps_times": false,
@@ -2556,7 +2556,7 @@
     "md5",
     "sha1"
    ],
-   "hash_synclone_uses": null,
+   "hash_arborclone_uses": null,
    "slow_hash": true,
    "time_precision_ns": 1000000000,
    "keeps_times": true,
@@ -2588,7 +2588,7 @@
    "group": "should work",
    "care": [],
    "why_not_a_drive": null,
-   "note": "Hashes need shell access (md5sum or sha1sum on the server) and are slow, so Synclone does not use them: size and time."
+   "note": "Hashes need shell access (md5sum or sha1sum on the server) and are slow, so Arborclone does not use them: size and time."
   },
   {
    "type": "shade",
@@ -2598,7 +2598,7 @@
    "measured_by_rclone": true,
    "wrapper": false,
    "hashes": [],
-   "hash_synclone_uses": null,
+   "hash_arborclone_uses": null,
    "slow_hash": false,
    "time_precision_ns": 3153600000000000000,
    "keeps_times": false,
@@ -2637,7 +2637,7 @@
    "hashes": [
     "md5"
    ],
-   "hash_synclone_uses": "md5",
+   "hash_arborclone_uses": "md5",
    "slow_hash": false,
    "time_precision_ns": null,
    "keeps_times": false,
@@ -2667,7 +2667,7 @@
    "measured_by_rclone": true,
    "wrapper": false,
    "hashes": [],
-   "hash_synclone_uses": null,
+   "hash_arborclone_uses": null,
    "slow_hash": false,
    "time_precision_ns": 3153600000000000000,
    "keeps_times": false,
@@ -2703,7 +2703,7 @@
    "measured_by_rclone": true,
    "wrapper": false,
    "hashes": [],
-   "hash_synclone_uses": null,
+   "hash_arborclone_uses": null,
    "slow_hash": false,
    "time_precision_ns": 1000000,
    "keeps_times": true,
@@ -2744,7 +2744,7 @@
    "measured_by_rclone": true,
    "wrapper": false,
    "hashes": [],
-   "hash_synclone_uses": null,
+   "hash_arborclone_uses": null,
    "slow_hash": false,
    "time_precision_ns": 1,
    "keeps_times": true,
@@ -2787,7 +2787,7 @@
    "measured_by_rclone": true,
    "wrapper": false,
    "hashes": [],
-   "hash_synclone_uses": null,
+   "hash_arborclone_uses": null,
    "slow_hash": false,
    "time_precision_ns": 3153600000000000000,
    "keeps_times": false,
@@ -2832,7 +2832,7 @@
    "hashes": [
     "md5"
    ],
-   "hash_synclone_uses": "md5",
+   "hash_arborclone_uses": "md5",
    "slow_hash": false,
    "time_precision_ns": 1,
    "keeps_times": true,
@@ -2878,7 +2878,7 @@
    "measured_by_rclone": true,
    "wrapper": false,
    "hashes": [],
-   "hash_synclone_uses": null,
+   "hash_arborclone_uses": null,
    "slow_hash": false,
    "time_precision_ns": 1,
    "keeps_times": true,
@@ -2924,7 +2924,7 @@
     "md5",
     "sha256"
    ],
-   "hash_synclone_uses": "md5",
+   "hash_arborclone_uses": "md5",
    "slow_hash": false,
    "time_precision_ns": 1000,
    "keeps_times": true,
@@ -2978,7 +2978,7 @@
     "mailru",
     "quickxor"
    ],
-   "hash_synclone_uses": null,
+   "hash_arborclone_uses": null,
    "slow_hash": true,
    "time_precision_ns": null,
    "keeps_times": false,
@@ -3029,7 +3029,7 @@
    "hashes": [
     "sha1"
    ],
-   "hash_synclone_uses": "sha1",
+   "hash_arborclone_uses": "sha1",
    "slow_hash": false,
    "time_precision_ns": 1000000000,
    "keeps_times": true,
@@ -3069,7 +3069,7 @@
    "hashes": [
     "md5"
    ],
-   "hash_synclone_uses": "md5",
+   "hash_arborclone_uses": "md5",
    "slow_hash": false,
    "time_precision_ns": 1,
    "keeps_times": true,
@@ -3110,7 +3110,7 @@
    "measured_by_rclone": true,
    "wrapper": false,
    "hashes": [],
-   "hash_synclone_uses": null,
+   "hash_arborclone_uses": null,
    "slow_hash": false,
    "time_precision_ns": 3153600000000000000,
    "keeps_times": false,

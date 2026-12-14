@@ -1,8 +1,8 @@
-# Installs what the WebDriver tests (crates/synclone-app/tests/webdriver.rs)
+# Installs what the WebDriver tests (crates/arborclone-app/tests/webdriver.rs)
 # need, inside the repository only (target\tools):
 #   - tauri-driver 2.x via cargo
 #   - msedgedriver matching the installed WebView2 runtime, signature checked
-# Then run:  $env:SYNCLONE_WEBDRIVER='1'; cargo test -p synclone-app --test webdriver
+# Then run:  $env:ARBORCLONE_WEBDRIVER='1'; cargo test -p arborclone-app --test webdriver
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
 $tools = Join-Path $repo 'target\tools'

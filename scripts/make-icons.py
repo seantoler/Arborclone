@@ -1,4 +1,4 @@
-"""Draw Synclone's placeholder icon (a white cloud on a blue rounded square)
+"""Draw Arborclone's placeholder icon (a white cloud on a blue rounded square)
 and write the PNG and ICO files Tauri needs. Pure standard library, so it
 runs anywhere: python scripts/make-icons.py
 """
@@ -6,7 +6,7 @@ import os
 import struct
 import zlib
 
-OUT = os.path.join(os.path.dirname(__file__), "..", "crates", "synclone-app", "icons")
+OUT = os.path.join(os.path.dirname(__file__), "..", "crates", "arborclone-app", "icons")
 
 
 def inside_rounded_square(x, y, n):

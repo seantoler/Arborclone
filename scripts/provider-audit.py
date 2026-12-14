@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Audit every storage type of the pinned rclone for what Synclone needs.
+"""Audit every storage type of the pinned rclone for what Arborclone needs.
 
     python scripts/provider-audit.py [--rclone PATH] [--source DIR] [--check]
 
@@ -42,11 +42,11 @@ IDS = os.path.join(REPO, "scripts", "rclone-file-ids.txt")
 # rclone's fs.ModTimeNotSupported: 100 years, in nanoseconds.
 NOT_SUPPORTED = 100 * 365 * 24 * 3600 * 10**9
 
-# The hashes Synclone's engine uses, in its order of preference
-# (synclone-rclone FsInfo::preferred_hash). Any other hash is used too.
+# The hashes Arborclone's engine uses, in its order of preference
+# (arborclone-rclone FsInfo::preferred_hash). Any other hash is used too.
 PREFERRED = ["sha1", "md5", "sha256", "quickxor", "dropbox"]
 
-# Synclone's three priority services (PLAN.md).
+# Arborclone's three priority services (PLAN.md).
 TESTED = {"onedrive": "retested by the owner", "drime": "retested by the owner",
           "drive": "priority service, awaiting its first live retest"}
 
@@ -67,15 +67,15 @@ NOT_A_DRIVE = {
 }
 
 # Hand-written notes, from rclone's documentation of each type and from what
-# Synclone measured. (doc)
+# Arborclone measured. (doc)
 NOTES = {
-    "onedrive": "Business and SharePoint libraries rewrite Office files after upload, so Synclone compares those by size and time (D-019).",
-    "drime": "Its time is the entry's, not the content's: it moves at a rename and after an upload. Synclone asks Drime for its own name of the content (D-048).",
+    "onedrive": "Business and SharePoint libraries rewrite Office files after upload, so Arborclone compares those by size and time (D-019).",
+    "drime": "Its time is the entry's, not the content's: it moves at a rename and after an upload. Arborclone asks Drime for its own name of the content (D-048).",
     "drive": "Google Docs, Sheets and Slides are not files: they have no size and are exported, not downloaded. Two files may share a name.",
     "webdav": "Depends on the vendor option. Nextcloud and ownCloud: SHA-1 or MD5 and kept times (rclone measured Nextcloud). Any other server: often no hash and no kept times. See docs/plans/webdav.md.",
     "mega": "Two files may share a name. No hashes rclone can use and times are not kept.",
-    "ftp": "No hashes. Times are kept only on servers that let a client set them; on others Synclone finds out when the drive is connected and reads back when in doubt.",
-    "sftp": "Hashes need shell access (md5sum or sha1sum on the server) and are slow, so Synclone does not use them: size and time.",
+    "ftp": "No hashes. Times are kept only on servers that let a client set them; on others Arborclone finds out when the drive is connected and reads back when in doubt.",
+    "sftp": "Hashes need shell access (md5sum or sha1sum on the server) and are slow, so Arborclone does not use them: size and time.",
     "smb": "No hashes: size and time.",
     "s3": "No real folders (an empty folder does not exist), no rename (a rename is a copy and a delete), large uploads have no MD5, reading a file's time costs a request per file.",
     "b2": "No real folders, no rename (a copy and a delete). Old versions are kept unless hard delete is set.",
@@ -111,7 +111,7 @@ NOTES = {
     "quatrix": "No hashes; size and time.",
     "koofr": "Also reaches Digi Storage and other Koofr-based services.",
     "crypt": "Encrypts another storage. A file is not the file the service sees: its ID, and Drime's content name, do not apply (D-048).",
-    "alias": "A short name for a folder of another storage; behaves as that storage, but Synclone records its type as alias.",
+    "alias": "A short name for a folder of another storage; behaves as that storage, but Arborclone records its type as alias.",
     "union": "Several storages shown as one; which copy answers depends on its policies.",
     "combine": "Several storages shown as folders of one.",
     "chunker": "Splits large files; a file is several files on the service.",
@@ -125,7 +125,7 @@ NOTES = {
 def find_rclone(given):
     if given:
         return given
-    env = os.environ.get("SYNCLONE_RCLONE")
+    env = os.environ.get("ARBORCLONE_RCLONE")
     if env:
         return env
     arch = {"x86_64": "amd64", "amd64": "amd64", "arm64": "arm64", "aarch64": "arm64"}.get(platform.machine().lower(), "amd64")
@@ -235,7 +235,7 @@ def audit(rclone, id_types):
             "measured_by_rclone": measured,
             "wrapper": virtual,
             "hashes": hashes,
-            "hash_synclone_uses": hash_used,
+            "hash_arborclone_uses": hash_used,
             "slow_hash": slow_hash,
             "time_precision_ns": precision if measured and not virtual else None,
             "keeps_times": keeps_times,
@@ -271,7 +271,7 @@ def render(version, rows):
     names = lambda rs, f: ", ".join(r["type"] for r in rs if f(r))  # noqa: E731
     out = []
     w = out.append
-    w("# Storage types of the pinned rclone, audited for Synclone")
+    w("# Storage types of the pinned rclone, audited for Arborclone")
     w("")
     w(f"Generated by `scripts/provider-audit.py` from `{version}`. Do not edit by hand: change the script and run it again (CI fails if this file and the script disagree). What the groups mean for a user is in [PROVIDERS.md](PROVIDERS.md); the decisions are in DECISIONS.md D-050.")
     w("")
@@ -281,17 +281,17 @@ def render(version, rows):
     w("")
     w(f"- {len(rows)} storage types: {count(rows, lambda r: r['wrapper'])} wrap another storage, 1 is an old name (tardigrade), {len(real)} reach a service or a protocol.")
     w(f"- Of those {len(real)}, rclone has measured {len(known)}; not measured: {names(real, lambda r: not r['measured_by_rclone'])}.")
-    w(f"- A content hash Synclone uses: {count(known, lambda r: r['method'] == 'hash')}. A hash only by running a command on the server, which Synclone does not use: {names(known, lambda r: r['slow_hash'] and r['hashes'])}.")
+    w(f"- A content hash Arborclone uses: {count(known, lambda r: r['method'] == 'hash')}. A hash only by running a command on the server, which Arborclone does not use: {names(known, lambda r: r['slow_hash'] and r['hashes'])}.")
     w(f"- No usable hash, but modified times are kept (size and time): {count(known, lambda r: r['method'] == 'time')}: {names(known, lambda r: r['method'] == 'time')}.")
     w(f"- No usable hash and times are not kept (a doubtful change is read back): {count(known, lambda r: r['method'] == 'content')}: {names(known, lambda r: r['method'] == 'content')}.")
     w(f"- A hash, but times are not kept: {names(known, lambda r: r['method'] == 'hash' and not r['keeps_times'])}.")
     w(f"- File IDs that survive a rename: {count(real, lambda r: r['file_ids'])} of {len(real)}.")
     w(f"- No rename of a file on the service: {count(known, lambda r: not r['rename'])}: {names(known, lambda r: not r['rename'])}.")
     w(f"- Two files may share a name: {names(known, lambda r: r['duplicate_names'])}.")
-    w(f"- Can announce changes to rclone (Synclone does not use this yet; it looks): {names(known, lambda r: r['change_notify'])}.")
+    w(f"- Can announce changes to rclone (Arborclone does not use this yet; it looks): {names(known, lambda r: r['change_notify'])}.")
     w(f"- Groups: tested {count(rows, lambda r: r['group'] == 'tested')}, should work {count(rows, lambda r: r['group'] == 'should work')}, needs care {count(rows, lambda r: r['group'] == 'needs care')}, not a place for a synced folder {count(rows, lambda r: r['group'] == 'not a drive')}, wrappers {count(rows, lambda r: r['group'] == 'wrapper')}.")
     w("")
-    w("## How Synclone tells a changed file from an unchanged one")
+    w("## How Arborclone tells a changed file from an unchanged one")
     w("")
     w("Decided per drive when it is connected, from what rclone reports for that account (not from this table, which says what to expect), logged and shown in the drive's details:")
     w("")
@@ -328,7 +328,7 @@ def render(version, rows):
     w("")
     w("## Wrappers")
     w("")
-    w("These sit on top of another storage. Synclone records such a drive's type as the wrapper's, asks rclone what the combination can do, and compares by that; what is known about the service underneath (Drime's content names, OneDrive for Business) is not applied through a wrapper.")
+    w("These sit on top of another storage. Arborclone records such a drive's type as the wrapper's, asks rclone what the combination can do, and compares by that; what is known about the service underneath (Drime's content names, OneDrive for Business) is not applied through a wrapper.")
     w("")
     w("| Type | Note (*doc*) |")
     w("| --- | --- |")
@@ -341,7 +341,7 @@ def render(version, rows):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--rclone", help="the rclone to ask (default: the pinned copy under vendor/, or SYNCLONE_RCLONE)")
+    ap.add_argument("--rclone", help="the rclone to ask (default: the pinned copy under vendor/, or ARBORCLONE_RCLONE)")
     ap.add_argument("--source", help="a checkout of rclone's source at the pinned tag: refresh the list of types with file IDs")
     ap.add_argument("--check", action="store_true", help="fail if docs/PROVIDER_AUDIT.md or docs/provider-audit.json would change")
     args = ap.parse_args()

@@ -11,27 +11,27 @@ Does the file work of a retest round in the test account, checks the results and
 | `vm-guest.ps1` | The part of `vm-run.ps1` that runs inside the machine. Not for use by hand. |
 | `installer-gui.ps1` (in `scripts/`) | Presses the installer's and the uninstaller's buttons; shared with the release workflow's installer test. |
 
-The **Windows release** workflow packs these as the artifact `synclone-retest-kit`, next to the installer. It is a workflow artifact only, never a release asset.
+The **Windows release** workflow packs these as the artifact `arborclone-retest-kit`, next to the installer. It is a workflow artifact only, never a release asset.
 
 ## In the test account
 
-Windows PowerShell 5.1, standard user, Synclone installed and running, the test drives connected by hand, each on a cloud folder named `_synclone-test`.
+Windows PowerShell 5.1, standard user, Arborclone installed and running, the test drives connected by hand, each on a cloud folder named `_synclone-test`.
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File C:\Users\Public\synclone-retest-kit\retest.ps1
+powershell -ExecutionPolicy Bypass -File C:\Users\Public\arborclone-retest-kit\retest.ps1
 ```
 
 Options: `-Drives <name>,<name>` (default: every connected drive on a `_synclone-test` folder), `-LargeFileMB <n>` (a timed upload, off by default), `-KeepRunFolder`, `-DrimeWaitMinutes <n>` (default 4), `-TimeoutScale 2` on a slow connection.
 
-**Pace and count (D-055).** Against real clouds the kit waits three seconds before each check (`-PauseBetweenChecksSec`) and leaves at least two seconds between two of its own questions to one cloud (`-CloudQuestionEveryMs`), so that a round does not look like an attack to the service. The report ends with the requests made to each cloud during the run: Synclone's (counted by the service, one request to rclone, which may be several to the cloud), the kit's own rclone commands, and how many were answered by "slow down" or by refusing. Everything the kit does on the cloud side goes through rclone; it never works the OneDrive or Google Drive websites. The one website worked by a script is Drime's editor (`desktop-checks.ps1`, D9), because nothing else saves the way it does.
+**Pace and count (D-055).** Against real clouds the kit waits three seconds before each check (`-PauseBetweenChecksSec`) and leaves at least two seconds between two of its own questions to one cloud (`-CloudQuestionEveryMs`), so that a round does not look like an attack to the service. The report ends with the requests made to each cloud during the run: Arborclone's (counted by the service, one request to rclone, which may be several to the cloud), the kit's own rclone commands, and how many were answered by "slow down" or by refusing. Everything the kit does on the cloud side goes through rclone; it never works the OneDrive or Google Drive websites. The one website worked by a script is Drime's editor (`desktop-checks.ps1`, D9), because nothing else saves the way it does.
 
-Output: `C:\Users\Public\synclone-retest-<time>\report.txt` (paste it into the chat) and `logs.zip` (logs and database copies, taken before any cleanup). Exit code 0 only if no check failed.
+Output: `C:\Users\Public\arborclone-retest-<time>\report.txt` (paste it into the chat) and `logs.zip` (logs and database copies, taken before any cleanup). Exit code 0 only if no check failed.
 
 Each check ends as one of:
 
 | Result | Meaning |
 | --- | --- |
-| `PASS` | What the check is about happened, and Synclone did the right thing. |
+| `PASS` | What the check is about happened, and Arborclone did the right thing. |
 | `FAIL` | Something went wrong; the lines under it say what. |
 | `INCONCLUSIVE` | Nothing went wrong, but what the check is about did not happen in this run, so it shows nothing either way. Counted on its own in the `RESULT` line, never as passed. Check 2e (a file renamed while its upload runs) when the upload was not running at the rename; check 6a when Drime did not move the file's time by itself. Run again; for 6a a longer `-DrimeWaitMinutes` may catch it. |
 | `SKIP` | Not run here (wrong kind of drive, `-Local`, an option). |
@@ -39,31 +39,31 @@ Each check ends as one of:
 ## The installer check
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File C:\Users\Public\synclone-retest-kit\installer-check.ps1
-powershell -ExecutionPolicy Bypass -File C:\Users\Public\synclone-retest-kit\installer-check.ps1 -Setup C:\Users\Public\Downloads\Synclone-0.1.0-alpha.1-windows-x64-setup.exe -AlsoUninstall
+powershell -ExecutionPolicy Bypass -File C:\Users\Public\arborclone-retest-kit\installer-check.ps1
+powershell -ExecutionPolicy Bypass -File C:\Users\Public\arborclone-retest-kit\installer-check.ps1 -Setup C:\Users\Public\Downloads\Arborclone-0.1.0-alpha.1-windows-x64-setup.exe -AlsoUninstall
 ```
 
-`-Setup <path>` names the installer to check. Left out, the newest `Synclone-*-windows-x64-setup.exe` in `C:\Users\Public\Downloads` is used, then the newest in `C:\Users\Public`, then in the account's own Downloads folder; the script prints which one it took. If there is none it says what it needs and ends with exit code 2. It never stops to ask. Other options: `-AlsoUninstall` (also uninstall, keeping settings, and install again), `-AllowUnsigned` (a pull request's build), `-OutRoot <folder>` (where the report folder goes; default `C:\Users\Public`).
+`-Setup <path>` names the installer to check. Left out, the newest `Arborclone-*-windows-x64-setup.exe` in `C:\Users\Public\Downloads` is used, then the newest in `C:\Users\Public`, then in the account's own Downloads folder; the script prints which one it took. If there is none it says what it needs and ends with exit code 2. It never stops to ask. Other options: `-AlsoUninstall` (also uninstall, keeping settings, and install again), `-AllowUnsigned` (a pull request's build), `-OutRoot <folder>` (where the report folder goes; default `C:\Users\Public`).
 
 ## What it touches
 
 - **Files:** only inside `_retest-<time>` in each test drive's folder (`_retest-manual` for `-PrepareManual`). Every path goes through one function that refuses anything outside that folder. A drive whose cloud folder is not `_synclone-test` is refused.
-- **Synclone:** through the service's own interface, the one the tray and the windows use, with a fixed list of calls: reading (status, drives, settings, activity, steps waiting, Trash, conflicts) and the actions a person has in the tray (Refresh, Pause, Resume, Disconnect, connect again, Restore selected, Delete selected). Delete selected is only ever sent with the IDs of the run's own Trash entries; the whole Trash is never emptied. Disconnect is never sent with "forget" or "sign out".
-- **The cloud:** with the `rclone.exe` Synclone ships and the account's existing sign-ins, only inside the run's folder: listing, and the cloud edit, cloud replacement and cloud delete some checks need. The sign-ins are never read, printed or copied; command lines and outputs in the report pass through a filter for tokens.
-- **Windows Recycle Bin:** files Synclone put there because the run deleted them in the cloud are removed again, matched by their original path inside the run's folder. Nothing else in the Recycle Bin is touched.
+- **Arborclone:** through the service's own interface, the one the tray and the windows use, with a fixed list of calls: reading (status, drives, settings, activity, steps waiting, Trash, conflicts) and the actions a person has in the tray (Refresh, Pause, Resume, Disconnect, connect again, Restore selected, Delete selected). Delete selected is only ever sent with the IDs of the run's own Trash entries; the whole Trash is never emptied. Disconnect is never sent with "forget" or "sign out".
+- **The cloud:** with the `rclone.exe` Arborclone ships and the account's existing sign-ins, only inside the run's folder: listing, and the cloud edit, cloud replacement and cloud delete some checks need. The sign-ins are never read, printed or copied; command lines and outputs in the report pass through a filter for tokens.
+- **Windows Recycle Bin:** files Arborclone put there because the run deleted them in the cloud are removed again, matched by their original path inside the run's folder. Nothing else in the Recycle Bin is touched.
 - **Cleanup:** at the end the run's folder is deleted in the cloud and here, and its own Trash entries are removed. Then the kit looks, whatever happened before: check 9a fails with `NOT CLEANED UP` when the run's folder is still on this PC or still in the cloud folder. (Paths longer than 260 characters, which Windows PowerShell 5.1 cannot remove, are removed with `rd` on the long form of the path, inside the run's folder only.)
 - **A service's own trash** (Google Drive's, OneDrive's recycle bin, Drime's trash) is emptied only when all of these hold, checked just before, every time: the account carries the mark; the runner passed the record of the test accounts (`-TestAccounts`); the machine was restored from a snapshot that record lists (`-Snapshot`); and the service, asked then with that very sign-in, names an email address whose SHA-256 is the one recorded for that service. Otherwise nothing is emptied and the report's notes say why. Run by hand, the kit never empties a service's trash. See `test-accounts.ps1` and D-064.
 
-Check 8c disconnects each test drive and connects it again, which is the whole drive by nature; it does so only for drives on a `_synclone-test` folder. Check 8d renames each test drive's folder in the Synclone folder to `<name> renamed`, which renames the drive, and renames it back; the cloud is not touched. If the run stops in between, the kit renames it back at the end, or says in the report's notes which folder to rename by hand.
+Check 8c disconnects each test drive and connects it again, which is the whole drive by nature; it does so only for drives on a `_synclone-test` folder. Check 8d renames each test drive's folder in the Arborclone folder to `<name> renamed`, which renames the drive, and renames it back; the cloud is not touched. If the run stops in between, the kit renames it back at the end, or says in the report's notes which folder to rename by hand.
 
 ## Proving the kit (`-Local`)
 
 ```powershell
-cargo build -p synclone-cli
-powershell -ExecutionPolicy Bypass -File scripts\retest\retest.ps1 -Local -ServiceExe target\debug\synclonectl.exe
+cargo build -p arborclone-cli
+powershell -ExecutionPolicy Bypass -File scripts\retest\retest.ps1 -Local -ServiceExe target\debug\arborclonectl.exe
 ```
 
-Starts a developer build of the service in `target\tmp\retest-local-<pid>` with its own settings folder, pipe, Synclone folder and a temporary rclone config holding two drives backed by rclone's local backend, then runs the same checks. No cloud account, no real Synclone folder and no real rclone settings are used. CI runs this on Windows on every push (`ci.yml`), and the release workflow runs it against the installed build (`-InstalledCopy`, CI only).
+Starts a developer build of the service in `target\tmp\retest-local-<pid>` with its own settings folder, pipe, Arborclone folder and a temporary rclone config holding two drives backed by rclone's local backend, then runs the same checks. No cloud account, no real Arborclone folder and no real rclone settings are used. CI runs this on Windows on every push (`ci.yml`), and the release workflow runs it against the installed build (`-InstalledCopy`, CI only).
 
 What the local backend cannot show is reported as SKIP, never PASS: check 6a (Drime moving a file's time by itself).
 
@@ -79,10 +79,10 @@ The mark is written by `vm-run.ps1 -MarkThrowawayAccounts`, never by the kit its
 
 ```powershell
 # a build made on this PC from a branch (not signed), on one-folder drives
-powershell -ExecutionPolicy Bypass -File scripts\retest\vm-run.ps1 -Snapshot "<snapshot>" -Installer target\release\bundle\nsis\Synclone_0.1.0-alpha.1_x64-setup.exe
+powershell -ExecutionPolicy Bypass -File scripts\retest\vm-run.ps1 -Snapshot "<snapshot>" -Installer target\release\bundle\nsis\Arborclone_0.1.0-alpha.1_x64-setup.exe
 
 # a signed installer from a Windows release run, on whole clouds and then on one-folder drives
-powershell -ExecutionPolicy Bypass -File scripts\retest\vm-run.ps1 -Snapshot "<snapshot>" -Installer C:\Users\<you>\Downloads\Synclone-0.1.0-alpha.1-windows-x64-setup.exe -Mode Both
+powershell -ExecutionPolicy Bypass -File scripts\retest\vm-run.ps1 -Snapshot "<snapshot>" -Installer C:\Users\<you>\Downloads\Arborclone-0.1.0-alpha.1-windows-x64-setup.exe -Mode Both
 ```
 
 What it does, in order: restores the snapshot; waits for tester's desktop; copies in the installer and this folder; installs silently; connects the test drives from the sign-ins the machine already has (no browser); runs `installer-check.ps1`, `retest.ps1` and `desktop-checks.ps1` on tester's desktop; copies every report folder to `target\vm-runs\<time>`; prints the summary (also `summary.txt` there; `run.txt` is everything it printed). Exit code 0 only if nothing failed.
@@ -91,20 +91,20 @@ Options: `-Mode Folder` (default), `WholeCloud` or `Both`; `-Only <checks>` (pas
 
 How it gets onto the desktop: the snapshots are taken while tester is signed in, so a restored snapshot comes back with the desktop there. Each step is then started as a scheduled task that runs "only when the user is logged on", which Windows starts in that signed-in session with a standard user's rights and without a password. Nothing is set to sign in automatically and no password is stored in the machine.
 
-It needs the tester account's credential at `%USERPROFILE%\.synclone-vm-tester.xml` on the host (made once with `Get-Credential | Export-Clixml`, readable only by the Windows account that made it). The scripts never print it. Nothing is read from or copied out of the machine's own files.
+It needs the tester account's credential at `%USERPROFILE%\.arborclone-vm-tester.xml` on the host (made once with `Get-Credential | Export-Clixml`, readable only by the Windows account that made it). The scripts never print it. Nothing is read from or copied out of the machine's own files.
 
 To build an installer from a branch on the host (about ten minutes; it is not signed, and the runner tells the installer check so):
 
 ```powershell
 python scripts\third-party-licenses.py
-cd crates\synclone-app
+cd crates\arborclone-app
 $env:GITHUB_SHA = git rev-parse HEAD
 cargo tauri build --ci --config tauri.release.conf.json
 ```
 
 ## Refreshing the snapshots
 
-A snapshot holds the machine as it was: Windows, Edge's signed-in websites, Synclone and its sign-ins to the clouds. Take a new one when:
+A snapshot holds the machine as it was: Windows, Edge's signed-in websites, Arborclone and its sign-ins to the clouds. Take a new one when:
 
 - **A cloud sign-in has expired** (the runner's "Connect the test drives" step says a drive could not be connected, or the kit's check 0 fails for one cloud). Google's sign-in for a test app lasts 7 days without use; Microsoft's 90 days; a Drime token until it is revoked.
 - **Windows wants updates**, or the snapshot is months old.
@@ -119,5 +119,5 @@ By hand, in the machine's window (Hyper-V Manager, Connect), signed in as tester
 
 A new cloud account for testing needs, once: `vm-run.ps1 -MarkThrowawayAccounts` (it writes the mark and makes `_synclone-test`).
 
-**The record of the test accounts** (`%USERPROFILE%\.synclone-vm-test-accounts.json` on the host, beside the tester's credential; never in the repository) lists, per service, the SHA-256 of the test account's email address (never the address) and the snapshots that hold only test accounts. `vm-run.ps1 -Snapshot "<name>" -RecordTestAccounts` adds that snapshot and the signed-in accounts; use it only on a snapshot where nothing but the test accounts was ever signed in. It refuses, and writes nothing, when a service already has a different account recorded. Snapshots where a real account was ever signed in are never added, so the kit empties no trash there.
+**The record of the test accounts** (`%USERPROFILE%\.arborclone-vm-test-accounts.json` on the host, beside the tester's credential; never in the repository) lists, per service, the SHA-256 of the test account's email address (never the address) and the snapshots that hold only test accounts. `vm-run.ps1 -Snapshot "<name>" -RecordTestAccounts` adds that snapshot and the signed-in accounts; use it only on a snapshot where nothing but the test accounts was ever signed in. It refuses, and writes nothing, when a service already has a different account recorded. Snapshots where a real account was ever signed in are never added, so the kit empties no trash there.
 

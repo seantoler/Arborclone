@@ -29,7 +29,7 @@
   built on this PC from a branch; which it is, is read from the file.
 
   It needs the tester account's credential at
-  %USERPROFILE%\.synclone-vm-tester.xml (Export-Clixml). It never prints
+  %USERPROFILE%\.arborclone-vm-tester.xml (Export-Clixml). It never prints
   it. Nothing is copied out of the machine's own files (D:\VM).
 
 .PARAMETER Snapshot
@@ -96,8 +96,8 @@ param(
     # Keep the machine running after the round (it is shut down by
     # default: the owner's rule of 10 Dec, D-057).
     [switch]$LeaveRunning,
-    [string]$CredentialPath = (Join-Path $env:USERPROFILE '.synclone-vm-tester.xml'),
-    [string]$TestAccountsPath = (Join-Path $env:USERPROFILE '.synclone-vm-test-accounts.json'),
+    [string]$CredentialPath = (Join-Path $env:USERPROFILE '.arborclone-vm-tester.xml'),
+    [string]$TestAccountsPath = (Join-Path $env:USERPROFILE '.arborclone-vm-test-accounts.json'),
     [switch]$RecordTestAccounts,
     [string]$OutRoot
 )
@@ -107,8 +107,8 @@ if (-not $OutRoot) { $OutRoot = Join-Path $repo 'target\vm-runs' }
 $stamp = (Get-Date).ToString('yyyyMMdd-HHmmss')
 $outDir = Join-Path $OutRoot $stamp
 [void](New-Item -ItemType Directory -Path $outDir -Force)
-$guestDir = 'C:\Users\Public\synclone-agent'
-$guestKit = 'C:\Users\Public\synclone-retest-kit'
+$guestDir = 'C:\Users\Public\arborclone-agent'
+$guestKit = 'C:\Users\Public\arborclone-retest-kit'
 $guestRun = "$guestDir\run-$stamp"
 $script:Transcript = New-Object System.Collections.ArrayList
 $script:Steps = New-Object System.Collections.ArrayList
@@ -197,9 +197,9 @@ function Invoke-OnDesktop {
         $act = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$wrap`""
         $who = New-ScheduledTaskPrincipal -UserId "$env:COMPUTERNAME\$env:USERNAME" -LogonType Interactive -RunLevel Limited
         $set = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Hours 8)
-        [void](Register-ScheduledTask -TaskName "SyncloneAgent-$id" -Action $act -Principal $who -Settings $set -Force)
-        Start-ScheduledTask -TaskName "SyncloneAgent-$id"
-        @{ out = $out; done = $done; task = "SyncloneAgent-$id"; files = @($job, $wrap, $done) }
+        [void](Register-ScheduledTask -TaskName "ArborcloneAgent-$id" -Action $act -Principal $who -Settings $set -Force)
+        Start-ScheduledTask -TaskName "ArborcloneAgent-$id"
+        @{ out = $out; done = $done; task = "ArborcloneAgent-$id"; files = @($job, $wrap, $done) }
     }
     $until = (Get-Date).AddSeconds($TimeoutSec); $seen = 0; $code = $null; $all = New-Object System.Collections.ArrayList
     $booted = $null
@@ -317,7 +317,7 @@ try {
 
     # Windows Update restarted the machine in the middle of the round of
     # 12 Dec, 1.5 hours in (MoUsoCoreWorker, "Service pack (Planned)"),
-    # taking the desktop session, Synclone and the kit with it. For the
+    # taking the desktop session, Arborclone and the kit with it. For the
     # round: updates paused for a day, no automatic restart while tester
     # is signed in, and active hours around now. The session is tester's
     # with administrator rights; the snapshot restored next undoes it.
@@ -364,7 +364,7 @@ try {
         $sig = Get-AuthenticodeSignature -LiteralPath $Installer
         $unsigned = $sig.Status -ne 'Valid'
         # The name the installer check looks for.
-        $guestSetup = "$guestDir\in\Synclone-0.1.0-windows-x64-setup.exe"
+        $guestSetup = "$guestDir\in\Arborclone-0.1.0-windows-x64-setup.exe"
         Copy-Item -ToSession $script:Session -Path $Installer -Destination $guestSetup -Force
         Say "Installer copied in: $Installer ($(if ($unsigned) { "not signed: $($sig.Status)" } else { "signed by $($sig.SignerCertificate.Subject)" }))"
         $r = Invoke-Step 'Install' "& '$guest' -Step install -Setup '$guestSetup'; exit `$LASTEXITCODE" 600 'install'
@@ -459,7 +459,7 @@ $anyFail = $failedRun
 $reports = @(Get-ChildItem -LiteralPath $outDir -Recurse -Filter report.txt | Where-Object { $_.FullName -notlike '*\kit\*' } | Sort-Object FullName)
 foreach ($rep in $reports) {
     $rows = @(Read-Report $rep.FullName)
-    $kind = $rep.Directory.Name -replace '-\d{8}-\d{6}$', '' -replace '^synclone-', ''
+    $kind = $rep.Directory.Name -replace '-\d{8}-\d{6}$', '' -replace '^arborclone-', ''
     $build = @([IO.File]::ReadAllLines($rep.FullName) | Where-Object { $_ -match '^Build: ' } | Select-Object -First 1)
     [void]$sum.Add('')
     [void]$sum.Add("$kind  ($($rep.Directory.Name))$(if ($build) { "  $($build[0])" })")
@@ -494,7 +494,7 @@ if ($script:Counted) {
         [void]$sum.Add('A SERVICE ASKED FOR A SLOWER PACE OR REFUSED during this round:')
         foreach ($t in $script:Throttled) { [void]$sum.Add("  $t") }
     } else {
-        [void]$sum.Add('No service asked Synclone or the kit for a slower pace, or refused, during this round (a pause rclone took by itself inside one request is not counted).')
+        [void]$sum.Add('No service asked Arborclone or the kit for a slower pace, or refused, during this round (a pause rclone took by itself inside one request is not counted).')
     }
 }
 if (-not $reports.Count) { [void]$sum.Add('  No report came back.') }

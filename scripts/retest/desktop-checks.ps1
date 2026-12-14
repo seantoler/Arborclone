@@ -29,8 +29,8 @@
 
   and once:
 
-    D7  Windows Security's protection history has nothing about Synclone
-    D8  the navigation pane has one Synclone entry
+    D7  Windows Security's protection history has nothing about Arborclone
+    D8  the navigation pane has one Arborclone entry
 
   Each ends as PASS, FAIL, INCONCLUSIVE or SKIP, as in retest.ps1. A
   picture of the screen is kept for every step, beside report.txt.
@@ -64,7 +64,7 @@ if (-not (Get-Command Get-Now -ErrorAction SilentlyContinue)) {
 if ($Only) { $Only = @($Only | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ }) }
 if ($Drives) { $Drives = @($Drives | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ }) }
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms, System.Drawing, System.IO.Compression.FileSystem
-Add-Type -Namespace SyncloneDesk -Name Win -MemberDefinition @'
+Add-Type -Namespace ArborcloneDesk -Name Win -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
 [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
 [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
@@ -80,7 +80,7 @@ Add-Type -Namespace SyncloneDesk -Name Win -MemberDefinition @'
 
 $script:Stamp = (Get-Date).ToString('yyyyMMdd-HHmmss')
 if (-not $OutRoot) { $OutRoot = $env:PUBLIC }
-$script:OutDir = Join-Path $OutRoot "synclone-desktop-checks-$($script:Stamp)"
+$script:OutDir = Join-Path $OutRoot "arborclone-desktop-checks-$($script:Stamp)"
 [void](New-Item -ItemType Directory -Path $script:OutDir -Force)
 $script:Results = New-Object System.Collections.ArrayList
 $script:Folder = '_retest-manual'
@@ -91,7 +91,7 @@ $kit = $PSScriptRoot
 function Say([string]$t) { Write-Host "$((Get-Date).ToString('HH:mm:ss'))  $t" }
 
 function Ask([string]$method, $params, [int]$timeoutSec = 120) {
-    $pipe = New-Object System.IO.Pipes.NamedPipeClientStream('.', "synclone-$($env:USERNAME -replace '[^A-Za-z0-9_\-]', '')", [System.IO.Pipes.PipeDirection]::InOut)
+    $pipe = New-Object System.IO.Pipes.NamedPipeClientStream('.', "arborclone-$($env:USERNAME -replace '[^A-Za-z0-9_\-]', '')", [System.IO.Pipes.PipeDirection]::InOut)
     try {
         $pipe.Connect(5000)
         if ($null -eq $params) { $params = @{} }
@@ -143,7 +143,7 @@ function Add-Result([string]$Id, [string]$Drive, [string]$Status, [double]$Secon
     if ($Status -ne 'PASS' -and $Reason) { Write-Host "             $Reason" }
 }
 
-# What Synclone's own log said since a moment: its warnings, shortened.
+# What Arborclone's own log said since a moment: its warnings, shortened.
 function Get-LogWarnings([datetime]$Since, [int]$Max = 4) {
     try {
         $log = Join-Path "$((Ask 'settings.get' @{}).state_dir)" 'logs\daemon.log'
@@ -184,10 +184,10 @@ function Invoke-Check([string]$Id, [string]$Drive, [string]$Title, [scriptblock]
 
 # ----------------------------------------------------------------- files
 
-# The rclone Synclone ships, with the account's sign-ins. Returns its exit
+# The rclone Arborclone ships, with the account's sign-ins. Returns its exit
 # code; what it prints is dropped (an error line must not stop the script).
 function Invoke-Cloud([string[]]$Arguments) {
-    $exe = Join-Path (Split-Path (Get-Process Synclone | Select-Object -First 1).Path -Parent) 'rclone.exe'
+    $exe = Join-Path (Split-Path (Get-Process Arborclone | Select-Object -First 1).Path -Parent) 'rclone.exe'
     $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
     try { $null = $null | & $exe @Arguments --retries 1 --timeout 60s 2>&1; return $LASTEXITCODE } finally { $ErrorActionPreference = $old }
 }
@@ -222,7 +222,7 @@ function Get-Downloads([string]$Name) {
 
 # What rclone prints for a call (a listing, a file's text); $null when it fails.
 function Read-Cloud([string[]]$Arguments) {
-    $exe = Join-Path (Split-Path (Get-Process Synclone | Select-Object -First 1).Path -Parent) 'rclone.exe'
+    $exe = Join-Path (Split-Path (Get-Process Arborclone | Select-Object -First 1).Path -Parent) 'rclone.exe'
     $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
     try { $o = $null | & $exe @Arguments --retries 1 --timeout 60s 2>$null | Out-String; if ($LASTEXITCODE -ne 0) { return $null }; return $o } finally { $ErrorActionPreference = $old }
 }
@@ -244,30 +244,30 @@ function Close-ExplorerWindows {
 function Send-Key([string]$Key) {
     $codes = @{ 'ESC' = 0x1B; 'ENTER' = 0x0D; 'RIGHT' = 0x27; 'DOWN' = 0x28; 'APPS' = 0x5D; 'F10' = 0x79; 'SHIFT' = 0x10; 'ALT' = 0x12; 'CTRL' = 0x11; 'END' = 0x23; 'BACK' = 8; 'S' = 0x53; 'W' = 0x57 }
     $parts = @($Key -split '\+')
-    foreach ($k in $parts) { [SyncloneDesk.Win]::keybd_event([byte]$codes[$k], 0, 0, [UIntPtr]::Zero) }
+    foreach ($k in $parts) { [ArborcloneDesk.Win]::keybd_event([byte]$codes[$k], 0, 0, [UIntPtr]::Zero) }
     [array]::Reverse($parts)
-    foreach ($k in $parts) { [SyncloneDesk.Win]::keybd_event([byte]$codes[$k], 0, 2, [UIntPtr]::Zero) }
+    foreach ($k in $parts) { [ArborcloneDesk.Win]::keybd_event([byte]$codes[$k], 0, 2, [UIntPtr]::Zero) }
     Start-Sleep -Milliseconds 300
 }
 
 # Letters, as typed.
 function Send-Text([string]$Text) {
     foreach ($c in $Text.ToCharArray()) {
-        $v = [SyncloneDesk.Win]::VkKeyScan($c); $vk = [byte]($v -band 0xFF); $shift = ($v -band 0x100) -ne 0
-        if ($shift) { [SyncloneDesk.Win]::keybd_event(0x10, 0, 0, [UIntPtr]::Zero) }
-        [SyncloneDesk.Win]::keybd_event($vk, 0, 0, [UIntPtr]::Zero); [SyncloneDesk.Win]::keybd_event($vk, 0, 2, [UIntPtr]::Zero)
-        if ($shift) { [SyncloneDesk.Win]::keybd_event(0x10, 0, 2, [UIntPtr]::Zero) }
+        $v = [ArborcloneDesk.Win]::VkKeyScan($c); $vk = [byte]($v -band 0xFF); $shift = ($v -band 0x100) -ne 0
+        if ($shift) { [ArborcloneDesk.Win]::keybd_event(0x10, 0, 0, [UIntPtr]::Zero) }
+        [ArborcloneDesk.Win]::keybd_event($vk, 0, 0, [UIntPtr]::Zero); [ArborcloneDesk.Win]::keybd_event($vk, 0, 2, [UIntPtr]::Zero)
+        if ($shift) { [ArborcloneDesk.Win]::keybd_event(0x10, 0, 2, [UIntPtr]::Zero) }
         Start-Sleep -Milliseconds 50
     }
 }
 
 function Set-Foreground([IntPtr]$Handle, [switch]$NoKeys) {
-    [void][SyncloneDesk.Win]::ShowWindow($Handle, 9)
-    if ($NoKeys) { [void][SyncloneDesk.Win]::SetForegroundWindow($Handle); Start-Sleep -Milliseconds 400; return }
+    [void][ArborcloneDesk.Win]::ShowWindow($Handle, 9)
+    if ($NoKeys) { [void][ArborcloneDesk.Win]::SetForegroundWindow($Handle); Start-Sleep -Milliseconds 400; return }
     # Windows lets a program take the foreground only right after input:
     # a tap on Alt is that input.
     Send-Key 'ALT'
-    [void][SyncloneDesk.Win]::SetForegroundWindow($Handle)
+    [void][ArborcloneDesk.Win]::SetForegroundWindow($Handle)
     Send-Key 'ALT'  # once more: it closes the menu bar the first tap may have opened
     Start-Sleep -Milliseconds 400
 }
@@ -365,8 +365,8 @@ function Close-Leftovers {
     # A program a wrong press opened (Notepad, on a text file).
     foreach ($p in @(Get-Process notepad, Notepad -ErrorAction SilentlyContinue | Where-Object { $_.StartTime -gt $script:StartedAt })) { try { $p.Kill() } catch { } }
     Send-Key 'ESC'; Send-Key 'ESC'
-    foreach ($p in @(Get-Process Synclone -ErrorAction SilentlyContinue | Where-Object { "$($_.MainWindowTitle)" -like 'What needs attention*' })) { try { [void]$p.CloseMainWindow() } catch { } }
-    foreach ($b in @(Get-ErrorBoxes)) { [void][SyncloneDesk.Win]::PostMessage($b.Handle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) }
+    foreach ($p in @(Get-Process Arborclone -ErrorAction SilentlyContinue | Where-Object { "$($_.MainWindowTitle)" -like 'What needs attention*' })) { try { [void]$p.CloseMainWindow() } catch { } }
+    foreach ($b in @(Get-ErrorBoxes)) { [void][ArborcloneDesk.Win]::PostMessage($b.Handle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) }
     Close-ExplorerWindows
 }
 
@@ -471,7 +471,7 @@ function Invoke-DriveChecks($D) {
         $pic = Join-Path $folder 'home picture.png'
         # Opened once, so that it is a recent file, the kind Home lists.
         [void][IO.File]::ReadAllBytes($pic)
-        [SyncloneDesk.Win]::SHAddToRecentDocs(3, $pic)
+        [ArborcloneDesk.Win]::SHAddToRecentDocs(3, $pic)
         Start-Sleep -Seconds 3
         Set-CloudOnly $pic
         $before = @(Get-Downloads 'home picture.png').Count
@@ -532,7 +532,7 @@ function Invoke-DriveChecks($D) {
     }
     Invoke-Check 'D6' $name '"What needs attention" with two items shows its Close button without scrolling' {
         # Two files whose names Windows cannot hold, made in the cloud.
-        $tmp = Join-Path ([IO.Path]::GetTempPath()) "synclone-attn-$($script:Stamp).txt"
+        $tmp = Join-Path ([IO.Path]::GetTempPath()) "arborclone-attn-$($script:Stamp).txt"
         [IO.File]::WriteAllText($tmp, 'a name Windows cannot hold')
         $base = "$($D.remote):$(if ("$($D.cloud_folder)".Trim('/')) { "$("$($D.cloud_folder)".Trim('/'))/" })$($script:Folder)"
         # Names Windows reserves first. OneDrive refuses those (the 10 Dec
@@ -555,10 +555,10 @@ function Invoke-DriveChecks($D) {
         [void](Ask 'sync' @{ drive_id = $D.id } 300)
         $items = $null
         try { $items = Wait-For { $a = @((Ask 'attention' @{}).items); if ($a.Count -ge 2) { , $a } } 120 'two items in What needs attention' } catch { }
-        if (-not $items) { throw "INCONCLUSIVE: the two files are in the cloud and Synclone lists $(@((Ask 'attention' @{}).items).Count) item(s) needing attention, so the window was not looked at" }
+        if (-not $items) { throw "INCONCLUSIVE: the two files are in the cloud and Arborclone lists $(@((Ask 'attention' @{}).items).Count) item(s) needing attention, so the window was not looked at" }
         $state = "$((Ask 'status' @{}).state)"
         Assert ($state -like '*ttention*') "with $($items.Count) items needing attention the tray says '$state'"
-        Start-Process (Get-Process Synclone | Select-Object -First 1).Path -ArgumentList '--open', 'attention'
+        Start-Process (Get-Process Arborclone | Select-Object -First 1).Path -ArgumentList '--open', 'attention'
         # The window is looked at by a program of its own that can be
         # stopped: asked about its page, a window of this kind has kept
         # the asker waiting without end (seen 10 Dec).
@@ -588,9 +588,9 @@ if ($close) {
     # empty list that stays while the service lists items is a fault.
     $r.texts_at_first = @($win.FindAll($T::Descendants, (New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty, $C::Text))) | ForEach-Object { "$($_.Current.Name)" })
     # In front of whatever else is open, so the picture taken next shows it.
-    Add-Type -Namespace SyncloneLook -Name Win -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h); [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);'
-    [SyncloneLook.Win]::keybd_event(0xE8, 0, 0, [UIntPtr]::Zero); [SyncloneLook.Win]::keybd_event(0xE8, 0, 2, [UIntPtr]::Zero)
-    [void][SyncloneLook.Win]::SetForegroundWindow([IntPtr]$win.Current.NativeWindowHandle)
+    Add-Type -Namespace ArborcloneLook -Name Win -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h); [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);'
+    [ArborcloneLook.Win]::keybd_event(0xE8, 0, 0, [UIntPtr]::Zero); [ArborcloneLook.Win]::keybd_event(0xE8, 0, 2, [UIntPtr]::Zero)
+    [void][ArborcloneLook.Win]::SetForegroundWindow([IntPtr]$win.Current.NativeWindowHandle)
     Start-Sleep -Seconds 7   # the page asks the service every five seconds
     $w = $win.Current.BoundingRectangle; $b = $close.Current.BoundingRectangle
     $r.win = @([int]$w.Left, [int]$w.Top, [int]$w.Right, [int]$w.Bottom)
@@ -612,7 +612,7 @@ if ($close) {
 [IO.File]::WriteAllText($Out, ($r | ConvertTo-Json -Compress -Depth 4))
 '@)
         Remove-Item -LiteralPath $answer -Force -ErrorAction SilentlyContinue
-        Start-Process (Get-Process Synclone | Select-Object -First 1).Path -ArgumentList '--open', 'attention'
+        Start-Process (Get-Process Arborclone | Select-Object -First 1).Path -ArgumentList '--open', 'attention'
         Start-Sleep -Seconds 3
         $p = Start-Process powershell.exe -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$look`"", '-Out', "`"$answer`"") -WindowStyle Hidden -PassThru
         if (-not $p.WaitForExit(150000)) { try { $p.Kill() } catch { }; Save-Screen "D6 $name no answer"; throw 'INCONCLUSIVE: the window "What needs attention" did not answer a program asking where its Close button is, in 150 s; the picture of the screen shows it' }
@@ -628,7 +628,7 @@ if ($close) {
         $listed = @((Ask 'attention' @{}).items).Count
         Assert (@($shown | Where-Object { $t = "$_"; @($names | Where-Object { $t.Contains($_) }).Count -gt 0 }).Count -ge 2) "the window does not name both files while the service lists $listed item(s). At first sight it showed: $((@($seen.texts_at_first) | Select-Object -First 8) -join ' | '); seven seconds later: $(($shown | Select-Object -First 8) -join ' | ')"
         } finally {
-            foreach ($w in @(Get-Process Synclone -ErrorAction SilentlyContinue | Where-Object { "$($_.MainWindowTitle)" -like 'What needs attention*' })) { try { [void]$w.CloseMainWindow() } catch { } }
+            foreach ($w in @(Get-Process Arborclone -ErrorAction SilentlyContinue | Where-Object { "$($_.MainWindowTitle)" -like 'What needs attention*' })) { try { [void]$w.CloseMainWindow() } catch { } }
             Start-Sleep -Seconds 1
             # Away again, so the drive ends with nothing needing attention.
             foreach ($n in $names) { [void](Invoke-Cloud @('deletefile', "$base/$n")) }
@@ -677,10 +677,10 @@ if ($best) { [IO.File]::WriteAllText($Out, "$($best[0]),$($best[1])") }
 }
 
 function Send-Click([int]$X, [int]$Y, [switch]$Twice) {
-    [void][SyncloneDesk.Win]::SetCursorPos($X, $Y)
+    [void][ArborcloneDesk.Win]::SetCursorPos($X, $Y)
     Start-Sleep -Milliseconds 250
     foreach ($i in 1..$(if ($Twice) { 2 } else { 1 })) {
-        [SyncloneDesk.Win]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [SyncloneDesk.Win]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+        [ArborcloneDesk.Win]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [ArborcloneDesk.Win]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
         Start-Sleep -Milliseconds 120
     }
 }
@@ -701,11 +701,11 @@ function Edit-OnDrimeWebsite($D, [string]$Name, [string]$Id) {
     $edge = Wait-For { @(Get-Process msedge -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero }) | Select-Object -First 1 } 40 'an Edge window'
     Start-Sleep -Seconds 12
     $h = $edge.MainWindowHandle
-    [void][SyncloneDesk.Win]::ShowWindow($h, 3)
+    [void][ArborcloneDesk.Win]::ShowWindow($h, 3)
     # A key that means nothing, so that Windows lets this program bring
     # the window forward (Alt, the usual one, opens Edge's menu).
-    [SyncloneDesk.Win]::keybd_event(0xE8, 0, 0, [UIntPtr]::Zero); [SyncloneDesk.Win]::keybd_event(0xE8, 0, 2, [UIntPtr]::Zero)
-    [void][SyncloneDesk.Win]::SetForegroundWindow($h)
+    [ArborcloneDesk.Win]::keybd_event(0xE8, 0, 0, [UIntPtr]::Zero); [ArborcloneDesk.Win]::keybd_event(0xE8, 0, 2, [UIntPtr]::Zero)
+    [void][ArborcloneDesk.Win]::SetForegroundWindow($h)
     Start-Sleep -Seconds 1
     foreach ($step in @($inside + @($Name))) {
         $at = $null
@@ -715,8 +715,8 @@ function Edit-OnDrimeWebsite($D, [string]$Name, [string]$Id) {
         Start-Sleep -Seconds 7
     }
     Save-Screen "$Id $($D.name) website editor"
-    $r = New-Object SyncloneDesk.Win+RECT
-    [void][SyncloneDesk.Win]::GetWindowRect($h, [ref]$r)
+    $r = New-Object ArborcloneDesk.Win+RECT
+    [void][ArborcloneDesk.Win]::GetWindowRect($h, [ref]$r)
     # A click in the middle of the page puts the keyboard in the editor.
     Send-Click ([int](($r.Left + $r.Right) / 2)) ([int](($r.Top + $r.Bottom) / 2))
     Start-Sleep -Milliseconds 500
@@ -728,7 +728,7 @@ function Edit-OnDrimeWebsite($D, [string]$Name, [string]$Id) {
     $saved = $false
     try { [void](Wait-For { "$(Read-Cloud @('cat', $cloud))".Trim() -ceq 'cloud edit HERE' } 45 'x'); $saved = $true } catch { }
     Save-Screen "$Id $($D.name) website after"
-    foreach ($b in @(Get-ErrorBoxes)) { [void][SyncloneDesk.Win]::PostMessage($b.Handle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) }
+    foreach ($b in @(Get-ErrorBoxes)) { [void][ArborcloneDesk.Win]::PostMessage($b.Handle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) }
     Send-Key 'CTRL+W'
     if (-not $saved) {
         $inCloud = "$(Read-Cloud @('cat', $cloud))".Trim()
@@ -789,20 +789,20 @@ function Invoke-DrimeChecks($D) {
 }
 
 function Invoke-MachineChecks {
-    Invoke-Check 'D7' '' 'Windows Security''s protection history has nothing about Synclone' {
+    Invoke-Check 'D7' '' 'Windows Security''s protection history has nothing about Arborclone' {
         $found = @()
         try { $found = @(Get-MpThreatDetection -ErrorAction Stop) } catch { throw "SKIP: this account cannot read Defender's history ($($_.Exception.Message)); the runner reads it from outside the desktop session instead" }
-        $ours = @($found | Where-Object { ("$($_.Resources) $($_.ProcessName)") -match '(?i)synclone|rclone' })
-        Assert ($ours.Count -eq 0) "Defender's history names Synclone or rclone $($ours.Count) time(s): $((@($ours | Select-Object -First 3 | ForEach-Object { "$($_.InitialDetectionTime) $(@($_.Resources) -join ' ')" })) -join '; ')"
+        $ours = @($found | Where-Object { ("$($_.Resources) $($_.ProcessName)") -match '(?i)arborclone|rclone' })
+        Assert ($ours.Count -eq 0) "Defender's history names Arborclone or rclone $($ours.Count) time(s): $((@($ours | Select-Object -First 3 | ForEach-Object { "$($_.InitialDetectionTime) $(@($_.Resources) -join ' ')" })) -join '; ')"
     }
-    Invoke-Check 'D8' '' 'The navigation pane has one Synclone entry' {
+    Invoke-Check 'D8' '' 'The navigation pane has one Arborclone entry' {
         $n = 0
         foreach ($k in @(Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Desktop\NameSpace' -ErrorAction SilentlyContinue)) {
             $clsid = Split-Path $k.Name -Leaf
             $c = Get-ItemProperty "HKCU:\Software\Classes\CLSID\$clsid" -ErrorAction SilentlyContinue
-            if ($c -and "$($c.'(default)')" -like 'Synclone*' -and $c.'System.IsPinnedToNameSpaceTree' -eq 1) { $n++ }
+            if ($c -and "$($c.'(default)')" -like 'Arborclone*' -and $c.'System.IsPinnedToNameSpaceTree' -eq 1) { $n++ }
         }
-        Assert ($n -eq 1) "Explorer's navigation pane has $n Synclone entries"
+        Assert ($n -eq 1) "Explorer's navigation pane has $n Arborclone entries"
         Start-Process explorer.exe -ArgumentList "`"$((Ask 'status' @{}).sync_root)`""
         Start-Sleep -Seconds 4
         Save-Screen 'D8 navigation pane'
@@ -860,9 +860,9 @@ try {
     Remove-Item -LiteralPath (Join-Path $script:OutDir 'look-at-page.ps1'), (Join-Path $script:OutDir 'look-at-page.txt') -Force -ErrorAction SilentlyContinue
     $out = New-Object System.Collections.ArrayList
     $s = $null; try { $s = Ask 'status' @{} } catch { }
-    [void]$out.Add("Synclone desktop checks, $((Get-Date).ToString('yyyy-MM-dd HH:mm'))")
+    [void]$out.Add("Arborclone desktop checks, $((Get-Date).ToString('yyyy-MM-dd HH:mm'))")
     if ($s) { [void]$out.Add("Build: $($s.app) $($s.version), commit $($s.commit)") }
-    # Requests to each cloud during these checks (D-055), Synclone's own.
+    # Requests to each cloud during these checks (D-055), Arborclone's own.
     $callLines = @()
     try {
         $callsNow = Ask 'cloud.calls' @{}
@@ -870,7 +870,7 @@ try {
             $n = "$($d.remote)"
             if (-not $callsNow.$n) { continue }
             $b = if ($callsBefore -and $callsBefore.$n -and [int64]$callsBefore.$n.calls -le [int64]$callsNow.$n.calls) { $callsBefore.$n } else { @{ calls = 0; told_to_slow_down = 0; refused = 0 } }
-            $callLines += "CALLS  $n ($($d.type)): Synclone $([int64]$callsNow.$n.calls - [int64]$b.calls), told to slow down $([int64]$callsNow.$n.told_to_slow_down - [int64]$b.told_to_slow_down), refused $([int64]$callsNow.$n.refused - [int64]$b.refused)"
+            $callLines += "CALLS  $n ($($d.type)): Arborclone $([int64]$callsNow.$n.calls - [int64]$b.calls), told to slow down $([int64]$callsNow.$n.told_to_slow_down - [int64]$b.told_to_slow_down), refused $([int64]$callsNow.$n.refused - [int64]$b.refused)"
         }
     } catch { }
     $pass = @($script:Results | Where-Object { $_.Status -eq 'PASS' }).Count

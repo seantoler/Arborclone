@@ -1,18 +1,19 @@
 [workspace]
 resolver = "2"
 members = [
-    "crates/synclone-core",
-    "crates/synclone-rclone",
-    "crates/synclone-daemon",
-    "crates/synclone-cli",
-    "crates/synclone-provider-stub",
-    "crates/synclone-provider-windows",
-    "crates/synclone-provider-macos",
-    "crates/synclone-app",
+    "crates/arborclone-name",
+    "crates/arborclone-core",
+    "crates/arborclone-rclone",
+    "crates/arborclone-daemon",
+    "crates/arborclone-cli",
+    "crates/arborclone-provider-stub",
+    "crates/arborclone-provider-windows",
+    "crates/arborclone-provider-macos",
+    "crates/arborclone-app",
 ]
 
 [workspace.package]
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 edition = "2021"
 rust-version = "1.85"
 license = "MIT OR Apache-2.0"
@@ -43,11 +44,12 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 libc = "0.2"
 windows = "0.62"
 
-synclone-core = { path = "crates/synclone-core" }
-synclone-rclone = { path = "crates/synclone-rclone" }
-synclone-daemon = { path = "crates/synclone-daemon" }
-synclone-provider-stub = { path = "crates/synclone-provider-stub" }
-synclone-provider-windows = { path = "crates/synclone-provider-windows" }
+arborclone-name = { path = "crates/arborclone-name" }
+arborclone-core = { path = "crates/arborclone-core" }
+arborclone-rclone = { path = "crates/arborclone-rclone" }
+arborclone-daemon = { path = "crates/arborclone-daemon" }
+arborclone-provider-stub = { path = "crates/arborclone-provider-stub" }
+arborclone-provider-windows = { path = "crates/arborclone-provider-windows" }
 
 [profile.dev.package."*"]
 opt-level = 2

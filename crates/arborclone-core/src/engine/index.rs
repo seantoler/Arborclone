@@ -507,6 +507,15 @@ impl Engine {
             if cur.remote.as_ref().map(|r| r.is_dir) != m.remote.as_ref().map(|r| r.is_dir) {
                 continue;
             }
+            // A rename made here is on its way: it is not at its old name
+            // in the cloud any more, and may not be at its new one yet.
+            if self.own_rename_running(drive.id, &m.path)? {
+                tracing::info!(
+                    "{} is not listed while a rename made here is under way; left to that rename",
+                    m.path
+                );
+                continue;
+            }
             report.deleted += 1;
             self.on_remote_deleted(drive, &cur)?;
         }

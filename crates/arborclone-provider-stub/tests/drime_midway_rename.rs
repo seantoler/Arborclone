@@ -72,7 +72,11 @@ async fn ten_b(look_ms: u64) -> H {
     };
     tokio::join!(run, look);
     h.mock.set_rename_step_latency(0);
-    assert_eq!(h.remote("b/a.txt").as_deref(), Some(F), "look at {look_ms} ms: the rename reached the cloud");
+    assert_eq!(
+        h.remote("b/a.txt").as_deref(),
+        Some(F),
+        "look at {look_ms} ms: the rename reached the cloud"
+    );
     // The next looks see the finished rename.
     for _ in 0..3 {
         let _ = h.eng.poll_drive(h.d.id).await;
@@ -102,7 +106,10 @@ async fn emptying_the_trash_after_a_look_during_drimes_rename_steps_keeps_the_re
             Some(F),
             "look at {ms} ms: a.txt is still in the cloud after Empty Trash"
         );
-        assert!(h.remote("b/c.txt").is_none(), "look at {ms} ms: c.txt, deleted here, is emptied");
+        assert!(
+            h.remote("b/c.txt").is_none(),
+            "look at {ms} ms: c.txt, deleted here, is emptied"
+        );
     }
 }
 
@@ -127,8 +134,15 @@ async fn a_look_during_drimes_rename_steps_leaves_the_file_here_and_nothing_in_t
             .filter(|t| t.status == "pending")
             .map(|t| t.path.to_string())
             .collect();
-        assert_eq!(trashed, vec!["b/c.txt".to_string()], "look at {ms} ms: only c.txt is in the Trash");
-        assert!(h.recycled().is_empty(), "look at {ms} ms: nothing went to the Recycle Bin");
+        assert_eq!(
+            trashed,
+            vec!["b/c.txt".to_string()],
+            "look at {ms} ms: only c.txt is in the Trash"
+        );
+        assert!(
+            h.recycled().is_empty(),
+            "look at {ms} ms: nothing went to the Recycle Bin"
+        );
         let temp = format!("a.txt.{DRIME_TEMP_SUFFIX}");
         for p in [format!("b/sub/{temp}"), format!("b/{temp}")] {
             assert!(!h.local(&p).exists(), "look at {ms} ms: no {p} here");
@@ -143,10 +157,17 @@ async fn a_look_during_drimes_rename_steps_leaves_the_file_here_and_nothing_in_t
             .cloned()
             .collect();
         cloud.sort();
-        assert_eq!(cloud, vec!["b/a.txt".to_string(), "b/c.txt".to_string()], "look at {ms} ms");
+        assert_eq!(
+            cloud,
+            vec!["b/a.txt".to_string(), "b/c.txt".to_string()],
+            "look at {ms} ms"
+        );
         let it = h.item("b/a.txt").expect("a record of a.txt");
         assert!(it.synced.is_some(), "look at {ms} ms: a.txt is in sync");
-        assert!(h.item("b/sub/f.txt").is_none(), "look at {ms} ms: no record at the old name");
+        assert!(
+            h.item("b/sub/f.txt").is_none(),
+            "look at {ms} ms: no record at the old name"
+        );
     }
 }
 
@@ -177,14 +198,29 @@ async fn a_look_during_drimes_folder_rename_steps_leaves_the_folder_here() {
             h.sync().await;
             h.clock.advance(2_000);
         }
-        assert_eq!(h.read_local("b/out/one.txt").as_deref(), Some(&b"one"[..]), "look at {ms} ms");
-        assert_eq!(h.read_local("b/out/two.txt").as_deref(), Some(&b"two"[..]), "look at {ms} ms");
-        assert_eq!(h.remote("b/out/one.txt").as_deref(), Some(&b"one"[..]), "look at {ms} ms");
+        assert_eq!(
+            h.read_local("b/out/one.txt").as_deref(),
+            Some(&b"one"[..]),
+            "look at {ms} ms"
+        );
+        assert_eq!(
+            h.read_local("b/out/two.txt").as_deref(),
+            Some(&b"two"[..]),
+            "look at {ms} ms"
+        );
+        assert_eq!(
+            h.remote("b/out/one.txt").as_deref(),
+            Some(&b"one"[..]),
+            "look at {ms} ms"
+        );
         assert!(
             h.eng.db.trash(None).unwrap().iter().all(|t| t.status != "pending"),
             "look at {ms} ms: nothing in the Trash"
         );
-        assert!(h.recycled().is_empty(), "look at {ms} ms: nothing went to the Recycle Bin");
+        assert!(
+            h.recycled().is_empty(),
+            "look at {ms} ms: nothing went to the Recycle Bin"
+        );
         let temp = format!("out.{DRIME_TEMP_SUFFIX}");
         assert!(!h.local(&format!("b/sub/{temp}")).exists() && !h.local(&format!("b/{temp}")).exists());
     }

@@ -518,7 +518,9 @@ impl MockRclone {
     /// the old folder, then into the new folder; the caller does the last.
     async fn drime_temp_steps(&self, fs: &str, src: &str, dst: &str) {
         let ms = self.inner.lock().unwrap().rename_step_latency_ms;
-        let Some((tmp_here, tmp_there)) = drime_steps(src, dst) else { return };
+        let Some((tmp_here, tmp_there)) = drime_steps(src, dst) else {
+            return;
+        };
         if !self.like_drime || ms == 0 {
             return;
         }
@@ -1766,7 +1768,13 @@ fn drime_steps(src: &str, dst: &str) -> Option<(String, String)> {
         return None;
     }
     let tmp = format!("{}.{DRIME_TEMP_SUFFIX}", leaf(dst));
-    let join = |dir: &str| if dir.is_empty() { tmp.clone() } else { format!("{dir}/{tmp}") };
+    let join = |dir: &str| {
+        if dir.is_empty() {
+            tmp.clone()
+        } else {
+            format!("{dir}/{tmp}")
+        }
+    };
     Some((join(sp), join(dp)))
 }
 

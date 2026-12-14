@@ -137,17 +137,64 @@ impl Engine {
         Ok(false)
     }
 
-    /// Whether a rename made here from `from` to `to` is waiting or
-    /// running: then the cloud showing the item at `to` is that rename
-    /// seen half done, not a rename made in the cloud. (A rename in the
-    /// cloud to some other name is rule 11's business.)
-    pub(crate) fn own_rename_under_way(&self, d: DriveId, from: &RelPath, to: &RelPath) -> Result<bool> {
+    /// Whether the cloud showing the item recorded at `from` at `seen`
+    /// is a rename made here seen half done, not a rename made in the
+    /// cloud (a rename in the cloud to some other name is rule 11's
+    /// business). It is when a rename made here of `from` (or of a folder
+    /// above it) is
+    /// - waiting or running, and `seen` is where it goes (2d on OneDrive in
+    ///   the round of 10 Dec, D-056);
+    /// - waiting or running, and `seen` is its new name with Drime's
+    ///   temporary suffix, in the old folder or the new one: rclone's Drime
+    ///   backend moves to another folder under a new name in three steps
+    ///   through that name (10b on Drime in the round of 13 Dec, D-080);
+    /// - running, whatever `seen` is: the cloud is in the middle of it.
+    pub(crate) fn own_rename_under_way(&self, d: DriveId, from: &RelPath, seen: &RelPath) -> Result<bool> {
         for op in self.db.ops_for(d)? {
             if op.kind != "move" || op.state == "failed" {
                 continue;
             }
-            let op_from = op.payload.get("from").and_then(|f| f.as_str()).and_then(RelPath::new);
-            if &op.path == to && op_from.as_ref() == Some(from) {
+            let Some(op_from) = op.payload.get("from").and_then(|f| f.as_str()).and_then(RelPath::new) else {
+                continue;
+            };
+            if !from.starts_with(&op_from) {
+                continue;
+            }
+            if op.state == "running" {
+                return Ok(true);
+            }
+            // Where `from` goes with this rename, and where the item that
+            // is renamed shows during Drime's steps.
+            let under = &from.as_str()[op_from.as_str().len()..];
+            let to = RelPath::new(&format!("{}{under}", op.path)).unwrap_or_else(|| op.path.clone());
+            if &to == seen {
+                return Ok(true);
+            }
+            let renamed_seen = match under.is_empty() {
+                true => Some(seen.clone()),
+                false => seen.as_str().strip_suffix(under).and_then(RelPath::new),
+            };
+            if let Some(r) = renamed_seen {
+                let in_old_or_new = r.parent() == op_from.parent() || r.parent() == op.path.parent();
+                if in_old_or_new && crate::names::is_drime_temporary_name(r.name(), op.path.name()) {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
+    }
+
+    /// Whether a rename made here of `p` (or of a folder above it) is
+    /// running: the cloud may not show it at `p` any more, nor yet at its
+    /// new name. What a look finds missing then is left to that rename;
+    /// the next look sees it done (D-080).
+    pub(crate) fn own_rename_running(&self, d: DriveId, p: &RelPath) -> Result<bool> {
+        for op in self.db.ops_for(d)? {
+            if op.kind != "move" || op.state != "running" {
+                continue;
+            }
+            let from = op.payload.get("from").and_then(|f| f.as_str()).and_then(RelPath::new);
+            if from.is_some_and(|f| p.starts_with(&f)) {
                 return Ok(true);
             }
         }

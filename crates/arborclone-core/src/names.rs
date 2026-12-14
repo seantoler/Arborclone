@@ -230,6 +230,16 @@ const RESERVED: &[&str] = &[
     "LPT³",
 ];
 
+/// Whether `name` is the temporary name rclone's Drime backend gives an
+/// item it moves to another folder under the new name `new_name`:
+/// `<new name>.<8 letters or digits>` (`random.String(8)` in its
+/// `moveTo`; seen as `a.txt.yorebic6` in the round of 13 Dec, D-080).
+pub fn is_drime_temporary_name(name: &str, new_name: &str) -> bool {
+    name.strip_prefix(new_name)
+        .and_then(|rest| rest.strip_prefix('.'))
+        .is_some_and(|tail| tail.len() == 8 && tail.bytes().all(|b| b.is_ascii_alphanumeric()))
+}
+
 /// Why `name` cannot exist locally, or `None` if it can.
 pub fn unsyncable_reason(name: &str, rules: NameRules) -> Option<String> {
     if name.is_empty() || name == "." || name == ".." {
@@ -413,5 +423,16 @@ mod tests {
     fn finds_case_collisions() {
         assert_eq!(case_collisions(["A.txt", "a.txt", "b"]), vec!["A.txt", "a.txt"]);
         assert!(case_collisions(["a", "b"]).is_empty());
+    }
+
+    #[test]
+    fn knows_drimes_temporary_names() {
+        assert!(is_drime_temporary_name("a.txt.yorebic6", "a.txt"));
+        assert!(is_drime_temporary_name("out.AB12cd34", "out"));
+        assert!(!is_drime_temporary_name("a.txt.yorebic", "a.txt"));
+        assert!(!is_drime_temporary_name("a.txt.yorebic6x", "a.txt"));
+        assert!(!is_drime_temporary_name("a.txt", "a.txt"));
+        assert!(!is_drime_temporary_name("b.txt.yorebic6", "a.txt"));
+        assert!(!is_drime_temporary_name("a.txt.yore-ic6", "a.txt"));
     }
 }

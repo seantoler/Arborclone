@@ -48,6 +48,43 @@ impl Engine {
             self.enqueue_reconcile(d.id, p, 0)?;
             return Ok(Outcome::Done);
         }
+        // The scan may have got here first, found it gone and taken that
+        // for a delete: then it is in Arborclone's Trash. The notice says
+        // it was moved, not deleted: it comes out of the Trash, so Empty
+        // Trash never deletes from this cloud what was only moved (8a on
+        // Drime in the round of 14 Dec, D-081).
+        for t in self.db.trash(Some("pending"))? {
+            if t.drive_id == d.id && t.path.starts_with(p) {
+                self.db.set_trash_status(
+                    t.id,
+                    "cancelled",
+                    Some("moved out of the drive, not deleted: it stays in the cloud"),
+                )?;
+                for mut r in self
+                    .db
+                    .subtree(d.id, &t.path)?
+                    .into_iter()
+                    .chain(self.db.item(d.id, &t.path)?)
+                {
+                    if r.local_state == LocalState::Trashed {
+                        r.local_state = LocalState::Placeholder;
+                        self.db.upsert_item(&r)?;
+                    }
+                }
+                self.db.log_activity(
+                    Some(d.id),
+                    Some(&t.path),
+                    "trash",
+                    &format!(
+                        "{} was moved out of {}, not deleted: taken out of {}",
+                        t.path,
+                        d.display_name,
+                        crate::trash_name()
+                    ),
+                    false,
+                );
+            }
+        }
         let mut rows = self.db.subtree(d.id, p)?;
         if let Some(it) = self.db.item(d.id, p)? {
             if !rows.iter().any(|r| r.path == it.path) {

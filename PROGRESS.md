@@ -2,9 +2,9 @@
 
 _Last updated: 2026-12-14 (#51 to #54 merged; PR: the kit's 8a moves between every pair of drives, OneDrive included; two tests flaky under the full parallel run, noted below; the final round waits for the owner's word that HUMAN_TODO 0 is done)._
 
-## In progress: the kit's 8a with OneDrive (asked 14 Dec), kit only
+## In progress: the kit's 8a with OneDrive (asked 14 Dec), kit only, PR #55
 
-- [ ] 8a moves a file between every pair of drives, both ways: with three, Google and Drime as before, plus OneDrive to Google, Google to OneDrive, OneDrive to Drime and Drime to OneDrive. Each file is named for both ends (`from <drive> to <drive>.txt`), and each move is reported as `<from> > <to>`. Checked on the test machine on main's head, 8a only, both modes.
+- [x] 8a moves a file between every pair of drives, both ways: with three, Google and Drime as before, plus OneDrive to Google, Google to OneDrive, OneDrive to Drime and Drime to OneDrive. Each file is named for both ends (`from <drive> to <drive>.txt`), and each move is reported as `<from> > <to>`. Checked on the test machine: main's head aa8427d (local distribution build, installer SHA-256 f6236142…f9fda578) with this kit, 8a only, both modes, from "Agent - alpha.2 installed, Windows updated (13 Dec)", run `20261214-175512`: **passed**. All 12 moves passed: Google > Drime, Google > OneDrive, Drime > Google, Drime > OneDrive, OneDrive > Google, OneDrive > Drime, in each mode. Installer check 4 of 4; 13 of 13 in each mode, with the ready checks, 9a and 9b. Requests (Arborclone, kit), whole clouds: Google 45, 10; Drime 45, 10; OneDrive 50, 10; one folder: 56, 9; 57, 9; 61, 9. No service told Arborclone or the kit to slow down, or refused; this PC's free memory never below 3 GB.
 
 ## Known flaky tests (14 Dec)
 

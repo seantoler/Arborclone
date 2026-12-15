@@ -35,7 +35,9 @@
 
 .PARAMETER Snapshot
   The snapshot to restore first. Left out: the machine is used as it is
-  (it must be running, with tester signed in).
+  (it must be running, with tester signed in). Rounds start from
+  "Agent - Arborclone alpha.3 installed (15 Dec)" since 15 Dec; the
+  alpha.2 snapshots are kept for the upgrade over Synclone alpha.2.
 
 .PARAMETER Installer
   The installer to test. Left out: what is installed in the machine is

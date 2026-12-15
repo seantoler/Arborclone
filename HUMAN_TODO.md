@@ -253,7 +253,9 @@ The commit to tag is **c9b057a04921c9cd9f5344c3a900ad4a10917f2b** (the merge of 
    The two hashes must be the same; Status `Valid`, your name as signer, and a timestamp. (Without `gh`: download both files from the release page in the browser and run the last three lines.)
 5. Tell the agent it is published: it then makes the snapshot "Agent - alpha.2 installed ..." from this release, for the next round (progressive hydration upgrades over alpha.2).
 
-## 17. Tag and publish 0.1.0-alpha.3 (after you approve it)
+## 17. Tag and publish 0.1.0-alpha.3: done (15 Dec)
+
+Done by the owner on 15 Dec: tag `v0.1.0-alpha.3` on 7219c0a, published as a pre-release. The agent checked the release page's installer (hash matches, signature Valid) and made the snapshot "Agent - Arborclone alpha.3 installed (15 Dec)", where rounds start now. The steps below are kept as the pattern for the next release.
 
 The commit to tag is **7219c0aeb8948b4f96bc6bbf6acd9ec657c903d4**: main's head on 15 Dec, whose signed installer from the "Windows release" run of 15 Dec (SHA-256 4884a61f…0d7ca7c212) passed the final round `20261215-015555`. Commits after it on `main` touch only `PROGRESS.md` and `HUMAN_TODO.md`. Tag that commit by its ID, not "main's head". The tag's run builds and signs the same code again, so the published installer's checksum differs from the tested one; that is expected (as for alpha.2).
 

@@ -1,6 +1,16 @@
 # Progress
 
-_Last updated: 2026-12-14 (#55 merged; the owner finished HUMAN_TODO 0, the rename outside the repository; PR #56 renames what is left and makes a round leave nothing running; the final round waits for #56 and the owner's release run)._
+_Last updated: 2026-12-15 (the final round before 0.1.0-alpha.3 passed on the signed installer of main's 7219c0a; tagging and publishing is the owner's, HUMAN_TODO 17)._
+
+## Done: the final round before 0.1.0-alpha.3 (15 Dec), `20261215-015555`: passed
+
+- [x] Installer: the signed installer of the "Windows release" run of 15 Dec on main's 7219c0a (workflow_dispatch, run 49472412986), `Arborclone-0.1.0-alpha.3-windows-x64-setup.exe`, SHA-256 4884a61fc9ce8f3caea278fd1816e04c6687c966933f0639786ef80d7ca7c212 (matches its `.sha256`), signature Valid, Sean Toler, timestamped. Downloaded to `C:\Users\Public\Downloads\arborclone-7219c0a`.
+- [x] From "Agent - alpha.2 installed, Windows updated (13 Dec)" on `Arborclone-Test`: installed over Synclone 0.1.0-alpha.2 (the take-over), then the installer check (4 of 4), the kit and the desktop checks in both modes. Failed: none.
+  - Whole clouds: kit 81 passed, 0 failed, 4 skipped (6a/6b on Google and OneDrive: Drime only), 4 not applicable (11 on whole clouds, by design; 6b on Drime: Drime did not move the time by itself). Desktop 22 of 22.
+  - One folder: kit 84 passed, 0 failed, 4 skipped (the same), 1 not applicable (6b on Drime). Desktop 22 of 22.
+  - 8a passed in all 12 moves (every pair, both ways, both modes); 10b passed on all six drives.
+- [x] Requests (Arborclone, kit), told to slow down 0 and refused 0 everywhere, the kit too: kit whole clouds Google 943, 94; Drime 825, 95; OneDrive 1154, 93. Kit one folder 1128, 95; 1274, 97; 1509, 94. Desktop whole clouds 217, 245, 234; desktop one folder 248, 279, 274.
+- [x] Watched with `watch-round.ps1` only (re-armed twice; each new watcher replaced the one before). Afterwards: no watcher records, no watcher, tail or grep process, the machine Off. This PC's free memory never below 3 GB.
 
 ## Done: what still says Synclone, D-082 (asked 14 Dec); merged 14 Dec as #56 (a56d7f0)
 

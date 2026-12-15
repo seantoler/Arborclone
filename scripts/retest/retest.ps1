@@ -2007,9 +2007,12 @@ function Invoke-Check8 {
         if ($ok.Count -lt 2) {
             foreach ($d in $script:AllDrives) { Add-Result '8a' $d.Name 'SKIP' 0 $title 'needs two drives' }
         } else {
-            $pairs = @(@{ From = $ok[0]; To = $ok[1] }, @{ From = $ok[1]; To = $ok[0] })
+            # Every drive to every other, both ways (with three: Google and
+            # Drime as before, and OneDrive in and out, asked 14 Dec). Each
+            # file is named for both ends, so no two moves share a name.
+            $pairs = @(foreach ($f in $ok) { foreach ($t in $ok) { if ($f -ne $t) { @{ From = $f; To = $t } } } })
             $body = Text "moved from one cloud drive to the other`r`n"
-            foreach ($p in $pairs) { $p.T0 = Get-Now; $p.Fail = $null; $p.Mark = Get-ActivityMark; $p.LogFrom = Get-LogLength; $p.Name = "from $($p.From.Name).txt" }
+            foreach ($p in $pairs) { $p.T0 = Get-Now; $p.Fail = $null; $p.Mark = Get-ActivityMark; $p.LogFrom = Get-LogLength; $p.Name = "from $($p.From.Name) to $($p.To.Name).txt" }
             foreach ($p in $pairs) { try { New-RunFolder $p.To 'c8'; Write-RunFile $p.From "c8/$($p.Name)" $body } catch { $p.Fail = "$($_.Exception.Message)" } }
             foreach ($p in $pairs) {
                 if ($p.Fail) { continue }
@@ -2033,8 +2036,8 @@ function Invoke-Check8 {
                     } catch { $p.Fail = "$($_.Exception.Message)" }
                 }
                 $secs = ((Get-Now) - $p.T0).TotalSeconds
-                if ($p.Fail) { Add-Result '8a' "$($p.From.Name) >" 'FAIL' $secs $title $p.Fail (@(Get-FailureContext $p.From $p.Mark $p.LogFrom 'c8') + @(Get-FailureContext $p.To $p.Mark $p.LogFrom 'c8')) }
-                else { Add-Result '8a' "$($p.From.Name) >" 'PASS' $secs $title "to $($p.To.Name); in both clouds afterwards" }
+                if ($p.Fail) { Add-Result '8a' "$($p.From.Name) > $($p.To.Name)" 'FAIL' $secs $title $p.Fail (@(Get-FailureContext $p.From $p.Mark $p.LogFrom 'c8') + @(Get-FailureContext $p.To $p.Mark $p.LogFrom 'c8')) }
+                else { Add-Result '8a' "$($p.From.Name) > $($p.To.Name)" 'PASS' $secs $title "to $($p.To.Name); in both clouds afterwards" }
             }
         }
     }

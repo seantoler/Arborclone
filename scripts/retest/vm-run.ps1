@@ -93,7 +93,9 @@ param(
     [switch]$SkipDesktopChecks,
     [double]$TimeoutScale = 1,
     [string]$SaveSnapshot,
-    [string]$VmName = 'Synclone-Test',
+    # The machine; until it is renamed, its name from before the product
+    # was renamed (D-078, D-082).
+    [string]$VmName = $(& { try { if (-not (Get-VM -Name 'Arborclone-Test' -ErrorAction SilentlyContinue) -and (Get-VM -Name 'Synclone-Test' -ErrorAction SilentlyContinue)) { 'Synclone-Test' } else { 'Arborclone-Test' } } catch { 'Arborclone-Test' } }),
     # Keep the machine running after the round (it is shut down by
     # default: the owner's rule of 10 Dec, D-057).
     [switch]$LeaveRunning,
@@ -107,9 +109,17 @@ param(
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 if (-not $OutRoot) { $OutRoot = Join-Path $repo 'target\vm-runs' }
+. (Join-Path $PSScriptRoot 'round-helpers.ps1')
+# Leftovers of earlier rounds (D-082): a round still running stops this
+# one; a watcher, tail, grep and the like still reading the runs folder
+# are stopped; anything else with it open is listed.
+$leftovers = @(Clear-RoundLeftovers -RunsRoot $OutRoot)
 $stamp = (Get-Date).ToString('yyyyMMdd-HHmmss')
 $outDir = Join-Path $OutRoot $stamp
 [void](New-Item -ItemType Directory -Path $outDir -Force)
+# Who runs this round, for watch-round.ps1 and the next round's check.
+[IO.File]::WriteAllText((Join-Path $outDir 'round.json'), (@{ pid = $PID; vm = $VmName; started = (Get-Date).ToString('o') } | ConvertTo-Json))
+$script:RunLog = Join-Path $outDir 'run.txt'
 $guestDir = 'C:\Users\Public\arborclone-agent'
 $guestKit = 'C:\Users\Public\arborclone-retest-kit'
 $guestRun = "$guestDir\run-$stamp"
@@ -118,8 +128,12 @@ $script:Steps = New-Object System.Collections.ArrayList
 
 function Say([string]$Text) {
     Write-Host $Text
-    [void]$script:Transcript.Add("$((Get-Date).ToString('HH:mm:ss'))  $Text")
+    $l = "$((Get-Date).ToString('HH:mm:ss'))  $Text"
+    [void]$script:Transcript.Add($l)
+    # As it is said, so the round can be followed (watch-round.ps1).
+    [IO.File]::AppendAllText($script:RunLog, "$l`r`n", (New-Object Text.UTF8Encoding $false))
 }
+foreach ($l in $leftovers) { Say $l }
 
 function Get-Credential-OfTester {
     if (-not (Test-Path -LiteralPath $CredentialPath)) { throw "the tester account's credential is not at $CredentialPath (see scripts/retest/README.md, 'The test machine')" }
@@ -511,5 +525,6 @@ if ($bad.Count) {
 [void]$sum.Add("RESULT: $(if ($failedRun) { 'THE RUN STOPPED EARLY' } elseif ($anyFail) { 'FAILED' } elseif (-not $reports.Count) { 'NOTHING WAS CHECKED' } else { 'PASSED' }).  Everything is in $outDir")
 foreach ($l in $sum) { Say $l }
 [IO.File]::WriteAllLines((Join-Path $outDir 'summary.txt'), [string[]]@($sum), (New-Object Text.UTF8Encoding $true))
-[IO.File]::WriteAllLines((Join-Path $outDir 'run.txt'), [string[]]@($script:Transcript), (New-Object Text.UTF8Encoding $true))
+# Nothing started to watch this round outlives it (D-082).
+foreach ($l in @(Stop-RoundWatchers -RunsRoot $OutRoot)) { Say $l }
 exit $(if ($anyFail) { 1 } else { 0 })

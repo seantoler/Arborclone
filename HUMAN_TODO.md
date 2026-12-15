@@ -2,78 +2,31 @@
 
 Each item has exact steps. Items are removed once done.
 
-## 0. The rename to Arborclone (D-078): in this order, right after the rename PR is merged, before any release
+**Done on 14 Dec 2026: item 0, the rename to Arborclone** (repository, Azure federated credential, Google consent screen and client, GitHub Pages, the clone folder). Removed here; what it left is in item 4.
 
-Nothing here can be done before the merge: the code on `main` must already say Arborclone when the repository's name changes. Nothing may be tagged or released between the merge and step 2, because signing fails until the Azure subject matches the new name.
+## 1. Get Arborclone's Google OAuth client verified (before public release)
 
-**1. Rename the repository** (right after merging, before anything else)
+The Google Cloud project is named **Arborclone**; its consent screen shows the app name **Arborclone**, with the home page https://seantoler.github.io/Arborclone/ and the privacy policy https://seantoler.github.io/Arborclone/privacy.html (set 14 Dec). The client is **Arborclone desktop** (same client ID as before). Builds get it from the repository secrets `ARBORCLONE_GOOGLE_CLIENT_ID` and `ARBORCLONE_GOOGLE_CLIENT_SECRET` (D-030, D-082).
 
-1. Open https://github.com/seantoler/Synclone/settings (repository **Settings**, **General**).
-2. Under **Repository name**, type `Arborclone`, then **Rename**.
-3. Check afterwards:
-   - https://github.com/seantoler/Synclone now redirects to https://github.com/seantoler/Arborclone (GitHub keeps this redirect for the web, `git` and the API until a new repository takes the old name: never create a repository called Synclone).
-   - **Settings**, **Environments**: `release` and `pull-request` are still there, with their rules.
-   - **Settings**, **Secrets and variables**, **Actions**: the secrets `SYNCLONE_GOOGLE_CLIENT_ID` and `SYNCLONE_GOOGLE_CLIENT_SECRET` and the five `AZURE_*` / `ARTIFACT_SIGNING_*` variables are still there. Keep the secrets' names: the workflow reads them under those names on purpose.
-   - **Actions**: the CI workflow of the merge commit shows, and a new run (**Run workflow** on the "release" workflow, branch `main`) starts. It stops at the Azure sign-in until step 2 is done; that is expected.
-   - In the PC's clone: `git remote set-url origin https://github.com/seantoler/Arborclone.git`, then `git fetch` works.
+The client has **two secrets, both enabled**: the one from 27 Nov, which the installs of Synclone 0.1.0-alpha.1 and alpha.2 carry, and the one added on 14 Dec, which Arborclone builds carry from alpha.3 on. **Keep the 27 Nov secret enabled**: turning it off would end Google Drive sign-in and token refresh in every alpha.1 and alpha.2 install still in use.
 
-**2. Azure: the federated credential's subject** (the sign-in GitHub uses for signing)
+Until Google verifies the app, sign-in shows "Google hasn't verified this app" (Advanced, then "Go to Arborclone (unsafe)"), and the restricted Drive scope caps the app at 100 users in total.
 
-1. https://portal.azure.com, **Microsoft Entra ID**, **App registrations**, **All applications**, open `synclone-github-signing` (its name can stay).
-2. **Certificates & secrets**, **Federated credentials**, open `github-release`, then **Edit**.
-3. Set the subject to exactly:
-   `repo:seantoler@24786854/Arborclone@1474765023:environment:release`
-   (the owner and repository IDs do not change with the name; only `Synclone` becomes `Arborclone`). If the form asks for organization and repository instead, enter `seantoler` and `Arborclone`, entity **Environment**, `release`, and check that the subject it shows is the line above. **Update**.
-4. Check: on GitHub, **Actions**, the "release" workflow, **Run workflow** on `main`. The step "Azure sign-in" passes. (A run on `main` builds and signs but publishes nothing; only a `v*` tag publishes.)
-
-**3. Google: the OAuth consent screen**
-
-1. https://console.cloud.google.com, the project of the Google client, then **Google Auth Platform**, **Branding** (older consoles: **APIs & Services**, **OAuth consent screen**, **Edit app**).
-2. **App name:** `Arborclone`.
-3. **Application home page:** `https://seantoler.github.io/Arborclone/`.
-4. **Application privacy policy link:** `https://seantoler.github.io/Arborclone/privacy.html`.
-5. **Authorized domains:** `seantoler.github.io` stays as it is (add it if it is not there). **Save**.
-6. Check: open both links in a browser after step 4 below; both pages say Arborclone. A sign-in from the next Arborclone build shows "Arborclone wants access". Google may ask to verify the changed name again (**Verification center**); if verification is under way, reply there that the app was renamed and give the new pages.
-
-**4. GitHub Pages**
-
-1. https://github.com/seantoler/Arborclone/settings/pages: the source is as before (the site is `docs/` on `main`). If it says the site is not published, choose **Deploy from a branch**, `main`, `/docs`, then **Save**.
-2. The site moves to https://seantoler.github.io/Arborclone/ (and `.../privacy.html`). The old address https://seantoler.github.io/Synclone/ stops working; GitHub does not redirect Pages.
-3. What links to it: the Google consent screen (step 3, the only place outside the repository). The README and the installer's homepage link to the repository, which redirects.
-4. Check: both pages open and show the line about rclone at the bottom.
-
-**5. The clone folder on this PC** (last, with no Claude Code session open in it)
-
-1. Close every Claude Code session and editor that has `C:\Users\talle\dev\Synclone` open.
-2. In PowerShell:
-   ```powershell
-   Rename-Item C:\Users\talle\dev\Synclone Arborclone
-   Copy-Item -Recurse "$env:USERPROFILE\.claude\projects\C--Users-talle-dev-Synclone" "$env:USERPROFILE\.claude\projects\C--Users-talle-dev-Arborclone"
-   ```
-   Claude Code keeps a project's memory and past sessions in a folder named after the project's path; the copy keeps them for the new path. Keep the old copy until the new one works.
-3. Reopen: `cd C:\Users\talle\dev\Arborclone`, then `claude` (or `claude --resume` to pick this session). Ask it to read `CLAUDE.md`, `PROGRESS.md` and `DECISIONS.md` as usual.
-4. The first build after the move rebuilds everything (the build folder records the old path); that is expected.
-
-## 1. Get Synclone's Google OAuth client verified (before public release)
-
-The client exists, is published, and is wired into builds through `SYNCLONE_GOOGLE_CLIENT_ID` / `SYNCLONE_GOOGLE_CLIENT_SECRET` (D-030). Until Google verifies it, sign-in shows "Google hasn't verified this app" (Advanced, then "Go to Synclone (unsafe)"), and the restricted Drive scope caps the app at 100 users in total.
-
-1. In the Google Cloud console, OAuth consent screen: add the home page and privacy policy URLs (the GitHub Pages site in `docs/`), an app logo and a support email.
-2. Submit the app for verification. The Drive scope is restricted, so expect a security assessment; this can take weeks.
-3. The release workflow now exists: see item 5 for the two repository secrets.
+1. In the Google Cloud console (project Arborclone), **Google Auth Platform**, **Branding**: check the app name, home page and privacy policy above; add an app logo and a support email.
+2. **Verification center**: submit the app for verification, under the name Arborclone. The Drive scope is restricted, so expect a security assessment; this can take weeks.
 
 ## 3. Sign in to the three priority services once (Phase 5 exit, needs a browser and your accounts)
 
-Run the real app against your real accounts. This uses your normal rclone config (`%APPDATA%\rclone\rclone.conf`), as the plan intends (§2.5), and creates `%USERPROFILE%\Synclone`.
+Run the real app against your real accounts. This uses your normal rclone config (`%APPDATA%\rclone\rclone.conf`), as the plan intends (§2.5), and creates `%USERPROFILE%\Arborclone`.
 
-1. `cargo build -p synclone-app`, then start `target\debug\Synclone.exe`. The tray icon appears, and the "Add cloud storage" window opens if no drive is connected yet. Existing rclone remotes appear as drives automatically.
+1. `cargo build -p arborclone-app`, then start `target\debug\Arborclone.exe`. The tray icon appears, and the "Add cloud storage" window opens if no drive is connected yet. Existing rclone remotes appear as drives automatically.
 2. **Google Drive:** wizard, then Google Drive, then "Sign in with your browser". Approve in the browser, keep the name, then Finish. The folder opens in Explorer; browse it, and open one file.
 3. **OneDrive:** the same steps. If you have a work or school account, try it too (D-019).
 4. **Drime:** in the Drime web control panel, create an API access token. Wizard, then Drime, paste the token, then Connect, then Finish.
 5. Go through `docs/MANUAL_CHECKLIST.md` items 6–13 with one of these drives, preferably on a test folder.
 6. Tell the agent what worked and what did not (screenshots welcome). Remove a drive afterwards with its tray submenu, then Disconnect…; that never deletes anything in the cloud.
 
-## 4. Leftovers of agent test runs (nothing to remove now)
+## 4. Leftovers of agent test runs and of the rename
 
 You removed the seven orphaned test registrations on 5 Dec (`test-19736-0`, `test-19736-1`, `test-41960-2`, `test-41960-3`, `test-42828-1`, `test-42828-3`, `test-gone13812`). After the 5 Dec session's test runs (the whole layer 3 suite several times, including tests that failed on purpose), the only Synclone registration on this PC is the trial account's `Synclone!S-1-5-21-...-1003!default`, which the agent does not touch. Tests unregister when they end, also when they fail, and each run sweeps what an earlier crashed run left.
 
@@ -91,23 +44,26 @@ Only keys whose account starts with `test-` are touched; the real app uses the a
 
 One thing the agent changed in **your** Explorer on 7 Dec, to measure the preview pane: it switched the pane on and off again with Alt+P in a test window. The pane is off as before, but Windows now stores that choice (`HKCU\...\Explorer\Modules\GlobalSettings\DetailsContainer`), where before there was no stored value. Nothing to do unless your preview or details pane behaves differently from what you expect.
 
-Still yours to delete, if they exist (the agent may not delete outside temp folders and the repository):
+Still yours to delete or rename, if you want (the agent may not delete outside temp folders and the repository); checked on 14 Dec, after the rename:
 - `C:\Users\talle\Synclone-trial` (the old trial script's folder);
-- `Read me - Synclone was removed.txt` in the repository root (from 4 Dec, D-044). The repository is now at `C:\Users\talle\dev\Synclone`, so it no longer shares a path with Synclone's default folder (`%USERPROFILE%\Synclone`);
+- `%LOCALAPPDATA%\app.synclone.desktop`: the web view's data (cache, local storage) of Synclone builds run on this PC under the old identifier. Arborclone uses `app.arborclone.desktop`. Safe to delete when no Synclone runs on this PC;
+- `%TEMP%\Synclone uninstall.log` and `%TEMP%\Arborclone uninstall.log`: logs of uninstalls on this PC;
+- `D:\Rclone`: not made by the repository's scripts or tests as far as the agent can tell; yours to judge;
+- `%USERPROFILE%\.claude\projects\C--Users-talle-dev-Synclone`: Claude Code's memory and past sessions for the old path, copied to the new path in item 0. Keep it until you no longer need to resume old sessions;
+- the test machine's files on this PC under their old names, which the kit still reads when the new name is missing: `%USERPROFILE%\.synclone-vm-tester.xml` (the tester's credential; rename it to `.arborclone-vm-tester.xml`, never copy it) and `%USERPROFILE%\.synclone-vm-test-accounts.json` (rename it to `.arborclone-vm-test-accounts.json`). Renaming is optional. `.synclone-live-test` does not exist on this PC; the scripts now look only for `.arborclone-live-test`;
+- the user variables `SYNCLONE_GOOGLE_CLIENT_ID` / `SYNCLONE_GOOGLE_CLIENT_SECRET`: see item 5.
+
+The Hyper-V machine is now named `Arborclone-Test` (renamed by the agent on 14 Dec, at your request; its snapshots and files in `D:\VM` are unchanged). Any command or note of your own that says `Synclone-Test` needs the new name. The kit uses `Synclone-Test` only when no `Arborclone-Test` exists.
+
 - three dead entries in **your** account's Explorer Home, under Recent (`p1.jpg`, `p2.jpg`, `note.txt`, pointing into `target\tmp`): the agent put test files there on 5 Dec to try to reproduce F3. Right-click, **Remove from Recent**. No test does this; it was a one-off experiment.
 
-## 5. Give the release workflow Synclone's Google client (before the first release build)
+## 5. After the rename PR (#56) is merged: the old Google secrets and this PC's variables
 
-The release workflow (`.github/workflows/release.yml`) reads the Google OAuth client from two repository secrets. Without them it still builds, but that installer shows Google Drive as "not available in this copy" (D-036). The values are the same two you already set on your PC as `SYNCLONE_GOOGLE_CLIENT_ID` and `SYNCLONE_GOOGLE_CLIENT_SECRET`.
+Done on 14 Dec: the repository secrets `ARBORCLONE_GOOGLE_CLIENT_ID` / `ARBORCLONE_GOOGLE_CLIENT_SECRET` (the new client secret). #56's "Windows release" check showed that the program it built holds both (step "Google sign-in in this build").
 
-1. Open https://github.com/seantoler/Synclone/settings/secrets/actions (repository **Settings**, then **Secrets and variables**, then **Actions**).
-2. **New repository secret**. Name: `SYNCLONE_GOOGLE_CLIENT_ID`. Secret: the client ID (ends in `.apps.googleusercontent.com`). **Add secret**.
-3. **New repository secret** again. Name: `SYNCLONE_GOOGLE_CLIENT_SECRET`. Secret: the client secret (starts with `GOCSPX-`). **Add secret**.
-4. To copy them from your PC without showing them on screen, run each line in PowerShell; it puts the value on the clipboard:
-   `[Environment]::GetEnvironmentVariable('SYNCLONE_GOOGLE_CLIENT_ID','User') | Set-Clipboard`
-   `[Environment]::GetEnvironmentVariable('SYNCLONE_GOOGLE_CLIENT_SECRET','User') | Set-Clipboard`
-   (If you set them for the machine rather than your user, use `'Machine'`.)
-5. Check: **Actions**, then **Windows release**, then **Run workflow** on `main`. The run's summary says "Built with Synclone's Google client." (and not the warning). Its artifact is a test installer you can ignore.
+1. Once a "Windows release" run on `main` after the merge says "Built with Arborclone's Google client": **Settings**, **Secrets and variables**, **Actions**, delete the repository secrets `SYNCLONE_GOOGLE_CLIENT_ID` and `SYNCLONE_GOOGLE_CLIENT_SECRET`. No workflow reads them any more.
+2. This PC: builds read `ARBORCLONE_GOOGLE_CLIENT_ID` / `ARBORCLONE_GOOGLE_CLIENT_SECRET` from the environment, but your user variables are still named `SYNCLONE_GOOGLE_CLIENT_ID` / `SYNCLONE_GOOGLE_CLIENT_SECRET`. So installers built on this PC since the rename (the agent's test builds for the rounds) have no Google client of their own. The rounds were not affected: the test machine's Google drives were signed in already. If you want local builds with the client, set the new names (with the new secret) in PowerShell, without showing the values:
+   `[Environment]::SetEnvironmentVariable('ARBORCLONE_GOOGLE_CLIENT_ID', (Get-Clipboard), 'User')` after copying the client ID, and the same for `ARBORCLONE_GOOGLE_CLIENT_SECRET` after copying the new secret; then remove the old ones with `[Environment]::SetEnvironmentVariable('SYNCLONE_GOOGLE_CLIENT_ID', $null, 'User')` and the same for `SYNCLONE_GOOGLE_CLIENT_SECRET`. The agent does not read or set them.
 
 ## 6. Retest 0.1.0-alpha.1 with the retest kit, then publish
 
@@ -182,7 +138,7 @@ Then, in **your** account, move `C:\Users\Public\synclone-trial-logs` to `C:\Use
 
 ## 8. Code signing with Microsoft Artifact Signing (after your identity validation is approved)
 
-The release workflow already signs when these are set up (D-039); until then it builds unsigned and says so. It signs `Synclone.exe`, `rclone.exe`, the uninstaller and the installer, timestamped by Microsoft. GitHub signs in to Azure with OIDC (a federated credential), so there is **no client secret** to create or store. Do these in order.
+The release workflow already signs when these are set up (D-039); until then it builds unsigned and says so. It signs `Arborclone.exe`, `rclone.exe`, the uninstaller and the installer, timestamped by Microsoft. GitHub signs in to Azure with OIDC (a federated credential), so there is **no client secret** to create or store. Do these in order.
 
 **In the Azure portal**
 
@@ -190,18 +146,18 @@ The release workflow already signs when these are set up (D-039); until then it 
    - its **name** (for example `synclone-signing`);
    - its **Account URI** on the Overview page (the endpoint for its region, for example `https://eus.codesigning.azure.net/`).
 2. **Certificate profile:** in the account, **Objects**, then **Certificate profiles**, then **Create**, then **Public Trust**. Choose the completed identity validation and give it a name (for example `synclone-public`). Write the name down.
-3. **App registration** (what GitHub signs in as): **Microsoft Entra ID**, then **App registrations**, then **New registration**. Name it `synclone-github-signing`, choose "Accounts in this organizational directory only" and leave the redirect URI empty, then **Register**. On its Overview page write down the **Application (client) ID** and the **Directory (tenant) ID**. Do not create a client secret.
+3. **App registration** (what GitHub signs in as): **Microsoft Entra ID**, then **App registrations**, then **New registration**. Name it `arborclone-github-signing` (named `synclone-github-signing` until 14 Dec; same client ID), choose "Accounts in this organizational directory only" and leave the redirect URI empty, then **Register**. On its Overview page write down the **Application (client) ID** and the **Directory (tenant) ID**. Do not create a client secret.
 4. **Federated credential:** in that app registration, **Certificates & secrets**, then **Federated credentials**, then **Add credential**.
    - Scenario: **GitHub Actions deploying Azure resources**.
-   - Organization `seantoler`, repository `Synclone`.
+   - Organization `seantoler`, repository `Arborclone`.
    - Entity type: **Environment**, name `release` (exactly; the workflow runs signing in that environment).
-   - Credential name: `github-release`. **Add**. The subject must use GitHub's ID format, with the numeric owner and repository IDs: `repo:seantoler@24786854/Synclone@1474765023:environment:release`. The older form `repo:seantoler/Synclone:environment:release` does not match the token GitHub sends for this repository, and the Azure sign-in fails.
+   - Credential name: `github-release`. **Add**. The subject must use GitHub's ID format, with the numeric owner and repository IDs: `repo:seantoler@24786854/Arborclone@1474765023:environment:release`. The older form `repo:seantoler/Arborclone:environment:release` does not match the token GitHub sends for this repository, and the Azure sign-in fails.
 5. **Signing permission:** open the Artifact Signing account again, then **Access control (IAM)**, then **Add**, then **Add role assignment**.
    - Role: **Artifact Signing Certificate Profile Signer** (older portals call it "Trusted Signing Certificate Profile Signer").
-   - **Members**: "User, group, or service principal", then **Select members**, then search for `synclone-github-signing`. **Review + assign**.
+   - **Members**: "User, group, or service principal", then **Select members**, then search for `arborclone-github-signing`. **Review + assign**.
 6. **Subscription ID:** **Subscriptions**, then the subscription the Artifact Signing account is in. Write down its **Subscription ID**.
 
-**In GitHub** (https://github.com/seantoler/Synclone/settings)
+**In GitHub** (https://github.com/seantoler/Arborclone/settings)
 
 7. **Environments**, then **New environment**, named `release`. Recommended: under **Deployment branches and tags**, choose "Selected branches and tags" and add the branch `main` and the tag pattern `v*`, so only those can sign.
 8. **Secrets and variables**, then **Actions**, then the **Variables** tab (not Secrets). Add each with **New repository variable**:
@@ -211,7 +167,7 @@ The release workflow already signs when these are set up (D-039); until then it 
    - `ARTIFACT_SIGNING_ENDPOINT`: the Account URI from step 1;
    - `ARTIFACT_SIGNING_PROFILE`: the certificate profile name from step 2;
    - `ARTIFACT_SIGNING_ACCOUNT`: the account name from step 1. Add it **last**: it switches signing on.
-9. **Check:** **Actions**, then **Windows release**, then **Run workflow** on `main`. The run's summary says "Signed with Artifact Signing." Download the installer, then in PowerShell: `Get-AuthenticodeSignature .\Synclone-0.1.0-alpha.1-windows-x64-setup.exe | Format-List Status, SignerCertificate, TimeStamperCertificate`. Status must be `Valid`, with your name and a timestamp. If the signing step fails with 403, the role in step 5 is missing, or the endpoint in step 8 is for another region.
+9. **Check:** **Actions**, then **Windows release**, then **Run workflow** on `main`. The run's summary says "Signed with Artifact Signing." Download the installer, then in PowerShell: `Get-AuthenticodeSignature .\Arborclone-<version>-windows-x64-setup.exe | Format-List Status, SignerCertificate, TimeStamperCertificate`. Status must be `Valid`, with your name and a timestamp. If the signing step fails with 403, the role in step 5 is missing, or the endpoint in step 8 is for another region.
 
 Pull requests never sign: they run in a separate environment, `pull-request`, which GitHub creates by itself the first time; leave it without settings.
 

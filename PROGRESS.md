@@ -1,8 +1,19 @@
 # Progress
 
-_Last updated: 2026-12-14 (#51 to #54 merged; PR: the kit's 8a moves between every pair of drives, OneDrive included; two tests flaky under the full parallel run, noted below; the final round waits for the owner's word that HUMAN_TODO 0 is done)._
+_Last updated: 2026-12-14 (#55 merged; the owner finished HUMAN_TODO 0, the rename outside the repository; PR #56 renames what is left and makes a round leave nothing running; the final round waits for #56 and the owner's release run)._
 
-## In progress: the kit's 8a with OneDrive (asked 14 Dec), kit only, PR #55
+## In progress: what still says Synclone, D-082 (asked 14 Dec), PR #56
+
+- [x] Repository remote set to seantoler/Arborclone; local branches fully merged into main deleted (47); four unmerged ones kept (`integration-batch1`, `integration-stall`, `round-46-47`, `round-batch-1-3`).
+- [x] HUMAN_TODO: item 0 done and removed; item 1 (Google verification) for the new names and the two client secrets; item 5 (old secrets and this PC's variables); item 4 lists what the rename left on this PC outside the repository.
+- [x] The release workflow reads `ARBORCLONE_GOOGLE_CLIENT_ID` / `ARBORCLONE_GOOGLE_CLIENT_SECRET`; its "Google sign-in in this build" step checks that the program holds both, and failed first while the build still read the old secrets.
+- [x] The site's status line (two alphas are out). The live-test config only under `.arborclone-live-test`.
+- [x] The test machine renamed `Arborclone-Test` (snapshots unchanged); the kit falls back to `Synclone-Test` when that is the only one.
+- [x] The kit's own round watcher (`watch-round.ps1`), the leftovers check before a round and the watcher stop after it (`round-helpers.ps1`); `test-round-helpers.ps1` in CI, failing first.
+- [ ] CI green on the final commit; a short run on the test machine with the renamed machine and the watcher.
+- Kept on purpose, with reasons: D-082 (`_synclone-test`, the throwaway mark, the sync root id, migration and take-over, history).
+
+## Done: the kit's 8a with OneDrive (asked 14 Dec), kit only; merged 14 Dec as #55 (5c06840)
 
 - [x] 8a moves a file between every pair of drives, both ways: with three, Google and Drime as before, plus OneDrive to Google, Google to OneDrive, OneDrive to Drime and Drime to OneDrive. Each file is named for both ends (`from <drive> to <drive>.txt`), and each move is reported as `<from> > <to>`. Checked on the test machine: main's head aa8427d (local distribution build, installer SHA-256 f6236142…f9fda578) with this kit, 8a only, both modes, from "Agent - alpha.2 installed, Windows updated (13 Dec)", run `20261214-175512`: **passed**. All 12 moves passed: Google > Drime, Google > OneDrive, Drime > Google, Drime > OneDrive, OneDrive > Google, OneDrive > Drime, in each mode. Installer check 4 of 4; 13 of 13 in each mode, with the ready checks, 9a and 9b. Requests (Arborclone, kit), whole clouds: Google 45, 10; Drime 45, 10; OneDrive 50, 10; one folder: 56, 9; 57, 9; 61, 9. No service told Arborclone or the kit to slow down, or refused; this PC's free memory never below 3 GB.
 

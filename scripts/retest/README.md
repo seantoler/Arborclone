@@ -75,7 +75,7 @@ The mark is written by `vm-run.ps1 -MarkThrowawayAccounts`, never by the kit its
 
 ## The test machine
 
-`vm-run.ps1` drives the Hyper-V machine `Synclone-Test` from the PC that hosts it (DECISIONS.md D-054). Windows PowerShell 5.1, an ordinary window, by a member of **Hyper-V Administrators**:
+`vm-run.ps1` drives the Hyper-V machine `Arborclone-Test` from the PC that hosts it (DECISIONS.md D-054; `Synclone-Test`, its name until 14 Dec, is used when no `Arborclone-Test` exists, D-082). Windows PowerShell 5.1, an ordinary window, by a member of **Hyper-V Administrators**:
 
 ```powershell
 # a build made on this PC from a branch (not signed), on one-folder drives
@@ -85,13 +85,15 @@ powershell -ExecutionPolicy Bypass -File scripts\retest\vm-run.ps1 -Snapshot "<s
 powershell -ExecutionPolicy Bypass -File scripts\retest\vm-run.ps1 -Snapshot "<snapshot>" -Installer C:\Users\<you>\Downloads\Arborclone-0.1.0-alpha.1-windows-x64-setup.exe -Mode Both
 ```
 
-What it does, in order: restores the snapshot; waits for tester's desktop; copies in the installer and this folder; installs silently; connects the test drives from the sign-ins the machine already has (no browser); runs `installer-check.ps1`, `retest.ps1` and `desktop-checks.ps1` on tester's desktop; copies every report folder to `target\vm-runs\<time>`; prints the summary (also `summary.txt` there; `run.txt` is everything it printed). Exit code 0 only if nothing failed.
+What it does, in order: restores the snapshot; waits for tester's desktop; copies in the installer and this folder; installs silently; connects the test drives from the sign-ins the machine already has (no browser); runs `installer-check.ps1`, `retest.ps1` and `desktop-checks.ps1` on tester's desktop; copies every report folder to `target\vm-runs\<time>`; prints the summary (also `summary.txt` there; `run.txt` is everything it printed, written as it goes). Exit code 0 only if nothing failed.
+
+**Following a round, and what is left running (D-082).** `watch-round.ps1` follows the running round from another window: it prints the results and steps as they come (`-All` for every line), says when this PC's free memory falls below 3 GB, stops the round and shuts the machine down below 1.5 GB, and ends by itself when the round ends or stops. It is one PowerShell process that reads `run.txt` itself; use it rather than `tail` and `grep`, which stay running after the round and keep the folder open. Only one runs at a time (a new one stops the one before; `-SkipExisting` prints only what comes after it started). `vm-run.ps1` checks before a round: another round still running stops it; a watcher, `tail`, `grep` or the like still reading `target\vm-runs` is stopped; anything else with that folder open is listed and left alone. At the end of a round it stops any watcher that has not ended by itself. `test-round-helpers.ps1` checks all of this with stand-in rounds (CI runs it).
 
 Options: `-Mode Folder` (default), `WholeCloud` or `Both`; `-Only <checks>` (passed to `retest.ps1`); `-AlsoUninstall` (passed to `installer-check.ps1`); `-SkipInstallerCheck`, `-SkipRetest`, `-SkipDesktopChecks`; `-TimeoutScale <n>`; `-SaveSnapshot "<name>"` (takes a snapshot after a run that did not stop early). Without `-Snapshot` the machine is used as it is; without `-Installer` what is installed is tested.
 
 How it gets onto the desktop: the snapshots are taken while tester is signed in, so a restored snapshot comes back with the desktop there. Each step is then started as a scheduled task that runs "only when the user is logged on", which Windows starts in that signed-in session with a standard user's rights and without a password. Nothing is set to sign in automatically and no password is stored in the machine.
 
-It needs the tester account's credential at `%USERPROFILE%\.arborclone-vm-tester.xml` on the host (or the older `.synclone-vm-tester.xml`, read when only that exists) (made once with `Get-Credential | Export-Clixml`, readable only by the Windows account that made it). The scripts never print it. Nothing is read from or copied out of the machine's own files.
+It needs the tester account's credential at `%USERPROFILE%\.arborclone-vm-tester.xml` on the host (or `.synclone-vm-tester.xml`, its name until the rename, read when only that exists) (made once with `Get-Credential | Export-Clixml`, readable only by the Windows account that made it). The scripts never print it. Nothing is read from or copied out of the machine's own files.
 
 To build an installer from a branch on the host (about ten minutes; it is not signed, and the runner tells the installer check so):
 
@@ -115,7 +117,7 @@ By hand, in the machine's window (Hyper-V Manager, Connect), signed in as tester
 2. For an expired cloud: tray, the drive, **Disconnect** with "sign out" ticked; then **Add cloud storage**, the same cloud, and sign in in the browser. Passwords and codes are typed by a person; the scripts never see them. Choose the whole cloud and keep the suggested name.
 3. Open Edge and check that the three websites (drive.google.com, onedrive.com, app.drime.cloud) still open signed in; sign in again where they do not.
 4. Leave tester **signed in, at the desktop, with no window open**. Do not shut the machine down and do not lock it.
-5. On the host: `Checkpoint-VM -Name Synclone-Test -SnapshotName "<what it holds, and the date>"`. Use that name with `-Snapshot` from then on. Old snapshots are never deleted by the scripts.
+5. On the host: `Checkpoint-VM -Name Arborclone-Test -SnapshotName "<what it holds, and the date>"`. Use that name with `-Snapshot` from then on. Old snapshots are never deleted by the scripts.
 
 A new cloud account for testing needs, once: `vm-run.ps1 -MarkThrowawayAccounts` (it writes the mark and makes `_synclone-test`).
 

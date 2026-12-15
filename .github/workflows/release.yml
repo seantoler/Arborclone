@@ -135,8 +135,8 @@ jobs:
         env:
           # Arborclone's Google OAuth client (D-030). Never printed: GitHub masks
           # secrets in logs, and the build script only passes them to rustc.
-          ARBORCLONE_GOOGLE_CLIENT_ID: ${{ secrets.SYNCLONE_GOOGLE_CLIENT_ID }}
-          ARBORCLONE_GOOGLE_CLIENT_SECRET: ${{ secrets.SYNCLONE_GOOGLE_CLIENT_SECRET }}
+          ARBORCLONE_GOOGLE_CLIENT_ID: ${{ secrets.ARBORCLONE_GOOGLE_CLIENT_ID }}
+          ARBORCLONE_GOOGLE_CLIENT_SECRET: ${{ secrets.ARBORCLONE_GOOGLE_CLIENT_SECRET }}
         run: cargo tauri build --ci --config tauri.release.conf.json
       - name: Google sign-in in this build
         shell: bash

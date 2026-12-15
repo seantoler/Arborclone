@@ -2,7 +2,7 @@
 
 _Last updated: 2026-12-14 (#55 merged; the owner finished HUMAN_TODO 0, the rename outside the repository; PR #56 renames what is left and makes a round leave nothing running; the final round waits for #56 and the owner's release run)._
 
-## In progress: what still says Synclone, D-082 (asked 14 Dec), PR #56
+## Done: what still says Synclone, D-082 (asked 14 Dec); merged 14 Dec as #56 (a56d7f0)
 
 - [x] Repository remote set to seantoler/Arborclone; local branches fully merged into main deleted (47); four unmerged ones kept (`integration-batch1`, `integration-stall`, `round-46-47`, `round-batch-1-3`).
 - [x] HUMAN_TODO: item 0 done and removed; item 1 (Google verification) for the new names and the two client secrets; item 5 (old secrets and this PC's variables); item 4 lists what the rename left on this PC outside the repository.
@@ -11,7 +11,7 @@ _Last updated: 2026-12-14 (#55 merged; the owner finished HUMAN_TODO 0, the rena
 - [x] The test machine renamed `Arborclone-Test` (snapshots unchanged); the kit falls back to `Synclone-Test` when that is the only one.
 - [x] The kit's own round watcher (`watch-round.ps1`), the leftovers check before a round and the watcher stop after it (`round-helpers.ps1`); `test-round-helpers.ps1` in CI, failing first.
 - [x] A short run on the renamed machine `Arborclone-Test` with this kit (checks 0, 9a, 9b, both modes; installer aa8427d, since the app is unchanged), `20261214-221745`: **passed**, 7 of 7 in each mode. It was followed by `watch-round.ps1` alone, which ended by itself at the summary. Afterwards there were no watcher records, no tail, grep or watcher processes, and the machine was off.
-- [ ] CI green on the final commit. On `0c35d84` (the check before the build read the new secrets) "Google sign-in in this build" failed as intended: client ID in the program yes, secret no.
+- [x] CI green on the final commit `b1f8ae9` (7 of 7; "Google sign-in in this build" passed with the new names). Merged 14 Dec as #56 (a56d7f0). On `0c35d84` (the check before the build read the new secrets) "Google sign-in in this build" failed as intended: client ID in the program yes, secret no.
 - Kept on purpose, with reasons: D-082 (`_synclone-test`, the throwaway mark, the sync root id, migration and take-over, history).
 
 ## Done: the kit's 8a with OneDrive (asked 14 Dec), kit only; merged 14 Dec as #55 (5c06840)

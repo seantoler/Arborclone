@@ -140,14 +140,29 @@ jobs:
         run: cargo tauri build --ci --config tauri.release.conf.json
       - name: Google sign-in in this build
         shell: bash
+        # D-082: not only that the secrets exist, but that the program just
+        # built holds both values (build.rs bakes them in, trimmed). grep -q
+        # prints nothing; GitHub masks the secrets in logs as well.
         env:
-          HAS_ID: ${{ secrets.SYNCLONE_GOOGLE_CLIENT_ID != '' }}
-          HAS_SECRET: ${{ secrets.SYNCLONE_GOOGLE_CLIENT_SECRET != '' }}
+          WANT_ID: ${{ secrets.ARBORCLONE_GOOGLE_CLIENT_ID }}
+          WANT_SECRET: ${{ secrets.ARBORCLONE_GOOGLE_CLIENT_SECRET }}
         run: |
-          if [[ "$HAS_ID" == true && "$HAS_SECRET" == true ]]; then
-            echo "::notice::Built with Arborclone's Google client."
-          else
+          trim() { local v="$1"; v="${v#"${v%%[![:space:]]*}"}"; printf '%s' "${v%"${v##*[![:space:]]}"}"; }
+          id=$(trim "$WANT_ID"); secret=$(trim "$WANT_SECRET")
+          if [[ -z "$id" || -z "$secret" ]]; then
             echo "::warning::Built WITHOUT Arborclone's Google client: Google Drive shows as not available in this installer."
+            exit 0
+          fi
+          exe=target/release/Arborclone.exe
+          if [[ ! -f "$exe" ]]; then echo "::error::$exe was not built"; exit 1; fi
+          has_id=no; has_secret=no
+          grep -qaF -- "$id" "$exe" && has_id=yes
+          grep -qaF -- "$secret" "$exe" && has_secret=yes
+          if [[ $has_id == yes && $has_secret == yes ]]; then
+            echo "::notice::Built with Arborclone's Google client (ARBORCLONE_GOOGLE_CLIENT_ID and ARBORCLONE_GOOGLE_CLIENT_SECRET, both in the program)."
+          else
+            echo "::error::The program does not hold the Google client of the repository secrets ARBORCLONE_GOOGLE_CLIENT_ID / ARBORCLONE_GOOGLE_CLIENT_SECRET (client ID in it: $has_id; secret in it: $has_secret)."
+            exit 1
           fi
       - name: Name the installer and write its checksum
         id: dist

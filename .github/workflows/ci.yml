@@ -60,6 +60,12 @@ jobs:
         run: |
           cargo build -q -p arborclone-cli
           ./scripts/retest/retest.ps1 -Local -ServiceExe target\debug\arborclonectl.exe -OutRoot target\retest-reports
+      # D-082: the round watcher ends with its round, and a round clears
+      # what earlier ones left running, checked with stand-in rounds.
+      - name: The retest kit's round watcher and leftovers check (Windows)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: ./scripts/retest/test-round-helpers.ps1
       - name: Keep the retest kit's report
         if: always() && runner.os == 'Windows'
         uses: actions/upload-artifact@v7

@@ -44,26 +44,15 @@ Only keys whose account starts with `test-` are touched; the real app uses the a
 
 One thing the agent changed in **your** Explorer on 7 Dec, to measure the preview pane: it switched the pane on and off again with Alt+P in a test window. The pane is off as before, but Windows now stores that choice (`HKCU\...\Explorer\Modules\GlobalSettings\DetailsContainer`), where before there was no stored value. Nothing to do unless your preview or details pane behaves differently from what you expect.
 
-Still yours to delete or rename, if you want (the agent may not delete outside temp folders and the repository); checked on 14 Dec, after the rename:
-- `C:\Users\talle\Synclone-trial` (the old trial script's folder);
-- `%LOCALAPPDATA%\app.synclone.desktop`: the web view's data (cache, local storage) of Synclone builds run on this PC under the old identifier. Arborclone uses `app.arborclone.desktop`. Safe to delete when no Synclone runs on this PC;
-- `%TEMP%\Synclone uninstall.log` and `%TEMP%\Arborclone uninstall.log`: logs of uninstalls on this PC;
-- `D:\Rclone`: not made by the repository's scripts or tests as far as the agent can tell; yours to judge;
-- `%USERPROFILE%\.claude\projects\C--Users-talle-dev-Synclone`: Claude Code's memory and past sessions for the old path, copied to the new path in item 0. Keep it until you no longer need to resume old sessions;
-- the test machine's files on this PC under their old names, which the kit still reads when the new name is missing: `%USERPROFILE%\.synclone-vm-tester.xml` (the tester's credential; rename it to `.arborclone-vm-tester.xml`, never copy it) and `%USERPROFILE%\.synclone-vm-test-accounts.json` (rename it to `.arborclone-vm-test-accounts.json`). Renaming is optional. `.synclone-live-test` does not exist on this PC; the scripts now look only for `.arborclone-live-test`;
-- the user variables `SYNCLONE_GOOGLE_CLIENT_ID` / `SYNCLONE_GOOGLE_CLIENT_SECRET`: see item 5.
+**Done by you on 15 Dec:** `%LOCALAPPDATA%\app.synclone.desktop`, both uninstall logs in `%TEMP%`, `C:\Users\talle\Synclone-trial` and `D:\Rclone` deleted; the test machine's files renamed `.arborclone-vm-tester.xml` and `.arborclone-vm-test-accounts.json` (the kit reads those first). Still there, on purpose: `%USERPROFILE%\.claude\projects\C--Users-talle-dev-Synclone` (Claude Code's memory and past sessions for the old path), until you no longer need to resume old sessions.
 
 The Hyper-V machine is now named `Arborclone-Test` (renamed by the agent on 14 Dec, at your request; its snapshots and files in `D:\VM` are unchanged). Any command or note of your own that says `Synclone-Test` needs the new name. The kit uses `Synclone-Test` only when no `Arborclone-Test` exists.
 
 - three dead entries in **your** account's Explorer Home, under Recent (`p1.jpg`, `p2.jpg`, `note.txt`, pointing into `target\tmp`): the agent put test files there on 5 Dec to try to reproduce F3. Right-click, **Remove from Recent**. No test does this; it was a one-off experiment.
 
-## 5. After the rename PR (#56) is merged: the old Google secrets and this PC's variables
+## 5. The Google secrets after the rename: done (15 Dec)
 
-Done on 14 Dec: the repository secrets `ARBORCLONE_GOOGLE_CLIENT_ID` / `ARBORCLONE_GOOGLE_CLIENT_SECRET` (the new client secret). #56's "Windows release" check showed that the program it built holds both (step "Google sign-in in this build").
-
-1. Once a "Windows release" run on `main` after the merge says "Built with Arborclone's Google client": **Settings**, **Secrets and variables**, **Actions**, delete the repository secrets `SYNCLONE_GOOGLE_CLIENT_ID` and `SYNCLONE_GOOGLE_CLIENT_SECRET`. No workflow reads them any more.
-2. This PC: builds read `ARBORCLONE_GOOGLE_CLIENT_ID` / `ARBORCLONE_GOOGLE_CLIENT_SECRET` from the environment, but your user variables are still named `SYNCLONE_GOOGLE_CLIENT_ID` / `SYNCLONE_GOOGLE_CLIENT_SECRET`. So installers built on this PC since the rename (the agent's test builds for the rounds) have no Google client of their own. The rounds were not affected: the test machine's Google drives were signed in already. If you want local builds with the client, set the new names (with the new secret) in PowerShell, without showing the values:
-   `[Environment]::SetEnvironmentVariable('ARBORCLONE_GOOGLE_CLIENT_ID', (Get-Clipboard), 'User')` after copying the client ID, and the same for `ARBORCLONE_GOOGLE_CLIENT_SECRET` after copying the new secret; then remove the old ones with `[Environment]::SetEnvironmentVariable('SYNCLONE_GOOGLE_CLIENT_ID', $null, 'User')` and the same for `SYNCLONE_GOOGLE_CLIENT_SECRET`. The agent does not read or set them.
+The repository secrets are `ARBORCLONE_GOOGLE_CLIENT_ID` / `ARBORCLONE_GOOGLE_CLIENT_SECRET` (the new client secret); the old `SYNCLONE_GOOGLE_*` secrets are deleted. A "Windows release" run on `main` (7219c0a) passed "Google sign-in in this build". This PC's user variables are `ARBORCLONE_GOOGLE_CLIENT_ID` / `ARBORCLONE_GOOGLE_CLIENT_SECRET`, so local builds carry the client again; the old names are gone. Nothing left to do; keep the 27 Nov client secret enabled (item 1).
 
 ## 6. Retest 0.1.0-alpha.1 with the retest kit, then publish
 
@@ -263,3 +252,21 @@ The commit to tag is **c9b057a04921c9cd9f5344c3a900ad4a10917f2b** (the merge of 
    ```
    The two hashes must be the same; Status `Valid`, your name as signer, and a timestamp. (Without `gh`: download both files from the release page in the browser and run the last three lines.)
 5. Tell the agent it is published: it then makes the snapshot "Agent - alpha.2 installed ..." from this release, for the next round (progressive hydration upgrades over alpha.2).
+
+## 17. Tag and publish 0.1.0-alpha.3 (after you approve it)
+
+The commit to tag is **7219c0aeb8948b4f96bc6bbf6acd9ec657c903d4**: main's head on 15 Dec, whose signed installer from the "Windows release" run of 15 Dec (SHA-256 4884a61f…0d7ca7c212) passed the final round `20261215-015555`. Commits after it on `main` touch only `PROGRESS.md` and `HUMAN_TODO.md`. Tag that commit by its ID, not "main's head". The tag's run builds and signs the same code again, so the published installer's checksum differs from the tested one; that is expected (as for alpha.2).
+
+1. In a terminal in the repository: `git fetch origin`, then `git tag v0.1.0-alpha.3 7219c0aeb8948b4f96bc6bbf6acd9ec657c903d4`, then `git push origin v0.1.0-alpha.3`.
+2. GitHub, **Actions**, **Windows release**: a run for the tag starts. Wait for it to finish (15 to 25 minutes). It signs `Arborclone.exe`, `rclone.exe`, the uninstaller and the installer, checks they are all signed and timestamped by one signer, checks the Google client is in the program, and creates a **draft** pre-release with the notes from `.github/release-notes.md`.
+3. **Releases**, open the draft. Check: the title says Arborclone 0.1.0-alpha.3; the notes are the approved ones (they start with "Synclone is now Arborclone" for alpha.2 users); the files are `Arborclone-0.1.0-alpha.3-windows-x64-setup.exe` and `Arborclone-0.1.0-alpha.3-windows-x64-setup.exe.sha256`; **"Set as a pre-release"** is ticked. Then **Publish release**.
+4. **Check the installer on the release page**, in PowerShell, in an empty folder:
+   ```powershell
+   gh release download v0.1.0-alpha.3 -R seantoler/Arborclone
+   Get-Content .\Arborclone-0.1.0-alpha.3-windows-x64-setup.exe.sha256
+   (Get-FileHash .\Arborclone-0.1.0-alpha.3-windows-x64-setup.exe -Algorithm SHA256).Hash.ToLower()
+   Get-AuthenticodeSignature .\Arborclone-0.1.0-alpha.3-windows-x64-setup.exe | Format-List Status, SignerCertificate, TimeStamperCertificate
+   ```
+   The two hashes must be the same; Status `Valid`, your name as signer, and a timestamp.
+5. Optional: the release page of alpha.2 (and alpha.1) can get one line at the top: "Synclone is now Arborclone: install 0.1.0-alpha.3 over this version." (**Edit** on each release.)
+6. Tell the agent it is published: it then makes a snapshot "Agent - alpha.3 installed …" from this release for later rounds (the alpha.2 snapshot stays, for the upgrade check).

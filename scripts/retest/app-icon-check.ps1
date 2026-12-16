@@ -615,6 +615,25 @@ function Test-StartSearch([int]$Percent) {
     $w = Get-StartWindows
     Test-Region $title $shot (Get-StartRegion $w) ([int][Math]::Round(32 * [ArborcloneDisplay.Scale]::MainDpi() / 96)) "start-$Percent-window"
     $shot.Dispose()
+    # Once: Arborclone pinned to Start from its search result's own menu
+    # (Windows has no supported way to pin from a script).
+    if (-not $script:StartPinned) {
+        $script:StartPinned = $true
+        $sr = Get-StartRegion $w
+        $s2 = Get-Screen; $small = @(Get-TileList $s2 $sr | Sort-Object { $_[2] }, { $_[1] }); $s2.Dispose()
+        if ($small.Count) {
+            $x = $small[0][0] + [int]($small[0][2] / 2); $y = $small[0][1] + [int]($small[0][3] / 2)
+            [void][ArborcloneAppIcon.Pixels]::SetCursorPos($x, $y); Start-Sleep -Milliseconds 400
+            [ArborcloneAppIcon.Mouse]::RightClick(); Start-Sleep -Seconds 2
+        }
+        $s2 = Get-Screen; Save $s2 'start-pinning.png'; $s2.Dispose()
+        $e = Find-MenuItem 'Pin to Start'
+        if (-not $e) { $A = [System.Windows.Automation.AutomationElement]; $e = $A::RootElement.FindFirst([System.Windows.Automation.TreeScope]::Descendants, (New-Object System.Windows.Automation.PropertyCondition($A::NameProperty, 'Pin to Start'))) }
+        if ($e -and (Invoke-Uia $e)) { Say "Arborclone pinned to Start from its search result ($($e.Current.ControlType.ProgrammaticName))" }
+        else { Say 'Could not pin Arborclone to Start: no "Pin to Start" found in the search result''s menu or pane (picture start-pinning.png)' }
+        Start-Sleep -Seconds 2
+        [void][ArborcloneAppIcon.Pixels]::SetCursorPos(1, 1)
+    }
     [System.Windows.Forms.SendKeys]::SendWait('{ESC}')
     Start-Sleep -Seconds 1
 }
@@ -683,23 +702,6 @@ function Test-StartTiles([string]$What, $Shot, $Tiles, [int]$Px, [string]$Tag) {
 function Test-StartMenu([int]$Percent) {
     $dpi = [ArborcloneDisplay.Scale]::MainDpi()
     Send-WinKey; Start-Sleep -Seconds 3
-    if (-not $script:StartPinned) {
-        $script:StartPinned = $true
-        $tl = @(Get-StartTiles)
-        if ($tl.Count) {
-            $x = $tl[0][0] + [int]($tl[0][2] / 2); $y = $tl[0][1] + [int]($tl[0][3] / 2)
-            [void][ArborcloneAppIcon.Pixels]::SetCursorPos($x, $y); Start-Sleep -Milliseconds 400
-            [ArborcloneAppIcon.Mouse]::RightClick(); Start-Sleep -Seconds 2
-            $pin = Find-MenuItem 'Pin to Start'
-            $s = Get-Screen; Save $s "startmenu-pinning.png"; $s.Dispose()
-            if ($pin -and (Invoke-Uia $pin)) { Say "Arborclone pinned to Start through its menu (its icon at $x,$y)" }
-            else { Say "Could not pin Arborclone to Start: no 'Pin to Start' in the menu of its icon at $x,$y (picture startmenu-pinning.png)"; [System.Windows.Forms.SendKeys]::SendWait('{ESC}') }
-            Start-Sleep -Seconds 2
-            [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep -Seconds 1
-            [void][ArborcloneAppIcon.Pixels]::SetCursorPos(1, 1)
-            Send-WinKey; Start-Sleep -Seconds 3
-        } else { Say 'Could not pin Arborclone to Start: Start shows no Arborclone icon' }
-    }
     [void][ArborcloneAppIcon.Pixels]::SetCursorPos(1, 1); Start-Sleep -Milliseconds 500
     $r = Get-StartRegion (Get-StartWindows)
     $shot = Get-Screen; Save $shot "startmenu-$Percent.png"

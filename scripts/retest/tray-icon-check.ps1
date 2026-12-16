@@ -21,8 +21,9 @@
     paused     "Pause all syncing", then "Resume all syncing"
     syncing    one drive paused with a new file in its run folder (work
                waiting, and not every drive paused), then resumed
-    attention  a file in the cloud whose name Windows does not allow (a
-               ':' in it), in another drive's run folder
+    attention  a conflict in another drive's run folder: a file edited here
+               while the drive is paused and changed in the cloud, then
+               the drive resumed (as the kit's check 4)
     notsetup   every drive removed from Arborclone (nothing is deleted in
                a cloud; the sign-ins are kept). Last: nothing is set up
                again afterwards; the snapshot restored next has the drives.
@@ -32,7 +33,9 @@
   with the PNG laid over the taskbar's colour at every position inside the
   button. A pixel the PNG covers fully must be exactly that colour, one it
   leaves clear exactly the taskbar's, and a half-covered edge pixel within
-  2 of the blend (rounding). Where the taskbar's layout puts the icon
+  2 of the blend (rounding). The clock is turned off for the check: its
+  text width moved the icons by a fraction of a pixel that changed with
+  the time shown. Where the taskbar's layout still puts the icon
   between two pixels (seen at 125 %: 21 x 20 on screen), Windows draws the
   same picture unscaled half a pixel to the right, each column the even
   blend of two of the PNG's; that placement is compared the same way and
@@ -235,6 +238,24 @@ function Set-TaskbarPlain {
     }
     $r = [IntPtr]::Zero
     [void][ArborcloneTray.Broadcast]::SendMessageTimeout([IntPtr]0xffff, 0x1A, [IntPtr]::Zero, 'ImmersiveColorSet', 2, 5000, [ref]$r)
+    # The clock off (Settings > Time & language > Date & time > "Show time
+    # and date in the System tray"): the taskbar lines the icons up from the
+    # right, and the clock's text is not a whole number of pixels wide, so
+    # with it the icon lands between pixels, by a fraction that changes
+    # with the time shown (0.6 of a pixel at 7:08 PM at 150 %, 0 at 7:09).
+    Set-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' -Name ShowSystrayDateTimeNotificationArea -Value 0 -Type DWord
+    [void][ArborcloneTray.Broadcast]::SendMessageTimeout([IntPtr]0xffff, 0x1A, [IntPtr]::Zero, 'TraySettings', 2, 5000, [ref]$r)
+}
+
+# Whether the taskbar still shows the clock (its button names the time).
+function Test-ClockShown {
+    $root = [System.Windows.Automation.AutomationElement]::RootElement
+    $bar = $root.FindFirst([System.Windows.Automation.TreeScope]::Children, (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ClassNameProperty, 'Shell_TrayWnd')))
+    if (-not $bar) { return $false }
+    foreach ($e in $bar.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+        if ("$($e.Current.AutomationId)" -like '*Clock*' -and -not $e.Current.IsOffscreen) { return $true }
+    }
+    return $false
 }
 
 function Set-IconInView {
@@ -381,8 +402,8 @@ try {
     $start = $d0.Percent
     Set-TaskbarPlain
     $n = Set-IconInView
-    Say "Transparency effects off; Arborclone's icon kept in view ($n entries)"
     Start-Sleep -Seconds 3
+    Say "Transparency effects off; clock $(if (Test-ClockShown) { 'STILL SHOWN (the icon may land between pixels)' } else { 'off' }); Arborclone's icon kept in view ($n entries)"
     $drives = @(Ask 'drive.list')
     if (-not $drives.Count) { throw 'no drive is connected: the check needs the test drives' }
 
@@ -412,12 +433,32 @@ try {
         $d = @($drives | Where-Object { $_.type -eq 'drime' }) + @($drives | Where-Object { $_.type -eq 'drive' }) | Select-Object -First 1
         if (-not $d) { $d = $drives[0] }
         $cloud = (("$($d.cloud_folder)".Trim('/') + "/$runName").TrimStart('/'))
-        $tmp = Join-Path $env:TEMP "tray-attention-$($script:Stamp).txt"
-        [IO.File]::WriteAllText($tmp, "Windows does not allow the ':' in this file's name.`r`n")
-        try { Invoke-Cloud @('copyto', $tmp, "$($d.remote):$cloud/tray:attention.txt") } finally { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue }
-        try { [void](Ask 'sync' @{ drive = $d.name }) } catch { }
-        if (Wait-State 'Attention needed' 300) { Test-AllScales 'attention' 'Attention needed' }
-        else { Add-Line "FAIL tray attention`r`n    WHY: a name Windows does not allow did not make it 'Attention needed'"; $script:Bad++ }
+        # A conflict, as the kit's check 4 makes one: a file on both sides,
+        # edited here while its drive is paused and changed in the cloud,
+        # then the drive resumed. (A name Windows does not allow, tried
+        # first, did not reliably show as not synced.)
+        $local = Join-Path $d.folder $runName
+        [void](New-Item -ItemType Directory -Force $local)
+        $file = Join-Path $local 'tray conflict.txt'
+        [IO.File]::WriteAllText($file, "The version both sides start from.`r`n")
+        $up = $false; $clock = [Diagnostics.Stopwatch]::StartNew()
+        while (-not $up -and $clock.Elapsed.TotalSeconds -lt 300) {
+            $o = & $rclone lsf "$($d.remote):$cloud" 2>$null
+            if ($LASTEXITCODE -eq 0 -and @($o) -contains 'tray conflict.txt') { $up = $true } else { Start-Sleep -Seconds 3 }
+        }
+        if ($up) {
+            [void](Ask 'drive.pause' @{ drive_id = [int64]$d.id })
+            Start-Sleep -Seconds 2
+            [IO.File]::WriteAllText($file, "Edited on this PC while the drive was paused, and longer than before.`r`n")
+            $tmp = Join-Path $env:TEMP "tray-conflict-$($script:Stamp).txt"
+            [IO.File]::WriteAllText($tmp, "Changed in the cloud.`r`n")
+            try { Invoke-Cloud @('copyto', $tmp, "$($d.remote):$cloud/tray conflict.txt") } finally { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue }
+            [void](Ask 'drive.resume' @{ drive_id = [int64]$d.id })
+            try { [void](Ask 'sync' @{ drive_id = [int64]$d.id }) } catch { }
+        }
+        if (-not $up) { Add-Line "FAIL tray attention`r`n    WHY: the conflict's first version did not reach the cloud in 5 minutes"; $script:Bad++ }
+        elseif (Wait-State 'Attention needed' 300) { Test-AllScales 'attention' 'Attention needed' }
+        else { Add-Line "FAIL tray attention`r`n    WHY: a conflict (edited here while paused, changed in the cloud) did not make it 'Attention needed'"; $script:Bad++ }
     }
     # The run folders go now, through the kit's own cleanup and its guards.
     if ($States -contains 'syncing' -or $States -contains 'attention') {

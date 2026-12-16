@@ -71,6 +71,16 @@
   ("not set up"), so never with -SaveSnapshot. 200 % needs a machine whose
   screen can be 3840 x 2160 (Set-VMVideo while it is off).
 
+.PARAMETER AppIconCheck
+  Last, app-icon-check.ps1 (D-085): the app icon where Windows shows it
+  (the shell's pictures of the .exe, the Start menu shortcut, the Apps
+  list entry, the uninstaller and the setup file; on the screen the
+  Settings window's title bar and taskbar button, the Arborclone folder in
+  Explorer's navigation pane, the Start menu's search, the installer's and
+  the uninstaller's windows) must be one of the drawn
+  arborclone-app-<px>.png, pixel for pixel, at 100, 125, 150 and 175 %.
+  Nothing is installed or removed by it.
+
 .PARAMETER SaveSnapshot
   After the run, take a snapshot with this name.
 
@@ -101,6 +111,7 @@ param(
     [switch]$SkipRetest,
     [switch]$SkipDesktopChecks,
     [switch]$TrayIconCheck,
+    [switch]$AppIconCheck,
     [double]$TimeoutScale = 1,
     [string]$SaveSnapshot,
     # The machine; until it is renamed, its name from before the product
@@ -378,6 +389,11 @@ try {
     # The tray's drawn pictures, for tray-icon-check.ps1 (D-083).
     [void](New-Item -ItemType Directory -Path (Join-Path $kitLocal 'tray-icons') -Force)
     Copy-Item -Path (Join-Path $repo 'crates\arborclone-app\icons\tray\*.png') -Destination (Join-Path $kitLocal 'tray-icons')
+    # The app icon's drawings, for app-icon-check.ps1 (D-085).
+    [void](New-Item -ItemType Directory -Path (Join-Path $kitLocal 'app-icons') -Force)
+    # Named drawn-<px>.png: Windows search lists files named after the app,
+    # with their pictures, beside the app itself.
+    Get-ChildItem -Path (Join-Path $repo 'crates\arborclone-app\icons\app') -Filter 'arborclone-app-*.png' | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $kitLocal ('app-icons\' + ($_.Name -replace '^arborclone-app-', 'drawn-'))) }
     [IO.File]::WriteAllText((Join-Path $kitLocal 'VERSION.txt'), "$commit (from this PC's repository$dirty)`n")
     Invoke-Command -Session $script:Session -ArgumentList $guestKit, $guestDir, $guestRun -ScriptBlock {
         param($kit, $dir, $run)
@@ -463,6 +479,11 @@ try {
         if ($guestRecord) { $a += " -TestAccounts '$guestRecord'" }
         if ($guestRecord -and $Snapshot) { $a += " -Snapshot '$($Snapshot -replace "'", "''")'" }
         [void](Invoke-Step 'Tray icon check' "& powershell.exe -NoProfile -ExecutionPolicy Bypass -File '$guestKit\tray-icon-check.ps1' $a; exit `$LASTEXITCODE" 3600 'tray-icons')
+    }
+    if ($AppIconCheck) {
+        $a = "-OutRoot '$guestRun'"
+        if ($guestSetup) { $a += " -Setup '$guestSetup'" }
+        [void](Invoke-Step 'App icon check' "& powershell.exe -NoProfile -ExecutionPolicy Bypass -File '$guestKit\app-icon-check.ps1' $a; exit `$LASTEXITCODE" 3600 'app-icon')
     }
     [void](Invoke-Step 'State at the end' "& '$guest' -Step state" 200 'state')
 } catch {

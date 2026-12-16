@@ -8,6 +8,7 @@
 
 pub mod daemon;
 pub mod tray;
+pub mod tray_icons;
 pub mod uninstall;
 
 use anyhow::{bail, Result};

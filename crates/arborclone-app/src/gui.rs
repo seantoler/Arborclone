@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
+use arborclone_app::tray_icons::{self, TrayState};
 use arborclone_app::{daemon, Client};
 use arborclone_core::APP_NAME;
 use serde_json::{json, Value};
@@ -22,6 +23,9 @@ struct AppState {
     menu_key: std::sync::Mutex<String>,
     /// The newest trash entry already told about (None: not read yet).
     trash_seen: std::sync::Mutex<Option<i64>>,
+    /// The tray picture shown: its state and drawn size (D-083).
+    #[cfg_attr(not(windows), allow(dead_code))]
+    tray_shown: std::sync::Mutex<Option<(TrayState, u32)>>,
 }
 
 const TRAY: &str = "main";
@@ -36,6 +40,7 @@ pub fn run() {
         quitting: AtomicBool::new(false),
         menu_key: Default::default(),
         trash_seen: Default::default(),
+        tray_shown: Default::default(),
     });
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
@@ -80,8 +85,8 @@ pub fn run() {
                 .text("quit", "Quit")
                 .build()?;
             TrayIconBuilder::with_id(TRAY)
-                .icon(Image::from_bytes(include_bytes!("../icons/32x32.png"))?)
-                .tooltip(APP_NAME)
+                .icon(first_tray_picture(&state)?)
+                .tooltip(first_tray_tooltip())
                 .menu(&menu)
                 .show_menu_on_left_click(true)
                 .on_menu_event(|app, ev| on_menu(app, ev.id().as_ref()))
@@ -334,6 +339,14 @@ async fn refresh_menu(app: &AppHandle, st: &AppState) {
     if let Ok(s) = &status {
         notify_new_trash(app, st, s["trash_latest"].as_i64().unwrap_or(0));
     }
+    // The picture, every time round: the state, and the scaling, which can
+    // change without anything else changing (D-083).
+    #[cfg(windows)]
+    show_tray_picture(
+        app,
+        st,
+        TrayState::for_service(status.as_ref().ok().map(|s| s["state"].as_str().unwrap_or(""))),
+    );
     let key = format!("{headline}|{trash}|{conflicts}|{all_paused}|{drives}");
     {
         let mut last = st.menu_key.lock().unwrap();
@@ -346,10 +359,63 @@ async fn refresh_menu(app: &AppHandle, st: &AppState) {
         Ok(menu) => {
             if let Some(t) = app.tray_by_id(TRAY) {
                 let _ = t.set_menu(Some(menu));
-                let _ = t.set_tooltip(Some(&headline));
+                let _ = t.set_tooltip(Some(&tray_tooltip(&headline)));
             }
         }
         Err(e) => tracing::warn!("tray menu: {e}"),
+    }
+}
+
+/// The tray's first picture, before the service has answered: grey ("not
+/// set up"), never "up to date" (D-083). macOS keeps its one icon.
+fn first_tray_picture(st: &AppState) -> tauri::Result<Image<'static>> {
+    #[cfg(windows)]
+    {
+        let px = tray_icons::drawn_px_for(tray_icons::current_tray_px());
+        *st.tray_shown.lock().unwrap() = Some((TrayState::STARTING, px));
+        Image::from_bytes(tray_icons::png(TrayState::STARTING, px))
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = st;
+        Image::from_bytes(include_bytes!("../icons/32x32.png"))
+    }
+}
+
+fn first_tray_tooltip() -> String {
+    if cfg!(windows) {
+        tray_tooltip(&format!("{APP_NAME} — starting…"))
+    } else {
+        APP_NAME.to_string()
+    }
+}
+
+/// The tooltip says the status in words (D-083); Windows keeps 127
+/// characters of it.
+fn tray_tooltip(headline: &str) -> String {
+    if cfg!(windows) {
+        tray_icons::tooltip(headline)
+    } else {
+        headline.to_string()
+    }
+}
+
+/// Show the picture for `state` at the size the notification area uses now,
+/// if it is not the one shown already (D-083).
+#[cfg(windows)]
+fn show_tray_picture(app: &AppHandle, st: &AppState, state: TrayState) {
+    let px = tray_icons::drawn_px_for(tray_icons::current_tray_px());
+    let mut shown = st.tray_shown.lock().unwrap();
+    if *shown == Some((state, px)) {
+        return;
+    }
+    let Some(tray) = app.tray_by_id(TRAY) else { return };
+    match Image::from_bytes(tray_icons::png(state, px)).and_then(|img| tray.set_icon(Some(img))) {
+        Ok(()) => {
+            tracing::info!("tray picture: {} at {px} px", state.name());
+            *shown = Some((state, px));
+        }
+        Err(e) => tracing::warn!("tray picture {} at {px} px: {e}", state.name()),
     }
 }
 

@@ -32,9 +32,14 @@
   with the PNG laid over the taskbar's colour at every position inside the
   button. A pixel the PNG covers fully must be exactly that colour, one it
   leaves clear exactly the taskbar's, and a half-covered edge pixel within
-  2 of the blend (rounding). As counter-checks, the same comparison with
-  the other sizes scaled to this size, and with the other states at this
-  size, must NOT match: so a picture scaled from another size would fail.
+  2 of the blend (rounding). Where the taskbar's layout puts the icon
+  between two pixels (seen at 125 %: 21 x 20 on screen), Windows draws the
+  same picture unscaled half a pixel to the right, each column the even
+  blend of two of the PNG's; that placement is compared the same way and
+  named in the report. As counter-checks, the same comparison (placed the
+  same way) with the other sizes scaled to this size, and with the other
+  states at this size, must NOT match: so a picture scaled from another
+  size would fail.
 
   Writes report.txt (PASS / FAIL lines) and, per state and scaling, a
   picture of the notification area and of the icon, in
@@ -81,7 +86,11 @@ public static class Pixels {
     // The best place of `icon` (straight alpha) inside `shot`, laid over the
     // background colour found around it. Returns: x, y, wrong pixels, the
     // largest difference on any channel, the background (RGB).
-    public static int[] Find(Bitmap shot, Bitmap icon) {
+    public static int[] Find(Bitmap shot, Bitmap icon) { return Find(shot, icon, null); }
+
+    // `blended`: pixels that are a blend Windows computed (the half-pixel
+    // placement); there Windows' rounding may differ from ours by 1.
+    public static int[] Find(Bitmap shot, Bitmap icon, bool[] blended) {
         int sw = shot.Width, sh = shot.Height, iw = icon.Width, ih = icon.Height;
         var s = Argb(shot); var p = Argb(icon);
         int[] best = null;
@@ -100,6 +109,7 @@ public static class Pixels {
                 int q = p[y * iw + x]; int a = (q >> 24) & 255;
                 int got = s[(oy + y) * sw + ox + x];
                 int tol = (a == 0 || a == 255) ? 0 : 2;
+                if (tol == 0 && blended != null && blended[y * iw + x]) tol = 1;
                 for (int sh2 = 0; sh2 <= 16; sh2 += 8) {
                     int src = (q >> sh2) & 255, back = (bg >> sh2) & 255, g = (got >> sh2) & 255;
                     int want = (src * a + back * (255 - a) + 127) / 255;
@@ -111,6 +121,42 @@ public static class Pixels {
             if (best == null || wrong < best[2] || (wrong == best[2] && worst < best[3])) best = new int[] { ox, oy, wrong, worst, bg };
         }
         return best;
+    }
+
+    // Which pixels of Shifted(src, f) blend two different colours.
+    public static bool[] Blended(Bitmap src, double f) {
+        int w = src.Width, h = src.Height;
+        var p = Argb(src);
+        var r = new bool[(w + 1) * h];
+        if (f == 0) return r;
+        for (int y = 0; y < h; y++) for (int x = 0; x <= w; x++) {
+            int left = x - 1 >= 0 ? p[y * w + x - 1] : 0, right = x < w ? p[y * w + x] : 0;
+            r[y * (w + 1) + x] = left != right;
+        }
+        return r;
+    }
+
+    // `src` unscaled but placed `f` of a pixel to the right, as the taskbar
+    // places it where its layout falls between two pixels (125 %): each
+    // column is the blend of two neighbouring columns of `src`, one pixel
+    // wider. Blended premultiplied, returned with straight alpha.
+    public static Bitmap Shifted(Bitmap src, double f) {
+        int w = src.Width, h = src.Height;
+        var p = Argb(src);
+        var b = new Bitmap(w + 1, h, PixelFormat.Format32bppArgb);
+        for (int y = 0; y < h; y++) for (int x = 0; x <= w; x++) {
+            double pa = 0, pr = 0, pg = 0, pb = 0;
+            for (int k = 0; k < 2; k++) {
+                int sx = k == 0 ? x : x - 1; double wt = k == 0 ? 1 - f : f;
+                if (sx < 0 || sx >= w || wt == 0) continue;
+                int q = p[y * w + sx]; double a = ((q >> 24) & 255) / 255.0;
+                pa += wt * a; pr += wt * a * ((q >> 16) & 255); pg += wt * a * ((q >> 8) & 255); pb += wt * a * (q & 255);
+            }
+            int A = (int)Math.Round(pa * 255);
+            if (A == 0) { b.SetPixel(x, y, Color.FromArgb(0, 0, 0, 0)); continue; }
+            b.SetPixel(x, y, Color.FromArgb(A, (int)Math.Round(pr / pa), (int)Math.Round(pg / pa), (int)Math.Round(pb / pa)));
+        }
+        return b;
     }
 
     // `src` drawn at `px` by px, smoothly, as Windows would shrink or
@@ -218,6 +264,22 @@ function Find-TrayButton {
     return $null
 }
 
+# The tooltip now shown. Windows 11 can name the button with an earlier
+# tooltip in front ("Arborclone - Up to date Arborclone - Paused"): the
+# current one is the last part that starts with the app's name.
+function Get-Tip([string]$Name) {
+    $i = $Name.LastIndexOf('Arborclone')
+    if ($i -lt 0) { return $Name }
+    return $Name.Substring($i)
+}
+
+# `$Pic` found in `$Shot`: as it is, or placed half a pixel to the right.
+function Find-Placed($Shot, $Pic, [bool]$Half) {
+    if (-not $Half) { return [ArborcloneTray.Pixels]::Find($Shot, $Pic) }
+    $t = [ArborcloneTray.Pixels]::Shifted($Pic, 0.5)
+    try { return [ArborcloneTray.Pixels]::Find($Shot, $t, [ArborcloneTray.Pixels]::Blended($Pic, 0.5)) } finally { $t.Dispose() }
+}
+
 function Get-Picture([string]$State, [int]$Px) {
     $f = Join-Path $Png "arborclone-tray-$State-$Px.png"
     if (-not (Test-Path -LiteralPath $f)) { throw "no picture $f" }
@@ -232,7 +294,7 @@ function Test-Shown([string]$State, [int]$Percent, [string]$Words) {
     $trayPx = Get-TrayIconSize
     $px = Get-DrawnSize $trayPx
     $want = Get-Picture $State $px
-    $clock = [Diagnostics.Stopwatch]::StartNew(); $last = $null; $btn = $null; $shot = $null
+    $clock = [Diagnostics.Stopwatch]::StartNew(); $last = $null; $btn = $null; $shot = $null; $half = $false
     # The app looks every 3 s; Windows redraws after that.
     while ($clock.Elapsed.TotalSeconds -lt 30) {
         [void][ArborcloneTray.Pixels]::SetCursorPos(10, 10)
@@ -240,11 +302,18 @@ function Test-Shown([string]$State, [int]$Percent, [string]$Words) {
         if ($btn) {
             if ($shot) { $shot.Dispose() }
             $shot = [ArborcloneTray.Pixels]::Capture($btn.X, $btn.Y, $btn.W, $btn.H)
-            $last = [ArborcloneTray.Pixels]::Find($shot, $want)
-            if ($last -and $last[2] -eq 0 -and "$($btn.Name)" -like "*$Words*") { break }
+            $last = Find-Placed $shot $want $false; $half = $false
+            if ($last -and $last[2] -ne 0) {
+                # Where the taskbar lays the icon out between two pixels, it
+                # draws the same picture half a pixel to the right.
+                $h2 = Find-Placed $shot $want $true
+                if ($h2 -and $h2[2] -lt $last[2]) { $last = $h2; $half = $true }
+            }
+            if ($last -and $last[2] -eq 0 -and (Get-Tip $btn.Name) -like "*$Words*") { break }
         }
         Start-Sleep -Milliseconds 1500
     }
+    $shown = if ($half) { $px + 1 } else { $px }
     $tag = "$State-$Percent"
     $title = "tray $State at $Percent %"
     if (-not $btn) { Add-Line "FAIL $title`r`n    WHY: Arborclone's icon was not found in view on the taskbar"; $script:Bad++; return }
@@ -254,30 +323,33 @@ function Test-Shown([string]$State, [int]$Percent, [string]$Words) {
         $left = [Math]::Max(0, $btn.X - 8 * $px); $w = [Math]::Min($s.Width - $left, 22 * $px)
         $area = [ArborcloneTray.Pixels]::Capture($left, $btn.Y, $w, $btn.H)
         $area.Save((Join-Path $script:OutDir "tray-$tag.png"), [System.Drawing.Imaging.ImageFormat]::Png); $area.Dispose()
-        $icon = [ArborcloneTray.Pixels]::Capture($btn.X + $last[0], $btn.Y + $last[1], $px, $px)
+        $icon = [ArborcloneTray.Pixels]::Capture($btn.X + $last[0], $btn.Y + $last[1], $shown, $px)
         $icon.Save((Join-Path $script:OutDir "icon-$tag.png"), [System.Drawing.Imaging.ImageFormat]::Png); $icon.Dispose()
     } catch { Say "   (pictures: $($_.Exception.Message))" }
-    # Counter-checks: the other sizes scaled to this one, the other states.
+    # Counter-checks: the other sizes scaled to this one, the other states,
+    # placed as the match was (half a pixel over or not).
     $others = New-Object System.Collections.ArrayList
     foreach ($o in $script:Drawn | Where-Object { $_ -ne $px }) {
         $src = Get-Picture $State $o; $sc = [ArborcloneTray.Pixels]::Scaled($src, $px)
-        $r = [ArborcloneTray.Pixels]::Find($shot, $sc); $src.Dispose(); $sc.Dispose()
+        $r = Find-Placed $shot $sc $half; $src.Dispose(); $sc.Dispose()
         [void]$others.Add(@{ What = "$o px scaled"; Wrong = $r[2] })
     }
     foreach ($o in @('uptodate', 'syncing', 'paused', 'attention', 'notsetup') | Where-Object { $_ -ne $State }) {
-        $src = Get-Picture $o $px; $r = [ArborcloneTray.Pixels]::Find($shot, $src); $src.Dispose()
+        $src = Get-Picture $o $px; $r = Find-Placed $shot $src $half; $src.Dispose()
         [void]$others.Add(@{ What = $o; Wrong = $r[2] })
     }
     $alsoMatched = @($others | Where-Object { $_.Wrong -eq 0 })
     $counter = ($others | ForEach-Object { "$($_.What) $($_.Wrong)" }) -join ', '
     $bg = '#{0:X6}' -f $last[4]
-    $ok = ($last[2] -eq 0) -and ("$($btn.Name)" -like "*$Words*") -and (-not $alsoMatched.Count)
+    $tip = Get-Tip $btn.Name
+    $ok = ($last[2] -eq 0) -and ($tip -like "*$Words*") -and (-not $alsoMatched.Count)
+    $how = if ($half) { "drawn unscaled, placed by the taskbar half a pixel to the right (each column the even blend of two of the PNG's; $shown x $px on screen)" } else { 'pixel for pixel' }
     if ($ok) {
-        Add-Line "PASS $title`r`n    the tray icon is arborclone-tray-$State-$px.png pixel for pixel (tray icon size $trayPx px; at $($last[0]),$($last[1]) in the button; largest difference $($last[3]) on a half-covered edge; taskbar $bg); tooltip '$($btn.Name)'; wrong pixels against the counter-checks: $counter"
+        Add-Line "PASS $title`r`n    the tray icon is arborclone-tray-$State-$px.png $how (tray icon size $trayPx px; at $($last[0]),$($last[1]) in the button; largest difference $($last[3]) on a half-covered pixel; taskbar $bg); tooltip '$tip' (Windows names the button '$($btn.Name)'); wrong pixels against the counter-checks: $counter"
     } else {
         $why = @()
-        if ($last[2] -ne 0) { $why += "$($last[2]) of $($px * $px) pixels differ from arborclone-tray-$State-$px.png (largest difference $($last[3]); taskbar $bg)" }
-        if ("$($btn.Name)" -notlike "*$Words*") { $why += "the tooltip is '$($btn.Name)', not '$Words'" }
+        if ($last[2] -ne 0) { $why += "$($last[2]) of $($shown * $px) pixels differ from arborclone-tray-$State-$px.png (largest difference $($last[3]); taskbar $bg; best fit $how)" }
+        if ($tip -notlike "*$Words*") { $why += "the tooltip is '$tip' (button name '$($btn.Name)'), not '$Words'" }
         if ($alsoMatched.Count) { $why += "it also matches $(($alsoMatched | ForEach-Object { $_.What }) -join ', ')" }
         Add-Line "FAIL $title`r`n    WHY: $($why -join '; ') (tray icon size $trayPx px; counter-checks: $counter)"
         $script:Bad++

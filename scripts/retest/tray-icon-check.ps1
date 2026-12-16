@@ -33,14 +33,15 @@
   with the PNG laid over the taskbar's colour at every position inside the
   button. A pixel the PNG covers fully must be exactly that colour, one it
   leaves clear exactly the taskbar's, and a half-covered edge pixel within
-  2 of the blend (rounding). The clock is turned off for the check: its
-  text width moved the icons by a fraction of a pixel that changed with
-  the time shown. Where the taskbar's layout still puts the icon
-  between two pixels (seen at 125 %: 21 x 20 on screen), Windows draws the
-  same picture unscaled half a pixel to the right, each column the even
-  blend of two of the PNG's; that placement is compared the same way and
-  named in the report. As counter-checks, the same comparison (placed the
-  same way) with the other sizes scaled to this size, and with the other
+  2 of the blend (rounding). Where the taskbar's layout puts the icon
+  between two pixels (125 % always, 150 % for some states: 21 x 20 or
+  25 x 24 on screen), Windows draws the same picture unscaled that
+  fraction of a pixel to the right, each column a blend of two of the
+  PNG's. The check then fits the fraction (in 64ths) and compares that
+  placement: pixels that are not a blend as strictly as above, a blended
+  one within 4 (Windows rounds the blend its own way); the report names
+  the fraction. As counter-checks, the same comparison (placed the same
+  way) with the other sizes scaled to this size, and with the other
   states at this size, must NOT match: so a picture scaled from another
   size would fail.
 
@@ -89,11 +90,12 @@ public static class Pixels {
     // The best place of `icon` (straight alpha) inside `shot`, laid over the
     // background colour found around it. Returns: x, y, wrong pixels, the
     // largest difference on any channel, the background (RGB).
-    public static int[] Find(Bitmap shot, Bitmap icon) { return Find(shot, icon, null); }
+    public static int[] Find(Bitmap shot, Bitmap icon) { return Find(shot, icon, null, 0); }
 
-    // `blended`: pixels that are a blend Windows computed (the half-pixel
-    // placement); there Windows' rounding may differ from ours by 1.
-    public static int[] Find(Bitmap shot, Bitmap icon, bool[] blended) {
+    // `blended`: pixels that are a blend Windows computed (a placement
+    // between pixels); there Windows' rounding may differ from ours by up
+    // to `blendTol`.
+    public static int[] Find(Bitmap shot, Bitmap icon, bool[] blended, int blendTol) {
         int sw = shot.Width, sh = shot.Height, iw = icon.Width, ih = icon.Height;
         var s = Argb(shot); var p = Argb(icon);
         int[] best = null;
@@ -112,7 +114,7 @@ public static class Pixels {
                 int q = p[y * iw + x]; int a = (q >> 24) & 255;
                 int got = s[(oy + y) * sw + ox + x];
                 int tol = (a == 0 || a == 255) ? 0 : 2;
-                if (tol == 0 && blended != null && blended[y * iw + x]) tol = 1;
+                if (blended != null && blended[y * iw + x]) tol = Math.Max(tol, blendTol);
                 for (int sh2 = 0; sh2 <= 16; sh2 += 8) {
                     int src = (q >> sh2) & 255, back = (bg >> sh2) & 255, g = (got >> sh2) & 255;
                     int want = (src * a + back * (255 - a) + 127) / 255;
@@ -238,24 +240,6 @@ function Set-TaskbarPlain {
     }
     $r = [IntPtr]::Zero
     [void][ArborcloneTray.Broadcast]::SendMessageTimeout([IntPtr]0xffff, 0x1A, [IntPtr]::Zero, 'ImmersiveColorSet', 2, 5000, [ref]$r)
-    # The clock off (Settings > Time & language > Date & time > "Show time
-    # and date in the System tray"): the taskbar lines the icons up from the
-    # right, and the clock's text is not a whole number of pixels wide, so
-    # with it the icon lands between pixels, by a fraction that changes
-    # with the time shown (0.6 of a pixel at 7:08 PM at 150 %, 0 at 7:09).
-    Set-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' -Name ShowSystrayDateTimeNotificationArea -Value 0 -Type DWord
-    [void][ArborcloneTray.Broadcast]::SendMessageTimeout([IntPtr]0xffff, 0x1A, [IntPtr]::Zero, 'TraySettings', 2, 5000, [ref]$r)
-}
-
-# Whether the taskbar still shows the clock (its button names the time).
-function Test-ClockShown {
-    $root = [System.Windows.Automation.AutomationElement]::RootElement
-    $bar = $root.FindFirst([System.Windows.Automation.TreeScope]::Children, (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ClassNameProperty, 'Shell_TrayWnd')))
-    if (-not $bar) { return $false }
-    foreach ($e in $bar.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
-        if ("$($e.Current.AutomationId)" -like '*Clock*' -and -not $e.Current.IsOffscreen) { return $true }
-    }
-    return $false
 }
 
 function Set-IconInView {
@@ -294,11 +278,16 @@ function Get-Tip([string]$Name) {
     return $Name.Substring($i)
 }
 
-# `$Pic` found in `$Shot`: as it is, or placed half a pixel to the right.
-function Find-Placed($Shot, $Pic, [bool]$Half) {
-    if (-not $Half) { return [ArborcloneTray.Pixels]::Find($Shot, $Pic) }
-    $t = [ArborcloneTray.Pixels]::Shifted($Pic, 0.5)
-    try { return [ArborcloneTray.Pixels]::Find($Shot, $t, [ArborcloneTray.Pixels]::Blended($Pic, 0.5)) } finally { $t.Dispose() }
+# `$Pic` found in `$Shot`: as it is (K = 0), or placed K/64 of a pixel to
+# the right, each column a blend of two of the picture's; a blended pixel
+# within 4 of the prediction (Windows' own rounding of the blend: up to 4
+# seen at 39/64, 1 at 32/64), every other pixel as strict as ever.
+$script:BlendTol = 4
+function Find-Placed($Shot, $Pic, [int]$K) {
+    if ($K -eq 0) { return [ArborcloneTray.Pixels]::Find($Shot, $Pic) }
+    $f = $K / 64.0
+    $t = [ArborcloneTray.Pixels]::Shifted($Pic, $f)
+    try { return [ArborcloneTray.Pixels]::Find($Shot, $t, [ArborcloneTray.Pixels]::Blended($Pic, $f), $script:BlendTol) } finally { $t.Dispose() }
 }
 
 function Get-Picture([string]$State, [int]$Px) {
@@ -315,7 +304,7 @@ function Test-Shown([string]$State, [int]$Percent, [string]$Words) {
     $trayPx = Get-TrayIconSize
     $px = Get-DrawnSize $trayPx
     $want = Get-Picture $State $px
-    $clock = [Diagnostics.Stopwatch]::StartNew(); $last = $null; $btn = $null; $shot = $null; $half = $false
+    $clock = [Diagnostics.Stopwatch]::StartNew(); $last = $null; $btn = $null; $shot = $null; $k = 0
     # The app looks every 3 s; Windows redraws after that.
     while ($clock.Elapsed.TotalSeconds -lt 30) {
         [void][ArborcloneTray.Pixels]::SetCursorPos(10, 10)
@@ -323,18 +312,20 @@ function Test-Shown([string]$State, [int]$Percent, [string]$Words) {
         if ($btn) {
             if ($shot) { $shot.Dispose() }
             $shot = [ArborcloneTray.Pixels]::Capture($btn.X, $btn.Y, $btn.W, $btn.H)
-            $last = Find-Placed $shot $want $false; $half = $false
+            $last = Find-Placed $shot $want 0; $k = 0
             if ($last -and $last[2] -ne 0) {
                 # Where the taskbar lays the icon out between two pixels, it
-                # draws the same picture half a pixel to the right.
-                $h2 = Find-Placed $shot $want $true
-                if ($h2 -and $h2[2] -lt $last[2]) { $last = $h2; $half = $true }
+                # draws the same picture that fraction to the right.
+                foreach ($kk in 1..63) {
+                    $h2 = Find-Placed $shot $want $kk
+                    if ($h2 -and ($h2[2] -lt $last[2] -or ($h2[2] -eq $last[2] -and $h2[3] -lt $last[3]))) { $last = $h2; $k = $kk }
+                }
             }
             if ($last -and $last[2] -eq 0 -and (Get-Tip $btn.Name) -like "*$Words*") { break }
         }
         Start-Sleep -Milliseconds 1500
     }
-    $shown = if ($half) { $px + 1 } else { $px }
+    $shown = if ($k) { $px + 1 } else { $px }
     $tag = "$State-$Percent"
     $title = "tray $State at $Percent %"
     if (-not $btn) { Add-Line "FAIL $title`r`n    WHY: Arborclone's icon was not found in view on the taskbar"; $script:Bad++; return }
@@ -348,15 +339,15 @@ function Test-Shown([string]$State, [int]$Percent, [string]$Words) {
         $icon.Save((Join-Path $script:OutDir "icon-$tag.png"), [System.Drawing.Imaging.ImageFormat]::Png); $icon.Dispose()
     } catch { Say "   (pictures: $($_.Exception.Message))" }
     # Counter-checks: the other sizes scaled to this one, the other states,
-    # placed as the match was (half a pixel over or not).
+    # placed as the match was (the same fraction of a pixel, or none).
     $others = New-Object System.Collections.ArrayList
     foreach ($o in $script:Drawn | Where-Object { $_ -ne $px }) {
         $src = Get-Picture $State $o; $sc = [ArborcloneTray.Pixels]::Scaled($src, $px)
-        $r = Find-Placed $shot $sc $half; $src.Dispose(); $sc.Dispose()
+        $r = Find-Placed $shot $sc $k; $src.Dispose(); $sc.Dispose()
         [void]$others.Add(@{ What = "$o px scaled"; Wrong = $r[2] })
     }
     foreach ($o in @('uptodate', 'syncing', 'paused', 'attention', 'notsetup') | Where-Object { $_ -ne $State }) {
-        $src = Get-Picture $o $px; $r = Find-Placed $shot $src $half; $src.Dispose()
+        $src = Get-Picture $o $px; $r = Find-Placed $shot $src $k; $src.Dispose()
         [void]$others.Add(@{ What = $o; Wrong = $r[2] })
     }
     $alsoMatched = @($others | Where-Object { $_.Wrong -eq 0 })
@@ -364,7 +355,7 @@ function Test-Shown([string]$State, [int]$Percent, [string]$Words) {
     $bg = '#{0:X6}' -f $last[4]
     $tip = Get-Tip $btn.Name
     $ok = ($last[2] -eq 0) -and ($tip -like "*$Words*") -and (-not $alsoMatched.Count)
-    $how = if ($half) { "drawn unscaled, placed by the taskbar half a pixel to the right (each column the even blend of two of the PNG's; $shown x $px on screen)" } else { 'pixel for pixel' }
+    $how = if ($k) { "drawn unscaled, placed by the taskbar $k/64 of a pixel to the right (each column a blend of two of the PNG's, within $($script:BlendTol) on a blended pixel; $shown x $px on screen)" } else { 'pixel for pixel' }
     if ($ok) {
         Add-Line "PASS $title`r`n    the tray icon is arborclone-tray-$State-$px.png $how (tray icon size $trayPx px; at $($last[0]),$($last[1]) in the button; largest difference $($last[3]) on a half-covered pixel; taskbar $bg); tooltip '$tip' (Windows names the button '$($btn.Name)'); wrong pixels against the counter-checks: $counter"
     } else {
@@ -403,7 +394,7 @@ try {
     Set-TaskbarPlain
     $n = Set-IconInView
     Start-Sleep -Seconds 3
-    Say "Transparency effects off; clock $(if (Test-ClockShown) { 'STILL SHOWN (the icon may land between pixels)' } else { 'off' }); Arborclone's icon kept in view ($n entries)"
+    Say "Transparency effects off; Arborclone's icon kept in view ($n entries)"
     $drives = @(Ask 'drive.list')
     if (-not $drives.Count) { throw 'no drive is connected: the check needs the test drives' }
 
@@ -443,7 +434,10 @@ try {
         [IO.File]::WriteAllText($file, "The version both sides start from.`r`n")
         $up = $false; $clock = [Diagnostics.Stopwatch]::StartNew()
         while (-not $up -and $clock.Elapsed.TotalSeconds -lt 300) {
-            $o = & $rclone lsf "$($d.remote):$cloud" 2>$null
+            # Until the first upload the folder is not there either: rclone
+            # says so on its error output, which must not stop the check.
+            $o = $null
+            try { $o = & $rclone lsf "$($d.remote):$cloud" 2>&1 | Where-Object { $_ -is [string] } } catch { }
             if ($LASTEXITCODE -eq 0 -and @($o) -contains 'tray conflict.txt') { $up = $true } else { Start-Sleep -Seconds 3 }
         }
         if ($up) {

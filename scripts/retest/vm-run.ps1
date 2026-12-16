@@ -64,6 +64,13 @@
 .PARAMETER LargeFile
   Passed to retest.ps1: also check 12, a large file there and back.
 
+.PARAMETER TrayIconCheck
+  Last, tray-icon-check.ps1 (D-083): in each tray state, at 100, 125, 150
+  and 200 % scaling, the icon Windows shows must be the drawn PNG of that
+  size, pixel for pixel. It ends with every drive removed from Arborclone
+  ("not set up"), so never with -SaveSnapshot. 200 % needs a machine whose
+  screen can be 3840 x 2160 (Set-VMVideo while it is off).
+
 .PARAMETER SaveSnapshot
   After the run, take a snapshot with this name.
 
@@ -93,6 +100,7 @@ param(
     [switch]$SkipInstallerCheck,
     [switch]$SkipRetest,
     [switch]$SkipDesktopChecks,
+    [switch]$TrayIconCheck,
     [double]$TimeoutScale = 1,
     [string]$SaveSnapshot,
     # The machine; until it is renamed, its name from before the product
@@ -109,6 +117,7 @@ param(
     [string]$OutRoot
 )
 $ErrorActionPreference = 'Stop'
+if ($TrayIconCheck -and $SaveSnapshot) { throw '-TrayIconCheck removes every drive at its end: it cannot be followed by -SaveSnapshot' }
 $repo = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 if (-not $OutRoot) { $OutRoot = Join-Path $repo 'target\vm-runs' }
 . (Join-Path $PSScriptRoot 'round-helpers.ps1')
@@ -366,6 +375,9 @@ try {
     Copy-Item -Path (Join-Path $PSScriptRoot '*') -Destination $kitLocal -Recurse
     Copy-Item -LiteralPath (Join-Path $repo 'scripts\installer-gui.ps1') -Destination $kitLocal
     Copy-Item -LiteralPath (Join-Path $repo 'docs\RETEST_MANUAL.md') -Destination (Join-Path $kitLocal 'MANUAL-CHECKS.md')
+    # The tray's drawn pictures, for tray-icon-check.ps1 (D-083).
+    [void](New-Item -ItemType Directory -Path (Join-Path $kitLocal 'tray-icons') -Force)
+    Copy-Item -Path (Join-Path $repo 'crates\arborclone-app\icons\tray\*.png') -Destination (Join-Path $kitLocal 'tray-icons')
     [IO.File]::WriteAllText((Join-Path $kitLocal 'VERSION.txt'), "$commit (from this PC's repository$dirty)`n")
     Invoke-Command -Session $script:Session -ArgumentList $guestKit, $guestDir, $guestRun -ScriptBlock {
         param($kit, $dir, $run)
@@ -445,6 +457,12 @@ try {
             [void](Invoke-Step "Desktop checks ($what)" "& powershell.exe -NoProfile -ExecutionPolicy Bypass -File '$guestKit\desktop-checks.ps1' $a; exit `$LASTEXITCODE" 3600 "desktop-$m")
         }
         $first = $false
+    }
+    if ($TrayIconCheck) {
+        $a = "-OutRoot '$guestRun'"
+        if ($guestRecord) { $a += " -TestAccounts '$guestRecord'" }
+        if ($guestRecord -and $Snapshot) { $a += " -Snapshot '$($Snapshot -replace "'", "''")'" }
+        [void](Invoke-Step 'Tray icon check' "& powershell.exe -NoProfile -ExecutionPolicy Bypass -File '$guestKit\tray-icon-check.ps1' $a; exit `$LASTEXITCODE" 3600 'tray-icons')
     }
     [void](Invoke-Step 'State at the end' "& '$guest' -Step state" 200 'state')
 } catch {

@@ -78,8 +78,11 @@
   Settings window's title bar and taskbar button, the Arborclone folder in
   Explorer's navigation pane, the Start menu's search, the installer's and
   the uninstaller's windows) must be one of the drawn
-  arborclone-app-<px>.png, pixel for pixel, at 100, 125, 150 and 175 %.
-  Nothing is installed or removed by it.
+  arborclone-app-<px>.png, pixel for pixel, at 100, 125, 150 and 175 %;
+  also Start's pinned icon (pinned by policy for the run) and list, a
+  desktop shortcut and Explorer's medium icons. Where Windows scales, it
+  says the size drawn and which drawing it is most like. Nothing is
+  installed or removed by it.
 
 .PARAMETER SaveSnapshot
   After the run, take a snapshot with this name.
@@ -122,6 +125,8 @@ param(
     [switch]$SkipDesktopChecks,
     [switch]$TrayIconCheck,
     [switch]$AppIconCheck,
+    # The scalings the app icon check looks at (its default: 100 to 175).
+    [int[]]$AppIconScales,
     [double]$TimeoutScale = 1,
     [string]$SaveSnapshot,
     # The machine; until it is renamed, its name from before the product
@@ -507,8 +512,24 @@ try {
         [void](Invoke-Step 'Tray icon check' "& powershell.exe -NoProfile -ExecutionPolicy Bypass -File '$guestKit\tray-icon-check.ps1' $a; exit `$LASTEXITCODE" 3600 'tray-icons')
     }
     if ($AppIconCheck) {
+        # Start's pinned icon needs Arborclone pinned: Windows 11's "Configure
+        # Start pins" policy (machine and tester), set in the administrator
+        # session; the snapshot restored next undoes it. The check restarts
+        # Start so it reads it.
+        $pin = Invoke-Command -Session $script:Session -ScriptBlock {
+            $lnk = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Arborclone.lnk'
+            if (-not (Test-Path -LiteralPath $lnk)) { return "no ${lnk}: not pinned" }
+            $json = '{"pinnedList":[{"desktopAppLink":"%APPDATA%\\Microsoft\\Windows\\Start Menu\\Programs\\Arborclone.lnk"}]}'
+            foreach ($k in 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Explorer', 'HKCU:\SOFTWARE\Policies\Microsoft\Windows\Explorer') {
+                if (-not (Test-Path $k)) { [void](New-Item -Path $k -Force) }
+                Set-ItemProperty -Path $k -Name ConfigureStartPins -Value $json -Type String
+            }
+            'Arborclone pinned to Start by policy for the run'
+        }
+        Say $pin
         $a = "-OutRoot '$guestRun'"
         if ($guestSetup) { $a += " -Setup '$guestSetup'" }
+        if ($AppIconScales) { $a += " -Scales $($AppIconScales -join ',')" }
         [void](Invoke-Step 'App icon check' "& powershell.exe -NoProfile -ExecutionPolicy Bypass -File '$guestKit\app-icon-check.ps1' $a; exit `$LASTEXITCODE" 3600 'app-icon')
     }
     [void](Invoke-Step 'State at the end' "& '$guest' -Step state" 200 'state')

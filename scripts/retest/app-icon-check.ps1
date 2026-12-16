@@ -243,6 +243,34 @@ public static class Pixels {
         return boxes;
     }
 
+    // How far a picture on the screen is from `icon` laid at x, y over the
+    // background `bg`: the mean difference per channel (0 = the same), with
+    // `skip` pixels left out. Used to tell which drawing Windows scaled.
+    public static double MeanDiff(Bitmap shot, int x0, int y0, Bitmap icon, int bg, bool[] skip) {
+        int sw = shot.Width, iw = icon.Width, ih = icon.Height;
+        if (x0 < 0 || y0 < 0 || x0 + iw > sw || y0 + ih > shot.Height) return 999;
+        var s = Argb(shot); var p = Argb(icon); double sum = 0; int n = 0;
+        for (int y = 0; y < ih; y++) for (int x = 0; x < iw; x++) {
+            if (skip != null && skip[y * iw + x]) continue;
+            int q = p[y * iw + x]; int a = (q >> 24) & 255; int got = s[(y0 + y) * sw + x0 + x];
+            for (int sh = 0; sh <= 16; sh += 8) {
+                int want = (((q >> sh) & 255) * a + ((bg >> sh) & 255) * (255 - a) + 127) / 255;
+                sum += Math.Abs(want - ((got >> sh) & 255)); n++;
+            }
+        }
+        return n == 0 ? 999 : sum / n;
+    }
+
+    // `src` scaled to px by px with one of GDI+'s filters.
+    public static Bitmap ScaledWith(Bitmap src, int px, int mode) {
+        var b = new Bitmap(px, px, PixelFormat.Format32bppArgb);
+        using (var g = Graphics.FromImage(b)) {
+            g.InterpolationMode = (System.Drawing.Drawing2D.InterpolationMode)mode;
+            g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.HighQuality;
+            g.DrawImage(src, new Rectangle(0, 0, px, px));
+        }
+        return b;
+    }
     // ---- windows, by handle ----
     [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
     [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int attr, out RECT r, int size);
@@ -284,6 +312,11 @@ public static class Pixels {
     // at the first wrong pixel, so a whole screen is quick. Returns x, y,
     // largest difference, background; at most 20.
     public static System.Collections.Generic.List<int[]> FindExact(Bitmap shot, int rx, int ry, int rw, int rh, Bitmap icon, bool[] blended, int blendTol) {
+        return FindExact(shot, rx, ry, rw, rh, icon, blended, blendTol, null);
+    }
+
+    // `skip`: pixels of the icon not compared (a shortcut's arrow).
+    public static System.Collections.Generic.List<int[]> FindExact(Bitmap shot, int rx, int ry, int rw, int rh, Bitmap icon, bool[] blended, int blendTol, bool[] skip) {
         int sw = shot.Width, iw = icon.Width, ih = icon.Height;
         var s = Argb(shot); var p = Argb(icon);
         int clear = -1;
@@ -294,6 +327,7 @@ public static class Pixels {
             int bg = clear < 0 ? 0 : s[(oy + clear / iw) * sw + ox + clear % iw] & 0xFFFFFF;
             int worst = 0; bool ok = true;
             for (int y = 0; y < ih && ok; y++) for (int x = 0; x < iw; x++) {
+                if (skip != null && skip[y * iw + x]) continue;
                 int q = p[y * iw + x]; int a = (q >> 24) & 255;
                 int got = s[(oy + y) * sw + ox + x];
                 int tol = (a == 0 || a == 255) ? 0 : 2;
@@ -324,7 +358,7 @@ $script:OutDir = Join-Path $OutRoot "arborclone-app-icon-check-$($script:Stamp)"
 $script:Report = Join-Path $script:OutDir 'report.txt'
 $script:Bad = 0
 if (-not $Png) { $Png = Join-Path $PSScriptRoot 'app-icons' }
-$script:Drawn = @(16, 20, 24, 32, 40, 48, 64, 96, 128, 256)
+$script:Drawn = @(16, 20, 24, 30, 32, 36, 40, 48, 60, 64, 72, 80, 96, 128, 256)
 $script:Pics = @{}
 foreach ($p in $script:Drawn) {
     $f = Join-Path $Png "drawn-$p.png"
@@ -337,6 +371,10 @@ $script:TileColour = & {
     $b = $script:Pics[256]; $n = @{}
     for ($y = 0; $y -lt 256; $y += 2) { for ($x = 0; $x -lt 256; $x += 2) { $c = $b.GetPixel($x, $y); if ($c.A -eq 255) { $k = $c.ToArgb() -band 0xFFFFFF; $n[$k] = 1 + [int]$n[$k] } } }
     ($n.GetEnumerator() | Sort-Object Value -Descending | Select-Object -First 1).Key
+}
+# The app's tiles in a region as x, y, width, height, largest first.
+function Get-TileList($Shot, $Region) {
+    @([ArborcloneAppIcon.Pixels]::Tiles($Shot, $Region.X, $Region.Y, $Region.W, $Region.H, $script:TileColour, 6) | Where-Object { $_[2] -ge 10 -and [Math]::Abs($_[2] - $_[3]) -le 2 } | Sort-Object { $_[2] * $_[3] } -Descending | ForEach-Object { , $_ })
 }
 # The app's tiles Windows drew in a region, each with the drawing whose
 # tile has that size, or "no drawing" (Windows scaled one to a size that
@@ -425,11 +463,12 @@ function Get-Small { [ArborcloneDisplay.Scale]::GetSystemMetricsForDpi(49, [Arbo
 # Where in `$Region` of the screen picture a drawing is, exactly. With
 # -Placed, also each drawing placed K/64 of a pixel to the right (the
 # taskbar does that, D-083). Returns what was found, as text.
-function Find-Drawings($Shot, $Region, [int[]]$Sizes = $script:Drawn, [switch]$Placed) {
+function Find-Drawings($Shot, $Region, [int[]]$Sizes = $script:Drawn, [switch]$Placed, [switch]$Arrow) {
     $hits = @()
     foreach ($p in $Sizes) {
         if ($p -gt $Region.W -or $p -gt $Region.H) { continue }
-        foreach ($h in [ArborcloneAppIcon.Pixels]::FindExact($Shot, $Region.X, $Region.Y, $Region.W, $Region.H, $script:Pics[$p], $null, 0)) { $hits += [pscustomobject]@{ Px = $p; X = $h[0]; Y = $h[1]; K = 0 } }
+        $skip = if ($Arrow) { Get-ArrowMask $p } else { $null }
+        foreach ($h in [ArborcloneAppIcon.Pixels]::FindExact($Shot, $Region.X, $Region.Y, $Region.W, $Region.H, $script:Pics[$p], $null, 0, $skip)) { $hits += [pscustomobject]@{ Px = $p; X = $h[0]; Y = $h[1]; K = 0 } }
         if ($Placed -and -not @($hits | Where-Object Px -eq $p).Count) {
             foreach ($k in 1..63) {
                 $sh = [ArborcloneAppIcon.Pixels]::Shifted($script:Pics[$p], $k / 64.0)
@@ -441,14 +480,58 @@ function Find-Drawings($Shot, $Region, [int[]]$Sizes = $script:Drawn, [switch]$P
     }
     return $hits
 }
+# The shortcut arrow Windows lays over a desktop shortcut's icon, bottom
+# left: those pixels are left out of the comparison there.
+function Get-ArrowMask([int]$Px) {
+    $m = New-Object bool[] ($Px * $Px); $a = [int][Math]::Ceiling($Px * 0.45)
+    for ($y = $Px - $a; $y -lt $Px; $y++) { for ($x = 0; $x -lt $a; $x++) { $m[$y * $Px + $x] = $true } }
+    return , $m
+}
+
+# Which drawing Windows scaled for a tile it drew at no drawn size: each
+# drawing scaled to the size the tile suggests (its edge blends, so the
+# icon is up to 3 px larger than the tile measures) with four of GDI+'s
+# filters, laid where the tile is, and the mean difference per channel
+# (0 = the same). Windows' own scaler is none of these, so this says which
+# drawing it is most like, not which it is.
+function Get-SourceGuess($Shot, $Tile, [switch]$Arrow) {
+    $pad = 6
+    $cx = [Math]::Max(0, $Tile[0] - $pad); $cy = [Math]::Max(0, $Tile[1] - $pad)
+    $cw = [Math]::Min($Shot.Width - $cx, $Tile[2] + 2 * $pad); $ch = [Math]::Min($Shot.Height - $cy, $Tile[3] + 2 * $pad)
+    $crop = $Shot.Clone((New-Object System.Drawing.Rectangle($cx, $cy, $cw, $ch)), $Shot.PixelFormat)
+    # The background: just left of the tile, half way down.
+    $bg = $crop.GetPixel([Math]::Max(0, $Tile[0] - $cx - 3), [Math]::Min($ch - 1, $Tile[1] - $cy + [int]($Tile[3] / 2))).ToArgb() -band 0xFFFFFF
+    $best = @{}
+    $w = [Math]::Max($Tile[2], $Tile[3])
+    foreach ($s in $w..($w + 3)) {
+        $skip = if ($Arrow) { Get-ArrowMask $s } else { $null }
+        foreach ($d in $script:Drawn) {
+            foreach ($mode in 3, 4, 6, 7) {
+                $sc = if ($d -eq $s) { $script:Pics[$d] } else { [ArborcloneAppIcon.Pixels]::ScaledWith($script:Pics[$d], $s, $mode) }
+                foreach ($o in 0..($s - $w)) {
+                    $v = [ArborcloneAppIcon.Pixels]::MeanDiff($crop, $Tile[0] - $cx - $o, $Tile[1] - $cy - $o, $sc, $bg, $skip)
+                    $k = "$d"
+                    if (-not $best.ContainsKey($k) -or $v -lt $best[$k].V) { $best[$k] = [pscustomobject]@{ D = $d; S = $s; V = $v } }
+                }
+                if ($d -ne $s) { $sc.Dispose() }
+                if ($d -eq $s) { break }
+            }
+        }
+    }
+    $crop.Dispose()
+    $r = @($best.Values | Sort-Object V | Select-Object -First 3)
+    $size = $r[0].S
+    $from = ($r | ForEach-Object { "$($_.D) px$(if ($_.D -eq $_.S) { ' (as drawn)' }) $([Math]::Round($_.V, 1))" }) -join ', '
+    "drawn at about $size px$(if ($script:Drawn -contains $size) { ' (a drawn size, but not that drawing)' } else { ' (no drawing of that size)' }); most like, as mean difference per channel: $from"
+}
 function Format-Hits($Hits) { ($Hits | ForEach-Object { "arborclone-app-$($_.Px).png at $($_.X),$($_.Y)$(if ($_.K) { " placed $($_.K)/64 of a pixel to the right" })" }) -join '; ' }
 
 # One place: PASS when a drawing is there exactly. When none is, the nearest
 # at `$Px` (the size Windows uses there) and how far off it is.
-function Test-Region([string]$Title, $Shot, $Region, [int]$Px, [string]$Tag, [switch]$Placed) {
+function Test-Region([string]$Title, $Shot, $Region, [int]$Px, [string]$Tag, [switch]$Placed, [switch]$Arrow) {
     if (-not $Region -or $Region.W -le 0 -or $Region.H -le 0) { Fail $Title 'the place was not found on the screen'; return }
     try { $c = $Shot.Clone((New-Object System.Drawing.Rectangle([Math]::Max(0, $Region.X), [Math]::Max(0, $Region.Y), [Math]::Min($Region.W, $Shot.Width - [Math]::Max(0, $Region.X)), [Math]::Min($Region.H, $Shot.Height - [Math]::Max(0, $Region.Y)))), $Shot.PixelFormat); Save $c "$Tag.png" } catch { $c = $null }
-    $hits = @(Find-Drawings $Shot $Region -Placed:$Placed)
+    $hits = @(Find-Drawings $Shot $Region -Placed:$Placed -Arrow:$Arrow)
     if ($hits.Count) {
         $note = if (@($hits | Where-Object Px -eq $Px).Count) { '' } else { " (Windows' size for this place is $Px px)" }
         Pass $Title "$(Format-Hits $hits)$note; looked in $($Region.W) x $($Region.H) at $($Region.X),$($Region.Y); app tiles drawn there: $(Get-Tiles $Shot $Region)"
@@ -461,7 +544,10 @@ function Test-Region([string]$Title, $Shot, $Region, [int]$Px, [string]$Tag, [sw
             $r = [ArborcloneAppIcon.Pixels]::Find($c, $script:Pics[$Px], $null, 0)
             if ($r) { $near = "; nearest: arborclone-app-$Px.png with $($r[2]) of $($Px * $Px) pixels wrong at $($r[0]),$($r[1]) (Windows shows another picture there, such as one it scaled)" }
         }
-        Fail $Title "no drawn size is there exactly (looked in $($Region.W) x $($Region.H) at $($Region.X),$($Region.Y))$near; app tiles drawn there: $(Get-Tiles $Shot $Region)"
+        # What Windows drew instead: per tile, the size and the drawing it
+        # is most like (at most three tiles, the largest first).
+        $guess = @(Get-TileList $Shot $Region | Select-Object -First 3 | ForEach-Object { "tile at $($_[0]),$($_[1]): $(Get-SourceGuess $Shot $_ -Arrow:$Arrow)" })
+        Fail $Title "no drawn size is there exactly (looked in $($Region.W) x $($Region.H) at $($Region.X),$($Region.Y))$near; app tiles drawn there: $(Get-Tiles $Shot $Region)$(if ($guess.Count) { '; ' + ($guess -join '; ') })"
     }
     if ($c) { $c.Dispose() }
 }
@@ -519,14 +605,82 @@ function Test-StartSearch([int]$Percent) {
     Start-Sleep -Seconds 5
     $shot = Get-Screen
     Save $shot "start-$Percent.png"
-    # Start's search: the window of SearchHost (or StartMenuExperienceHost).
-    $hosts = @(Get-Process SearchHost, StartMenuExperienceHost -ErrorAction SilentlyContinue | ForEach-Object Id)
-    $w = @(Get-Windows { $hosts -contains $_.Pid } | ForEach-Object { $_ | Add-Member -NotePropertyName R -NotePropertyValue (Get-Rect $_.Handle) -PassThru } | Where-Object { $_.R.W -gt 200 -and $_.R.H -gt 200 } | Sort-Object { $_.R.W * $_.R.H } -Descending)
-    if (-not $w.Count) { Fail $title 'the Start window was not found (picture start-<scaling>.png)' }
-    else { Test-Region $title $shot $w[0].R ([int][Math]::Round(32 * [ArborcloneDisplay.Scale]::MainDpi() / 96)) "start-$Percent-window" }
+    $w = Get-StartWindows
+    Test-Region $title $shot (Get-StartRegion $w) ([int][Math]::Round(32 * [ArborcloneDisplay.Scale]::MainDpi() / 96)) "start-$Percent-window"
     $shot.Dispose()
     [System.Windows.Forms.SendKeys]::SendWait('{ESC}')
     Start-Sleep -Seconds 1
+}
+
+# Start's window, or else the middle of the screen above the taskbar
+# (where Start opens; the desktop's icons and the taskbar left out).
+function Get-StartRegion($Found) {
+    if (@($Found).Count) { return $Found[0].R }
+    $s = Get-DisplayScale; $tb = Get-Taskbar; $bottom = if ($tb) { $tb.Y } else { $s.Height }
+    [pscustomobject]@{ X = [int]($s.Width * 0.2); Y = 0; W = [int]($s.Width * 0.6); H = $bottom }
+}
+function Get-StartWindows {
+    $hosts = @(Get-Process SearchHost, StartMenuExperienceHost -ErrorAction SilentlyContinue | ForEach-Object Id)
+    @(Get-Windows { $hosts -contains $_.Pid } | ForEach-Object { $_ | Add-Member -NotePropertyName R -NotePropertyValue (Get-Rect $_.Handle) -PassThru } | Where-Object { $_.R.W -gt 200 -and $_.R.H -gt 200 } | Sort-Object { $_.R.W * $_.R.H } -Descending)
+}
+function Send-WinKey { [ArborcloneAppIcon.Pixels]::keybd_event(0x5B, 0, 0, [UIntPtr]::Zero); [ArborcloneAppIcon.Pixels]::keybd_event(0x5B, 0, 2, [UIntPtr]::Zero) }
+
+# Start opened: its pinned icons (vm-run.ps1 -AppIconCheck pins Arborclone
+# by policy for the run), then its list of all apps.
+function Test-StartMenu([int]$Percent) {
+    $dpi = [ArborcloneDisplay.Scale]::MainDpi()
+    Send-WinKey; Start-Sleep -Seconds 3
+    $shot = Get-Screen; Save $shot "startmenu-$Percent.png"
+    Test-Region "Start's pinned icon at $Percent %" $shot (Get-StartRegion (Get-StartWindows)) ([int][Math]::Round(32 * $dpi / 96)) "startmenu-$Percent-pinned"
+    $shot.Dispose()
+    # "All" (or "All apps") opens the list; the newer Start shows it below
+    # the pinned icons on the same page, scrolled to.
+    $btn = $null
+    foreach ($e in $UIA::RootElement.FindAll([System.Windows.Automation.TreeScope]::Descendants, (New-Object System.Windows.Automation.PropertyCondition($UIA::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button)))) {
+        if (@('All', 'All apps', 'All >') -contains "$($e.Current.Name)".Trim() -and -not $e.Current.IsOffscreen) { $btn = $e; break }
+    }
+    if ($btn) { try { ($btn.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)).Invoke() } catch { } }
+    else { [System.Windows.Forms.SendKeys]::SendWait('{TAB}{TAB}{DOWN}') }
+    Start-Sleep -Seconds 3
+    $shot = Get-Screen; Save $shot "startlist-$Percent.png"
+    Test-Region "Start's list of all apps at $Percent %$(if (-not $btn) { ' (no All button found: the page as scrolled)' })" $shot (Get-StartRegion (Get-StartWindows)) ([int][Math]::Round(24 * $dpi / 96)) "startlist-$Percent-list"
+    $shot.Dispose()
+    [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep -Milliseconds 500; [System.Windows.Forms.SendKeys]::SendWait('{ESC}')
+    Start-Sleep -Seconds 1
+}
+
+# The desktop: every window minimized, the shortcut's icon found without
+# the arrow Windows lays over it, then the windows back.
+function Test-Desktop([int]$Percent) {
+    $shell = New-Object -ComObject Shell.Application
+    $shell.MinimizeAll(); Start-Sleep -Seconds 3
+    $shot = Get-Screen; Save $shot "desktop-$Percent.png"
+    $s = Get-DisplayScale; $tb = Get-Taskbar; $bottom = if ($tb) { $tb.Y } else { $s.Height }
+    Test-Region "desktop shortcut at $Percent %" $shot ([pscustomobject]@{ X = 0; Y = 0; W = $s.Width; H = $bottom }) ([int][Math]::Round(48 * [ArborcloneDisplay.Scale]::MainDpi() / 96)) "desktop-$Percent-icons" -Arrow
+    $shot.Dispose()
+    $shell.UndoMinimizeALL(); Start-Sleep -Seconds 2
+}
+
+# Explorer's medium icons: the install folder (Arborclone.exe and the
+# uninstaller show the app icon) in Medium icons view (Ctrl+Shift+3).
+function Test-ExplorerMedium([int]$Percent) {
+    $title = "Explorer's medium icons at $Percent %"
+    $before = @(Get-Windows { $_.Class -eq 'CabinetWClass' } | ForEach-Object Handle)
+    Start-Process explorer.exe -ArgumentList "`"$installDir`""
+    $w = @(Get-Windows { $_.Class -eq 'CabinetWClass' -and $before -notcontains $_.Handle } 30)
+    if (-not $w.Count) { Fail $title 'no Explorer window opened'; return }
+    Start-Sleep -Seconds 3
+    Show-Front $w[0].Handle
+    [System.Windows.Forms.SendKeys]::SendWait('^+3'); Start-Sleep -Seconds 3
+    [void][ArborcloneAppIcon.Pixels]::SetCursorPos(1, 1); Start-Sleep -Milliseconds 800
+    $shot = Get-Screen
+    $r = Get-Rect $w[0].Handle
+    try { $c = $shot.Clone((New-Object System.Drawing.Rectangle($r.X, $r.Y, [Math]::Min($r.W, $shot.Width - $r.X), [Math]::Min($r.H, $shot.Height - $r.Y))), $shot.PixelFormat); Save $c "explorer-medium-$Percent.png"; $c.Dispose() } catch { }
+    # The files: right of the navigation pane, below the toolbars.
+    $files = [pscustomobject]@{ X = $r.X + [int]($r.W * 0.25); Y = $r.Y + [int]($r.H * 0.15); W = [int]($r.W * 0.75); H = [int]($r.H * 0.85) }
+    Test-Region $title $shot $files ([int][Math]::Round(48 * [ArborcloneDisplay.Scale]::MainDpi() / 96)) "explorer-medium-$Percent-files"
+    $shot.Dispose()
+    Close-Window $w[0].Handle
 }
 
 # The installer or uninstaller on its first page: looked at, then stopped.
@@ -579,6 +733,11 @@ try {
     } else { Fail 'shell icon: Apps list (DisplayIcon)' 'Arborclone is not in the Apps list' }
     if ($Setup) { Test-ShellIcon 'setup file' $Setup }
 
+    if (Get-ItemProperty -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Explorer' -Name ConfigureStartPins -ErrorAction SilentlyContinue) {
+        Say 'Start pins set by policy for the run: Start restarted to read them'
+        Get-Process StartMenuExperienceHost -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+        Start-Sleep -Seconds 5
+    }
     foreach ($pc in $Scales) {
         try { Set-DisplayScale $pc } catch { Fail "scaling $pc %" "could not be set: $($_.Exception.Message)"; continue }
         Start-Sleep -Seconds 3
@@ -586,6 +745,9 @@ try {
         Test-Settings $pc
         Test-NavigationPane $pc
         Test-StartSearch $pc
+        Test-StartMenu $pc
+        Test-Desktop $pc
+        Test-ExplorerMedium $pc
         if ($Setup) { Test-Setup 'installer' $Setup $pc }
         if ($uninstaller) { Test-Setup 'uninstaller' $uninstaller $pc }
     }

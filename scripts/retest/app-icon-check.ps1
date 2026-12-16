@@ -662,7 +662,7 @@ function Find-MenuItem([string]$Name) {
 }
 
 # The app's tiles in Start, top first.
-function Get-StartTiles { $r = Get-StartRegion (Get-StartWindows); $s = Get-Screen; $l = @(Get-TileList $s $r | Sort-Object { $_[1] }, { $_[0] }); $s.Dispose(); , $l }
+function Get-StartTiles { $r = Get-StartRegion (Get-StartWindows); $s = Get-Screen; $l = @(Get-TileList $s $r | Sort-Object { $_[1] }, { $_[0] }); $s.Dispose(); $l }
 
 # Each of the app's tiles in Start, looked at where it is.
 function Test-StartTiles([string]$What, $Shot, $Tiles, [int]$Px, [string]$Tag) {

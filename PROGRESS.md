@@ -1,6 +1,12 @@
 # Progress
 
-_Last updated: 2026-12-15 (the final round before 0.1.0-alpha.3 passed on the signed installer of main's 7219c0a; tagging and publishing is the owner's, HUMAN_TODO 17)._
+_Last updated: 2026-12-15 (0.1.0-alpha.3 published by the owner, tag on 7219c0a; rounds now start from "Agent - Arborclone alpha.3 installed (15 Dec)")._
+
+## Done: 0.1.0-alpha.3 published (15 Dec), and the new start point for rounds
+
+- [x] Published by the owner: https://github.com/seantoler/Arborclone/releases/tag/v0.1.0-alpha.3, tag `v0.1.0-alpha.3` on 7219c0a, pre-release. The installer from the release page (`gh release download`, in `C:\Users\Public\Downloads\arborclone-alpha.3`): `Arborclone-0.1.0-alpha.3-windows-x64-setup.exe`, SHA-256 706458f590e4a33136bc6b455ddf24f4b4aa04aca3298e25473e36627c877d93 (matches its `.sha256`), signature Valid, Sean Toler, timestamped. (It differs from the tested 4884a61f… because the tag's run built and signed the same code again.)
+- [x] On `Arborclone-Test`, from "Agent - alpha.2 installed, Windows updated (13 Dec)", run `20261215-114242` (install only): the published installer installed silently over Synclone alpha.2. Arborclone 0.1.0-alpha.3, commit 7219c0aeb894, running on tester's desktop (session 2), no Synclone process left; the three one-folder drives connected. Its status reads "Attention needed", as at the start of every round from that snapshot since 13 Dec: Drime's and OneDrive's `_synclone-test/rename-state/report:final.txt` (left by the rename check of 13 Dec; Windows does not allow `:` in names) are listed as not synced. Google's copy was removed on 14 Dec with the owner's word; these two are left until the owner says otherwise.
+- [x] Snapshot **"Agent - Arborclone alpha.3 installed (15 Dec)"** taken with tester signed in and Arborclone running (11:47). Restored once (run `20261215-114721`): tester's desktop back, Arborclone 0.1.0-alpha.3 running, the three drives connected, and the status **"Up to date"** both times it was read (11:50:33, 11:50:39). Why the two "not synced" items no longer showed is not known yet; nothing removed them from the clouds. The snapshot and the three test accounts are recorded for the trash guard. **Rounds start from it now** (the kit's README and `vm-run.ps1`'s help say so). The kit's Windows Update hold for that run (paused a day, no automatic restart while tester is signed in) is in the snapshot; every round sets it again. The alpha.2 snapshots stay, for the upgrade over Synclone alpha.2 ("Agent - alpha.2 installed, Windows updated (13 Dec)").
 
 ## Done: the final round before 0.1.0-alpha.3 (15 Dec), `20261215-015555`: passed
 

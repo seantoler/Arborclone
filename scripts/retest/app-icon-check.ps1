@@ -534,7 +534,9 @@ function Test-Region([string]$Title, $Shot, $Region, [int]$Px, [string]$Tag, [sw
     $hits = @(Find-Drawings $Shot $Region -Placed:$Placed -Arrow:$Arrow)
     if ($hits.Count) {
         $note = if (@($hits | Where-Object Px -eq $Px).Count) { '' } else { " (Windows' size for this place is $Px px)" }
-        Pass $Title "$(Format-Hits $hits)$note; looked in $($Region.W) x $($Region.H) at $($Region.X),$($Region.Y); app tiles drawn there: $(Get-Tiles $Shot $Region)"
+        # The other icons there, which no drawing matched: what Windows drew.
+        $others = @(Get-TileList $Shot $Region | Where-Object { $tl = $_; -not @($hits | Where-Object { $tl[0] -lt $_.X + $_.Px -and $_.X -lt $tl[0] + $tl[2] -and $tl[1] -lt $_.Y + $_.Px -and $_.Y -lt $tl[1] + $tl[3] }).Count } | Select-Object -First 3 | ForEach-Object { "tile at $($_[0]),$($_[1]): $(Get-SourceGuess $Shot $_ -Arrow:$Arrow)" })
+        Pass $Title "$(Format-Hits $hits)$note; looked in $($Region.W) x $($Region.H) at $($Region.X),$($Region.Y); app tiles drawn there: $(Get-Tiles $Shot $Region)$(if ($others.Count) { '; not a drawing: ' + ($others -join '; ') })"
         $h = $hits[0]
         try { $i = $Shot.Clone((New-Object System.Drawing.Rectangle($h.X, $h.Y, ($h.Px + [int]($h.K -ne 0)), $h.Px)), $Shot.PixelFormat); Save $i "$Tag-icon.png"; $i.Dispose() } catch { }
     } else {
@@ -615,7 +617,9 @@ function Test-StartSearch([int]$Percent) {
 # Start's window, or else the middle of the screen above the taskbar
 # (where Start opens; the desktop's icons and the taskbar left out).
 function Get-StartRegion($Found) {
-    if (@($Found).Count) { return $Found[0].R }
+    # (A function that found nothing hands over $null, and @($null) has one item.)
+    $f = @($Found | Where-Object { $_ })
+    if ($f.Count) { return $f[0].R }
     $s = Get-DisplayScale; $tb = Get-Taskbar; $bottom = if ($tb) { $tb.Y } else { $s.Height }
     [pscustomobject]@{ X = [int]($s.Width * 0.2); Y = 0; W = [int]($s.Width * 0.6); H = $bottom }
 }
@@ -742,17 +746,24 @@ try {
         try { Set-DisplayScale $pc } catch { Fail "scaling $pc %" "could not be set: $($_.Exception.Message)"; continue }
         Start-Sleep -Seconds 3
         Say "-- $pc %"
-        Test-Settings $pc
-        Test-NavigationPane $pc
-        Test-StartSearch $pc
-        Test-StartMenu $pc
-        Test-Desktop $pc
-        Test-ExplorerMedium $pc
-        if ($Setup) { Test-Setup 'installer' $Setup $pc }
-        if ($uninstaller) { Test-Setup 'uninstaller' $uninstaller $pc }
+        # Each place on its own: a check that stops is reported with its
+        # line, and the others still run.
+        $places = @(
+            @{ N = 'Settings window'; S = { Test-Settings $pc } },
+            @{ N = "Explorer's navigation pane"; S = { Test-NavigationPane $pc } },
+            @{ N = 'Start menu search'; S = { Test-StartSearch $pc } },
+            @{ N = 'Start menu'; S = { Test-StartMenu $pc } },
+            @{ N = 'desktop shortcut'; S = { Test-Desktop $pc } },
+            @{ N = "Explorer's medium icons"; S = { Test-ExplorerMedium $pc } }
+        )
+        if ($Setup) { $places += @{ N = 'installer'; S = { Test-Setup 'installer' $Setup $pc } } }
+        if ($uninstaller) { $places += @{ N = 'uninstaller'; S = { Test-Setup 'uninstaller' $uninstaller $pc } } }
+        foreach ($pl in $places) {
+            try { & $pl.S } catch { Fail "$($pl.N) at $pc %" "the check stopped: $($_.Exception.Message) (app-icon-check.ps1 line $($_.InvocationInfo.ScriptLineNumber))" }
+        }
     }
 } catch {
-    Fail 'app icon check' "stopped: $($_.Exception.Message)"
+    Fail 'app icon check' "stopped: $($_.Exception.Message) (line $($_.InvocationInfo.ScriptLineNumber))"
 } finally {
     if ($start) { try { Set-DisplayScale $start } catch { } }
 }

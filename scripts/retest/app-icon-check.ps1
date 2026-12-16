@@ -634,38 +634,15 @@ function Get-StartWindows {
 }
 function Send-WinKey { [ArborcloneAppIcon.Pixels]::keybd_event(0x5B, 0, 0, [UIntPtr]::Zero); [ArborcloneAppIcon.Pixels]::keybd_event(0x5B, 0, 2, [UIntPtr]::Zero) }
 
-# Start's items named Arborclone, each with its place on the screen and
-# the names of the groups it is in (such as "Pinned", "Recent", "All").
-function Get-StartItems {
-    $A = [System.Windows.Automation.AutomationElement]
-    $out = @()
-    foreach ($w in Get-StartWindows) {
-        $root = $A::FromHandle([IntPtr]$w.Handle)
-        foreach ($e in $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
-            $n = "$($e.Current.Name)"
-            if ($n -notlike 'Arborclone*' -or $e.Current.IsOffscreen) { continue }
-            $r = $e.Current.BoundingRectangle
-            if ($r.Width -lt 8 -or $r.Height -lt 8) { continue }
-            $groups = @(); $tw = [System.Windows.Automation.TreeWalker]::ControlViewWalker; $p = $tw.GetParent($e)
-            while ($p -and $groups.Count -lt 6) { if ("$($p.Current.Name)") { $groups += "$($p.Current.Name)" }; $p = $tw.GetParent($p) }
-            $out += [pscustomobject]@{ E = $e; Name = $n; Type = $e.Current.ControlType.ProgrammaticName -replace '^ControlType\.', ''; In = ($groups -join ' < '); R = [pscustomobject]@{ X = [int]$r.X; Y = [int]$r.Y; W = [int]$r.Width; H = [int]$r.Height } }
-        }
-    }
-    # The outermost item for each place (an item and its own text share it).
-    @($out | Sort-Object { $_.R.W * $_.R.H } -Descending | Where-Object { $o = $_; -not @($out | Where-Object { $_ -ne $o -and $_.R.W * $_.R.H -gt $o.R.W * $o.R.H -and $_.R.X -le $o.R.X -and $_.R.Y -le $o.R.Y -and $_.R.X + $_.R.W -ge $o.R.X + $o.R.W -and $_.R.Y + $_.R.H -ge $o.R.Y + $o.R.H }).Count } | Sort-Object { $_.R.Y })
-}
-function Find-Uia([string[]]$Names, $Type) {
-    $A = [System.Windows.Automation.AutomationElement]
-    foreach ($w in Get-StartWindows) {
-        foreach ($e in $A::FromHandle([IntPtr]$w.Handle).FindAll([System.Windows.Automation.TreeScope]::Descendants, (New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty, $Type)))) {
-            foreach ($n in $Names) { if ("$($e.Current.Name)".Trim() -like $n) { return $e } }
-        }
-    }
-    foreach ($e in $A::RootElement.FindAll([System.Windows.Automation.TreeScope]::Descendants, (New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty, $Type)))) {
-        foreach ($n in $Names) { if ("$($e.Current.Name)".Trim() -like $n) { return $e } }
-    }
-    $null
-}
+Add-Type @"
+using System; using System.Runtime.InteropServices;
+namespace ArborcloneAppIcon { public static class Mouse {
+    [DllImport("user32.dll")] public static extern void mouse_event(uint flags, int dx, int dy, int data, UIntPtr extra);
+    public static void RightClick() { mouse_event(0x8, 0, 0, 0, UIntPtr.Zero); mouse_event(0x10, 0, 0, 0, UIntPtr.Zero); }
+    public static void Wheel(int notches) { mouse_event(0x800, 0, 0, notches * 120, UIntPtr.Zero); }
+} }
+"@
+
 function Invoke-Uia($E) {
     foreach ($pat in [System.Windows.Automation.InvokePattern]::Pattern, [System.Windows.Automation.ExpandCollapsePattern]::Pattern, [System.Windows.Automation.SelectionItemPattern]::Pattern) {
         $o = $null
@@ -676,75 +653,67 @@ function Invoke-Uia($E) {
     }
     $false
 }
-# Each Start item named Arborclone, looked at where it is.
-function Test-StartItems([string]$What, [int]$Percent, [int]$Px, [string]$Tag) {
-    $items = @(Get-StartItems)
-    $shot = Get-Screen; Save $shot "$Tag.png"
-    if (-not $items.Count) { Fail "$What at $Percent %" "Start shows no item named Arborclone (picture $Tag.png)" }
-    $k = 0
-    foreach ($it in $items) {
-        $k++
-        $reg = [pscustomobject]@{ X = $it.R.X - 4; Y = $it.R.Y - 4; W = $it.R.W + 8; H = $it.R.H + 8 }
-        Test-Region "$What at $Percent %: '$($it.Name)' ($($it.Type) in $($it.In))" $shot $reg $Px "$Tag-$k"
-    }
-    $shot.Dispose()
+
+# A menu item anywhere on the screen (a context menu is a window of its own).
+function Find-MenuItem([string]$Name) {
+    $A = [System.Windows.Automation.AutomationElement]
+    $c = New-Object System.Windows.Automation.AndCondition((New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty, [System.Windows.Automation.ControlType]::MenuItem)), (New-Object System.Windows.Automation.PropertyCondition($A::NameProperty, $Name)))
+    $A::RootElement.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $c)
 }
 
-# Start opened: Arborclone pinned through Start's own menu ("Pin to
-# Start" on its Recent item; Windows has no supported way to pin from a
-# script, and the "Configure Start pins" policy did not show in Start
-# without a new sign-in), its pinned and recent icons; then "All" in List
-# view, scrolled to Arborclone.
+# The app's tiles in Start, top first.
+function Get-StartTiles { $r = Get-StartRegion (Get-StartWindows); $s = Get-Screen; $l = @(Get-TileList $s $r | Sort-Object { $_[1] }, { $_[0] }); $s.Dispose(); , $l }
+
+# Each of the app's tiles in Start, looked at where it is.
+function Test-StartTiles([string]$What, $Shot, $Tiles, [int]$Px, [string]$Tag) {
+    if (-not @($Tiles).Count) { Fail $What "Start shows no Arborclone icon (picture $Tag.png)"; return }
+    $k = 0
+    foreach ($tl in $Tiles) {
+        $k++
+        $reg = [pscustomobject]@{ X = $tl[0] - 6; Y = $tl[1] - 6; W = $tl[2] + 12; H = $tl[3] + 12 }
+        Test-Region "$What, icon $k of $(@($Tiles).Count) from the top (at $($tl[0]),$($tl[1]))" $Shot $reg $Px "$Tag-$k"
+    }
+}
+
+# Start opened. Once, Arborclone is pinned with Start's own "Pin to Start"
+# on its icon (Windows has no supported way to pin from a script; the
+# "Configure Start pins" policy did not show in Start during a run). Its
+# icons then: Pinned at the top, Recent below; then Start scrolled down to
+# All (its default Category view).
 function Test-StartMenu([int]$Percent) {
     $dpi = [ArborcloneDisplay.Scale]::MainDpi()
     Send-WinKey; Start-Sleep -Seconds 3
     if (-not $script:StartPinned) {
         $script:StartPinned = $true
-        $it = @(Get-StartItems | Where-Object { $_.In -notlike '*Pinned*' }) | Select-Object -First 1
-        if ($it) {
-            try { $it.E.SetFocus() } catch { }
-            Start-Sleep -Milliseconds 500
-            [System.Windows.Forms.SendKeys]::SendWait('+{F10}'); Start-Sleep -Seconds 2
-            $pin = Find-Uia @('Pin to Start') ([System.Windows.Automation.ControlType]::MenuItem)
-            if ($pin -and (Invoke-Uia $pin)) { Say 'Arborclone pinned to Start through its menu' } else { Say 'Could not pin Arborclone to Start: no "Pin to Start" in its menu'; [System.Windows.Forms.SendKeys]::SendWait('{ESC}') }
+        $tl = @(Get-StartTiles)
+        if ($tl.Count) {
+            $x = $tl[0][0] + [int]($tl[0][2] / 2); $y = $tl[0][1] + [int]($tl[0][3] / 2)
+            [void][ArborcloneAppIcon.Pixels]::SetCursorPos($x, $y); Start-Sleep -Milliseconds 400
+            [ArborcloneAppIcon.Mouse]::RightClick(); Start-Sleep -Seconds 2
+            $pin = Find-MenuItem 'Pin to Start'
+            $s = Get-Screen; Save $s "startmenu-pinning.png"; $s.Dispose()
+            if ($pin -and (Invoke-Uia $pin)) { Say "Arborclone pinned to Start through its menu (its icon at $x,$y)" }
+            else { Say "Could not pin Arborclone to Start: no 'Pin to Start' in the menu of its icon at $x,$y (picture startmenu-pinning.png)"; [System.Windows.Forms.SendKeys]::SendWait('{ESC}') }
             Start-Sleep -Seconds 2
             [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep -Seconds 1
+            [void][ArborcloneAppIcon.Pixels]::SetCursorPos(1, 1)
             Send-WinKey; Start-Sleep -Seconds 3
-        } else { Say 'Could not pin Arborclone to Start: Start shows no Arborclone item' }
+        } else { Say 'Could not pin Arborclone to Start: Start shows no Arborclone icon' }
     }
-    Test-StartItems "Start's pinned and recent icons" $Percent ([int][Math]::Round(32 * $dpi / 96)) "startmenu-$Percent"
-    # All: List view (once), then Arborclone scrolled into view.
-    if (-not $script:StartListView) {
-        $script:StartListView = $true
-        $v = Find-Uia @('View*', '*Category*', '*Grid*') ([System.Windows.Automation.ControlType]::Button)
-        if (-not $v) { $v = Find-Uia @('View*', '*Category*') ([System.Windows.Automation.ControlType]::MenuItem) }
-        if ($v -and (Invoke-Uia $v)) {
-            Start-Sleep -Seconds 1
-            $l = Find-Uia @('List') ([System.Windows.Automation.ControlType]::MenuItem)
-            if (-not $l) { $l = Find-Uia @('List') ([System.Windows.Automation.ControlType]::RadioButton) }
-            if ($l -and (Invoke-Uia $l)) { Say "Start's All set to List view" } else { Say "Start's All: no List view to choose"; [System.Windows.Forms.SendKeys]::SendWait('{ESC}') }
-            Start-Sleep -Seconds 2
-        } else { Say "Start's All: its view button was not found" }
-    }
-    # The list's Arborclone item: not the pinned or recent one.
-    $before = @(Get-StartItems | ForEach-Object { "$($_.R.X),$($_.R.Y)" })
-    $A = [System.Windows.Automation.AutomationElement]
-    foreach ($w in Get-StartWindows) {
-        foreach ($e in $A::FromHandle([IntPtr]$w.Handle).FindAll([System.Windows.Automation.TreeScope]::Descendants, (New-Object System.Windows.Automation.PropertyCondition($A::NameProperty, 'Arborclone')))) {
-            $o = $null
-            if ($e.TryGetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern, [ref]$o)) { try { $o.ScrollIntoView() } catch { } }
-        }
-    }
-    Start-Sleep -Seconds 2
-    $items = @(Get-StartItems | Where-Object { $before -notcontains "$($_.R.X),$($_.R.Y)" -or $_.In -like '*All*' })
+    [void][ArborcloneAppIcon.Pixels]::SetCursorPos(1, 1); Start-Sleep -Milliseconds 500
+    $r = Get-StartRegion (Get-StartWindows)
+    $shot = Get-Screen; Save $shot "startmenu-$Percent.png"
+    $top = @(Get-TileList $shot $r | Sort-Object { $_[1] }, { $_[0] })
+    Test-StartTiles "Start's pinned and recent icons at $Percent %" $shot $top ([int][Math]::Round(32 * $dpi / 96)) "startmenu-$Percent"
+    $shot.Dispose()
+    # All: below Pinned and Recent, scrolled to.
+    [void][ArborcloneAppIcon.Pixels]::SetCursorPos($r.X + [int]($r.W / 2), $r.Y + [int]($r.H / 2)); Start-Sleep -Milliseconds 300
+    [ArborcloneAppIcon.Mouse]::Wheel(-6); Start-Sleep -Seconds 2
+    [void][ArborcloneAppIcon.Pixels]::SetCursorPos(1, 1); Start-Sleep -Milliseconds 500
     $shot = Get-Screen; Save $shot "startlist-$Percent.png"
-    if (-not $items.Count) { Fail "Start's list of all apps at $Percent %" "Arborclone was not found in it (picture startlist-$Percent.png)" }
-    $k = 0
-    foreach ($it in $items) {
-        $k++
-        $reg = [pscustomobject]@{ X = $it.R.X - 4; Y = $it.R.Y - 4; W = $it.R.W + 8; H = $it.R.H + 8 }
-        Test-Region "Start's list of all apps at $Percent %: '$($it.Name)' ($($it.Type) in $($it.In))" $shot $reg ([int][Math]::Round(24 * $dpi / 96)) "startlist-$Percent-$k"
-    }
+    $seen = @($top | ForEach-Object { "$($_[0]),$($_[1])" })
+    $all = @(Get-TileList $shot $r | Where-Object { $seen -notcontains "$($_[0]),$($_[1])" } | Sort-Object { $_[1] }, { $_[0] })
+    Test-StartTiles "Start's All (Category view, scrolled to) at $Percent %" $shot $all ([int][Math]::Round(32 * $dpi / 96)) "startlist-$Percent"
     $shot.Dispose()
     [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep -Milliseconds 500; [System.Windows.Forms.SendKeys]::SendWait('{ESC}')
     Start-Sleep -Seconds 1

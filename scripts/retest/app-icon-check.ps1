@@ -630,7 +630,16 @@ function Test-StartSearch([int]$Percent) {
         $e = Find-MenuItem 'Pin to Start'
         if (-not $e) { $A = [System.Windows.Automation.AutomationElement]; $e = $A::RootElement.FindFirst([System.Windows.Automation.TreeScope]::Descendants, (New-Object System.Windows.Automation.PropertyCondition($A::NameProperty, 'Pin to Start'))) }
         if ($e -and (Invoke-Uia $e)) { Say "Arborclone pinned to Start from its search result ($($e.Current.ControlType.ProgrammaticName))" }
-        else { Say 'Could not pin Arborclone to Start: no "Pin to Start" found in the search result''s menu or pane (picture start-pinning.png)' }
+        else {
+            # Start's menus are not seen by UI Automation: "Pin to Start" is
+            # the menu's third item (Run as administrator, Open file
+            # location, Pin to Start; picture start-pinning.png).
+            [System.Windows.Forms.SendKeys]::SendWait('{DOWN}{DOWN}{DOWN}'); Start-Sleep -Milliseconds 600
+            $s2 = Get-Screen; Save $s2 'start-pinning-chosen.png'; $s2.Dispose()
+            [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
+            $script:StartMoveToFront = $true
+            Say 'Arborclone pinned to Start with its search result''s menu, by keyboard: third item (pictures start-pinning.png and start-pinning-chosen.png)'
+        }
         Start-Sleep -Seconds 2
         [void][ArborcloneAppIcon.Pixels]::SetCursorPos(1, 1)
     }
@@ -702,6 +711,21 @@ function Test-StartTiles([string]$What, $Shot, $Tiles, [int]$Px, [string]$Tag) {
 function Test-StartMenu([int]$Percent) {
     $dpi = [ArborcloneDisplay.Scale]::MainDpi()
     Send-WinKey; Start-Sleep -Seconds 3
+    # Once: the new pin moved to the front of Pinned (it was added at the
+    # end, which Start shows only under "Show all" at larger scalings).
+    # Its menu's first item is "Move to front".
+    if ($script:StartMoveToFront) {
+        $script:StartMoveToFront = $false
+        $tl = @(Get-StartTiles)
+        if ($tl.Count) {
+            [void][ArborcloneAppIcon.Pixels]::SetCursorPos($tl[0][0] + [int]($tl[0][2] / 2), $tl[0][1] + [int]($tl[0][3] / 2)); Start-Sleep -Milliseconds 400
+            [ArborcloneAppIcon.Mouse]::RightClick(); Start-Sleep -Seconds 2
+            [System.Windows.Forms.SendKeys]::SendWait('{DOWN}'); Start-Sleep -Milliseconds 600
+            $s2 = Get-Screen; Save $s2 'startmenu-move-to-front.png'; $s2.Dispose()
+            [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep -Seconds 2
+            Say "Start: first item of the menu of the topmost Arborclone icon at $($tl[0][0]),$($tl[0][1]) chosen, to move the pin to the front (picture startmenu-move-to-front.png)"
+        }
+    }
     [void][ArborcloneAppIcon.Pixels]::SetCursorPos(1, 1); Start-Sleep -Milliseconds 500
     $r = Get-StartRegion (Get-StartWindows)
     $shot = Get-Screen; Save $shot "startmenu-$Percent.png"

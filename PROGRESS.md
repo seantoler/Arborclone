@@ -1,8 +1,16 @@
 # Progress
 
-_Last updated: 2026-12-15 (the Windows tray icon shows the state, D-083, branch `tray-state-icons`; the two leftover `report:final.txt` files removed)._
+_Last updated: 2026-12-16 (the Windows app icon is the owner's drawing set, D-085, branch `app-icon`)._
 
-## Current work: the Windows tray icon shows the state (asked 15 Dec), D-083, branch `tray-state-icons`
+## Current work: the Windows app icon (asked 15 Dec), D-085, branch `app-icon`
+
+- [x] **Before:** a placeholder (white cloud on blue) in `Arborclone.exe` and so in Explorer, the Start menu, the Apps list and the navigation pane's Arborclone folder; NSIS's own default icon on the installer and uninstaller; each window given only the 32 px picture, shrunk by Windows for the title bar.
+- [x] **Now (Windows only; macOS and the tray as they were):** the owner's set copied unchanged into `crates/arborclone-app/icons/app` (`arborclone.ico` with 10 sizes, 12 PNG, the SVG sources); `tauri.conf.json` names it for the .exe, `tauri.release.conf.json` for the installer and the uninstaller; `icons/icon.ico` removed and `make-icons.py` no longer writes one; `window_icon.rs` sets each window's small and large icons to the drawing of each size at the window's scaling.
+- [x] **Tests:** `tests/app_icon.rs`, 4 tests, each failing first; all pass.
+- [x] **In the test machine:** `vm-run.ps1 -AppIconCheck` (new `app-icon-check.ps1`), runs `20261215-233650` (before the window fix; the check's finding of places then mostly failed) and `20261215-235335` (after): the shell's pictures, the title bars of the Settings window, the installer and the uninstaller, the navigation pane and Start's large picture are the drawings exactly at 100 % (125 %: the Settings title bar and the navigation pane too). The check stopped at 125 % on a bug of its own (fixed since); 150 and 175 % were not reached.
+- [ ] **Not exact, Windows' own scaling:** the taskbar button (24 px at 100 %, from a larger picture, also for NSIS's windows) and Start's list icon; sizes Windows uses that were not drawn: 30 (125 %), 36 (150 %) and 80 px (Start at 125 %). Told to the owner.
+- [ ] Pull request, CI, merge on the owner's word.
+## Done: the Windows tray icon shows the state (asked 15 Dec), D-083, branch `tray-state-icons`
 
 - [x] **Before:** one picture, the app icon `icons/32x32.png` given to Windows at 32 px and shrunk by it to the tray's size; it never changed with the state. Only the tooltip and the menu's first line followed the status line.
 - [x] **Now (Windows only; macOS as it was):** the owner's five pictures (`notsetup`, `attention`, `paused`, `syncing`, `uptodate`), 7 sizes each, copied unchanged into `crates/arborclone-app/icons/tray` (35 PNG, 5 .ico, the SVG sources in `source/`). The picture follows the service's status line, whose order is the owner's (not set up, attention, paused, syncing, up to date); "Waiting for …" shows syncing; before the first answer it is "not set up", never "up to date". The size is the notification area's icon size at the main screen's scaling (16, 20, 24, 32, 40, 48, 64 px; the next larger if not drawn), chosen again every 3 s, so a scaling change is followed. The PNG is given to Windows at its own size; the .ico is not used (Tauri's `Image::from_bytes` keeps only its largest picture: tauri 2.12.7, image 0.25.10, tray-icon 0.25.1 in Cargo.lock). The tooltip is the status line in words. There is no footer status in the app; the status line (the tray menu's first line) is the one order. Nothing in the service, the sync engine or the Explorer integration changed.

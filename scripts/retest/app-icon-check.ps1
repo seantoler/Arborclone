@@ -467,7 +467,7 @@ function Find-Drawings($Shot, $Region, [int[]]$Sizes = $script:Drawn, [switch]$P
     $hits = @()
     foreach ($p in $Sizes) {
         if ($p -gt $Region.W -or $p -gt $Region.H) { continue }
-        $skip = if ($Arrow) { Get-ArrowMask $p } else { $null }
+        $skip = if ($Arrow) { Get-ArrowMask $script:Pics[$p] } else { $null }
         foreach ($h in [ArborcloneAppIcon.Pixels]::FindExact($Shot, $Region.X, $Region.Y, $Region.W, $Region.H, $script:Pics[$p], $null, 0, $skip)) { $hits += [pscustomobject]@{ Px = $p; X = $h[0]; Y = $h[1]; K = 0 } }
         if ($Placed -and -not @($hits | Where-Object Px -eq $p).Count) {
             foreach ($k in 1..63) {
@@ -480,11 +480,16 @@ function Find-Drawings($Shot, $Region, [int[]]$Sizes = $script:Drawn, [switch]$P
     }
     return $hits
 }
-# The shortcut arrow Windows lays over a desktop shortcut's icon, bottom
-# left: those pixels are left out of the comparison there.
-function Get-ArrowMask([int]$Px) {
+# The desktop: the shortcut arrow Windows lays over the icon, bottom left,
+# and every pixel the drawing does not fully cover (the wallpaper is a
+# photo, so what shows through them is no one colour) are left out of the
+# comparison; every other pixel must still be exact.
+function Get-ArrowMask($Pic) {
+    $Px = $Pic.Width
     $m = New-Object bool[] ($Px * $Px); $a = [int][Math]::Ceiling($Px * 0.45)
-    for ($y = $Px - $a; $y -lt $Px; $y++) { for ($x = 0; $x -lt $a; $x++) { $m[$y * $Px + $x] = $true } }
+    for ($y = 0; $y -lt $Px; $y++) { for ($x = 0; $x -lt $Px; $x++) {
+        $m[$y * $Px + $x] = ($y -ge $Px - $a -and $x -lt $a) -or $Pic.GetPixel($x, $y).A -lt 255
+    } }
     return , $m
 }
 
@@ -504,10 +509,10 @@ function Get-SourceGuess($Shot, $Tile, [switch]$Arrow) {
     $best = @{}
     $w = [Math]::Max($Tile[2], $Tile[3])
     foreach ($s in $w..($w + 3)) {
-        $skip = if ($Arrow) { Get-ArrowMask $s } else { $null }
         foreach ($d in $script:Drawn) {
             foreach ($mode in 3, 4, 6, 7) {
                 $sc = if ($d -eq $s) { $script:Pics[$d] } else { [ArborcloneAppIcon.Pixels]::ScaledWith($script:Pics[$d], $s, $mode) }
+                $skip = if ($Arrow) { Get-ArrowMask $sc } else { $null }
                 foreach ($o in 0..($s - $w)) {
                     $v = [ArborcloneAppIcon.Pixels]::MeanDiff($crop, $Tile[0] - $cx - $o, $Tile[1] - $cy - $o, $sc, $bg, $skip)
                     $k = "$d"
@@ -640,7 +645,7 @@ function Test-StartMenu([int]$Percent) {
     # "All" (or "All apps") opens the list; the newer Start shows it below
     # the pinned icons on the same page, scrolled to.
     $btn = $null
-    foreach ($e in $UIA::RootElement.FindAll([System.Windows.Automation.TreeScope]::Descendants, (New-Object System.Windows.Automation.PropertyCondition($UIA::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button)))) {
+    foreach ($e in [System.Windows.Automation.AutomationElement]::RootElement.FindAll([System.Windows.Automation.TreeScope]::Descendants, (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button)))) {
         if (@('All', 'All apps', 'All >') -contains "$($e.Current.Name)".Trim() -and -not $e.Current.IsOffscreen) { $btn = $e; break }
     }
     if ($btn) { try { ($btn.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)).Invoke() } catch { } }
@@ -656,6 +661,8 @@ function Test-StartMenu([int]$Percent) {
 # The desktop: every window minimized, the shortcut's icon found without
 # the arrow Windows lays over it, then the windows back.
 function Test-Desktop([int]$Percent) {
+    # Start or search left open by a place before would cover the desktop.
+    [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep -Milliseconds 500; [System.Windows.Forms.SendKeys]::SendWait('{ESC}'); Start-Sleep -Seconds 1
     $shell = New-Object -ComObject Shell.Application
     $shell.MinimizeAll(); Start-Sleep -Seconds 3
     $shot = Get-Screen; Save $shot "desktop-$Percent.png"

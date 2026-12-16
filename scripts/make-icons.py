@@ -1,6 +1,10 @@
 """Draw Arborclone's placeholder icon (a white cloud on a blue rounded square)
-and write the PNG and ICO files Tauri needs. Pure standard library, so it
-runs anywhere: python scripts/make-icons.py
+and write the PNG files Tauri still names for macOS. Pure standard library,
+so it runs anywhere: python scripts/make-icons.py
+
+Windows does not use these: its app icon is the owner's drawing set in
+icons/app (arborclone.ico and arborclone-app-<px>.png, each size its own
+drawing; D-085), never generated, so this script writes no .ico.
 """
 import os
 import struct
@@ -57,25 +61,12 @@ def png(n):
     )
 
 
-def ico(images):
-    head = struct.pack("<HHH", 0, 1, len(images))
-    offset = 6 + 16 * len(images)
-    entries = b""
-    data = b""
-    for n, blob in images:
-        entries += struct.pack("<BBBBHHII", n % 256, n % 256, 0, 0, 1, 32, len(blob), offset + len(data))
-        data += blob
-    return head + entries + data
-
-
 def main():
     os.makedirs(OUT, exist_ok=True)
-    pngs = {n: png(n) for n in (16, 32, 48, 128, 256)}
+    pngs = {n: png(n) for n in (32, 128, 256)}
     for n, name in ((32, "32x32.png"), (128, "128x128.png"), (256, "icon.png")):
         with open(os.path.join(OUT, name), "wb") as f:
             f.write(pngs[n])
-    with open(os.path.join(OUT, "icon.ico"), "wb") as f:
-        f.write(ico([(n, pngs[n]) for n in (16, 32, 48, 256)]))
     print("icons written to", os.path.normpath(OUT))
 
 

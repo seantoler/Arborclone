@@ -87,6 +87,16 @@
   snapshot (-Snapshot is needed) and the signed-in accounts' hashes to the
   record. A service that already has a different account recorded is
   refused, and nothing is written.
+
+.PARAMETER MemoryMarginGB
+  Before the snapshot is restored, this PC must have the machine's memory
+  (8 GB now) plus this margin free (default 5, so 13 GB); otherwise the
+  round says how much is free and needed and waits, checking every 30 s
+  (D-084). A machine already running needs only the margin.
+
+.PARAMETER MemoryWaitMinutes
+  How long to wait for that memory before giving up without starting;
+  0 (the default) waits until there is enough.
 #>
 param(
     [string]$Snapshot,
@@ -114,7 +124,12 @@ param(
     [string]$CredentialPath = $(& { $new = Join-Path $env:USERPROFILE '.arborclone-vm-tester.xml'; $old = Join-Path $env:USERPROFILE '.synclone-vm-tester.xml'; if ((-not (Test-Path -LiteralPath $new)) -and (Test-Path -LiteralPath $old)) { $old } else { $new } }),
     [string]$TestAccountsPath = $(& { $new = Join-Path $env:USERPROFILE '.arborclone-vm-test-accounts.json'; $old = Join-Path $env:USERPROFILE '.synclone-vm-test-accounts.json'; if ((-not (Test-Path -LiteralPath $new)) -and (Test-Path -LiteralPath $old)) { $old } else { $new } }),
     [switch]$RecordTestAccounts,
-    [string]$OutRoot
+    [string]$OutRoot,
+    # Free memory before the round (D-084): the machine's memory plus this
+    # margin must be free on this PC, or the round waits (no limit by
+    # default; -MemoryWaitMinutes gives up after that long).
+    [double]$MemoryMarginGB = 5,
+    [double]$MemoryWaitMinutes = 0
 )
 $ErrorActionPreference = 'Stop'
 if ($TrayIconCheck -and $SaveSnapshot) { throw '-TrayIconCheck removes every drive at its end: it cannot be followed by -SaveSnapshot' }
@@ -310,6 +325,17 @@ try {
     if ($Snapshot) {
         $snap = Get-VMSnapshot -VMName $VmName -Name $Snapshot -ErrorAction SilentlyContinue
         if (-not $snap) { throw "the machine has no snapshot named '$Snapshot' (it has: $((Get-VMSnapshot -VMName $VmName | ForEach-Object { "'$($_.Name)'" }) -join ', '))" }
+    }
+    # Enough free memory on this PC before the machine takes its share
+    # (D-084): its memory as restored (the snapshot's, or as it is now),
+    # plus the margin; a machine already running has taken its share.
+    $machineGB = [double](@(if ($Snapshot) { $snap | Get-VMMemory } else { Get-VMMemory -VMName $VmName })[0].Startup) / 1GB
+    $running = (Get-VM -Name $VmName).State -eq 'Running'
+    $needGB = Get-RoundMemoryNeed -MachineGB $machineGB -MachineRunning $running -MarginGB $MemoryMarginGB
+    $mem = Wait-RoundMemory -NeedGB $needGB -Say { param($t) Say $t } -MaxWaitMinutes $MemoryWaitMinutes
+    if (-not $mem.Ok) { throw ("not enough free memory on this PC: {0:N1} GB free, {1:N1} GB needed (the machine's {2:N1} GB and a {3:N1} GB margin)" -f $mem.FreeGB, $needGB, $(if ($running) { 0 } else { $machineGB }), $MemoryMarginGB) }
+    Say ("Memory: {0:N1} GB free on this PC; the round needs {1:N1} GB (the machine's {2:N1} GB{3} and a {4:N1} GB margin)" -f $mem.FreeGB, $needGB, $machineGB, $(if ($running) { ', already taken: it is running' } else { '' }), $MemoryMarginGB)
+    if ($Snapshot) {
         Say "Restoring the snapshot '$Snapshot'"
         Restore-VMSnapshot -VMName $VmName -Name $Snapshot -Confirm:$false
     } else { Say 'No snapshot named: the machine is used as it is' }

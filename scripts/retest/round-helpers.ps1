@@ -108,3 +108,43 @@ function Stop-RoundWatchers {
     }
     return $out
 }
+
+# Free memory before a round (D-084). A round needs the test machine's
+# memory (Hyper-V takes all of it when the machine starts) plus a margin
+# for this PC's own programs during the round. A machine already running
+# has its memory taken already, so only the margin is needed then.
+$script:RoundMemoryMarginGB = 5
+function Get-RoundMemoryNeed([double]$MachineGB, [bool]$MachineRunning, [double]$MarginGB = $script:RoundMemoryMarginGB) {
+    if ($MachineRunning) { return [double]$MarginGB }
+    return [double]($MachineGB + $MarginGB)
+}
+
+# This PC's free memory now, in GB.
+function Get-HostFreeGB { (Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB }
+
+# Waits until GetFreeGB reports at least NeedGB. Says nothing when there is
+# enough at once; otherwise says how much is free and needed, again every
+# SayEveryMinutes while it waits, and once more when it starts. With
+# MaxWaitMinutes above 0 it gives up after that long. Returns Ok and the
+# last reading.
+function Wait-RoundMemory {
+    param([double]$NeedGB, [scriptblock]$GetFreeGB = { Get-HostFreeGB }, [scriptblock]$Say = { param($t) Write-Host $t },
+        [double]$PollSeconds = 30, [double]$MaxWaitMinutes = 0, [double]$SayEveryMinutes = 5)
+    $clock = [Diagnostics.Stopwatch]::StartNew(); $waited = $false; $lastSaid = $null
+    while ($true) {
+        $free = [double](& $GetFreeGB)
+        if ($free -ge $NeedGB) {
+            if ($waited) { & $Say ("{0:N1} GB free now (the round needs {1:N1} GB): starting after {2:N0} min" -f $free, $NeedGB, $clock.Elapsed.TotalMinutes) }
+            return [pscustomobject]@{ Ok = $true; FreeGB = $free }
+        }
+        if ($MaxWaitMinutes -gt 0 -and $clock.Elapsed.TotalMinutes -ge $MaxWaitMinutes) {
+            & $Say ("Not started: {0:N1} GB free, the round needs {1:N1} GB, and {2:N0} min of waiting have passed" -f $free, $NeedGB, $clock.Elapsed.TotalMinutes)
+            return [pscustomobject]@{ Ok = $false; FreeGB = $free }
+        }
+        if (-not $waited -or $lastSaid.Elapsed.TotalMinutes -ge $SayEveryMinutes) {
+            & $Say ("Waiting for memory: {0:N1} GB free on this PC, the round needs {1:N1} GB; checking again every {2:N0} s (close programs to free some)" -f $free, $NeedGB, $PollSeconds)
+            $lastSaid = [Diagnostics.Stopwatch]::StartNew(); $waited = $true
+        }
+        if ($PollSeconds -gt 0) { Start-Sleep -Milliseconds ([int]($PollSeconds * 1000)) }
+    }
+}

@@ -9,8 +9,8 @@
 
 use std::path::{Path, PathBuf};
 
-/// The sizes the owner drew into `arborclone.ico`.
-const ICO_SIZES: [u32; 10] = [16, 20, 24, 32, 40, 48, 64, 96, 128, 256];
+/// The sizes the owner drew into `arborclone.ico` (30, 36, 60, 72 and 80 added 16 Dec).
+const ICO_SIZES: [u32; 15] = [16, 20, 24, 30, 32, 36, 40, 48, 60, 64, 72, 80, 96, 128, 256];
 /// The settings' path of the icon, relative to the app crate.
 const ICO: &str = "icons/app/arborclone.ico";
 

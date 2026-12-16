@@ -154,6 +154,37 @@ try {
         Need (Wait-Gone $w 10) "the watcher was not stopped: $($said -join ' | ')"
         Need (@($said | Where-Object { $_ -like "*process $($w.Id) *" }).Count -eq 1) "it was not said: $($said -join ' | ')"
     }
+
+    # Free memory before a round: stand-in readings, no machine, no real wait.
+    Check 'memory: a machine that is off needs its own memory and the margin' {
+        Need ((Get-RoundMemoryNeed -MachineGB 8 -MachineRunning $false -MarginGB 5) -eq 13) 'an 8 GB machine that is off did not need 13 GB'
+        Need ((Get-RoundMemoryNeed -MachineGB 8 -MachineRunning $true -MarginGB 5) -eq 5) 'a running 8 GB machine (its memory already taken) did not need just the margin'
+    }
+
+    Check 'memory: enough free starts at once, with nothing said' {
+        $said = New-Object System.Collections.ArrayList
+        $r = Wait-RoundMemory -NeedGB 13 -GetFreeGB { 17.0 } -Say { param($t) [void]$said.Add($t) } -PollSeconds 0
+        Need $r.Ok 'it did not start with 17 GB free for 13 needed'
+        Need ($said.Count -eq 0) "it said something: $($said -join ' | ')"
+    }
+
+    Check 'memory: too little free waits, says free and needed, and starts once there is enough' {
+        $readings = [System.Collections.Queue]::new(@(9.2, 9.4, 11.0, 13.5))
+        $said = New-Object System.Collections.ArrayList
+        $r = Wait-RoundMemory -NeedGB 13 -GetFreeGB { $readings.Dequeue() } -Say { param($t) [void]$said.Add($t) } -PollSeconds 0
+        Need $r.Ok 'it did not start once 13.5 GB were free'
+        Need ($readings.Count -eq 0) "it started before the reading that was enough ($($readings.Count) left)"
+        Need ($said.Count -ge 2) "it did not say it waited and then that it starts: $($said -join ' | ')"
+        Need ($said[0] -like '*9.2 GB free*' -and $said[0] -like '*needs 13.0 GB*') "the first line does not say free and needed: $($said[0])"
+        Need ($said[-1] -like '*13.5 GB free*') "the last line does not say what was free when it started: $($said[-1])"
+    }
+
+    Check 'memory: a limit on the wait ends it without starting' {
+        $said = New-Object System.Collections.ArrayList
+        $r = Wait-RoundMemory -NeedGB 13 -GetFreeGB { 6.0 } -Say { param($t) [void]$said.Add($t) } -PollSeconds 0 -MaxWaitMinutes 0.0001
+        Need (-not $r.Ok) 'it said yes with 6 GB free for 13 needed'
+        Need ($said[-1] -like '*6.0 GB free*' -and $said[-1] -like '*13.0 GB*') "the last line does not say free and needed: $($said[-1])"
+    }
 } finally {
     foreach ($p in $started) { try { if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue } } catch { } }
     Start-Sleep -Seconds 1

@@ -720,7 +720,9 @@ function Test-StartMenu([int]$Percent) {
         if ($tl.Count) {
             [void][ArborcloneAppIcon.Pixels]::SetCursorPos($tl[0][0] + [int]($tl[0][2] / 2), $tl[0][1] + [int]($tl[0][3] / 2)); Start-Sleep -Milliseconds 400
             [ArborcloneAppIcon.Mouse]::RightClick(); Start-Sleep -Seconds 2
-            [System.Windows.Forms.SendKeys]::SendWait('{DOWN}'); Start-Sleep -Milliseconds 600
+            # Down, then Home: the first item whether or not one was already
+            # highlighted (Start's Pinned menu opens with one, search's does not).
+            [System.Windows.Forms.SendKeys]::SendWait('{DOWN}'); Start-Sleep -Milliseconds 300; [System.Windows.Forms.SendKeys]::SendWait('{HOME}'); Start-Sleep -Milliseconds 600
             $s2 = Get-Screen; Save $s2 'startmenu-move-to-front.png'; $s2.Dispose()
             [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep -Seconds 2
             Say "Start: first item of the menu of the topmost Arborclone icon at $($tl[0][0]),$($tl[0][1]) chosen, to move the pin to the front (picture startmenu-move-to-front.png)"

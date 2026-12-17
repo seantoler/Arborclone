@@ -23,6 +23,8 @@
         "installMode": "both",
         "template": "windows/installer.nsi",
         "installerHooks": "windows/installer-hooks.nsh",
+        "installerIcon": "icons/app/arborclone.ico",
+        "uninstallerIcon": "icons/app/arborclone.ico",
         "displayLanguageSelector": false
       }
     }

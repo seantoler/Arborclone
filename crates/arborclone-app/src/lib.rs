@@ -10,6 +10,8 @@ pub mod daemon;
 pub mod tray;
 pub mod tray_icons;
 pub mod uninstall;
+#[cfg(windows)]
+pub mod window_icon;
 
 use anyhow::{bail, Result};
 use serde_json::Value;

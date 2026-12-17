@@ -219,7 +219,7 @@ fn open_page_now(app: &AppHandle, page: &str, query: Option<&str>) {
         Some(q) => format!("{page}.html?{q}"),
         None => format!("{page}.html"),
     };
-    if let Err(e) = WebviewWindowBuilder::new(app, &label, WebviewUrl::App(url.into()))
+    match WebviewWindowBuilder::new(app, &label, WebviewUrl::App(url.into()))
         // The pages take the name from here (D-078): `{app}` and `APP`.
         .initialization_script(app_name_script())
         .title(format!("{title} — {APP_NAME}"))
@@ -228,8 +228,29 @@ fn open_page_now(app: &AppHandle, page: &str, query: Option<&str>) {
         .center()
         .build()
     {
-        tracing::warn!("opening {page}: {e}");
+        Ok(_window) => {
+            #[cfg(windows)]
+            set_window_icons(&_window);
+        }
+        Err(e) => tracing::warn!("opening {page}: {e}"),
     }
+}
+
+/// The drawn icon of each size the window shows (D-085), now and whenever
+/// its scaling changes.
+#[cfg(windows)]
+fn set_window_icons(window: &WebviewWindow) {
+    if let Ok(h) = window.hwnd() {
+        arborclone_app::window_icon::apply(h.0 as isize);
+    }
+    let w = window.clone();
+    window.on_window_event(move |e| {
+        if let tauri::WindowEvent::ScaleFactorChanged { .. } = e {
+            if let Ok(h) = w.hwnd() {
+                arborclone_app::window_icon::apply(h.0 as isize);
+            }
+        }
+    });
 }
 
 /// Run in every window before its page: the product's name, defined once in

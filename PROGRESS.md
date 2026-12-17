@@ -1,6 +1,25 @@
 # Progress
 
-_Last updated: 2026-12-15 (#59 merged: the Windows tray icon shows the state, D-083; two items added to the bug list under Known gaps)._
+_Last updated: 2026-12-16 (the Windows app icon, 15 sizes, measured at 100 to 200 %, D-085, branch `app-icon`)._
+
+## Current work: the Windows app icon (asked 15 Dec), D-085, branch `app-icon`
+
+- [x] **Before:** a placeholder (white cloud on blue) in `Arborclone.exe` and so in Explorer, the Start menu, the Apps list and the navigation pane's Arborclone folder; NSIS's own default icon on the installer and uninstaller; each window given only the 32 px picture, shrunk by Windows for the title bar.
+- [x] **Now (Windows only; macOS and the tray as they were):** the owner's set copied unchanged into `crates/arborclone-app/icons/app` (`arborclone.ico`, 15 sizes since 16 Dec, a PNG and SVG for each); `tauri.conf.json` names it for the .exe, `tauri.release.conf.json` for the installer and the uninstaller; `icons/icon.ico` removed and `make-icons.py` no longer writes one; `window_icon.rs` sets each window's small and large icons to the drawing of each size at the window's scaling.
+- [x] **Tests:** `tests/app_icon.rs`, 4 tests, each failing first; all pass.
+- [x] **In the test machine:** `vm-run.ps1 -AppIconCheck` (new `app-icon-check.ps1`), runs `20261215-233650` (before the window fix; the check's finding of places then mostly failed) and `20261215-235335` (after): the shell's pictures, the title bars of the Settings window, the installer and the uninstaller, the navigation pane and Start's large picture are the drawings exactly at 100 % (125 %: the Settings title bar and the navigation pane too). The check stopped at 125 % on a bug of its own (fixed since); 150 and 175 % were not reached.
+- [x] **16 Dec, the owner's 15 sizes:** `arborclone.ico` now 16, 20, 24, 30, 32, 36, 40, 48, 60, 64, 72, 80, 96, 128 and 256 px, the five new PNGs and SVGs and the owner's README copied unchanged; the tests list the 15 sizes (they failed first on the old file); `build.rs` reruns when the .ico changes (tauri-build did not, so an incremental build kept the old picture). Installer built from 94ad44f/4761f88; later commits change only the kit's check.
+- [x] **Desktop checks on that build:** run `20261216-125656`, 22 passed, 0 failed.
+- [x] **App icon check on that build** (final runs `20261216-145655`, 100 to 175 %, and `20261216-150836`, 200 % on the 4K snapshot; the check now also looks at Start's pinned icon and All list, a desktop shortcut and Explorer's medium icons, and where nothing is exact says the size drawn and which drawing it is most like). Exact = the drawing as drawn, pixel for pixel; scaled = Windows drew another size:
+  - Taskbar button: scaled at 100, 125, 150 (24, 30, 36 px; about half the opaque pixels wrong) and 175 % (42 px); most like the 32 px drawing at 100/125 and the 48 at 150/175. At 200 % the app's button is the 48 px drawing (every opaque pixel exact; only the see-through edge blends with the button's own background, so the strict check still says FAIL); the installer's and uninstaller's are scaled there (most like 64). Left as it is, as the owner asked.
+  - Start's pinned icon (pinned with Start's own menu): exact at 100, 125, 150 and 200 % (32, 40, 48, 64 px); 175 % is 56 px, scaled, most like 96.
+  - Start's All (Category view): exact at 100 % (32 px); 125, 150, 200 % scaled (40, 48, 64 px, each most like 32); 175 % not seen (below the fold).
+  - Start's Recent ("Recently added"): exact 32 px at 100 % in one run, scaled from 32 at 125 to 175 %; in other runs of the same build it still showed alpha.3's placeholder cloud after the upgrade (Windows' own cache; not worked around).
+  - Start search: the large picture is exact at 100 % (64) and 200 % (128), scaled at 125 (80, most like 64), 150 (96, most like 80) and 175 % (112, most like 96); the list rows are scaled at every scaling (24 to 48 px, most like 32, 40 or 48).
+  - Desktop shortcut: exact at 100 % (48 px, the arrow and the see-through edge left out over the photo wallpaper); scaled at 125, 150, 175, 200 % (60, 72, 84, 96 px, most like 256).
+  - Explorer's medium icons: exact at 100, 125, 150, 200 % (48, 60, 72, 96 px); 175 % is 84 px, no such drawing, most like 128.
+  - Title bars and the navigation pane: exact at 100 to 150 % and 200 % (16, 20, 24, 32 px); at 175 % they are 28 px, no such drawing (most like 30 or 32). The installer's and uninstaller's title bars likewise (not DPI aware: scaled by Windows at 175 %).
+  - Not tested: a sign-in at a scaling other than 100 % (Windows' system DPI is fixed at sign-in, 96 in every run).- [ ] Pull request, CI, merge on the owner's word.
 
 ## Done: the Windows tray icon shows the state (asked 15 Dec), D-083; merged 15 Dec as #59 (828311e)
 

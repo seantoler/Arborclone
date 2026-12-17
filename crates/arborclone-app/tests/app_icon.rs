@@ -11,9 +11,7 @@ use std::path::{Path, PathBuf};
 
 /// The sizes the owner drew into `arborclone.ico` (30, 36, 60, 72 and 80
 /// added 16 Dec; 28, 56 and 84, the sizes Windows uses at 175 %, on 17 Dec).
-const ICO_SIZES: [u32; 18] = [
-    16, 20, 24, 28, 30, 32, 36, 40, 48, 56, 60, 64, 72, 80, 84, 96, 128, 256,
-];
+const ICO_SIZES: [u32; 18] = [16, 20, 24, 28, 30, 32, 36, 40, 48, 56, 60, 64, 72, 80, 84, 96, 128, 256];
 /// The settings' path of the icon, relative to the app crate.
 const ICO: &str = "icons/app/arborclone.ico";
 

@@ -171,7 +171,12 @@ fn every_size_in_each_ico_is_the_drawn_png() {
             } else {
                 let header = u32_at(b, 0) as usize;
                 let (w, h) = (u32_at(b, 4), u32_at(b, 8) / 2);
-                assert_eq!(u16_at(b, 14), 32, "{}: the {size} px picture is not 32-bit", p.display());
+                assert_eq!(
+                    u16_at(b, 14),
+                    32,
+                    "{}: the {size} px picture is not 32-bit",
+                    p.display()
+                );
                 let mut rgba = vec![0u8; (w * h * 4) as usize];
                 for y in 0..h {
                     for x in 0..w {

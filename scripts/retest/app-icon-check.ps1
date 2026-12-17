@@ -358,7 +358,7 @@ $script:OutDir = Join-Path $OutRoot "arborclone-app-icon-check-$($script:Stamp)"
 $script:Report = Join-Path $script:OutDir 'report.txt'
 $script:Bad = 0
 if (-not $Png) { $Png = Join-Path $PSScriptRoot 'app-icons' }
-$script:Drawn = @(16, 20, 24, 30, 32, 36, 40, 48, 60, 64, 72, 80, 96, 128, 256)
+$script:Drawn = @(16, 20, 24, 28, 30, 32, 36, 40, 48, 56, 60, 64, 72, 80, 84, 96, 128, 256)
 $script:Pics = @{}
 foreach ($p in $script:Drawn) {
     $f = Join-Path $Png "drawn-$p.png"

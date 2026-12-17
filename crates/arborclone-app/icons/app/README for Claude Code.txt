@@ -1,7 +1,7 @@
-Arborclone app icon (the logo on its dark green tile) - made 15 Dec 2026, five sizes added 16 Dec (30, 36, 60, 72, 80 px)
+Arborclone app icon (the logo on its dark green tile) - made 15 Dec 2026, eight sizes added 16 Dec (28, 30, 36, 56, 60, 72, 80, 84 px)
 
 FILES
-  arborclone.ico               16, 20, 24, 30, 32, 36, 40, 48, 60, 64, 72, 80, 96, 128 and 256 px in one file
+  arborclone.ico               16, 20, 24, 28, 30, 32, 36, 40, 48, 56, 60, 64, 72, 80, 84, 96, 128 and 256 px in one file
                                (256 px stored as PNG, the others as 32-bit bitmaps with transparency)
   arborclone-app-<px>.png      the same pictures as separate files, plus 512 and 1024 px
   arborclone-app-<px>.svg      vector sources, one per size

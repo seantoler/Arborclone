@@ -66,8 +66,8 @@
 
 .PARAMETER TrayIconCheck
   Last, tray-icon-check.ps1 (D-083): in each tray state, at 100, 125, 150
-  and 200 % scaling, the icon Windows shows must be the drawn PNG of that
-  size, pixel for pixel. It ends with every drive removed from Arborclone
+  and 200 % scaling (-TrayIconScales for others, such as 175), the icon
+  Windows shows must be the drawn PNG of that size, pixel for pixel. It ends with every drive removed from Arborclone
   ("not set up"), so never with -SaveSnapshot. 200 % needs a machine whose
   screen can be 3840 x 2160 (Set-VMVideo while it is off).
 
@@ -127,6 +127,8 @@ param(
     [switch]$AppIconCheck,
     # The scalings the app icon check looks at (its default: 100 to 175).
     [int[]]$AppIconScales,
+    # The scalings the tray icon check looks at (its default: 100, 125, 150, 200).
+    [int[]]$TrayIconScales,
     [double]$TimeoutScale = 1,
     [string]$SaveSnapshot,
     # The machine; until it is renamed, its name from before the product
@@ -509,6 +511,7 @@ try {
         $a = "-OutRoot '$guestRun'"
         if ($guestRecord) { $a += " -TestAccounts '$guestRecord'" }
         if ($guestRecord -and $Snapshot) { $a += " -Snapshot '$($Snapshot -replace "'", "''")'" }
+        if ($TrayIconScales) { $a += " -Scales $($TrayIconScales -join ',')" }
         [void](Invoke-Step 'Tray icon check' "& powershell.exe -NoProfile -ExecutionPolicy Bypass -File '$guestKit\tray-icon-check.ps1' $a; exit `$LASTEXITCODE" 3600 'tray-icons')
     }
     if ($AppIconCheck) {

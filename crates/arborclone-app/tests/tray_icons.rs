@@ -77,7 +77,7 @@ fn the_size_shown_at_each_scaling() {
         (100, 16, 16),
         (125, 20, 20),
         (150, 24, 24),
-        (175, 28, 32),
+        (175, 28, 28),
         (200, 32, 32),
         (225, 36, 40),
         (250, 40, 40),
@@ -94,6 +94,8 @@ fn the_size_shown_at_each_scaling() {
         assert_eq!(drawn_px_for(tray), drawn, "{percent} %");
         assert!(drawn >= tray || drawn == 64, "{percent} %: never a smaller one");
     }
+    // The sizes drawn (28 px, for 175 %, added 17 Dec).
+    assert_eq!(SIZES.as_slice(), [16, 20, 24, 28, 32, 40, 48, 64].as_slice());
     // Every drawn size is shown as itself.
     for px in SIZES {
         assert_eq!(drawn_px_for(px), px);
@@ -132,6 +134,73 @@ fn every_picture_is_the_drawn_file_at_its_own_size() {
             let h = u32::from_be_bytes(bytes[20..24].try_into().unwrap());
             assert_eq!((w, h), (px, px), "{}", file.display());
         }
+    }
+}
+
+/// Each state's `.ico` holds exactly the drawn sizes, and each picture in it
+/// is the PNG of that size pixel for pixel. The tray does not read the
+/// `.ico` files (see `tray_icons.rs`), but they are the owner's set as it
+/// was handed over, so they must agree with the PNGs the tray does use.
+#[cfg(any(windows, target_os = "macos"))]
+#[test]
+fn every_size_in_each_ico_is_the_drawn_png() {
+    fn rgba_of_png(bytes: &[u8]) -> (u32, u32, Vec<u8>) {
+        let img = tauri::image::Image::from_bytes(bytes).expect("a PNG");
+        (img.width(), img.height(), img.rgba().to_vec())
+    }
+    let u16_at = |b: &[u8], i: usize| u16::from_le_bytes([b[i], b[i + 1]]);
+    let u32_at = |b: &[u8], i: usize| u32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]);
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("icons")
+        .join("tray");
+    for state in TrayState::ALL {
+        let p = dir.join(format!("arborclone-tray-{}.ico", state.name()));
+        let file = std::fs::read(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
+        assert_eq!(u16_at(&file, 2), 1, "{}: not an icon file", p.display());
+        let n = u16_at(&file, 4) as usize;
+        let mut sizes = Vec::new();
+        for i in 0..n {
+            let e = 6 + i * 16;
+            let size = if file[e] == 0 { 256 } else { file[e] as u32 };
+            let len = u32_at(&file, e + 8) as usize;
+            let off = u32_at(&file, e + 12) as usize;
+            let b = &file[off..off + len];
+            // A PNG entry, or a 32-bit bitmap: bottom-up BGRA, then the mask.
+            let (w, h, rgba) = if b.starts_with(b"\x89PNG") {
+                rgba_of_png(b)
+            } else {
+                let header = u32_at(b, 0) as usize;
+                let (w, h) = (u32_at(b, 4), u32_at(b, 8) / 2);
+                assert_eq!(
+                    u16_at(b, 14),
+                    32,
+                    "{}: the {size} px picture is not 32-bit",
+                    p.display()
+                );
+                let mut rgba = vec![0u8; (w * h * 4) as usize];
+                for y in 0..h {
+                    for x in 0..w {
+                        let s = header + (((h - 1 - y) * w + x) * 4) as usize;
+                        let d = ((y * w + x) * 4) as usize;
+                        rgba[d..d + 4].copy_from_slice(&[b[s + 2], b[s + 1], b[s], b[s + 3]]);
+                    }
+                }
+                (w, h, rgba)
+            };
+            assert_eq!((w, h), (size, size), "{}: the {size} px entry's own size", p.display());
+            let (_, _, want) = rgba_of_png(png(state, size));
+            let differ = rgba.chunks(4).zip(want.chunks(4)).filter(|(a, b)| a != b).count();
+            assert_eq!(
+                differ,
+                0,
+                "{}: the {size} px picture differs from the {size} px PNG in {differ} of {} pixels",
+                p.display(),
+                size * size
+            );
+            sizes.push(size);
+        }
+        sizes.sort_unstable();
+        assert_eq!(sizes.as_slice(), SIZES.as_slice(), "{}: the sizes inside", p.display());
     }
 }
 

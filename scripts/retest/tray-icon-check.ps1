@@ -296,7 +296,7 @@ function Get-Picture([string]$State, [int]$Px) {
     return [System.Drawing.Bitmap]::FromFile($f)
 }
 
-$script:Drawn = @(16, 20, 24, 32, 40, 48, 64)
+$script:Drawn = @(16, 20, 24, 28, 32, 40, 48, 64)
 function Get-DrawnSize([int]$TrayPx) { foreach ($p in $script:Drawn) { if ($p -ge $TrayPx) { return $p } }; return 64 }
 
 # One state at one scaling: the shown picture against the drawn one.

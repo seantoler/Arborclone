@@ -19,8 +19,8 @@ pub enum TrayState {
 }
 
 /// The sizes drawn, in pixels: the notification area's icon at 100 % to
-/// 400 % display scaling.
-pub const SIZES: [u32; 7] = [16, 20, 24, 32, 40, 48, 64];
+/// 400 % display scaling (28 px, for 175 %, added 17 Dec).
+pub const SIZES: [u32; 8] = [16, 20, 24, 28, 32, 40, 48, 64];
 
 impl TrayState {
     pub const ALL: [TrayState; 5] = [
@@ -96,6 +96,7 @@ macro_rules! pngs {
                     16 => include_bytes!(concat!("../icons/tray/arborclone-tray-", $name, "-16.png")),
                     20 => include_bytes!(concat!("../icons/tray/arborclone-tray-", $name, "-20.png")),
                     24 => include_bytes!(concat!("../icons/tray/arborclone-tray-", $name, "-24.png")),
+                    28 => include_bytes!(concat!("../icons/tray/arborclone-tray-", $name, "-28.png")),
                     32 => include_bytes!(concat!("../icons/tray/arborclone-tray-", $name, "-32.png")),
                     40 => include_bytes!(concat!("../icons/tray/arborclone-tray-", $name, "-40.png")),
                     48 => include_bytes!(concat!("../icons/tray/arborclone-tray-", $name, "-48.png")),

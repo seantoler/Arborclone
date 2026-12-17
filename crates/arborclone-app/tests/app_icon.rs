@@ -9,8 +9,9 @@
 
 use std::path::{Path, PathBuf};
 
-/// The sizes the owner drew into `arborclone.ico` (30, 36, 60, 72 and 80 added 16 Dec).
-const ICO_SIZES: [u32; 15] = [16, 20, 24, 30, 32, 36, 40, 48, 60, 64, 72, 80, 96, 128, 256];
+/// The sizes the owner drew into `arborclone.ico` (30, 36, 60, 72 and 80
+/// added 16 Dec; 28, 56 and 84, the sizes Windows uses at 175 %, on 17 Dec).
+const ICO_SIZES: [u32; 18] = [16, 20, 24, 28, 30, 32, 36, 40, 48, 56, 60, 64, 72, 80, 84, 96, 128, 256];
 /// The settings' path of the icon, relative to the app crate.
 const ICO: &str = "icons/app/arborclone.ico";
 
@@ -153,7 +154,7 @@ fn the_settings_name_the_drawn_ico_for_the_exe_the_installer_and_the_uninstaller
     );
 }
 
-/// The windows' icons: at 100, 125, 150 and 200 % the title bar's small
+/// The windows' icons: at 100, 125, 150, 175 and 200 % the title bar's small
 /// icon and the large icon are drawn sizes, and the picture Windows loads
 /// from the built exe at each is that drawing exactly (not one it scaled).
 #[cfg(windows)]
@@ -170,7 +171,13 @@ fn each_window_gets_the_drawn_icon_of_its_size() {
     };
     use windows::Win32::UI::WindowsAndMessaging::{DestroyIcon, GetIconInfo, HICON, ICONINFO};
 
-    let want = [(96, (16, 32)), (120, (20, 40)), (144, (24, 48)), (192, (32, 64))];
+    let want = [
+        (96, (16, 32)),
+        (120, (20, 40)),
+        (144, (24, 48)),
+        (168, (28, 56)),
+        (192, (32, 64)),
+    ];
     for (dpi, sizes) in want {
         assert_eq!(sizes_for_dpi(dpi), sizes, "the small and large icon sizes at {dpi} dpi");
     }

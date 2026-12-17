@@ -1,8 +1,17 @@
 # Progress
 
-_Last updated: 2026-12-16 (the Windows app icon, 15 sizes, measured at 100 to 200 %, D-085, branch `app-icon`)._
+_Last updated: 2026-12-17 (drawings for 175 %: the tray's 28 px and the app icon's 28, 56 and 84 px, D-086, branch `icons-175`)._
 
-## Current work: the Windows app icon (asked 15 Dec), D-085, branch `app-icon`
+## Current work: drawings for 175 % (asked 17 Dec), D-086, branch `icons-175`
+
+- [x] **Files:** the owner's of 16 Dec, copied unchanged: the five tray `.ico` files (8 sizes), a 28 px PNG per state and the 28 px SVGs; `arborclone.ico` (18 sizes) with the 28, 56 and 84 px PNGs and SVGs; both READMEs.
+- [x] **Code:** the tray chooses from 28 px too (`tray_icons::SIZES`); nothing else in the app changed.
+- [x] **Tests** (failing first, then passing): the tray's size at 175 % and its list of sizes; each tray `.ico` is exactly the 8 drawn sizes, each its PNG pixel for pixel (new); `arborclone.ico` and the built .exe hold the 18 sizes, pixel for pixel; the windows' icons at 168 dpi.
+- [x] **Kit:** the icon checks know the new sizes; `vm-run.ps1 -TrayIconScales`.
+- [x] **In the test machine at 175 %**, run `20261217-012731` (build of 5e4d70b, alpha.3 snapshot): exact (the drawing, pixel for pixel) in the tray in all five states (28 px, on whole pixels), the title bars of the Settings window, the installer and the uninstaller (28), the navigation pane's Arborclone folder (28), Start's pinned icon (56) and Explorer's medium icons (84). Still scaled, as before: the taskbar button (42 px, most like 48 or 56), Start search's large picture (112, most like 256) and the desktop shortcut (84 px, but not the 84 drawing: most like 256); Start's All list not seen at 175 % (below the fold). The check's "pinned and recent" place also took the taskbar button for a second Start icon (a fault of the check, not fixed here). Desktop checks: 22 passed, 0 failed.
+- [ ] Pull request, CI, merge on the owner's word.
+
+## Done: the Windows app icon (asked 15 Dec), D-085; merged 16 Dec as #62 (496ee13)
 
 - [x] **Before:** a placeholder (white cloud on blue) in `Arborclone.exe` and so in Explorer, the Start menu, the Apps list and the navigation pane's Arborclone folder; NSIS's own default icon on the installer and uninstaller; each window given only the 32 px picture, shrunk by Windows for the title bar.
 - [x] **Now (Windows only; macOS and the tray as they were):** the owner's set copied unchanged into `crates/arborclone-app/icons/app` (`arborclone.ico`, 15 sizes since 16 Dec, a PNG and SVG for each); `tauri.conf.json` names it for the .exe, `tauri.release.conf.json` for the installer and the uninstaller; `icons/icon.ico` removed and `make-icons.py` no longer writes one; `window_icon.rs` sets each window's small and large icons to the drawing of each size at the window's scaling.
@@ -19,7 +28,8 @@ _Last updated: 2026-12-16 (the Windows app icon, 15 sizes, measured at 100 to 20
   - Desktop shortcut: exact at 100 % (48 px, the arrow and the see-through edge left out over the photo wallpaper); scaled at 125, 150, 175, 200 % (60, 72, 84, 96 px, most like 256).
   - Explorer's medium icons: exact at 100, 125, 150, 200 % (48, 60, 72, 96 px); 175 % is 84 px, no such drawing, most like 128.
   - Title bars and the navigation pane: exact at 100 to 150 % and 200 % (16, 20, 24, 32 px); at 175 % they are 28 px, no such drawing (most like 30 or 32). The installer's and uninstaller's title bars likewise (not DPI aware: scaled by Windows at 175 %).
-  - Not tested: a sign-in at a scaling other than 100 % (Windows' system DPI is fixed at sign-in, 96 in every run).- [ ] Pull request, CI, merge on the owner's word.
+  - Not tested: a sign-in at a scaling other than 100 % (Windows' system DPI is fixed at sign-in, 96 in every run).
+- [x] Merged 16 Dec as #62 (496ee13), on the owner's word. CI on 936729f: all passed but the push run's macos-latest, which twice got no runner; on the merge commit all passed.
 
 ## Done: the Windows tray icon shows the state (asked 15 Dec), D-083; merged 15 Dec as #59 (828311e)
 

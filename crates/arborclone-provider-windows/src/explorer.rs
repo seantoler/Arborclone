@@ -162,3 +162,60 @@ mod tests {
         assert!(started.elapsed() < SELECTION_WAIT * 3);
     }
 }
+
+/// Open `dir` in an Explorer window: the panel's "Open folder" and "Open
+/// Arborclone folder" (D-087).
+pub fn open_folder(dir: &Path) -> std::io::Result<()> {
+    use windows::core::HSTRING;
+    use windows::Win32::UI::Shell::ShellExecuteW;
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    if !dir.is_dir() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            format!("{} is not a folder", dir.display()),
+        ));
+    }
+    let (verb, path) = (HSTRING::from("open"), HSTRING::from(dir.as_os_str()));
+    // Above 32 is success (ShellExecute's own convention).
+    let r = unsafe { ShellExecuteW(None, &verb, &path, None, None, SW_SHOWNORMAL) };
+    if r.0 as isize > 32 {
+        Ok(())
+    } else {
+        Err(std::io::Error::other(format!(
+            "Explorer did not open {} ({})",
+            dir.display(),
+            r.0 as isize
+        )))
+    }
+}
+
+/// Open the folder holding `file` in Explorer with `file` selected: the
+/// panel's "Show in folder" (D-087). Selecting a cloud-only file does not
+/// download it.
+pub fn show_in_folder(file: &Path) -> std::io::Result<()> {
+    let file = file.to_path_buf();
+    // The Shell call needs COM on its thread; a thread of its own keeps the
+    // caller's threading model out of it (as `open_folders` does).
+    std::thread::spawn(move || unsafe {
+        use windows::core::HSTRING;
+        use windows::Win32::UI::Shell::{ILCreateFromPathW, ILFree, SHOpenFolderAndSelectItems};
+        let init = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let pidl = ILCreateFromPathW(&HSTRING::from(file.as_os_str()));
+        let r = if pidl.is_null() {
+            Err(std::io::Error::new(
+                std::io::ErrorKind::NotFound,
+                format!("{} is not there", file.display()),
+            ))
+        } else {
+            let r = SHOpenFolderAndSelectItems(pidl, None, 0).map_err(std::io::Error::other);
+            ILFree(Some(pidl));
+            r
+        };
+        if init.is_ok() {
+            CoUninitialize();
+        }
+        r
+    })
+    .join()
+    .unwrap_or_else(|_| Err(std::io::Error::other("Explorer could not be asked")))
+}

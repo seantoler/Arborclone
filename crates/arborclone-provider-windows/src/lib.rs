@@ -39,6 +39,8 @@ mod win;
 #[cfg(windows)]
 pub use explorer::open_folders as open_explorer_folders;
 #[cfg(windows)]
+pub use explorer::{open_folder, selected_files as explorer_selected_files, show_in_folder};
+#[cfg(windows)]
 pub use provider::{in_sync, Hydration, WindowsProvider, WindowsProviderConfig};
 #[cfg(windows)]
 pub use win::{attributes, is_dehydrated, is_pinned, Attr};

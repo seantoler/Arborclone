@@ -46,6 +46,10 @@ jobs:
         run: cargo test --workspace -- --nocapture
       - name: arborclonectl --version
         run: cargo run -q -p arborclone-cli -- --version
+      # D-087: the weekly logo check's own tests (no network).
+      - name: The logo check's unit tests
+        if: runner.os == 'Linux'
+        run: python3 -m unittest discover -s scripts -p "test_check_logos.py"
       # D-050: docs/PROVIDER_AUDIT.md is generated from the pinned rclone;
       # it must not drift from it or from the script.
       - name: The provider audit matches the pinned rclone

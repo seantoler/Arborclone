@@ -1,8 +1,15 @@
 # Progress
 
-_Last updated: 2026-12-17 (UI batch 1: the inventory, then the build, branch `ui-batch-1`)._
+_Last updated: 2026-12-18 (bug list: a cloud item off the "can't sync" list missing from the folder, branch `clash-name-shown`)._
 
-## Current work: UI batch 1, the tray panel (asked 17 Dec), branch `ui-batch-1`
+## Current work: a cloud item off the "can't sync" list is put in the folder (bug list, asked 18 Dec), D-088, branch `clash-name-shown`
+
+- [x] **Found** (time-boxed at about 2 h; it took less): a folder listing that cleared an item's "can't sync" reason, with the cloud file unchanged, made no placeholder; the next start then took the missing file for a delete made here (Arborclone's Trash). In the clash case, removing the gone name's file here also removed the remaining item's, which is shown under the same name. OneDrive against Drime: the records were the same in the saved databases of the 13 to 15 Dec rounds; Windows fills a folder from the records only when it is first opened, so most likely only which `rename-state` folder had been opened before differed. Details in D-088.
+- [x] **Fixed** (tests first): the listing puts such an item in the folder; a gone item that was on the "can't sync" list only loses its record; a one-time look per drive puts back what the bug left. Layer 3 `windows_names.rs` (1 new, real Explorer), stub `windows_names.rs` (3 new); all four failed before. Kit check 13 has a fourth stage (the other of the pair deleted in the cloud): `-Local`, it failed without the fix and passes with it.
+- [x] Local: fmt, clippy `-D warnings`, `cargo test --workspace --no-fail-fast`: 596 passed, 0 failed, 1 ignored.
+- [ ] Checks on this PC, the round in the test machine on the final build, the PR and CI.
+
+## Done: UI batch 1, the tray panel (asked 17 Dec), merged 18 Dec as #64 (12850e4)
 
 - [x] **The inventory (17 Dec, no code):** the owner's design handoff copied to `docs/design/` (DESIGN.md, FRAMES.md, tokens.css, the logo mark and, since the revision of 17 Dec 10:40 pm, the logo's leaf) and every frame PNG downloaded to `docs/design/frames/`. `docs/design/INVENTORY.md` says for each element of the batch 1 frames and DESIGN.md sections 9 to 12 whether the service already provides it (the call or field), partly, or needs service work (rough size), and ends with what batch 1 can build today and what waits for the service batch. Found: every cloud name, cloud-only included, is in the index (the full poll crawls each drive), but there is no search call; conflicts are one grouped attention item; no web address exists for any drive; `drive.list` reports alias drives as `alias`.
 - [x] **The owner's answers (17 Dec):** frames approved; the right-click menu is Open Arborclone (the panel), Open Arborclone folder, Pause all / Resume all, Settings, Quit Arborclone (asks first); the footer shows activity while anything syncs, otherwise "Needs attention" in amber when items are open, never "Up to date" then; the sign-in notice no longer says the drive is paused.
@@ -23,7 +30,7 @@ _Last updated: 2026-12-17 (UI batch 1: the inventory, then the build, branch `ui
   - Local: fmt, clippy `-D warnings`, `cargo test --workspace --no-fail-fast`: 592 passed, 0 failed, 1 ignored. Installer from 379cd73 (SHA-256 ecfd37e3…971f1f5c).
   - Test machine, tray panel check with `-TrayPanelDarkPictures`, from "Agent - Arborclone alpha.3 installed (15 Dec)": run `20261218-035801`, **20 of 20** at 100, 125 and 150 % (the panel 640, 800 and 960 device pixels tall), and the dark pictures. An earlier run of this build (`…035141`, also 20 of 20) showed that the dark step left Windows' app mode dark for the later scalings (it restored the opposite value); fixed and run again.
   - Screenshot sheet updated (`target/ui-batch-1-sheet/`): every screen at 400 x 640 in dark and light, the dark pictures before and after, the test machine at each scaling.
-- [ ] Push to #64, CI on the final commit.
+- [x] Push to #64, CI on the final commit (b3125c3: all 7 checks passed on the first attempt). Merged 18 Dec as #64 (12850e4) on the owner's word; the branch deleted.
 
 **Left out of batch 1, for the service batch:**
 - the search field and its results (no search call yet);
@@ -713,7 +720,7 @@ The Windows kill-and-restart test was also checked the other way round: with the
 3. Phase 6 on the MacBook (not before the owner says so): spikes (App Group socket from a sandboxed extension; `.appex` in the Tauri bundle), then the File Provider shim. The tray app's code is cross-platform Tauri already. The daemon picks the stub provider on macOS until the native one exists (`SYNCLONE_PROVIDER`).
 
 ## Known gaps / failures
-- **For the bug list, not being worked on yet (owner, 15 Dec): a name Windows does not allow, on OneDrive.** A cloud file with `:` in its name on the test OneDrive (`_synclone-test/rename-state/report:final.txt`) was not in the Arborclone folder at all while the status said "Up to date", and whether such files are listed as not synced changed over time on the same machine state (both Drime's and OneDrive's at 11:46, none at 11:50, OneDrive's at 17:54, none after 17:55; details under the leftover files of 15 Dec above). The tray check's first try at "Attention needed" with such a file on Drime also stayed "Up to date" for 5 minutes (run `20261215-210321`).
+- **Being fixed (D-088, branch `clash-name-shown`; bug list, owner, 15 Dec): a name Windows does not allow, on OneDrive.** The cause: a cloud item whose "can't sync" reason went while the cloud file stayed the same got no placeholder. A cloud file with `:` in its name on the test OneDrive (`_synclone-test/rename-state/report:final.txt`) was not in the Arborclone folder at all while the status said "Up to date", and whether such files are listed as not synced changed over time on the same machine state (both Drime's and OneDrive's at 11:46, none at 11:50, OneDrive's at 17:54, none after 17:55; details under the leftover files of 15 Dec above). The tray check's first try at "Attention needed" with such a file on Drime also stayed "Up to date" for 5 minutes (run `20261215-210321`).
 - **For the bug list, not being worked on yet (owner, 15 Dec): `large_file_answers` on timing in CI.** `arborclone-daemon` `the_service_answers_while_a_large_file_is_read_for_its_digest` failed once: #59's push run on eda6f87, windows-latest, 15 Dec: "the service took up to 2.3444681s to answer (asked 107 times, not reached 0 times)". The pull_request run on the same commit passed it, and so did the re-run. Not loosened. Each time it happens is noted here:
   - 15 Dec, #59 push run 49715716189 (windows-latest): 2.34 s; re-run passed.
 - **CI, seen once (13 Dec, #49):** `index_100k_items_with_bounded_memory_and_fast_listing` failed on a macOS runner: the top folder of 100,000 items listed from the database in 152 ms (limit 50 ms). The re-run passed (10 to 17 ms). Unrelated to #49; watched.

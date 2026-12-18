@@ -289,3 +289,42 @@ async fn trash_restore_and_conflicts_keep_the_cloud_name() {
     .await;
     no_cloud_name_changed(&h);
 }
+
+/// Bug list (15 Dec): when one of two names that would look the same here
+/// goes from the cloud, the one left is shown in Explorer, with the cloud's
+/// content, and nothing is taken for a delete made here. It was neither in
+/// the folder nor listed as not synced while the status said "Up to date"
+/// (OneDrive's `report:final.txt` in the test machine).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn when_the_clashing_name_goes_the_one_left_is_shown_in_explorer() {
+    require_cloud_files!();
+    let h = harness_with(|c| {
+        // Cloud names `a?.txt` and `a？.txt` (rclone stores a real `？` as `‛？`).
+        std::fs::write(c.join("a\u{ff1f}.txt"), b"ascii").unwrap();
+        std::fs::write(c.join("a\u{201b}\u{ff1f}.txt"), b"full width").unwrap();
+        std::fs::write(c.join("plain.txt"), b"plain").unwrap();
+    })
+    .await;
+    h.poll().await;
+    assert_eq!(h.eng.db.unsyncable_items(h.d.id).unwrap().len(), 2);
+    assert_eq!(names(&h.local("")), vec!["plain.txt"]);
+
+    std::fs::remove_file(h.cloud_path("a\u{201b}\u{ff1f}.txt")).unwrap();
+    h.poll().await;
+    assert!(h.eng.db.unsyncable_items(h.d.id).unwrap().is_empty());
+    assert_eq!(
+        names(&h.local("")),
+        vec!["a\u{ff1f}.txt", "plain.txt"],
+        "neither in the folder nor listed as not synced"
+    );
+    assert_eq!(read(&h.local("a\u{ff1f}.txt")), "ascii");
+    // A later look at the folder, as at the service's next start.
+    h.eng.scan_drive(h.d.id).unwrap();
+    wait_for("nothing waiting", 30, || {
+        h.eng.db.ops(Some("pending")).unwrap().is_empty()
+    })
+    .await;
+    assert!(h.eng.trash_list().unwrap().is_empty(), "taken for a delete made here");
+    assert_eq!(h.cloud_file("a\u{ff1f}.txt").unwrap(), b"ascii");
+    no_cloud_name_changed(&h);
+}

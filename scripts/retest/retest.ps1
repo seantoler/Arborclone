@@ -1387,13 +1387,14 @@ function Invoke-Check5 {
 # 13. Names Windows does not allow (D-071): made in the cloud with ? and *,
 # shown here with the look-alikes ？ and ＊, edited, renamed and made here,
 # and the cloud names keep the real characters. Two cloud names that would
-# have one name here (a?.txt and a？.txt) stay on the "can't sync" list.
+# have one name here (a?.txt and a？.txt) stay on the "can't sync" list,
+# and when one goes from the cloud the other is shown (D-088).
 function Invoke-Check13 {
     $q = [string][char]0xFF1F; $st = [string][char]0xFF0A; $bar = [string][char]0xFF5C
     $a = Text "made in the cloud with a question mark`r`n"
     $b = Text "edited on this PC, under its look-alike name`r`n"
     $n = Text "made on this PC with a look-alike`r`n"
-    Invoke-Check -Id '13' -Title 'Names Windows does not allow: shown with look-alikes, edited, renamed and made here; the cloud names keep ? * |; two that would be one name here are not synced' -Stages @(
+    Invoke-Check -Id '13' -Title 'Names Windows does not allow: shown with look-alikes, edited, renamed and made here; the cloud names keep ? * |; two that would be one name here are not synced, and the one left is shown when the other goes' -Stages @(
         {
             param($D, $S, $V)
             $S.Rel = 'c13'
@@ -1424,6 +1425,26 @@ function Invoke-Check13 {
             $odd = @($names | Where-Object { $_ -match "[$st$bar]" -or ($_ -match $q -and $_ -ne "a$q.txt") })
             Assert ($odd.Count -eq 0) "a cloud name took a look-alike: $($odd -join ', ')"
             Assert ($names.Count -eq 5) "the cloud folder holds $($names -join ', ')"
+            # The other of the pair goes from the cloud: a?.txt is no longer
+            # one of two (bug list, 15 Dec; D-088).
+            Remove-CloudFile $D "c13/a$q.txt"
+            Invoke-Refresh $D
+        },
+        {
+            param($D, $S, $V)
+            $want = @((Get-DrivePath 'c13/a?.txt'), (Get-DrivePath "c13/a$q.txt"))
+            Wait-Until { Test-Path -LiteralPath (Get-LocalPath $D "c13/a$q.txt") } -TimeoutSec 120 -What "a?.txt here as a$q.txt once the other of the pair is gone" -Detail { "here: $((Get-LocalNames $D 'c13') -join ', '); can't sync: $((@(Invoke-Rpc 'unsyncable') | Where-Object { $want -contains "$($_.path)" } | ForEach-Object { "$($_.drive): $($_.path)" }) -join ', ')" }
+            $u = @(@(Invoke-Rpc 'unsyncable') | Where-Object { $_.drive -eq $D.Name -and $want -contains "$($_.path)" })
+            Assert ($u.Count -eq 0) "still on the ""can't sync"" list: $(($u | ForEach-Object { $_.path }) -join ', ')"
+            Assert ((Get-Sha (Read-RunFile $D "c13/a$q.txt")) -eq (Get-Sha $a)) "a$q.txt does not open with the cloud's a?.txt"
+            # A later look at the folder must not take it for a delete made here.
+            Invoke-Refresh $D
+            Wait-Until { @(Get-RunOps $D 'c13').Count -eq 0 } -TimeoutSec 120 -What 'Arborclone to finish in c13' -Detail { Show-Stuck $D 'c13' }
+            $t = @(Get-OwnTrash $D 'c13')
+            Assert ($t.Count -eq 0) "put in the Trash: $(($t | ForEach-Object { $_.path }) -join ', ')"
+            Assert (Test-Path -LiteralPath (Get-LocalPath $D "c13/a$q.txt")) "a$q.txt went from this PC after a later look"
+            $names = @((Get-CloudFiles $D 'c13').Keys | Sort-Object)
+            Assert ($names -contains 'a?.txt' -and $names.Count -eq 4) "the cloud folder holds $($names -join ', ')"
             $S.Note = "here: $((Get-LocalNames $D 'c13') -join ', '); in the cloud: $($names -join ', ')"
         }
     )

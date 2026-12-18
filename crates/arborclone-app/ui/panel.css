@@ -1,0 +1,9 @@
+/* The tray panel (UI batch 1, D-087). The old windows keep style.css. */
+
+@font-face { font-family: "Figtree"; font-weight: 400; font-style: normal; src: url("fonts/Figtree-Regular.woff2") format("woff2"); }
+@font-face { font-family: "Figtree"; font-weight: 500; font-style: normal; src: url("fonts/Figtree-Medium.woff2") format("woff2"); }
+@font-face { font-family: "Figtree"; font-weight: 600; font-style: normal; src: url("fonts/Figtree-SemiBold.woff2") format("woff2"); }
+@font-face { font-family: "Figtree"; font-weight: 700; font-style: normal; src: url("fonts/Figtree-Bold.woff2") format("woff2"); }
+@font-face { font-family: "Besley"; font-weight: 600; font-style: normal; src: url("fonts/Besley-SemiBold.woff2") format("woff2"); }
+
+html { font-synthesis: none; }

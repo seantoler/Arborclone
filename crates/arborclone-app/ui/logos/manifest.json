@@ -1,0 +1,113 @@
+[
+  {
+    "service": "Drime",
+    "rclone_type": "drime",
+    "file": "drime.png",
+    "sha256": "9e9191e5891a9170d6e16a8ff1c2d89a2d6c007f8872fcf44385a3ff1c3c08dc",
+    "source_url": "https://drime.cloud/_brand/icon/drime-symbol-192.png",
+    "guidelines_url": "https://drime.cloud/",
+    "retrieved": "2026-12-17",
+    "note": "Drime's own site; no published brand guidelines found (17 Dec 2026)."
+  },
+  {
+    "service": "OneDrive",
+    "rclone_type": "onedrive",
+    "file": "onedrive.svg",
+    "sha256": "393fe3509c33de52e4dcfb7aece1a5ea41d8114ac1be0d68b13948cc28962f6a",
+    "source_url": "https://res.cdn.office.net/files/fabric-cdn-prod_20230815.002/assets/brand-icons/product/svg/onedrive_48x1.svg",
+    "guidelines_url": "https://www.microsoft.com/en-us/legal/intellectualproperty/trademarks",
+    "retrieved": "2026-12-17",
+    "note": "Microsoft's Fluent product icon, from Microsoft's own CDN."
+  },
+  {
+    "service": "Google Drive",
+    "rclone_type": "drive",
+    "file": "google-drive.svg",
+    "sha256": "2897441606067de8560ef21fc1357ce314331f5ac233760b22e3de224cc0bb09",
+    "source_url": "https://www.gstatic.com/images/branding/productlogos/drive_2020q4/v10/192px.svg",
+    "guidelines_url": "https://about.google/brand-resource-center/",
+    "retrieved": "2026-12-17",
+    "note": "Google's product logo, from Google's own CDN."
+  },
+  {
+    "service": "Dropbox",
+    "rclone_type": "dropbox",
+    "file": "dropbox.svg",
+    "sha256": "16fd819b4f0deac21770d225828f8e0789492f9209a0984a850169776778a43f",
+    "source_url": "https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/dropbox.svg",
+    "guidelines_url": "https://www.dropbox.com/branding",
+    "retrieved": "2026-12-17",
+    "note": "From the dashboard-icons collection (Apache-2.0); Dropbox publishes its files only behind brand.dropbox.com."
+  },
+  {
+    "service": "Box",
+    "rclone_type": "box",
+    "file": "box.svg",
+    "sha256": "ff5d8ff316b1e2cc32c5a511d965bbdea75598a71474235538bed6744241e07d",
+    "source_url": "https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/box.svg",
+    "guidelines_url": "https://developer.box.com/platform/appendix/branding-guidelines",
+    "retrieved": "2026-12-17",
+    "note": "From the dashboard-icons collection (Apache-2.0); Box asks developers to use the logo files from its branding page."
+  },
+  {
+    "service": "pCloud",
+    "rclone_type": "pcloud",
+    "file": "pcloud.svg",
+    "sha256": "ff1bb1d4bd255cde907c7b80e30a79ecc8effb0b21ad1864006f9acdfaa8a07d",
+    "source_url": "https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/pcloud.svg",
+    "guidelines_url": "https://www.pcloud.com/company/about",
+    "retrieved": "2026-12-17",
+    "note": "From the dashboard-icons collection (Apache-2.0); no pCloud brand page found, its About page links to Press."
+  },
+  {
+    "service": "MEGA",
+    "rclone_type": "mega",
+    "file": "mega.svg",
+    "sha256": "b1eb41ab6f71ad9e44ab627588e595f194620586ad702df9b01e127b3a21c031",
+    "source_url": "https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/mega-nz.svg",
+    "guidelines_url": "https://mega.io/terms",
+    "retrieved": "2026-12-17",
+    "note": "From the dashboard-icons collection (Apache-2.0); no MEGA brand guidelines found, its terms cover its marks."
+  },
+  {
+    "service": "Proton Drive",
+    "rclone_type": "protondrive",
+    "file": "proton-drive.svg",
+    "sha256": "c7ecfb6d0b25d92fcfb1ff92f3fc4b8dc2fff8b27329145f7d9df6e6abad7b8a",
+    "source_url": "https://pmecdn.protonweb.com/image-transformation/?s=c&image=image/upload/static/logos/drive/drive-badge.svg",
+    "guidelines_url": "https://proton.me/media/kit",
+    "retrieved": "2026-12-17",
+    "note": "Proton's own Drive badge, from Proton's CDN."
+  },
+  {
+    "service": "Koofr",
+    "rclone_type": "koofr",
+    "file": "koofr.png",
+    "sha256": "6b16d35c807aa6ca347b9cf0e32bd50f7ee379e68522cb1004605ccb2af13bcc",
+    "source_url": "https://app.koofr.net/app/favicon.png",
+    "guidelines_url": "https://koofr.eu/blog/posts/unveiling-koofrs-brand-new-logo",
+    "retrieved": "2026-12-17",
+    "note": "Koofr's own app icon (32 px); its press page has larger logos."
+  },
+  {
+    "service": "Amazon S3",
+    "rclone_type": "s3",
+    "s3_provider": "AWS",
+    "file": "amazon-s3.svg",
+    "sha256": "f8651024d0ff906ec599a2c2a804222d5bdf0977f78a39eb54074b29573dc3cb",
+    "source_url": "https://raw.githubusercontent.com/gilbarbara/logos/main/logos/aws-s3.svg",
+    "guidelines_url": "https://aws.amazon.com/trademark-guidelines/",
+    "retrieved": "2026-12-17",
+    "note": "From the gilbarbara/logos collection (CC0). Shown only once the service says a drive's S3 provider is AWS."
+  },
+  {
+    "service": "Backblaze B2",
+    "rclone_type": "b2",
+    "file": "backblaze.svg",
+    "sha256": "ffd8ce8508b6a8faa6be5ba8e470c1bd878d9b27fe7b8b0a0ef3f47ad9ffbf41",
+    "source_url": "https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/backblaze.svg",
+    "guidelines_url": "https://f001.backblazeb2.com/file/backblaze-com-assets/backblaze-brand-guidance.pdf",
+    "retrieved": "2026-12-17",
+    "note": "From the dashboard-icons collection (Apache-2.0); Backblaze's press kit has the official files."
+  }
+]

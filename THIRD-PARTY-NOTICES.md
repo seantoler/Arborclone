@@ -15,3 +15,16 @@ Parts of Arborclone's rclone integration are adapted from [OpenCfDrive](https://
 - `crates/arborclone-core`: the version comparison rules (size, then remote hash, then time within the remote's precision) and conflict-copy name truncation.
 
 Copyright (c) 2026 dkgs2000
+
+## Fonts: Figtree and Besley
+
+The tray panel bundles two typefaces, both under the SIL Open Font License, Version 1.1:
+
+- [Figtree](https://github.com/erikdkennedy/figtree) (Regular, Medium, SemiBold, Bold), Copyright 2022 The Figtree Project Authors. Licence: [`licenses/Figtree-OFL.txt`](licenses/Figtree-OFL.txt).
+- [Besley](https://github.com/indestructible-type/Besley) (SemiBold), Copyright 2020 The Besley Project Authors. Licence: [`licenses/Besley-OFL.txt`](licenses/Besley-OFL.txt).
+
+The font files are in `crates/arborclone-app/ui/fonts/`, unchanged.
+
+## Cloud service logos
+
+The logos in `crates/arborclone-app/ui/logos/` are trademarks of their owners (Drime, Microsoft, Google, Dropbox, Box, pCloud, MEGA, Proton, Koofr, Amazon Web Services, Backblaze). They are shown only to name the cloud service a drive connects to; they are not covered by Arborclone's licence, and their use does not mean that any of these companies endorses Arborclone. Where each file came from and each brand's guidelines are listed in `crates/arborclone-app/ui/logos/manifest.json`. Some files come from open icon collections: [dashboard-icons](https://github.com/homarr-labs/dashboard-icons) (Apache-2.0) and [gilbarbara/logos](https://github.com/gilbarbara/logos) (CC0-1.0).

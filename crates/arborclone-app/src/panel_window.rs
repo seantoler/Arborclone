@@ -66,10 +66,7 @@ impl Toggle {
         if visible {
             return false;
         }
-        match self.closed_by_blur_at.take() {
-            Some(at) if now - at <= REOPEN_GUARD_MS => false,
-            _ => true,
-        }
+        !matches!(self.closed_by_blur_at.take(), Some(at) if now - at <= REOPEN_GUARD_MS)
     }
 }
 

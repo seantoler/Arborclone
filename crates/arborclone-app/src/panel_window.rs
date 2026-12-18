@@ -12,8 +12,8 @@ pub struct Rect {
     pub h: i32,
 }
 
-/// The panel's width in CSS pixels (DESIGN.md section 6: 368 to 400).
-pub const PANEL_WIDTH: f64 = 384.0;
+/// The panel's width in CSS pixels: the frames' (DESIGN.md section 6: 368 to 400).
+pub const PANEL_WIDTH: f64 = 400.0;
 /// The tallest the panel grows, in CSS pixels; then its list scrolls.
 pub const PANEL_MAX_HEIGHT: f64 = 640.0;
 /// The shortest the panel gets (the not-set-up card is taller).

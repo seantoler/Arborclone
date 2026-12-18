@@ -1,4 +1,4 @@
-/* Arborclone design tokens (UI batch 1, D-087): docs/design/tokens.css as
+/* The design tokens (UI batch 1, D-087): docs/design/tokens.css as
    the Doop canvas exported it on 17 Dec 2026, less its mockup-only
    logo and taskbar colours. Light is :root; dark is
    [data-theme="dark"], set by panel.js from Windows' app mode.

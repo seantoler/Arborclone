@@ -780,3 +780,16 @@ fn the_trash_count_comes_from_the_service() {
     let m = model(&inputs("Up to date", vec![drive(1, "Drime", "drime")]));
     assert_eq!(m.trash_count, 4);
 }
+
+/// The service has no names of its own for Koofr and Backblaze B2 yet
+/// (service batch); the panel names them as their logos do.
+#[test]
+fn services_the_service_cannot_name_yet_are_named_by_the_panel() {
+    let mut k = drive(1, "Koofr", "koofr");
+    k["waiting"] = json!("busy");
+    let mut b = drive(2, "Backups", "b2");
+    b["waiting"] = json!("busy");
+    let m = model(&inputs("Up to date", vec![k, b]));
+    assert_eq!(drive_status(&m, 1), ("Waiting for Koofr".into(), "info"));
+    assert_eq!(drive_status(&m, 2), ("Waiting for Backblaze B2".into(), "info"));
+}

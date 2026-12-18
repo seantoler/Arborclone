@@ -10,14 +10,14 @@ use arborclone_app::{daemon, Client};
 use arborclone_core::APP_NAME;
 use serde_json::{json, Value};
 use tauri::image::Image;
-use tauri::menu::{Menu, MenuBuilder, MenuItem, SubmenuBuilder};
-use tauri::tray::TrayIconBuilder;
+use tauri::menu::{Menu, MenuBuilder, MenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use tauri_plugin_autostart::ManagerExt as _;
 use tauri_plugin_opener::OpenerExt;
 
-struct AppState {
-    client: Client,
+pub(crate) struct AppState {
+    pub(crate) client: Client,
     quitting: AtomicBool,
     /// The last menu shown, to rebuild it only when something changed.
     menu_key: std::sync::Mutex<String>,
@@ -26,9 +26,14 @@ struct AppState {
     /// The tray picture shown: its state and drawn size (D-083).
     #[cfg_attr(not(windows), allow(dead_code))]
     tray_shown: std::sync::Mutex<Option<(TrayState, u32)>>,
+    /// The tray panel (D-087): its clicks, where the tray icon was last
+    /// clicked, and its content's height in CSS pixels.
+    pub(crate) panel_toggle: std::sync::Mutex<arborclone_app::panel_window::Toggle>,
+    pub(crate) tray_rect: std::sync::Mutex<Option<arborclone_app::panel_window::Rect>>,
+    pub(crate) panel_height: std::sync::Mutex<f64>,
 }
 
-const TRAY: &str = "main";
+pub(crate) const TRAY: &str = "main";
 
 pub fn run() {
     let _ = tracing_subscriber::fmt()
@@ -41,6 +46,9 @@ pub fn run() {
         menu_key: Default::default(),
         trash_seen: Default::default(),
         tray_shown: Default::default(),
+        panel_toggle: Default::default(),
+        tray_rect: Default::default(),
+        panel_height: std::sync::Mutex::new(480.0),
     });
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
@@ -70,26 +78,35 @@ pub fn run() {
             quit_app,
             pick_folder,
             wait_service,
-            advanced_mode
+            advanced_mode,
+            crate::panel_gui::panel_state,
+            crate::panel_gui::panel_fit,
+            crate::panel_gui::panel_hide,
+            crate::panel_gui::panel_open_folder,
+            crate::panel_gui::panel_show_in_folder,
+            crate::panel_gui::panel_drive
         ])
         .setup(move |app| {
-            let menu = MenuBuilder::new(app)
-                .item(&MenuItem::with_id(
-                    app,
-                    "status",
-                    format!("{APP_NAME} — starting…"),
-                    false,
-                    None::<&str>,
-                )?)
-                .separator()
-                .text("quit", "Quit")
-                .build()?;
+            // A left click opens the tray panel (D-087); a right click
+            // gives the short menu (the owner's list, 17 Dec).
+            let menu = build_menu(app.handle(), false, false)?;
             TrayIconBuilder::with_id(TRAY)
                 .icon(first_tray_picture(&state)?)
                 .tooltip(first_tray_tooltip())
                 .menu(&menu)
-                .show_menu_on_left_click(true)
+                .show_menu_on_left_click(false)
                 .on_menu_event(|app, ev| on_menu(app, ev.id().as_ref()))
+                .on_tray_icon_event(|tray, ev| {
+                    if let TrayIconEvent::Click {
+                        button: MouseButton::Left,
+                        button_state: MouseButtonState::Up,
+                        rect,
+                        ..
+                    } = ev
+                    {
+                        crate::panel_gui::on_click(tray.app_handle(), crate::panel_gui::to_rect(&rect));
+                    }
+                })
                 .build(app)?;
             let handle = app.handle().clone();
             let st = state.clone();
@@ -131,6 +148,7 @@ pub fn run() {
                         tracing::info!("new install: {APP_NAME} starts when you sign in to this computer");
                     }
                 }
+                crate::panel_gui::prepare(&handle);
                 match open_at_start {
                     // `--open=disconnect?id=3` takes a query too.
                     Some(p) => match p.split_once('?') {
@@ -190,6 +208,8 @@ fn open_page(app: &AppHandle, page: &str, query: Option<&str>) {
 /// [`open_page`] on the current thread; only ever off the main thread.
 fn open_page_now(app: &AppHandle, page: &str, query: Option<&str>) {
     let (title, w, h) = match page {
+        // The tray panel (D-087): `--open=panel` in tests.
+        "panel" => return crate::panel_gui::show(app),
         "wizard" => ("Add cloud storage", 640.0, 600.0),
         "trash" => ("Trash", 760.0, 520.0),
         "conflicts" => ("Conflicts", 760.0, 480.0),
@@ -264,6 +284,23 @@ fn on_menu(app: &AppHandle, id: &str) {
     let app2 = app.clone();
     let id = id.to_string();
     match id.as_str() {
+        // The right-click menu (D-087).
+        "open" => crate::panel_gui::show(app),
+        "folder" => {
+            tauri::async_runtime::spawn(async move {
+                let root = st
+                    .client
+                    .call("status", json!({}))
+                    .await
+                    .ok()
+                    .and_then(|s| s["sync_root"].as_str().map(str::to_string));
+                if let Some(root) = root {
+                    if let Err(e) = crate::panel_gui::panel_open_folder(app2, root).await {
+                        tracing::warn!("opening the {APP_NAME} folder: {e}");
+                    }
+                }
+            });
+        }
         "add" => open_page(app, "wizard", None),
         "trash" => open_page(app, "trash", None),
         "conflicts" => open_page(app, "conflicts", None),
@@ -290,7 +327,7 @@ fn on_menu(app: &AppHandle, id: &str) {
 }
 
 /// `drive:<id>:<action>` from a drive's submenu.
-async fn drive_action(app: &AppHandle, st: &AppState, id: &str) -> anyhow::Result<Value> {
+pub(crate) async fn drive_action(app: &AppHandle, st: &AppState, id: &str) -> anyhow::Result<Value> {
     let mut parts = id.splitn(3, ':');
     let (Some("drive"), Some(n), Some(action)) = (parts.next(), parts.next(), parts.next()) else {
         return Ok(Value::Null);
@@ -329,15 +366,17 @@ async fn drive_action(app: &AppHandle, st: &AppState, id: &str) -> anyhow::Resul
     }
 }
 
-/// Rebuild the tray menu from the daemon's status (PLAN.md §6.1).
+/// The tray picture, tooltip and right-click menu from the daemon's status
+/// (PLAN.md §6.1); the panel asks for its own view (D-087).
 async fn refresh_menu(app: &AppHandle, st: &AppState) {
     let status = st.client.call("status", json!({})).await;
     let drives = st.client.call("drive.list", json!({})).await.unwrap_or(json!([]));
-    let (headline, trash, conflicts, all_paused) = match &status {
+    // The tooltip's words (D-083).
+    let headline = match &status {
         Ok(s) => {
             let state = s["state"].as_str().unwrap_or("");
             let pending = s["pending"].as_i64().unwrap_or(0);
-            let head = match state {
+            match state {
                 // Bytes moving: what and how far (D-062).
                 "Syncing" if s["transfer_line"].is_string() => {
                     format!("{APP_NAME} — {}", s["transfer_line"].as_str().unwrap_or(""))
@@ -347,15 +386,9 @@ async fn refresh_menu(app: &AppHandle, st: &AppState) {
                     if pending == 1 { "" } else { "s" }
                 ),
                 other => format!("{APP_NAME} — {other}"),
-            };
-            (
-                head,
-                s["trash"]["count"].as_i64().unwrap_or(0),
-                s["conflicts"].as_i64().unwrap_or(0),
-                state == "Paused",
-            )
+            }
         }
-        Err(_) => (format!("{APP_NAME} — not running"), 0, 0, false),
+        Err(_) => format!("{APP_NAME} — not running"),
     };
     if let Ok(s) = &status {
         notify_new_trash(app, st, s["trash_latest"].as_i64().unwrap_or(0));
@@ -368,7 +401,10 @@ async fn refresh_menu(app: &AppHandle, st: &AppState) {
         st,
         TrayState::for_service(status.as_ref().ok().map(|s| s["state"].as_str().unwrap_or(""))),
     );
-    let key = format!("{headline}|{trash}|{conflicts}|{all_paused}|{drives}");
+    let list = drives.as_array().cloned().unwrap_or_default();
+    let set_up = !list.is_empty() && status.as_ref().is_ok_and(|s| s["state"] != "Not set up yet");
+    let all_paused = !list.is_empty() && list.iter().all(|d| d["paused"].as_bool().unwrap_or(false));
+    let key = format!("{headline}|{set_up}|{all_paused}");
     {
         let mut last = st.menu_key.lock().unwrap();
         if *last == key {
@@ -376,7 +412,7 @@ async fn refresh_menu(app: &AppHandle, st: &AppState) {
         }
         *last = key;
     }
-    match build_menu(app, &headline, &drives, trash, conflicts, all_paused) {
+    match build_menu(app, set_up, all_paused) {
         Ok(menu) => {
             if let Some(t) = app.tray_by_id(TRAY) {
                 let _ = t.set_menu(Some(menu));
@@ -462,86 +498,21 @@ fn notify_new_trash(app: &AppHandle, st: &AppState, latest: i64) {
     }
 }
 
-fn build_menu(
-    app: &AppHandle,
-    headline: &str,
-    drives: &Value,
-    trash: i64,
-    conflicts: i64,
-    all_paused: bool,
-) -> tauri::Result<Menu<tauri::Wry>> {
-    // The top line opens an explanation when something needs attention
-    // (bug 9 of the alpha.1 trial); otherwise it is just a status line.
-    let attention = headline.ends_with("Attention needed");
-    let mut m = MenuBuilder::new(app)
-        .item(&MenuItem::with_id(app, "status", headline, attention, None::<&str>)?)
-        .separator();
-    for d in drives.as_array().into_iter().flatten() {
-        let id = d["id"].as_i64().unwrap_or(0);
-        let name = d["name"].as_str().unwrap_or("?");
-        let connected = d["state"] == "connected";
-        let paused = d["paused"].as_bool().unwrap_or(false);
-        let attention = d["attention"].is_string();
-        // The service refuses the account for now (D-055).
-        let waiting = d["waiting"].is_string();
-        let label = match (connected, paused) {
-            (false, _) => format!("{name} (disconnected)"),
-            (true, _) if attention => format!("{name} (attention needed)"),
-            (true, true) => format!("{name} (paused)"),
-            (true, false) if waiting => {
-                format!("{name} (waiting for {})", d["service"].as_str().unwrap_or("the cloud"))
-            }
-            _ => name.to_string(),
-        };
-        let mut sub = SubmenuBuilder::new(app, label);
-        // The account the drive is signed in to, as plain text (D-061).
-        if let Some(account) = d["account"].as_str() {
-            sub = sub.item(&MenuItem::with_id(
-                app,
-                format!("drive:{id}:account"),
-                format!("Signed in as {account}"),
-                false,
-                None::<&str>,
-            )?);
-            sub = sub.separator();
+/// The tray icon's right-click menu (D-087), from
+/// `arborclone_app::panel_window::tray_menu`.
+fn build_menu(app: &AppHandle, set_up: bool, all_paused: bool) -> tauri::Result<Menu<tauri::Wry>> {
+    let mut m = MenuBuilder::new(app);
+    for (i, e) in arborclone_app::panel_window::tray_menu(set_up, all_paused)
+        .into_iter()
+        .enumerate()
+    {
+        // Open Arborclone and its folder, then Pause all, then the rest.
+        if i == 2 || i == 3 {
+            m = m.separator();
         }
-        if connected {
-            sub = sub
-                .text(format!("drive:{id}:open"), "Open folder")
-                .text(format!("drive:{id}:refresh"), "Refresh");
-            sub = if paused {
-                sub.text(format!("drive:{id}:resume"), "Resume")
-            } else {
-                sub.text(format!("drive:{id}:pause"), "Pause")
-            };
-            sub = sub
-                .separator()
-                .text(format!("drive:{id}:details"), "Details…")
-                .text(format!("drive:{id}:disconnect"), "Disconnect…")
-                .text(format!("drive:{id}:remove"), "Remove…");
-        } else {
-            sub = sub
-                .text(format!("drive:{id}:connect"), "Connect again")
-                .text(format!("drive:{id}:remove"), "Remove…");
-        }
-        m = m.item(&sub.build()?);
+        m = m.item(&MenuItem::with_id(app, e.id, e.label, e.enabled, None::<&str>)?);
     }
-    if drives.as_array().map(|a| !a.is_empty()).unwrap_or(false) {
-        m = m.separator();
-    }
-    m = m
-        .text("add", "Add cloud storage…")
-        .separator()
-        .text("trash", format!("Trash ({trash})…"))
-        .text("conflicts", format!("Conflicts ({conflicts})…"))
-        .text("activity", "Recent activity…")
-        .separator();
-    m = if all_paused {
-        m.text("resume_all", "Resume all syncing")
-    } else {
-        m.text("pause_all", "Pause all syncing")
-    };
-    m.text("settings", "Settings…").text("quit", "Quit").build()
+    m.build()
 }
 
 // ---------------------------------------------------------------- commands
@@ -640,7 +611,7 @@ fn autostart_entry_wanted(new_install: bool, enabled: bool, kept: Option<bool>) 
 /// after a sign-in): Windows allows `SetForegroundWindow` to a thread that
 /// shares the foreground thread's input for the moment.
 #[cfg(windows)]
-fn force_foreground(w: &WebviewWindow) {
+pub(crate) fn force_foreground(w: &WebviewWindow) {
     use windows::Win32::Foundation::HWND;
     use windows::Win32::System::Threading::GetCurrentThreadId;
     use windows::Win32::UI::Input::KeyboardAndMouse::SetFocus;

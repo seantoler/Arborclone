@@ -253,7 +253,7 @@ pub fn model(i: &Inputs, clock: &Clock, filter: &Filter) -> Model {
             }
         } else if d["waiting"].is_string() {
             Status {
-                text: format!("Waiting for {}", arborclone_core::engine::drives::service_name(kind)),
+                text: format!("Waiting for {}", service_title(kind)),
                 tone: "info",
             }
         } else if ups > 0 && downs == 0 {
@@ -399,6 +399,16 @@ pub fn model(i: &Inputs, clock: &Clock, filter: &Filter) -> Model {
         in_progress,
         groups,
         notices,
+    }
+}
+
+/// A service's name for the panel: the service's own, and the two it has
+/// no name for yet (service batch) as their logos name them.
+fn service_title(kind: &str) -> String {
+    match kind {
+        "koofr" => "Koofr".to_string(),
+        "b2" => "Backblaze B2".to_string(),
+        _ => arborclone_core::engine::drives::service_name(kind).to_string(),
     }
 }
 

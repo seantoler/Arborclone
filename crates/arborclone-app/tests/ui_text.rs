@@ -105,6 +105,10 @@ fn windows_use_plain_language() {
     let mut problems = Vec::new();
     for e in std::fs::read_dir(ui_dir()).unwrap() {
         let p = e.unwrap().path();
+        // The panel's fonts, logos and artwork are folders of their own.
+        if p.is_dir() {
+            continue;
+        }
         let src = std::fs::read_to_string(&p).unwrap();
         let visible = match p.extension().and_then(|x| x.to_str()) {
             Some("html") => {
@@ -241,4 +245,51 @@ fn every_request_a_window_makes_is_allowed() {
         }
     }
     assert!(missing.is_empty(), "not in UI_METHODS: {missing:?}");
+}
+
+/// Every command a page invokes is one the app registers: a typo would
+/// only show as a button that does nothing (the tray panel, D-087).
+#[test]
+fn every_command_a_window_invokes_exists() {
+    let gui = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/gui.rs")).unwrap();
+    let start = gui.find("generate_handler![").expect("the command list");
+    let list = &gui[start + 18..start + gui[start..].find(']').unwrap()];
+    let registered: Vec<&str> = list
+        .split(',')
+        .map(|c| c.trim().rsplit("::").next().unwrap().trim())
+        .filter(|c| !c.is_empty())
+        .collect();
+    assert!(registered.contains(&"panel_state"), "{registered:?}");
+    let mut missing = Vec::new();
+    for e in std::fs::read_dir(ui_dir()).unwrap().flatten() {
+        let name = e.file_name().to_string_lossy().to_string();
+        if !(name.ends_with(".html") || name.ends_with(".js")) {
+            continue;
+        }
+        let src = std::fs::read_to_string(e.path()).unwrap();
+        for (i, _) in src.match_indices("invoke('") {
+            let rest = &src[i + 8..];
+            let cmd = &rest[..rest.find('\'').unwrap()];
+            if !registered.contains(&cmd) {
+                missing.push(format!("{name}: {cmd}"));
+            }
+        }
+    }
+    assert!(missing.is_empty(), "not registered: {missing:?}");
+}
+
+/// The tray panel uses the design's tokens and its own stylesheet; the old
+/// windows keep style.css until batch 2 (D-087).
+#[test]
+fn the_panel_page_uses_the_new_look_and_the_old_windows_keep_theirs() {
+    let panel = std::fs::read_to_string(ui_dir().join("panel.html")).unwrap();
+    assert!(panel.contains("tokens.css") && panel.contains("panel.css") && panel.contains("common.js"));
+    assert!(!panel.contains("style.css"));
+    for page in ["wizard", "settings"] {
+        let src = std::fs::read_to_string(ui_dir().join(format!("{page}.html"))).unwrap();
+        assert!(
+            !src.contains("tokens.css") && !src.contains("panel.css"),
+            "{page} keeps its old look"
+        );
+    }
 }

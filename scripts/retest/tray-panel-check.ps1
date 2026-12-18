@@ -390,7 +390,8 @@ function Save-DarkPictures {
     } catch { Say "   (dark pictures: $($_.Exception.Message))" }
     finally {
         Close-Panel
-        Set-AppMode ($was -ne 0)
+        # Back as it was: dark only if it was dark (0), light otherwise.
+        Set-AppMode ($was -eq 0)
     }
 }
 

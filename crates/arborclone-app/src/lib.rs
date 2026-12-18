@@ -7,6 +7,7 @@
 //!   on Quit.
 
 pub mod daemon;
+pub mod panel;
 pub mod tray;
 pub mod tray_icons;
 pub mod uninstall;

@@ -36,11 +36,10 @@ fn ensure(app: &AppHandle) -> Option<WebviewWindow> {
     if let Some(w) = app.get_webview_window(LABEL) {
         return Some(w);
     }
-    let st = app.state::<Arc<AppState>>().inner().clone();
     let b = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("panel.html".into()))
         .initialization_script(app_name_script())
         .title(APP_NAME)
-        .inner_size(pw::PANEL_WIDTH, *st.panel_height.lock().unwrap())
+        .inner_size(pw::PANEL_WIDTH, pw::PANEL_HEIGHT)
         .resizable(false)
         .maximizable(false)
         .minimizable(false)
@@ -185,8 +184,9 @@ fn place(app: &AppHandle, w: &WebviewWindow) {
         w: 1,
         h: 1,
     });
-    let st = app.state::<Arc<AppState>>();
-    let css_h = *st.panel_height.lock().unwrap();
+    // One size for every screen and state (DESIGN.md section 6), less on
+    // a work area too short for it.
+    let css_h = pw::panel_height(work.h as f64 / scale);
     let (pw_px, ph_px) = ((pw::PANEL_WIDTH * scale).round() as i32, (css_h * scale).round() as i32);
     let gap = (pw::PANEL_GAP * scale).round() as i32;
     let (x, y) = pw::place(icon, mon, work, pw_px, ph_px, gap);
@@ -227,24 +227,6 @@ pub(crate) async fn panel_state(
     #[cfg(not(windows))]
     let mark: Option<String> = None;
     Ok(json!({ "model": model, "mark": mark, "mark_px": px, "help_url": pw::HELP_URL }))
-}
-
-/// The page's content is `height` CSS pixels tall.
-#[tauri::command]
-pub(crate) async fn panel_fit(app: AppHandle, state: State<'_, Arc<AppState>>, height: f64) -> Result<(), String> {
-    let h = pw::fit_height(height);
-    let changed = {
-        let mut cur = state.panel_height.lock().unwrap();
-        let changed = (*cur - h).abs() >= 1.0;
-        *cur = h;
-        changed
-    };
-    if changed {
-        if let Some(w) = app.get_webview_window(LABEL) {
-            place(&app, &w);
-        }
-    }
-    Ok(())
 }
 
 /// Esc, or an action that opens a window or Explorer.

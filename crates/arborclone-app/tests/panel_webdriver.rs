@@ -329,8 +329,49 @@ async fn show_state(c: &Wd, state: &Arc<Mutex<Value>>, s: Value, prep: &str) {
     .await;
     let err = js(c, "return lastError;").await;
     assert_eq!(err, "", "the page's last read");
-    // The window takes its new height, and the fonts settle.
+    // The fonts settle.
     tokio::time::sleep(Duration::from_millis(500)).await;
+    fixed_size(c).await;
+}
+
+/// One size for every screen and state (DESIGN.md section 6): 400 x 640
+/// (less on a short work area); the top bar, tabs and footer pinned, the
+/// list between them taking the rest and scrolling.
+async fn fixed_size(c: &Wd) {
+    let v = js(
+        c,
+        r#"const r = (e) => e.getBoundingClientRect();
+        const p = document.getElementById('panel');
+        const page = [...document.querySelectorAll('.page')].find((e) => !e.classList.contains('hidden'));
+        const sc = [...page.querySelectorAll('.scroll')].find((e) => !e.classList.contains('hidden'));
+        const foot = document.getElementById('footer');
+        let prev = sc.previousElementSibling;
+        while (prev && getComputedStyle(prev).display === 'none') prev = prev.previousElementSibling;
+        const above = prev ? r(prev).bottom : r(page).top;
+        return { w: innerWidth, h: innerHeight, avail: screen.availHeight,
+                 panelBottom: Math.round(r(p).bottom), footBottom: Math.round(r(foot).bottom),
+                 gapAbove: Math.round(r(sc).top - above - (prev ? parseFloat(getComputedStyle(prev).marginBottom) : 0) - parseFloat(getComputedStyle(sc).marginTop)),
+                 gapBelow: Math.round(r(foot).top - r(sc).bottom - parseFloat(getComputedStyle(sc).marginBottom)),
+                 overflowY: getComputedStyle(sc).overflowY };"#,
+    )
+    .await;
+    let want_h = (v["avail"].as_f64().unwrap() - 16.0).min(640.0).floor();
+    assert_eq!(v["w"], 400, "width: {v}");
+    assert_eq!(v["h"].as_f64().unwrap(), want_h, "height: {v}");
+    assert!(
+        (v["panelBottom"].as_i64().unwrap() - v["h"].as_i64().unwrap()).abs() <= 1,
+        "the panel fills the window: {v}"
+    );
+    assert!(
+        (v["footBottom"].as_i64().unwrap() - v["panelBottom"].as_i64().unwrap()).abs() <= 1,
+        "the footer is pinned to the bottom: {v}"
+    );
+    assert_eq!(
+        v["gapAbove"], 0,
+        "the list starts under the bars above it (margins aside): {v}"
+    );
+    assert_eq!(v["gapBelow"], 0, "the list reaches the footer (margins aside): {v}");
+    assert_eq!(v["overflowY"], "auto", "the list scrolls: {v}");
 }
 
 async fn shot(c: &Wd, name: &str) {
@@ -382,6 +423,22 @@ async fn the_tray_panel_in_every_state_and_both_themes() {
             &format!("localStorage.setItem('appearance', '{theme}'); applyTheme(); return true;"),
         )
         .await;
+
+        // The ground: opaque in the dark theme, so the open drive's card
+        // (#263232) stays lighter than the panel around it whatever is
+        // behind the window (the owner's check of 18 Dec); 92 % over
+        // Windows' acrylic in the light theme, whose card is white.
+        let ground = js(
+            &c,
+            "return getComputedStyle(document.getElementById('panel')).backgroundColor;",
+        )
+        .await;
+        let want = if theme == "dark" {
+            "rgb(29, 40, 40)"
+        } else {
+            "color(srgb 0.968627 0.964706 0.94902 / 0.92)"
+        };
+        assert_eq!(ground, want, "the panel's ground in the {theme} theme");
 
         // ---- Cloud drives, one drive open (frame "Cloud drives").
         show_state(&c, &state, busy(now), &format!("{HOME}; openDrives.add(2)")).await;
@@ -458,6 +515,9 @@ async fn the_tray_panel_in_every_state_and_both_themes() {
             ]
         );
         assert_eq!(text(&c, ".reassure").await, "Nothing has been deleted from the cloud.");
+        // The page title as the frame has it: 16 px (--text-lg), Besley 600.
+        let title = js(&c, "const s = getComputedStyle(document.querySelector('.page-head h1')); return [s.fontSize, s.fontFamily.split(',')[0].replace(/[\"']/g, '').trim(), s.fontWeight];").await;
+        assert_eq!(title, json!(["16px", "Besley", "600"]), "the Needs attention title");
         assert_eq!(
             js(
                 &c,
@@ -500,6 +560,13 @@ async fn the_tray_panel_in_every_state_and_both_themes() {
 
         // ---- Not set up yet (frame "Not set up yet").
         show_state(&c, &state, not_set_up(now), HOME).await;
+        // The card sits centred in the space between the bars.
+        let mid = js(&c, "const r = (e) => e.getBoundingClientRect(); const sc = r(document.getElementById('first-run')); const card = r(document.querySelector('#first-run .card')); return [Math.round(card.top - sc.top), Math.round(sc.bottom - card.bottom)];").await;
+        let (above, below) = (mid[0].as_i64().unwrap(), mid[1].as_i64().unwrap());
+        assert!(
+            above > 0 && (above - below).abs() <= 2,
+            "the not-set-up card is centred: {mid}"
+        );
         assert_eq!(text(&c, "#status-text").await, "Not set up yet");
         assert_eq!(
             js(&c, "return document.getElementById('pause').offsetParent === null;").await,

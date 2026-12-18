@@ -14,10 +14,11 @@ pub struct Rect {
 
 /// The panel's width in CSS pixels: the frames' (DESIGN.md section 6: 368 to 400).
 pub const PANEL_WIDTH: f64 = 400.0;
-/// The tallest the panel grows, in CSS pixels; then its list scrolls.
-pub const PANEL_MAX_HEIGHT: f64 = 640.0;
-/// The shortest the panel gets (the not-set-up card is taller).
-pub const PANEL_MIN_HEIGHT: f64 = 200.0;
+/// The panel's height in CSS pixels, the same for every screen and state
+/// (DESIGN.md section 6); the list between its bars scrolls.
+pub const PANEL_HEIGHT: f64 = 640.0;
+/// The least room kept free on a work area shorter than the panel.
+pub const PANEL_MARGIN: f64 = 16.0;
 /// Help and feedback, in the panel's More menu.
 pub const HELP_URL: &str = "https://github.com/seantoler/Arborclone/issues";
 /// The gap between the panel and the taskbar or screen edge, in CSS pixels,
@@ -134,10 +135,12 @@ pub fn png_data_uri(bytes: &[u8]) -> String {
     out
 }
 
-/// The panel's height in CSS pixels for content `css` pixels tall.
-pub fn fit_height(css: f64) -> f64 {
-    if css.is_nan() {
-        return PANEL_MIN_HEIGHT;
+/// The panel's height in CSS pixels on a work area `work_css` CSS pixels
+/// tall: 640, or as tall as fits with the margin kept free. An unknown
+/// work area gives the full height.
+pub fn panel_height(work_css: f64) -> f64 {
+    if !work_css.is_finite() || work_css <= 0.0 {
+        return PANEL_HEIGHT;
     }
-    css.ceil().clamp(PANEL_MIN_HEIGHT, PANEL_MAX_HEIGHT)
+    (work_css - PANEL_MARGIN).floor().min(PANEL_HEIGHT)
 }

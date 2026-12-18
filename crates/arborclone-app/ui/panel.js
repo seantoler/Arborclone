@@ -368,7 +368,7 @@ function render() {
   $('status-percent').textContent = f.percent === null || f.percent === undefined ? '' : `${f.percent}%`;
   show('pause', !!f.button);
   $('pause').textContent = f.button === 'resume' ? 'Resume all' : 'Pause all';
-  fit();
+  snapMark();
 }
 
 function renderActivity(m) {
@@ -398,25 +398,6 @@ function renderNotices(m) {
   }
 }
 
-// The window is as tall as the page's content, up to its limit; then the
-// list scrolls (DESIGN.md section 6).
-function fit() {
-  requestAnimationFrame(() => {
-    const p = $('panel');
-    const scroller = [...p.querySelectorAll('.scroll')].find((s) => !s.closest('.hidden') && !s.classList.contains('hidden'));
-    let h = p.offsetHeight;
-    if (scroller) {
-      // The list's own content, which may be shorter than its box.
-      const kids = scroller.children;
-      const top = scroller.getBoundingClientRect().top;
-      const pad = parseFloat(getComputedStyle(scroller).paddingBottom) || 0;
-      const content = kids.length ? kids[kids.length - 1].getBoundingClientRect().bottom - top + scroller.scrollTop + pad : 0;
-      h = h - scroller.clientHeight + Math.ceil(content);
-    }
-    invoke('panel_fit', { height: h }).catch(fail);
-    snapMark();
-  });
-}
 
 // ------------------------------------------------------------------ wiring
 const openWindow = (pg) => async () => { await invoke('panel_hide'); invoke('open_window', { page: pg }); };

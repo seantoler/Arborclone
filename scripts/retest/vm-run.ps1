@@ -77,7 +77,8 @@
   left click above the clock, closes on a second click, a click elsewhere
   and Esc; the right-click menu has the owner's items; Open Arborclone
   opens the panel and Quit asks first (answered Cancel). Changes no file
-  or drive.
+  or drive. -TrayPanelDarkPictures adds pictures of the panel in its dark
+  theme, one drive open, over the wallpaper and over a plain white desktop.
 
 .PARAMETER AppIconCheck
   Last, app-icon-check.ps1 (D-085): the app icon where Windows shows it
@@ -136,6 +137,8 @@ param(
     [switch]$TrayPanelCheck,
     # The scalings the tray panel check looks at (its default: 100, 125, 150).
     [int[]]$TrayPanelScales,
+    # With -TrayPanelCheck: also the dark-theme pictures (tray-panel-check.ps1 -DarkPictures).
+    [switch]$TrayPanelDarkPictures,
     # The scalings the app icon check looks at (its default: 100 to 175).
     [int[]]$AppIconScales,
     # The scalings the tray icon check looks at (its default: 100, 125, 150, 200).
@@ -521,6 +524,7 @@ try {
     if ($TrayPanelCheck) {
         $a = "-OutRoot '$guestRun'"
         if ($TrayPanelScales) { $a += " -Scales $($TrayPanelScales -join ',')" }
+        if ($TrayPanelDarkPictures) { $a += ' -DarkPictures' }
         [void](Invoke-Step 'Tray panel check' "& powershell.exe -NoProfile -ExecutionPolicy Bypass -File '$guestKit\tray-panel-check.ps1' $a; exit `$LASTEXITCODE" 1800 'tray-panel')
     }
     if ($TrayIconCheck) {

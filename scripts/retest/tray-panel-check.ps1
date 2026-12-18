@@ -20,7 +20,11 @@
 #>
 param(
     [string]$OutRoot,
-    [int[]]$Scales = @(100, 125, 150)
+    [int[]]$Scales = @(100, 125, 150),
+    # Also pictures of the panel in its dark theme (Windows' app mode set
+    # to dark), one drive open, over the desktop's wallpaper and over a
+    # plain white desktop, at the first scaling: pictures, not checks.
+    [switch]$DarkPictures
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'display-scale.ps1')
@@ -115,6 +119,22 @@ function Say([string]$t) { Write-Host "$((Get-Date).ToString('HH:mm:ss'))  $t" }
 function Add-Line([string]$t) { [IO.File]::AppendAllText($script:Report, "$t`r`n", (New-Object Text.UTF8Encoding $false)); Say $t }
 function Pass([string]$title, [string]$how) { Add-Line "PASS $title`r`n    $how" }
 function Fail([string]$title, [string]$why) { Add-Line "FAIL $title`r`n    WHY: $why"; $script:Bad++ }
+
+function Ask([string]$method, $params = @{}) {
+    $pipe = New-Object System.IO.Pipes.NamedPipeClientStream('.', "arborclone-$($env:USERNAME -replace '[^A-Za-z0-9_\-]', '')", [System.IO.Pipes.PipeDirection]::InOut)
+    try {
+        $pipe.Connect(5000)
+        $bytes = [Text.Encoding]::UTF8.GetBytes((@{ jsonrpc = '2.0'; id = 1; method = $method; params = $params } | ConvertTo-Json -Compress -Depth 8) + "`n")
+        $pipe.Write($bytes, 0, $bytes.Length); $pipe.Flush()
+        $reader = New-Object System.IO.StreamReader($pipe, (New-Object Text.UTF8Encoding $false))
+        while ($true) {
+            $msg = $reader.ReadLine() | ConvertFrom-Json
+            if ($msg.method -eq 'event') { continue }
+            if ($msg.error) { throw "${method}: $($msg.error.message)" }
+            return $msg.result
+        }
+    } finally { $pipe.Dispose() }
+}
 
 function Get-AppPids { @(Get-Process -Name Arborclone -ErrorAction SilentlyContinue | ForEach-Object Id) }
 
@@ -316,6 +336,64 @@ function Test-Once {
     else { Fail 'Quit asks first' 'Arborclone is not running after Cancel' }
 }
 
+# Windows' app mode (light or dark) and the desktop, told to every window
+# at once as Settings does.
+if (-not ('ArborclonePanel.Desk' -as [type])) {
+    Add-Type -Namespace ArborclonePanel -Name Desk -MemberDefinition @'
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessageTimeout(IntPtr h, uint m, IntPtr w, string l, uint f, uint t, out IntPtr r);
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern bool SystemParametersInfo(uint a, uint b, string c, uint f);
+[DllImport("user32.dll")] public static extern bool SetSysColors(int n, int[] e, int[] v);
+'@
+}
+function Set-AppMode([bool]$Dark) {
+    Set-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' -Name AppsUseLightTheme -Value $(if ($Dark) { 0 } else { 1 }) -Type DWord
+    $r = [IntPtr]::Zero
+    [void][ArborclonePanel.Desk]::SendMessageTimeout([IntPtr]0xffff, 0x1A, [IntPtr]::Zero, 'ImmersiveColorSet', 2, 5000, [ref]$r)
+}
+function Set-PlainWhiteDesktop {
+    # No picture, a white background (COLOR_DESKTOP).
+    [void][ArborclonePanel.Desk]::SetSysColors(1, @(1), @(0xFFFFFF))
+    [void][ArborclonePanel.Desk]::SystemParametersInfo(0x14, 0, '', 3)
+}
+
+# The panel in its dark theme with one drive open: the picture the owner
+# asked for (the open drive's card against the panel's ground).
+function Save-DarkPictures {
+    $was = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' -ErrorAction SilentlyContinue).AppsUseLightTheme
+    try {
+        Set-AppMode $true
+        Start-Sleep -Seconds 3
+        $drives = @(Ask 'drive.list')
+        $btn = Find-TrayButton
+        foreach ($where in @('wallpaper', 'white')) {
+            if ($where -eq 'white') { Set-PlainWhiteDesktop; Start-Sleep -Seconds 3 }
+            Close-Panel; Start-Sleep -Seconds 1
+            [ArborclonePanel.Input]::Click($btn.CX, $btn.CY, $false)
+            if (-not (Wait-Panel $true)) { Say '   (dark picture: the panel did not open)'; continue }
+            Start-Sleep -Seconds 1
+            if ($where -eq 'wallpaper' -and $drives.Count) {
+                # Open the first drive: its row is a button named by the drive.
+                $win = $A::FromHandle((Find-Panel))
+                $name = "$($drives[0].name)"
+                $head = @($win.FindAll($T::Descendants, (New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty, $C::Button))) | Where-Object { "$($_.Current.Name)" -like "$name*" }) | Select-Object -First 1
+                if ($head) {
+                    try { $head.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }
+                    catch { $r = $head.Current.BoundingRectangle; [ArborclonePanel.Input]::Click([int]($r.X + 20), [int]($r.Y + $r.Height / 2), $false) }
+                } else { Say "   (dark picture: no row named '$name' found)" }
+                Start-Sleep -Seconds 2
+            }
+            $p = Get-Rect (Find-Panel)
+            $pic = [ArborclonePanel.Input]::Capture($p.Left, $p.Top, $p.Right - $p.Left, $p.Bottom - $p.Top)
+            $pic.Save((Join-Path $script:OutDir "dark-$where.png"), [System.Drawing.Imaging.ImageFormat]::Png); $pic.Dispose()
+            Add-Line "PICTURE dark theme over the $(if ($where -eq 'white') { 'plain white desktop' } else { 'wallpaper' }): dark-$where.png ($($p.Right - $p.Left) x $($p.Bottom - $p.Top))"
+        }
+    } catch { Say "   (dark pictures: $($_.Exception.Message))" }
+    finally {
+        Close-Panel
+        Set-AppMode ($was -ne 0)
+    }
+}
+
 $start = $null
 try {
     Say "Tray panel check $($script:Stamp): scalings $($Scales -join ', ') %"
@@ -332,7 +410,11 @@ try {
         try { Set-DisplayScale $p } catch { Fail "tray panel at $p %" "the scaling could not be set: $($_.Exception.Message)"; continue }
         Start-Sleep -Seconds 4
         Test-Scale $p
-        if ($first) { Test-Once; $first = $false }
+        if ($first) {
+            Test-Once
+            if ($DarkPictures) { Save-DarkPictures }
+            $first = $false
+        }
     }
 } catch {
     Fail 'tray panel check' $_.Exception.Message

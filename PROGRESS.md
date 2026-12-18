@@ -14,7 +14,8 @@ _Last updated: 2026-12-17 (UI batch 1: the inventory, then the build, branch `ui
   - run `20261217-235948`: installer check 4 of 4; desktop checks 22 of 22 (D1–D9); the first tray panel check failed 11 of 20, all faults of the new check (the window rectangle counted the invisible border; a reopen within the app's 300 ms guard; the menu read through UI Automation, which sees no items). The pictures showed the panel above the clock and the right menu.
   - runs `…002904`, `…003449`, `…004050`, `…004714`: the check fixed step by step (visible frame, waits, the menu read from the menu itself, keyboard choice after the name is checked, a variable the picture code overwrote).
   - **run `20261218-005231`: tray panel check 20 of 20 passed** at 100, 125 and 150 %: left click opens, above the clock and over the icon; second click, click elsewhere and Esc close; the menu reads Open Arborclone, Open Arborclone folder, Pause all, Settings, Quit Arborclone…; Open Arborclone opens the panel; Quit asks first and Cancel keeps it running.
-- [ ] Push once, PR to main, CI on the final commit.
+- [x] Pushed once as PR #64 (02d40fd). CI: all checks passed, two of them on a re-run (below).
+- [ ] The owner's follow-up of 18 Dec, one more push to #64: the panel a fixed 400 x 640; the dark ground against the open drive's card; the Needs attention title at 16 px; the provider changes confirmed as additions only; the two CI re-runs recorded.
 
 **Left out of batch 1, for the service batch:**
 - the search field and its results (no search call yet);
@@ -102,6 +103,12 @@ _Last updated: 2026-12-17 (UI batch 1: the inventory, then the build, branch `ui
 ## Done: the kit's 8a with OneDrive (asked 14 Dec), kit only; merged 14 Dec as #55 (5c06840)
 
 - [x] 8a moves a file between every pair of drives, both ways: with three, Google and Drime as before, plus OneDrive to Google, Google to OneDrive, OneDrive to Drime and Drime to OneDrive. Each file is named for both ends (`from <drive> to <drive>.txt`), and each move is reported as `<from> > <to>`. Checked on the test machine: main's head aa8427d (local distribution build, installer SHA-256 f6236142…f9fda578) with this kit, 8a only, both modes, from "Agent - alpha.2 installed, Windows updated (13 Dec)", run `20261214-175512`: **passed**. All 12 moves passed: Google > Drime, Google > OneDrive, Drime > Google, Drime > OneDrive, OneDrive > Google, OneDrive > Drime, in each mode. Installer check 4 of 4; 13 of 13 in each mode, with the ready checks, 9a and 9b. Requests (Arborclone, kit), whole clouds: Google 45, 10; Drime 45, 10; OneDrive 50, 10; one folder: 56, 9; 57, 9; 61, 9. No service told Arborclone or the kit to slow down, or refused; this PC's free memory never below 3 GB.
+
+## CI to watch (18 Dec, PR #64)
+
+Two jobs on 02d40fd failed once and passed on a re-run. Recorded to watch, not to loosen: nothing was skipped, weakened or given more time.
+- **CI, windows-latest, "Tests (layers 1-2)":** the test program `alpha1_trial` (`arborclone-provider-windows`) stopped with exit code 0xc0000409 (STATUS_STACK_BUFFER_OVERRUN, also how an abort ends on Windows) about a second after it started, before any of its 9 tests finished and with nothing printed. The same commit's other Windows CI job passed; locally 5 runs of that program passed. The re-run passed. Cause not known. If it comes back: rerun with `RUST_BACKTRACE=1` and `--test-threads=1` to see which test was running.
+- **Windows release, windows-installer:** cancelled at the job's 60-minute limit in "Retest kit against the installed copy (local drives)" (that step started at 07:16 UTC and ran about 48 minutes, until 08:04; earlier whole runs took 17 to 27 minutes). GitHub kept no log of the cancelled job. The same kit passed locally against this branch's debug build, and the re-run passed in 33 minutes. Cause not known. If it comes back: give the step its own `timeout-minutes` below the job's so the log is kept, and look at what it waited on.
 
 ## Known flaky tests (14 Dec)
 

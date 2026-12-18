@@ -37,12 +37,16 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .panel {
   position: absolute; inset: 0;
   display: flex; flex-direction: column;
-  /* About 92 % over Windows' acrylic (DESIGN.md section 8). */
+  /* About 92 % over Windows' acrylic (DESIGN.md section 8) in the light
+     theme. The dark theme's ground is opaque: over a light backdrop 92 %
+     comes out near #2F3939, lighter than the open drive's card (#263232),
+     which turns the frame's order of layers round (the owner, 18 Dec). */
   background: color-mix(in srgb, var(--color-ground) 92%, transparent);
   border: 1px solid var(--color-line);
   border-radius: var(--radius-lg);
   overflow: hidden;
 }
+[data-theme="dark"] .panel { background: var(--color-ground); }
 .panel.enter { animation: rise 150ms ease-out; }
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 
@@ -165,7 +169,9 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 
 /* Card and the first-run card. */
 .card { background: var(--color-surface); border: 1px solid var(--color-line); border-radius: var(--radius-lg); }
-#first-run { padding-top: var(--spacing-2); }
+/* The not-set-up card, centred in the space between the bars. */
+#first-run:not(.hidden) { display: flex; flex-direction: column; padding-top: var(--spacing-3); padding-bottom: var(--spacing-3); }
+#first-run .card { flex: none; margin: auto 0; }
 .first-run { display: flex; flex-direction: column; align-items: center; text-align: center; padding: var(--spacing-6) var(--spacing-5); gap: var(--spacing-3); }
 .logo-leaf { width: 96px; height: auto; }
 .first-run h2 { font-size: var(--text-xl); }
@@ -174,7 +180,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 
 /* Needs attention. */
 .page-head { display: flex; align-items: center; gap: var(--spacing-2); padding: var(--spacing-4) var(--spacing-3) 0; flex: none; }
-.page-head h1 { font-size: var(--text-xl); flex: 1; }
+.page-head h1 { font-size: var(--text-lg); flex: 1; }
 .reassure { margin: var(--spacing-1) var(--spacing-4) var(--spacing-2); color: var(--color-ink-muted); font-size: var(--text-sm); flex: none; }
 #notices { display: flex; flex-direction: column; gap: var(--spacing-2); }
 .notice { display: flex; gap: var(--spacing-3); padding: var(--spacing-3); position: relative; }

@@ -30,7 +30,6 @@ pub(crate) struct AppState {
     /// clicked, and its content's height in CSS pixels.
     pub(crate) panel_toggle: std::sync::Mutex<arborclone_app::panel_window::Toggle>,
     pub(crate) tray_rect: std::sync::Mutex<Option<arborclone_app::panel_window::Rect>>,
-    pub(crate) panel_height: std::sync::Mutex<f64>,
 }
 
 pub(crate) const TRAY: &str = "main";
@@ -48,7 +47,6 @@ pub fn run() {
         tray_shown: Default::default(),
         panel_toggle: Default::default(),
         tray_rect: Default::default(),
-        panel_height: std::sync::Mutex::new(480.0),
     });
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
@@ -80,7 +78,6 @@ pub fn run() {
             wait_service,
             advanced_mode,
             crate::panel_gui::panel_state,
-            crate::panel_gui::panel_fit,
             crate::panel_gui::panel_hide,
             crate::panel_gui::panel_open_folder,
             crate::panel_gui::panel_show_in_folder,

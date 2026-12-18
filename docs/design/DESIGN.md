@@ -81,7 +81,7 @@ Weights: 400 body, 500 rows, 600 titles and buttons, 700 only for small emphasis
 
 - Control height --spacing-control: **32 px on Windows**, 28 px on macOS.
 - Icon buttons 32 × 32 with an 18 px icon.
-- Tray panel: 368–400 px wide, as tall as its content up to about 640 px, then the list scrolls.
+- Tray panel: a fixed 400 × 640 (logical pixels) for every screen and state, not sized to its content. The top bar, tabs and footer stay pinned; the list between them scrolls, and the Needs attention page scrolls the same way. The not-set-up card sits centred in that space. If the screen's work area is shorter than 640 plus a 16 px margin, the panel is as tall as fits.
 - Settings window: 780 × 600 default, minimum 640 × 480; sidebar 200 px.
 - Wizard window: 720 px wide, height fitted to the step.
 - Dialogs: 440–520 px wide.
@@ -103,7 +103,7 @@ Fields have a slightly darker bottom border (ink-muted), as WinUI draws text box
 ## 8. Elevation and materials
 
 - Cards: 1 px line border, no shadow.
-- Tray panel (Windows): 8 px corners, 1 px border, shadow 0 8 32 at 45 % black plus 0 2 8 at 25 %, background at about 92 % opacity over Windows acrylic. No title bar. Opens above the clock; closes when focus leaves it.
+- Tray panel (Windows): 8 px corners, 1 px border, shadow 0 8 32 at 45 % black plus 0 2 8 at 25 %, background at about 92 % opacity over Windows acrylic in the light theme; opaque in the dark theme, so the open drive's card stays lighter than the ground over any backdrop (at 92 % over a light backdrop the dark ground comes out near #2F3939, lighter than the card's #263232). No title bar. Opens above the clock; closes when focus leaves it.
 - Settings and wizard windows (Windows): standard title bar; try Mica as the backdrop behind the ground colour.
 - macOS: the panel drops down from the menu bar; use window vibrancy as an approximation of Liquid Glass.
 - Tooltips: inverted colours (ink background, ground text), 6 px radius, a small pointer toward the control.

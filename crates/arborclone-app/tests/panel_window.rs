@@ -214,12 +214,30 @@ fn the_mark_goes_to_the_page_as_a_png_data_uri() {
     );
 }
 
+// The owner's rule of 18 Dec (DESIGN.md section 6): one fixed size for
+// every screen and state, 400 x 640 logical pixels; on a work area shorter
+// than 640 plus a 16 px margin, as tall as fits.
 #[test]
-fn the_panel_is_as_tall_as_its_content_up_to_its_limit() {
-    assert_eq!(fit_height(420.4), 421.0);
-    assert_eq!(fit_height(900.0), PANEL_MAX_HEIGHT);
-    assert_eq!(fit_height(10.0), PANEL_MIN_HEIGHT);
-    assert_eq!(fit_height(f64::NAN), PANEL_MIN_HEIGHT);
+fn the_panel_is_400_by_640_in_every_state() {
+    assert_eq!(PANEL_WIDTH, 400.0);
+    assert_eq!(PANEL_HEIGHT, 640.0);
+    assert_eq!(PANEL_MARGIN, 16.0);
+    assert_eq!(panel_height(1032.0), 640.0);
+    assert_eq!(panel_height(656.0), 640.0);
+}
+
+#[test]
+fn on_a_short_work_area_the_panel_is_as_tall_as_fits() {
+    assert_eq!(panel_height(655.0), 639.0);
+    assert_eq!(panel_height(600.0), 584.0);
+    assert_eq!(panel_height(500.5), 484.0);
+}
+
+#[test]
+fn an_unknown_work_area_gives_the_full_height() {
+    assert_eq!(panel_height(f64::NAN), 640.0);
+    assert_eq!(panel_height(0.0), 640.0);
+    assert_eq!(panel_height(-3.0), 640.0);
 }
 
 #[test]

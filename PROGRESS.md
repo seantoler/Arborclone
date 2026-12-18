@@ -1,15 +1,21 @@
 # Progress
 
-_Last updated: 2026-12-17 (drawings for 175 %: the tray's 28 px and the app icon's 28, 56 and 84 px, D-086, branch `icons-175`)._
+_Last updated: 2026-12-17 (UI batch 1: the inventory, then the build, branch `ui-batch-1`)._
 
-## Current work: drawings for 175 % (asked 17 Dec), D-086, branch `icons-175`
+## Current work: UI batch 1, the tray panel (asked 17 Dec), branch `ui-batch-1`
+
+- [x] **The inventory (17 Dec, no code):** the owner's design handoff copied to `docs/design/` (DESIGN.md, FRAMES.md, tokens.css, the logo mark and, since the revision of 17 Dec 10:40 pm, the logo's leaf) and every frame PNG downloaded to `docs/design/frames/`. `docs/design/INVENTORY.md` says for each element of the batch 1 frames and DESIGN.md sections 9 to 12 whether the service already provides it (the call or field), partly, or needs service work (rough size), and ends with what batch 1 can build today and what waits for the service batch. Found: every cloud name, cloud-only included, is in the index (the full poll crawls each drive), but there is no search call; conflicts are one grouped attention item; no web address exists for any drive; `drive.list` reports alias drives as `alias`.
+- [x] **The owner's answers (17 Dec):** frames approved; the right-click menu is Open Arborclone (the panel), Open Arborclone folder, Pause all / Resume all, Settings, Quit Arborclone (asks first); the footer shows activity while anything syncs, otherwise "Needs attention" in amber when items are open, never "Up to date" then; the sign-in notice no longer says the drive is paused.
+- [ ] The build (below, as it goes).
+
+## Done: drawings for 175 % (asked 17 Dec), D-086; merged 17 Dec as #63 (37fccc3)
 
 - [x] **Files:** the owner's of 16 Dec, copied unchanged: the five tray `.ico` files (8 sizes), a 28 px PNG per state and the 28 px SVGs; `arborclone.ico` (18 sizes) with the 28, 56 and 84 px PNGs and SVGs; both READMEs.
 - [x] **Code:** the tray chooses from 28 px too (`tray_icons::SIZES`); nothing else in the app changed.
 - [x] **Tests** (failing first, then passing): the tray's size at 175 % and its list of sizes; each tray `.ico` is exactly the 8 drawn sizes, each its PNG pixel for pixel (new); `arborclone.ico` and the built .exe hold the 18 sizes, pixel for pixel; the windows' icons at 168 dpi.
 - [x] **Kit:** the icon checks know the new sizes; `vm-run.ps1 -TrayIconScales`.
 - [x] **In the test machine at 175 %**, run `20261217-012731` (build of 5e4d70b, alpha.3 snapshot): exact (the drawing, pixel for pixel) in the tray in all five states (28 px, on whole pixels), the title bars of the Settings window, the installer and the uninstaller (28), the navigation pane's Arborclone folder (28), Start's pinned icon (56) and Explorer's medium icons (84). Still scaled, as before: the taskbar button (42 px, most like 48 or 56), Start search's large picture (112, most like 256) and the desktop shortcut (84 px, but not the 84 drawing: most like 256); Start's All list not seen at 175 % (below the fold). The check's "pinned and recent" place also took the taskbar button for a second Start icon (a fault of the check, not fixed here). Desktop checks: 22 passed, 0 failed.
-- [ ] Pull request, CI, merge on the owner's word.
+- [x] Merged 17 Dec as #63 (37fccc3), on the owner's word.
 
 ## Done: the Windows app icon (asked 15 Dec), D-085; merged 16 Dec as #62 (496ee13)
 

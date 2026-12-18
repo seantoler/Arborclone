@@ -154,7 +154,8 @@ Defined on the Doop canvas (Components page). Screens are composed from these; b
 | NoticeRow | One item on Needs attention, with actions and a dismiss X. Kinds: problem (red), conflict (amber), action (amber; sign in again and similar), info (grey) |
 | Wordmark | Logo mark plus name in Besley |
 | Leaf | The logo's plain leaf as a line icon (outline or filled) |
-| Menu, MenuItem | Small drop-down menu (the panel's Settings button) |
+| Menu, MenuItem | Small drop-down menu (the panel's More button) |
+| LogoLeaf | The logo's own leaf as artwork (gradient, veins, stem) for the first-run card |
 | NavItem, SettingRow, Toggle, Field | Settings window (batch 2) |
 | VineSteps, ChoiceCard, FolderRow | Wizard (batch 2) |
 
@@ -163,12 +164,15 @@ Focus: every interactive component shows a 2 px ink outline, 2 px outside the co
 ## 12. Layouts
 
 **Tray panel** (replaces the old tray menu entirely):
-1. Top bar: logo mark and wordmark, then icon buttons — Add cloud storage, Open Arborclone folder, Arborclone's Trash, the bell (Needs attention), Settings. **The Settings button opens a small menu: Settings, Help and feedback, Quit Arborclone… (Quit asks first, as today).** A right-click on the tray icon gives a short native menu: Open Arborclone, Pause all, Settings, Quit Arborclone.
-2. Search ("Search your files"): **file and folder names on every drive, cloud-only items included, never file contents.** Results are grouped Folders, then Files; each shows where it is and whether it is on this computer or cloud only; clicking a result shows it in its folder in Explorer.
+1. Top bar: logo mark and wordmark, then six icon buttons — Add cloud storage, Open Arborclone folder, Arborclone's Trash, the bell (Needs attention), **Settings (a gear; opens Settings directly)** and **More (three dots; a small menu with Help and feedback and Quit Arborclone…; Quit asks first, as today)**. The six buttons and the wordmark fit at 368 px. A right-click on the tray icon gives a short native menu (its exact items are in the batch 1 message).
+2. Search ("Search your files"): **file and folder names on every drive, cloud-only items included, never file contents.** Results are grouped Folders, then Files; each shows where it is and whether it is on this computer or cloud only (grey cloud mark); clicking a result shows it in its folder in Explorer. No helper sentences. **Search needs a new service call, so the search field is left out of the panel until the service batch.**
 3. Two tabs: **Cloud drives** (one DriveLine per drive; several can be open; an open drive shows Open folder, Open on the web, ••• and its three latest files, then "Show all … activity") and **All activity** (In progress, Today, Yesterday…; filters "All drives" and "All types").
 4. Footer: overall status on the left, "Pause all" / "Resume all" on the right.
 5. Needs attention is a page inside the panel (back arrow, "Dismiss all", the line "Nothing has been deleted from the cloud."), one NoticeRow per item. Conflicts live here; there is no separate Conflicts window.
-6. Not set up yet: the panel shows one card (outlined leaf, "Add your first cloud", where files will appear, Add cloud storage) and the footer says "Not set up yet" with the outlined leaf; no Pause all, no bell badge.
+6. Not set up yet: the panel shows one card (the logo's own leaf as artwork, `arborclone-leaf.svg` beside this file, about 96 px wide; "Add your first cloud", where files will appear, Add cloud storage) and the footer says "Not set up yet" with the small outlined leaf; no Pause all, no bell badge.
+7. A drive says "Needs attention" whenever it has an open Needs attention item (conflicts included), until the item is dismissed or resolved.
+8. Footer rule: the footer shows activity; the bell and the tray icon show attention. (What the footer says when nothing is syncing and items are open is in the batch 1 message.)
+9. Crispness: the top bar's logo mark uses the pixel-fitted tray drawing (up-to-date state) nearest its size for the current scaling, never the vector logo scaled down and never one size scaled into another. Larger artwork (the first-run leaf) is vector. Interface icons sit on whole pixels at 100 % scaling.
 
 **Settings window (batch 2):** left sidebar — General, Cloud storage, Network, Notifications, Trash, Advanced, About — and the version at the bottom. Settings save as they change. Each drive in Cloud storage opens its own page.
 

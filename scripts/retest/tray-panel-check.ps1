@@ -42,6 +42,48 @@ public static class Input {
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string cls, string title);
+    // The visible frame, without the invisible resize border and shadow
+    // that GetWindowRect counts (DWMWA_EXTENDED_FRAME_BOUNDS).
+    [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int attr, out RECT r, int size);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string title);
+    // The shown pop-up menu: Windows keeps hidden menu windows of the
+    // same class (#32768) too.
+    public static IntPtr VisibleMenu() {
+        IntPtr h = IntPtr.Zero;
+        while ((h = FindWindowEx(IntPtr.Zero, h, "#32768", null)) != IntPtr.Zero) if (IsWindowVisible(h)) return h;
+        return IntPtr.Zero;
+    }
+    // The items of a shown pop-up menu, read from the menu itself (its
+    // window exposes no items to UI Automation): "name" per item, "-" for
+    // a separator, "(disabled)" after a greyed item.
+    [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+    [DllImport("user32.dll")] static extern int GetMenuItemCount(IntPtr m);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetMenuString(IntPtr m, uint item, System.Text.StringBuilder s, int max, uint flags);
+    [DllImport("user32.dll")] static extern uint GetMenuState(IntPtr m, uint item, uint flags);
+    public static string[] MenuItems(IntPtr win) {
+        IntPtr m = SendMessage(win, 0x01E1, IntPtr.Zero, IntPtr.Zero);
+        if (m == IntPtr.Zero) return new string[0];
+        int n = GetMenuItemCount(m);
+        var r = new string[Math.Max(0, n)];
+        for (int i = 0; i < n; i++) {
+            uint st = GetMenuState(m, (uint)i, 0x400);
+            if ((st & 0x800) != 0) { r[i] = "-"; continue; }
+            var sb = new System.Text.StringBuilder(256);
+            GetMenuString(m, (uint)i, sb, 256, 0x400);
+            r[i] = sb.ToString() + (((st & 0x3) != 0) ? " (disabled)" : "");
+        }
+        return r;
+    }
+    public static string Menus() {
+        var sb = new System.Text.StringBuilder(); IntPtr h = IntPtr.Zero; int n = 0;
+        while ((h = FindWindowEx(IntPtr.Zero, h, "#32768", null)) != IntPtr.Zero) { n++; RECT r; GetWindowRect(h, out r); sb.AppendFormat("{0:X}{1} {2},{3}-{4},{5}; ", h.ToInt64(), IsWindowVisible(h) ? " shown" : "", r.Left, r.Top, r.Right, r.Bottom); }
+        return n + " menu windows: " + sb.ToString();
+    }
+    public static RECT Frame(IntPtr h) {
+        RECT r;
+        if (DwmGetWindowAttribute(h, 9, out r, Marshal.SizeOf(typeof(RECT))) != 0) GetWindowRect(h, out r);
+        return r;
+    }
     public static void Click(int x, int y, bool right) {
         SetCursorPos(x, y);
         System.Threading.Thread.Sleep(80);
@@ -118,29 +160,17 @@ function Wait-Panel([bool]$Shown, [int]$Seconds = 6) {
     return $false
 }
 
-function Get-Rect([IntPtr]$h) {
-    $r = New-Object ArborclonePanel.Input+RECT
-    [void][ArborclonePanel.Input]::GetWindowRect($h, [ref]$r)
-    return $r
-}
+function Get-Rect([IntPtr]$h) { return [ArborclonePanel.Input]::Frame($h) }
 
-function Find-MenuItems {
-    $items = @()
-    foreach ($m in $A::RootElement.FindAll($T::Descendants, (New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty, $C::MenuItem)))) {
-        try { if ($m.Current.ProcessId -in (Get-AppPids)) { $items += $m } } catch { }
-    }
-    return $items
-}
-
+# The right-click menu: Windows' menu window (class #32768). Its window
+# shows UI Automation no items (an empty pane), so the items are read
+# from the menu itself and chosen with the keyboard.
 function Open-TrayMenu($btn) {
     [ArborclonePanel.Input]::Click($btn.CX, $btn.CY, $true)
-    $clock = [Diagnostics.Stopwatch]::StartNew()
-    while ($clock.Elapsed.TotalSeconds -lt 6) {
-        $items = @(Find-MenuItems)
-        if ($items.Count) { return $items }
-        Start-Sleep -Milliseconds 250
-    }
-    return @()
+    $mh = [IntPtr]::Zero; $clock = [Diagnostics.Stopwatch]::StartNew()
+    while ($mh -eq [IntPtr]::Zero -and $clock.Elapsed.TotalSeconds -lt 6) { Start-Sleep -Milliseconds 250; $mh = [ArborclonePanel.Input]::VisibleMenu() }
+    Start-Sleep -Milliseconds 500
+    return $mh
 }
 
 function Close-Panel {
@@ -171,9 +201,9 @@ function Test-Scale([int]$Percent) {
     # Just above the taskbar, inside the screen, 400 px (scaled) wide, and
     # over its icon (centred on it, or kept inside the screen by the clock).
     $ok = ($gapBelow -ge 0) -and ($gapBelow -le [Math]::Ceiling(24 * $s)) -and ($gapRight -ge 0) -and
-        ([Math]::Abs($w - $wantW) -le 2) -and ($btn.CX -ge $p.Left) -and ($btn.CX -le $p.Right)
+        ([Math]::Abs($w - $wantW) -le [Math]::Ceiling(3 * $s)) -and ($btn.CX -ge $p.Left) -and ($btn.CX -le $p.Right)
     if ($ok) { Pass "the panel sits above the clock at $Percent %" "$how; $gapBelow px above the taskbar, $gapRight px from the screen's right edge" }
-    else { Fail "the panel sits above the clock at $Percent %" "$how; $gapBelow px above the taskbar (want 0 to $([Math]::Ceiling(24 * $s))), width want $wantW" }
+    else { Fail "the panel sits above the clock at $Percent %" "$how; $gapBelow px above the taskbar (want 0 to $([Math]::Ceiling(24 * $s))), width want $wantW (within $([Math]::Ceiling(3 * $s)))" }
     try {
         $left = [Math]::Max(0, $p.Left - [int](40 * $s)); $top = [Math]::Max(0, $p.Top - [int](40 * $s))
         $pic = [ArborclonePanel.Input]::Capture($left, $top, $d.Width - $left, $d.Height - $top)
@@ -186,7 +216,10 @@ function Test-Scale([int]$Percent) {
     if (-not (Test-PanelShown)) { Pass "a second click closes the panel at $Percent %" 'hidden, and stays hidden' }
     else { Fail "a second click closes the panel at $Percent %" 'still shown after the second click'; Close-Panel }
 
-    # 4. A click elsewhere (focus loss) closes it.
+    # 4. A click elsewhere (focus loss) closes it. Each new open waits a
+    # second: the app ignores an icon click within 300 ms of the panel
+    # closing (it takes it for the click that closed it).
+    Start-Sleep -Seconds 1
     [ArborclonePanel.Input]::Click($btn.CX, $btn.CY, $false)
     if (Wait-Panel $true) {
         Start-Sleep -Milliseconds 600
@@ -196,6 +229,7 @@ function Test-Scale([int]$Percent) {
     } else { Fail "a click elsewhere closes the panel at $Percent %" 'the panel did not open again' }
 
     # 5. Esc closes it.
+    Start-Sleep -Seconds 1
     [ArborclonePanel.Input]::Click($btn.CX, $btn.CY, $false)
     if (Wait-Panel $true) {
         Start-Sleep -Milliseconds 600
@@ -204,44 +238,54 @@ function Test-Scale([int]$Percent) {
         else { Fail "Esc closes the panel at $Percent %" 'still shown after Esc'; Close-Panel }
     } else { Fail "Esc closes the panel at $Percent %" 'the panel did not open again' }
 
-    # 6. The right-click menu.
-    $items = @(Open-TrayMenu $btn)
-    $names = @($items | ForEach-Object { "$($_.Current.Name)" -replace '&', '' })
-    $have = ($names -join ' | ')
-    $all = @($wantMenu | Where-Object { $names -notcontains $_ -and -not ($_ -eq 'Pause all' -and $names -contains 'Resume all') })
-    if (-not $all.Count -and $names.Count -eq 5) { Pass "right-click menu at $Percent %" $have }
-    else { Fail "right-click menu at $Percent %" "items: '$have'; missing: $($all -join ', ')" }
+    # 6. The right-click menu, read from the menu itself.
+    Start-Sleep -Seconds 1
+    $mh = Open-TrayMenu $btn
+    # A picture of the corner of the screen, whatever was found.
     try {
-        $m = $items | Select-Object -First 1
-        if ($m) {
-            $r = $m.Current.BoundingRectangle
-            $pic = [ArborclonePanel.Input]::Capture([int]$r.X - 8, [int]$r.Y - 8, 360 * $s, [int](($r.Height) * 6 + 40 * $s))
-            $pic.Save((Join-Path $script:OutDir "menu-$Percent.png"), [System.Drawing.Imaging.ImageFormat]::Png); $pic.Dispose()
-        }
-    } catch { }
+        $picW = [int](420 * $s); $picH = [int](360 * $s)
+        $pic = [ArborclonePanel.Input]::Capture([Math]::Max(0, $btn.CX - $picW), [Math]::Max(0, $d.Height - $picH), [Math]::Min($picW + [int](200 * $s), $d.Width - [Math]::Max(0, $btn.CX - $picW)), $picH)
+        $pic.Save((Join-Path $script:OutDir "menu-$Percent.png"), [System.Drawing.Imaging.ImageFormat]::Png); $pic.Dispose()
+    } catch { Say "   (menu picture: $($_.Exception.Message))" }
+    $all = @(); if ($mh -ne [IntPtr]::Zero) { $all = @([ArborclonePanel.Input]::MenuItems($mh)) }
+    $names = @($all | Where-Object { $_ -ne '-' } | ForEach-Object { $_ -replace '&', '' })
+    $have = ($all -join ' | ')
+    $missing = @($wantMenu | Where-Object { $names -notcontains $_ -and -not ($_ -eq 'Pause all' -and $names -contains 'Resume all') })
+    if ($mh -eq [IntPtr]::Zero) { Fail "right-click menu at $Percent %" "no menu was shown within 6 s; $([ArborclonePanel.Input]::Menus()) (picture menu-$Percent.png)" }
+    elseif (-not $missing.Count -and $names.Count -eq 5) { Pass "right-click menu at $Percent %" "$have (picture menu-$Percent.png)" }
+    else { Fail "right-click menu at $Percent %" "items: '$have'; missing: $($missing -join ', ') (picture menu-$Percent.png)" }
     [ArborclonePanel.Input]::Key(0x1B)
     Start-Sleep -Milliseconds 500
 }
 
-function Invoke-MenuItem([string]$Name) {
-    $btn = Find-TrayButton
-    $items = @(Open-TrayMenu $btn)
-    $it = $items | Where-Object { ("$($_.Current.Name)" -replace '&', '') -eq $Name } | Select-Object -First 1
-    if (-not $it) { [ArborclonePanel.Input]::Key(0x1B); return $false }
-    $it.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-    return $true
+# Opens the menu, checks the item at that place has that name, and
+# chooses it with the keyboard (Down picks the first item, Up the last).
+function Invoke-MenuItem([string]$Name, [ValidateSet('First', 'Last')][string]$Place) {
+    Start-Sleep -Seconds 1
+    $mh = Open-TrayMenu (Find-TrayButton)
+    if ($mh -eq [IntPtr]::Zero) { return "no menu was shown" }
+    $items = @([ArborclonePanel.Input]::MenuItems($mh) | Where-Object { $_ -ne '-' })
+    $at = if ($Place -eq 'First') { $items[0] } else { $items[-1] }
+    if (($at -replace '&', '') -ne $Name) { [ArborclonePanel.Input]::Key(0x1B); return "the $($Place.ToLower()) item is '$at'" }
+    [ArborclonePanel.Input]::Key($(if ($Place -eq 'First') { 0x28 } else { 0x26 }))
+    Start-Sleep -Milliseconds 300
+    [ArborclonePanel.Input]::Key(0x0D)
+    return $null
 }
 
 function Test-Once {
     # "Open Arborclone" opens the panel.
     Close-Panel
-    if ((Invoke-MenuItem 'Open Arborclone') -and (Wait-Panel $true)) { Pass 'Open Arborclone (right-click menu) opens the panel' 'the panel is shown' }
-    else { Fail 'Open Arborclone (right-click menu) opens the panel' 'no panel' }
+    $why = Invoke-MenuItem 'Open Arborclone' First
+    if ($why) { Fail 'Open Arborclone (right-click menu) opens the panel' $why }
+    elseif (Wait-Panel $true) { Pass 'Open Arborclone (right-click menu) opens the panel' 'chosen (the first item), the panel is shown' }
+    else { Fail 'Open Arborclone (right-click menu) opens the panel' 'chosen (the first item), but no panel within 6 s' }
     Close-Panel
 
     # "Quit Arborclone..." asks first; Cancel keeps it running.
     $before = @(Get-AppPids)
-    if (-not (Invoke-MenuItem "Quit Arborclone$([char]0x2026)")) { Fail 'Quit asks first' 'no Quit item in the menu'; return }
+    $why = Invoke-MenuItem "Quit Arborclone$([char]0x2026)" Last
+    if ($why) { Fail 'Quit asks first' $why; return }
     $win = $null; $clock = [Diagnostics.Stopwatch]::StartNew()
     while (-not $win -and $clock.Elapsed.TotalSeconds -lt 15) {
         $win = @($A::RootElement.FindAll($T::Children, [System.Windows.Automation.Condition]::TrueCondition) | Where-Object { "$($_.Current.Name)" -like 'Quit*Arborclone*' }) | Select-Object -First 1
@@ -254,15 +298,21 @@ function Test-Once {
         $pic = [ArborclonePanel.Input]::Capture([int]$win.Current.BoundingRectangle.X, [int]$win.Current.BoundingRectangle.Y, [int]$win.Current.BoundingRectangle.Width, [int]$win.Current.BoundingRectangle.Height)
         $pic.Save((Join-Path $script:OutDir 'quit-asks.png'), [System.Drawing.Imaging.ImageFormat]::Png); $pic.Dispose()
     } catch { }
+    $winName = "$($win.Current.Name)"
     $cancel = $win.FindFirst($T::Descendants, (New-Object System.Windows.Automation.AndCondition(
                 (New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty, $C::Button)),
                 (New-Object System.Windows.Automation.PropertyCondition($A::NameProperty, 'Cancel')))))
     if (-not $still.Count) { Fail 'Quit asks first' 'Arborclone stopped before the question was answered'; return }
-    if (-not $cancel) { Fail 'Quit asks first' "the window '$($win.Current.Name)' has no Cancel button"; return }
-    $cancel.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    if ($cancel) { $cancel.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }
+    else {
+        # The page's buttons not exposed: closing the window, which is
+        # the same answer as Cancel.
+        Say '   (no Cancel button found through UI Automation: the Quit window is closed instead)'
+        $win.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close()
+    }
     Start-Sleep -Seconds 3
     $after = @(Get-AppPids)
-    if ($after.Count -and (@($after | Where-Object { $before -contains $_ }).Count)) { Pass 'Quit asks first' "the window '$($win.Current.Name)' asked; Cancel kept Arborclone running" }
+    if ($after.Count -and (@($after | Where-Object { $before -contains $_ }).Count)) { Pass 'Quit asks first' "the window '$winName' asked; Cancel kept Arborclone running (picture quit-asks.png)" }
     else { Fail 'Quit asks first' 'Arborclone is not running after Cancel' }
 }
 

@@ -6,7 +6,20 @@ _Last updated: 2026-12-17 (UI batch 1: the inventory, then the build, branch `ui
 
 - [x] **The inventory (17 Dec, no code):** the owner's design handoff copied to `docs/design/` (DESIGN.md, FRAMES.md, tokens.css, the logo mark and, since the revision of 17 Dec 10:40 pm, the logo's leaf) and every frame PNG downloaded to `docs/design/frames/`. `docs/design/INVENTORY.md` says for each element of the batch 1 frames and DESIGN.md sections 9 to 12 whether the service already provides it (the call or field), partly, or needs service work (rough size), and ends with what batch 1 can build today and what waits for the service batch. Found: every cloud name, cloud-only included, is in the index (the full poll crawls each drive), but there is no search call; conflicts are one grouped attention item; no web address exists for any drive; `drive.list` reports alias drives as `alias`.
 - [x] **The owner's answers (17 Dec):** frames approved; the right-click menu is Open Arborclone (the panel), Open Arborclone folder, Pause all / Resume all, Settings, Quit Arborclone (asks first); the footer shows activity while anything syncs, otherwise "Needs attention" in amber when items are open, never "Up to date" then; the sign-in notice no longer says the drive is paused.
-- [ ] The build (below, as it goes).
+- [x] **The build, D-087** (tests first throughout): the tray panel replaces the tray menu. Left click opens it above the clock, focus loss and Esc close it, right click gives the owner's short menu. Top bar with the tray's own up-to-date drawing as the mark and six buttons with tooltips; Cloud drives (drive lines with logos or lettered tiles, open drives with Open folder, ••• and three latest files) and All activity (In progress, then by day; drive and type filters); the footer; Needs attention inside the panel; the not-set-up card with the logo's leaf; light, dark and "match Windows". Per-drive words and the footer worked out in the app from the existing calls (`arborclone_app::panel`, 27 tests). Window rules in `panel_window` (12 tests). Open folder and Show in folder in `arborclone-provider-windows` with Layer 3 tests (`panel_explorer.rs`, 3, real Explorer windows). Tokens, Figtree and Besley with their licences, eleven logos and their manifest (`panel_assets.rs`, 6). The weekly logo check (`scripts/check-logos.py`, 7 unit tests in CI on Linux; `logo-check.yml`). Layer 5: `panel_webdriver.rs` drives the real app against a stand-in service through every screen in both themes, checks the calls its buttons make and that Quit asks first; it found two bugs, both fixed (two panel pages under one label; `{app}` left in tooltips). `ui_layer.rs` has the panel reading a real service.
+- [ ] Screenshot sheet, full checks, installer, test machine (100, 125, 150 %), push, CI.
+
+**Left out of batch 1, for the service batch:**
+- the search field and its results (no search call yet);
+- Open on the web (no web address for any drive);
+- one Needs attention item per conflict (the service groups them);
+- the time, drive line and final wording on Needs attention rows (the service gives title and text only; failed items have no drive);
+- the activity drive filter in the service (the panel filters the last 200 rows itself);
+- the real service behind alias drives (an alias drive gets a lettered tile);
+- names for Koofr and Backblaze B2 in the service (the panel names them meanwhile; the footer's "Waiting for …" is the service's own text);
+- which S3 provider a drive uses (Amazon S3's logo waits for it).
+
+**Stopgaps in batch 1:** conflict rows come from `conflicts.list`, one per file, with Show in folder and Mark as done and no dismiss X, shown while the grouped conflicts item is; other rows show the fields the service has today; an open drive with nothing in its activity says "No recent activity". The sign-in notice never said the drive is paused (checked: the service's text is "… no longer accepts this computer's sign-in. Nothing has been changed or removed …"), so nothing changed there.
 
 ## Done: drawings for 175 % (asked 17 Dec), D-086; merged 17 Dec as #63 (37fccc3)
 

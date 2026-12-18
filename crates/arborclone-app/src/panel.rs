@@ -144,44 +144,618 @@ pub const RECENT_PER_DRIVE: usize = 3;
 
 /// The panel's view of the service's answers.
 pub fn model(i: &Inputs, clock: &Clock, filter: &Filter) -> Model {
-    let _ = (i, clock, filter);
-    Model {
-        set_up: true,
-        sync_root: String::new(),
-        trash_count: 0,
-        attention_count: 0,
-        footer: Footer {
-            text: String::new(),
-            tone: "ok",
+    let st = &i.status;
+    let state = st["state"].as_str().unwrap_or("");
+    let drives_json: Vec<&Value> = i.drives.as_array().map(|a| a.iter().collect()).unwrap_or_default();
+    let set_up = state != "Not set up yet" && !drives_json.is_empty();
+    let names: Vec<(i64, String)> = drives_json
+        .iter()
+        .map(|d| {
+            (
+                d["id"].as_i64().unwrap_or(0),
+                d["name"].as_str().unwrap_or("").to_string(),
+            )
+        })
+        .collect();
+    let name_of = |id: i64| names.iter().find(|(d, _)| *d == id).map(|(_, n)| n.clone());
+
+    let transfers: Vec<&Value> = st["transfers"]
+        .as_array()
+        .map(|a| a.iter().filter(|t| t["state"] == "running").collect())
+        .unwrap_or_default();
+    let ops: Vec<&Value> = i.ops.as_array().map(|a| a.iter().collect()).unwrap_or_default();
+
+    let notices = if set_up { notices(i, clock) } else { Vec::new() };
+    let attention_items: Vec<&Value> = i.attention["items"]
+        .as_array()
+        .map(|a| a.iter().collect())
+        .unwrap_or_default();
+    let conflicts_shown = attention_items.iter().any(|a| a["kind"] == "conflicts");
+
+    // Which drives have an open item (DESIGN.md section 12, item 7).
+    let needs = |d: &Value| -> bool {
+        let id = d["id"].as_i64().unwrap_or(-1);
+        let remote = d["remote"].as_str().unwrap_or("");
+        attention_items.iter().any(|a| match a["kind"].as_str().unwrap_or("") {
+            "sign_in" => a["remote"].as_str() == Some(remote) || a["drive_id"].as_i64() == Some(id),
+            "failed" => {
+                let op = a["id"].as_i64();
+                ops.iter()
+                    .any(|o| o["id"].as_i64() == op && o["drive_id"].as_i64() == Some(id))
+            }
+            "conflicts" => false,
+            _ => a["drive_id"].as_i64() == Some(id),
+        }) || (conflicts_shown
+            && i.conflicts
+                .as_array()
+                .is_some_and(|c| c.iter().any(|c| c["drive_id"].as_i64() == Some(id))))
+    };
+
+    let mut drives = Vec::new();
+    for d in &drives_json {
+        let id = d["id"].as_i64().unwrap_or(0);
+        let name = d["name"].as_str().unwrap_or("").to_string();
+        let kind = d["type"].as_str().unwrap_or("");
+        let connected = d["state"] == "connected";
+        let paused = d["paused"].as_bool().unwrap_or(false);
+        let mine: Vec<&&Value> = transfers
+            .iter()
+            .filter(|t| t["drive_id"].as_i64() == Some(id))
+            .collect();
+        let ups = mine.iter().filter(|t| t["direction"] == "upload").count();
+        let downs = mine.len() - ups;
+        let steps = ops
+            .iter()
+            .filter(|o| {
+                o["drive_id"].as_i64() == Some(id) && matches!(o["state"].as_str(), Some("pending" | "running"))
+            })
+            .count();
+        let status = if !connected {
+            Status {
+                text: "Disconnected".into(),
+                tone: "hollow",
+            }
+        } else if needs(d) {
+            Status {
+                text: "Needs attention".into(),
+                tone: "warn",
+            }
+        } else if paused {
+            Status {
+                text: "Paused".into(),
+                tone: "muted",
+            }
+        } else if d["waiting"].is_string() {
+            Status {
+                text: format!("Waiting for {}", arborclone_core::engine::drives::service_name(kind)),
+                tone: "info",
+            }
+        } else if ups > 0 && downs == 0 {
+            Status {
+                text: format!("Uploading {}", count(ups, "file")),
+                tone: "info",
+            }
+        } else if downs > 0 && ups == 0 {
+            Status {
+                text: format!("Downloading {}", count(downs, "file")),
+                tone: "info",
+            }
+        } else if ups + downs > 0 {
+            Status {
+                text: format!("Syncing {}", count(ups + downs, "file")),
+                tone: "info",
+            }
+        } else if steps > 0 {
+            Status {
+                text: format!("Syncing {}", count(steps, "item")),
+                tone: "info",
+            }
+        } else {
+            Status {
+                text: "Up to date".into(),
+                tone: "ok",
+            }
+        };
+        let mut recent: Vec<FileRow> = mine.iter().map(|t| moving_row(t, None)).collect();
+        for a in activity_rows(i) {
+            if recent.len() >= RECENT_PER_DRIVE {
+                break;
+            }
+            if a.drive_id == Some(id) {
+                recent.push(finished_row(&a, clock, None));
+            }
+        }
+        recent.truncate(RECENT_PER_DRIVE);
+        drives.push(DriveLine {
+            id,
+            letter: name
+                .chars()
+                .find(|c| c.is_alphanumeric())
+                .map(|c| c.to_uppercase().collect())
+                .unwrap_or_default(),
+            name,
+            logo: logo_for(kind).map(str::to_string),
+            status,
+            connected,
+            paused,
+            folder: d["folder"].as_str().unwrap_or("").to_string(),
+            recent,
+        });
+    }
+
+    // All activity, filtered.
+    let keep = |drive: Option<i64>, name: &str| -> bool {
+        filter.drive_id.is_none_or(|f| drive == Some(f)) && filter.kind.as_deref().is_none_or(|k| file_kind(name) == k)
+    };
+    let in_progress: Vec<FileRow> = transfers
+        .iter()
+        .filter(|t| keep(t["drive_id"].as_i64(), t["name"].as_str().unwrap_or("")))
+        .map(|t| moving_row(t, t["drive"].as_str()))
+        .collect();
+    let mut groups: Vec<Group> = Vec::new();
+    for a in activity_rows(i) {
+        if !keep(a.drive_id, &a.name) {
+            continue;
+        }
+        let drive = a.drive_id.and_then(name_of).unwrap_or_default();
+        let title = day_title(a.at, clock);
+        let row = finished_row(&a, clock, Some(&drive));
+        match groups.last_mut() {
+            Some(g) if g.title == title => g.rows.push(row),
+            _ => groups.push(Group { title, rows: vec![row] }),
+        }
+    }
+
+    // Footer (DESIGN.md section 12, item 8, and the owner's rule of 17 Dec).
+    let all_paused = set_up && drives_json.iter().all(|d| d["paused"].as_bool().unwrap_or(false));
+    let syncing = st["pending"].as_u64().unwrap_or(0) as usize + transfers.len();
+    let (done, total) = transfers.iter().fold((0u64, 0u64), |(d, t), x| {
+        (
+            d + x["done"].as_u64().unwrap_or(0),
+            t + x["total"].as_u64().unwrap_or(0),
+        )
+    });
+    let footer = if !set_up {
+        Footer {
+            text: "Not set up yet".into(),
+            tone: "notsetup",
             percent: None,
             button: None,
-        },
-        drives: Vec::new(),
-        in_progress: Vec::new(),
-        groups: Vec::new(),
-        notices: Vec::new(),
+        }
+    } else {
+        let button = Some(if all_paused { "resume" } else { "pause" });
+        if syncing > 0 && !all_paused {
+            Footer {
+                text: format!("Syncing {}", count(syncing, "item")),
+                tone: "info",
+                percent: (total > 0 && transfers.iter().all(|t| t["total"].as_u64().unwrap_or(0) > 0))
+                    .then(|| ((done.min(total) as u128 * 100) / total as u128) as u8),
+                button,
+            }
+        } else if !notices.is_empty() || state == "Attention needed" {
+            Footer {
+                text: "Needs attention".into(),
+                tone: "warn",
+                percent: None,
+                button,
+            }
+        } else if all_paused || state == "Paused" {
+            Footer {
+                text: "Paused".into(),
+                tone: "muted",
+                percent: None,
+                button,
+            }
+        } else if state.starts_with("Waiting for") {
+            Footer {
+                text: state.to_string(),
+                tone: "info",
+                percent: None,
+                button,
+            }
+        } else {
+            Footer {
+                text: "Up to date".into(),
+                tone: "ok",
+                percent: None,
+                button,
+            }
+        }
+    };
+
+    Model {
+        set_up,
+        sync_root: st["sync_root"].as_str().unwrap_or("").to_string(),
+        trash_count: st["trash"]["count"].as_i64().unwrap_or(0),
+        attention_count: notices.len(),
+        footer,
+        drives,
+        in_progress,
+        groups,
+        notices,
     }
+}
+
+fn count(n: usize, what: &str) -> String {
+    format!("{n} {what}{}", if n == 1 { "" } else { "s" })
+}
+
+fn last_segment(path: &str) -> &str {
+    path.trim_end_matches(['/', '\\'])
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or(path)
+}
+
+fn chip(name: &str) -> String {
+    match name.rsplit_once('.') {
+        Some((stem, ext)) if !stem.is_empty() && !ext.is_empty() && ext.len() <= 5 => ext.to_uppercase(),
+        _ => String::new(),
+    }
+}
+
+fn moving_row(t: &Value, drive: Option<&str>) -> FileRow {
+    let name = t["name"].as_str().unwrap_or("").to_string();
+    let up = t["direction"] == "upload";
+    let total = t["total"].as_u64().unwrap_or(0);
+    let mut meta = if up { "Uploading" } else { "Downloading" }.to_string();
+    if total > 0 {
+        meta.push_str(&format!(
+            " · {}% of {}",
+            t["percent"].as_u64().unwrap_or(0),
+            size_text(total)
+        ));
+    }
+    if let Some(d) = drive {
+        meta.push_str(&format!(" · {d}"));
+    }
+    FileRow {
+        chip: chip(&name),
+        kind: file_kind(&name),
+        name,
+        meta,
+        mark: if up { "up" } else { "down" },
+        drive_id: t["drive_id"].as_i64(),
+    }
+}
+
+/// One finished line of the activity list, with its verb.
+struct Done {
+    at: i64,
+    drive_id: Option<i64>,
+    name: String,
+    verb: String,
+    mark: &'static str,
+}
+
+/// The activity rows about files, newest first, each with what happened.
+fn activity_rows(i: &Inputs) -> Vec<Done> {
+    let mut out: Vec<Done> = Vec::new();
+    for a in i.activity.as_array().into_iter().flatten() {
+        let path = a["path"].as_str().unwrap_or("");
+        if path.is_empty() {
+            continue;
+        }
+        let kind = a["kind"].as_str().unwrap_or("");
+        let msg = a["message"].as_str().unwrap_or("");
+        let trash = arborclone_core::trash_name();
+        let (verb, mark) = if a["is_error"].as_bool().unwrap_or(false) {
+            let first = msg.split(". ").next().unwrap_or(msg).trim_end_matches('.');
+            if let Some(stem) = first.strip_suffix(" yet") {
+                (format!("{stem} yet, will try again"), "retry")
+            } else if first.starts_with("Could not") {
+                (first.to_string(), "problem")
+            } else {
+                match kind {
+                    "trash" => ("Kept in the cloud: it changed there".to_string(), "problem"),
+                    _ => continue,
+                }
+            }
+        } else {
+            let v = match kind {
+                "upload" => "Uploaded".to_string(),
+                "download" => "Downloaded".to_string(),
+                "rename" => "Renamed".to_string(),
+                "conflict" => "Changed in two places".to_string(),
+                "pin" => "Saving to this device".to_string(),
+                "free" => "Removed from this device".to_string(),
+                "remove" => "Deleted in the cloud".to_string(),
+                "move" => match a["drive_id"].as_i64().and_then(|id| {
+                    i.drives
+                        .as_array()
+                        .and_then(|d| d.iter().find(|d| d["id"].as_i64() == Some(id)))
+                        .and_then(|d| d["name"].as_str())
+                }) {
+                    Some(d) => format!("Moved out of {d}"),
+                    None => "Moved to another drive".to_string(),
+                },
+                "trash" if msg.starts_with("Deleted ") => "Deleted from the cloud".to_string(),
+                "trash" if msg.contains(" was restored") => format!("Restored from {trash}"),
+                "trash" if msg.contains(" was moved out of ") => format!("Taken out of {trash}"),
+                "trash" if msg.contains(&format!(" moved to {trash}")) => format!("Moved to {trash}"),
+                "trash" => trash.clone(),
+                _ => continue,
+            };
+            (v, if kind == "conflict" { "none" } else { "ok" })
+        };
+        out.push(Done {
+            at: a["at"].as_i64().unwrap_or(0),
+            drive_id: a["drive_id"].as_i64(),
+            name: last_segment(path).to_string(),
+            verb,
+            mark,
+        });
+    }
+    // Newest first by time (the service lists by entry, which is nearly so).
+    out.sort_by_key(|a| std::cmp::Reverse(a.at));
+    out
+}
+
+fn finished_row(a: &Done, clock: &Clock, drive: Option<&str>) -> FileRow {
+    let mut meta = format!("{} · {}", a.verb, when(a.at, clock));
+    if let Some(d) = drive.filter(|d| !d.is_empty()) {
+        meta.push_str(&format!(" · {d}"));
+    }
+    FileRow {
+        chip: chip(&a.name),
+        kind: file_kind(&a.name),
+        name: a.name.clone(),
+        meta,
+        mark: a.mark,
+        drive_id: a.drive_id,
+    }
+}
+
+const DAY_MS: i64 = 24 * 60 * 60 * 1000;
+
+fn local_ms(ms: i64, clock: &Clock) -> i64 {
+    ms + clock.utc_offset_min as i64 * 60_000
+}
+
+fn local_day(ms: i64, clock: &Clock) -> i64 {
+    local_ms(ms, clock).div_euclid(DAY_MS)
+}
+
+/// Relative when recent, the time of day otherwise (DESIGN.md section 3).
+fn when(at: i64, clock: &Clock) -> String {
+    let ago = (clock.now_ms - at).max(0);
+    if local_day(at, clock) == local_day(clock.now_ms, clock) {
+        if ago < 60_000 {
+            "just now".into()
+        } else if ago < 60 * 60_000 {
+            format!("{} min ago", ago / 60_000)
+        } else {
+            format!("{} hr ago", ago / (60 * 60_000))
+        }
+    } else {
+        clock_time(at, clock)
+    }
+}
+
+fn clock_time(at: i64, clock: &Clock) -> String {
+    let mins = local_ms(at, clock).div_euclid(60_000).rem_euclid(24 * 60);
+    let (h, m) = (mins / 60, mins % 60);
+    let h12 = if h % 12 == 0 { 12 } else { h % 12 };
+    format!("{h12}:{m:02} {}", if h < 12 { "AM" } else { "PM" })
+}
+
+fn day_title(at: i64, clock: &Clock) -> String {
+    let (day, today) = (local_day(at, clock), local_day(clock.now_ms, clock));
+    if day == today {
+        return "Today".into();
+    }
+    if day == today - 1 {
+        return "Yesterday".into();
+    }
+    let (y, m, d) = civil(day);
+    const WEEKDAYS: [&str; 7] = [
+        "Thursday",
+        "Friday",
+        "Saturday",
+        "Sunday",
+        "Monday",
+        "Tuesday",
+        "Wednesday",
+    ];
+    const MONTHS: [&str; 12] = [
+        "January",
+        "February",
+        "March",
+        "April",
+        "May",
+        "June",
+        "July",
+        "August",
+        "September",
+        "October",
+        "November",
+        "December",
+    ];
+    let weekday = WEEKDAYS[day.rem_euclid(7) as usize];
+    let year = if y == civil(today).0 {
+        String::new()
+    } else {
+        format!(" {y}")
+    };
+    format!("{weekday} {d} {}{year}", MONTHS[(m - 1) as usize])
+}
+
+/// Days since 1970-01-01 to (year, month, day) (H. Hinnant's algorithm).
+fn civil(days: i64) -> (i64, i64, i64) {
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    (yoe + era * 400 + i64::from(m <= 2), m, d)
+}
+
+/// Needs attention's rows: the service's items as they are, except that the
+/// grouped conflicts item becomes one row per conflict from `conflicts.list`
+/// (batch 1 stopgap, D-087).
+fn notices(i: &Inputs, clock: &Clock) -> Vec<Notice> {
+    let mut out = Vec::new();
+    for a in i.attention["items"].as_array().into_iter().flatten() {
+        let kind = a["kind"].as_str().unwrap_or("");
+        if kind == "conflicts" {
+            for c in i.conflicts.as_array().into_iter().flatten() {
+                let path = c["path"].as_str().unwrap_or("");
+                let drive = c["drive"].as_str().unwrap_or("");
+                let at = c["detected_at"].as_i64().unwrap_or(0);
+                out.push(Notice {
+                    key: None,
+                    tone: "conflict",
+                    title: format!("\u{201c}{}\u{201d} changed in two places", last_segment(path)),
+                    text: format!("{APP_NAME} kept both versions. Yours is saved next to it as a conflict copy."),
+                    meta: Some(if drive.is_empty() {
+                        clock_time(at, clock)
+                    } else {
+                        format!("{drive} · {}", clock_time(at, clock))
+                    }),
+                    details: None,
+                    actions: vec![
+                        Action {
+                            id: "show",
+                            label: "Show in folder",
+                        },
+                        Action {
+                            id: "done",
+                            label: "Mark as done",
+                        },
+                    ],
+                    op_id: None,
+                    conflict_id: c["id"].as_i64(),
+                    drive_id: c["drive_id"].as_i64(),
+                    path: c["copy_local_path"].as_str().map(str::to_string),
+                });
+            }
+            continue;
+        }
+        let (tone, actions): (&'static str, Vec<Action>) = match kind {
+            "failed" => {
+                let mut v = vec![Action {
+                    id: "retry",
+                    label: "Try again",
+                }];
+                if a["details"].is_string() {
+                    v.push(Action {
+                        id: "details",
+                        label: "Details",
+                    });
+                }
+                ("problem", v)
+            }
+            "drive" => ("problem", vec![]),
+            "sign_in" => (
+                "action",
+                vec![Action {
+                    id: "sign_in",
+                    label: "Sign in again",
+                }],
+            ),
+            "empty" => (
+                "action",
+                vec![
+                    Action {
+                        id: "emptied",
+                        label: "I emptied it",
+                    },
+                    Action {
+                        id: "remove",
+                        label: "Remove\u{2026}",
+                    },
+                ],
+            ),
+            _ => ("info", vec![]),
+        };
+        out.push(Notice {
+            key: a["key"].as_str().map(str::to_string),
+            tone,
+            title: a["title"].as_str().unwrap_or("").to_string(),
+            text: a["text"].as_str().unwrap_or("").to_string(),
+            meta: None,
+            details: a["details"].as_str().map(str::to_string),
+            actions,
+            op_id: (kind == "failed").then(|| a["id"].as_i64()).flatten(),
+            conflict_id: None,
+            drive_id: a["drive_id"].as_i64(),
+            path: None,
+        });
+    }
+    out
 }
 
 /// A file's type for its chip and the type filter, from its name.
 pub fn file_kind(name: &str) -> &'static str {
-    let _ = name;
-    "other"
+    let ext = match name.rsplit_once('.') {
+        Some((stem, ext)) if !stem.is_empty() => ext.to_ascii_lowercase(),
+        _ => return "other",
+    };
+    const AUDIO: &[&str] = &[
+        "mp3", "m4a", "m4b", "aac", "flac", "wav", "ogg", "oga", "opus", "wma", "aif", "aiff", "alac", "mid", "midi",
+    ];
+    const IMAGE: &[&str] = &[
+        "jpg", "jpeg", "png", "gif", "webp", "heic", "heif", "bmp", "tif", "tiff", "svg", "avif", "raw", "cr2", "cr3",
+        "nef", "arw", "dng", "ico",
+    ];
+    const VIDEO: &[&str] = &[
+        "mp4", "mov", "m4v", "mkv", "avi", "wmv", "webm", "mpg", "mpeg", "3gp", "flv", "mts", "m2ts",
+    ];
+    const DOC: &[&str] = &[
+        "pdf", "doc", "docx", "odt", "rtf", "txt", "md", "xls", "xlsx", "ods", "csv", "ppt", "pptx", "odp", "pages",
+        "numbers", "key", "epub", "mobi", "azw3",
+    ];
+    let e = ext.as_str();
+    if AUDIO.contains(&e) {
+        "audio"
+    } else if IMAGE.contains(&e) {
+        "image"
+    } else if VIDEO.contains(&e) {
+        "video"
+    } else if DOC.contains(&e) {
+        "doc"
+    } else {
+        "other"
+    }
 }
 
 /// Sizes as DESIGN.md section 3 writes them: KB, MB, GB, one decimal under 10.
 pub fn size_text(bytes: u64) -> String {
-    let _ = bytes;
-    String::new()
+    const UNITS: [&str; 5] = ["bytes", "KB", "MB", "GB", "TB"];
+    let mut x = bytes as f64;
+    let mut u = 0;
+    while x >= 1024.0 && u < UNITS.len() - 1 {
+        x /= 1024.0;
+        u += 1;
+    }
+    if u == 0 {
+        format!("{bytes} bytes")
+    } else if x < 10.0 {
+        format!("{x:.1} {}", UNITS[u])
+    } else {
+        format!("{x:.0} {}", UNITS[u])
+    }
 }
 
-/// The bundled logo for a drive of rclone type `kind`, if there is one.
+/// The bundled logo for a drive of rclone type `kind`, if there is one
+/// (`ui/logos/manifest.json`). Amazon S3's logo waits until the service
+/// says which S3 provider a drive uses; alias and other wrappers get a
+/// lettered tile until it says what is underneath (service batch).
 pub fn logo_for(kind: &str) -> Option<&'static str> {
-    let _ = kind;
-    None
-}
-
-#[allow(dead_code)]
-fn app() -> &'static str {
-    APP_NAME
+    Some(match kind {
+        "drime" => "drime.png",
+        "onedrive" => "onedrive.svg",
+        "drive" => "google-drive.svg",
+        "dropbox" => "dropbox.svg",
+        "box" => "box.svg",
+        "pcloud" => "pcloud.svg",
+        "mega" => "mega.svg",
+        "protondrive" => "proton-drive.svg",
+        "koofr" => "koofr.png",
+        "b2" => "backblaze.svg",
+        _ => return None,
+    })
 }

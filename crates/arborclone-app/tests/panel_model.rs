@@ -59,7 +59,7 @@ fn transfer(drive_id: i64, drive: &str, path: &str, direction: &str, done: u64, 
         "id": 1, "drive_id": drive_id, "drive": drive, "path": path,
         "name": path.rsplit('/').next().unwrap(), "direction": direction,
         "done": done, "total": total,
-        "percent": if total == 0 { 0 } else { done * 100 / total },
+        "percent": (done * 100).checked_div(total).unwrap_or(0),
         "state": "running", "started_at": NOW - MIN, "updated_at": NOW, "by": null,
     })
 }

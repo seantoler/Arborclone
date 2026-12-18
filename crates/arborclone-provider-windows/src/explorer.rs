@@ -138,31 +138,6 @@ fn path_from_url(url: &str) -> Option<PathBuf> {
     Some(PathBuf::from(String::from_utf16_lossy(&buf[..end])))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn decodes_file_urls() {
-        assert_eq!(
-            path_from_url("file:///C:/Users/me/Arborclone/My%20Drive/a"),
-            Some(PathBuf::from(r"C:\Users\me\Arborclone\My Drive\a"))
-        );
-        assert_eq!(path_from_url("https://example.com/"), None);
-        assert_eq!(path_from_url(""), None);
-    }
-
-    #[test]
-    fn listing_windows_never_fails() {
-        // Whatever is open on this machine; must not panic or hang.
-        let _ = open_folders();
-        let started = Instant::now();
-        let _ = selected_files();
-        assert!(!is_selected(Path::new(r"C:\no\such\folder\file.txt")));
-        assert!(started.elapsed() < SELECTION_WAIT * 3);
-    }
-}
-
 /// Open `dir` in an Explorer window: the panel's "Open folder" and "Open
 /// Arborclone folder" (D-087).
 pub fn open_folder(dir: &Path) -> std::io::Result<()> {
@@ -218,4 +193,29 @@ pub fn show_in_folder(file: &Path) -> std::io::Result<()> {
     })
     .join()
     .unwrap_or_else(|_| Err(std::io::Error::other("Explorer could not be asked")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn decodes_file_urls() {
+        assert_eq!(
+            path_from_url("file:///C:/Users/me/Arborclone/My%20Drive/a"),
+            Some(PathBuf::from(r"C:\Users\me\Arborclone\My Drive\a"))
+        );
+        assert_eq!(path_from_url("https://example.com/"), None);
+        assert_eq!(path_from_url(""), None);
+    }
+
+    #[test]
+    fn listing_windows_never_fails() {
+        // Whatever is open on this machine; must not panic or hang.
+        let _ = open_folders();
+        let started = Instant::now();
+        let _ = selected_files();
+        assert!(!is_selected(Path::new(r"C:\no\such\folder\file.txt")));
+        assert!(started.elapsed() < SELECTION_WAIT * 3);
+    }
 }

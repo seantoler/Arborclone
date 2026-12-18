@@ -49,8 +49,16 @@ fn the_tokens_are_the_designs_less_the_mockup_only_ones() {
     let mockup = |d: &String| d.starts_with("--color-logo-") || d.starts_with("--color-taskbar");
     let (dl, dd) = blocks(&design);
     let (sl, sd) = blocks(&shipped);
-    assert_eq!(sl, dl.iter().filter(|d| !mockup(d)).cloned().collect::<Vec<_>>(), "light");
-    assert_eq!(sd, dd.iter().filter(|d| !mockup(d)).cloned().collect::<Vec<_>>(), "dark");
+    assert_eq!(
+        sl,
+        dl.iter().filter(|d| !mockup(d)).cloned().collect::<Vec<_>>(),
+        "light"
+    );
+    assert_eq!(
+        sd,
+        dd.iter().filter(|d| !mockup(d)).cloned().collect::<Vec<_>>(),
+        "dark"
+    );
     assert!(sl.iter().any(|d| d == "--color-accent:#2A4E1C"));
     assert!(sd.iter().any(|d| d == "--color-accent:#B9F4CE"));
     assert!(!shipped.contains("--color-logo-") && !shipped.contains("--color-taskbar"));
@@ -78,7 +86,10 @@ fn figtree_and_besley_are_bundled_with_their_licences() {
     }
     assert!(css.contains("font-synthesis: none"), "no synthesized weights");
     for f in ["Figtree-OFL.txt", "Besley-OFL.txt"] {
-        assert!(read(&repo().join("licenses").join(f)).contains("SIL OPEN FONT LICENSE Version 1.1"), "{f}");
+        assert!(
+            read(&repo().join("licenses").join(f)).contains("SIL OPEN FONT LICENSE Version 1.1"),
+            "{f}"
+        );
     }
     let notices = read(&repo().join("THIRD-PARTY-NOTICES.md"));
     assert!(notices.contains("licenses/Figtree-OFL.txt") && notices.contains("licenses/Besley-OFL.txt"));
@@ -132,7 +143,12 @@ fn every_bundled_logo_is_in_the_manifest_with_its_source_and_hash() {
     );
     for l in &m {
         let f = app().join("ui/logos").join(&l.file);
-        assert_eq!(sha256(&f), l.sha256, "{}: the bundled file is the one recorded", l.service);
+        assert_eq!(
+            sha256(&f),
+            l.sha256,
+            "{}: the bundled file is the one recorded",
+            l.service
+        );
         assert!(l.source_url.starts_with("https://"), "{}", l.service);
         assert!(l.guidelines_url.starts_with("https://"), "{}", l.service);
         assert_eq!(l.retrieved.len(), 10, "{}: a date", l.service);

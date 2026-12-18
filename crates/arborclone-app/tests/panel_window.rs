@@ -202,3 +202,27 @@ fn the_right_click_menu_is_the_owners_list() {
     assert_eq!(before[2].id, "pause_all");
     assert!(!before[2].enabled, "nothing to pause before setup");
 }
+
+#[test]
+fn the_mark_goes_to_the_page_as_a_png_data_uri() {
+    assert_eq!(png_data_uri(b"Man"), "data:image/png;base64,TWFu");
+    assert_eq!(png_data_uri(b"Ma"), "data:image/png;base64,TWE=");
+    assert_eq!(png_data_uri(b"M"), "data:image/png;base64,TQ==");
+    assert_eq!(
+        png_data_uri(&[0xff, 0xfe, 0xfd, 0x00]),
+        "data:image/png;base64,//79AA=="
+    );
+}
+
+#[test]
+fn the_panel_is_as_tall_as_its_content_up_to_its_limit() {
+    assert_eq!(fit_height(420.4), 421.0);
+    assert_eq!(fit_height(900.0), PANEL_MAX_HEIGHT);
+    assert_eq!(fit_height(10.0), PANEL_MIN_HEIGHT);
+    assert_eq!(fit_height(f64::NAN), PANEL_MIN_HEIGHT);
+}
+
+#[test]
+fn help_and_feedback_goes_to_the_projects_issues() {
+    assert_eq!(HELP_URL, "https://github.com/seantoler/Arborclone/issues");
+}

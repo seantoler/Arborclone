@@ -142,6 +142,32 @@ pub struct Model {
 /// How many files an open drive shows.
 pub const RECENT_PER_DRIVE: usize = 3;
 
+/// How many activity rows the panel reads: All activity shows them by day.
+pub const ACTIVITY_LIMIT: u64 = 200;
+
+/// Ask the service everything the panel shows, in one go (read-only calls).
+pub async fn gather(client: &crate::Client) -> anyhow::Result<Inputs> {
+    use serde_json::json;
+    // The status says whether the service is there at all.
+    let status = client.call("status", json!({})).await?;
+    let (drives, attention, conflicts, activity, ops) = tokio::join!(
+        client.call("drive.list", json!({})),
+        client.call("attention", json!({})),
+        client.call("conflicts.list", json!({})),
+        client.call("activity", json!({ "limit": ACTIVITY_LIMIT })),
+        client.call("ops", json!({})),
+    );
+    let or_empty = |r: anyhow::Result<Value>, empty: Value| r.unwrap_or(empty);
+    Ok(Inputs {
+        status,
+        drives: or_empty(drives, json!([])),
+        attention: or_empty(attention, json!({ "items": [] })),
+        conflicts: or_empty(conflicts, json!([])),
+        activity: or_empty(activity, json!([])),
+        ops: or_empty(ops, json!([])),
+    })
+}
+
 /// The panel's view of the service's answers.
 pub fn model(i: &Inputs, clock: &Clock, filter: &Filter) -> Model {
     let st = &i.status;

@@ -16,6 +16,10 @@ pub struct Rect {
 pub const PANEL_WIDTH: f64 = 384.0;
 /// The tallest the panel grows, in CSS pixels; then its list scrolls.
 pub const PANEL_MAX_HEIGHT: f64 = 640.0;
+/// The shortest the panel gets (the not-set-up card is taller).
+pub const PANEL_MIN_HEIGHT: f64 = 200.0;
+/// Help and feedback, in the panel's More menu.
+pub const HELP_URL: &str = "https://github.com/seantoler/Arborclone/issues";
 /// The gap between the panel and the taskbar or screen edge, in CSS pixels,
 /// as Windows 11 leaves under its own flyouts.
 pub const PANEL_GAP: f64 = 12.0;
@@ -110,4 +114,30 @@ pub fn tray_menu(set_up: bool, all_paused: bool) -> Vec<MenuEntry> {
         e("settings", "Settings".into(), true),
         e("quit", format!("Quit {n}\u{2026}"), true),
     ]
+}
+
+/// PNG bytes as a `data:` URI, which the panel's page may show (its
+/// content security policy allows `img-src data:`).
+pub fn png_data_uri(bytes: &[u8]) -> String {
+    const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::from("data:image/png;base64,");
+    for c in bytes.chunks(3) {
+        let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
+        for i in 0..4 {
+            if i <= c.len() {
+                out.push(A[(n >> (18 - 6 * i) & 63) as usize] as char);
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
+}
+
+/// The panel's height in CSS pixels for content `css` pixels tall.
+pub fn fit_height(css: f64) -> f64 {
+    if css.is_nan() {
+        return PANEL_MIN_HEIGHT;
+    }
+    css.ceil().clamp(PANEL_MIN_HEIGHT, PANEL_MAX_HEIGHT)
 }

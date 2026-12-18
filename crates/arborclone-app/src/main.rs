@@ -3,6 +3,8 @@
 
 #[cfg(any(windows, target_os = "macos"))]
 mod gui;
+#[cfg(any(windows, target_os = "macos"))]
+mod panel_gui;
 
 /// Take over from the previous name (D-078) before anything opens the
 /// data folder; a no-op once done, and in developer builds. `false` when

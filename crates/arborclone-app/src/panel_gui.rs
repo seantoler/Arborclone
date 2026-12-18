@@ -1,0 +1,290 @@
+//! The tray panel's window (D-087): opened by a left click on the tray icon,
+//! placed above the clock, hidden when the focus leaves it or Esc is
+//! pressed. Its rules are in `arborclone_app::panel_window` (tested there);
+//! what it shows comes from `arborclone_app::panel`.
+
+use std::sync::Arc;
+
+use arborclone_app::panel::{self, Clock, Filter};
+use arborclone_app::panel_window::{self as pw, Rect};
+use arborclone_core::APP_NAME;
+use serde_json::{json, Value};
+use tauri::{
+    AppHandle, Manager, PhysicalPosition, PhysicalSize, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+};
+
+use crate::gui::{app_name_script, AppState};
+
+pub(crate) const LABEL: &str = "panel";
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+/// The panel's window, made hidden the first time. Only ever off the main
+/// thread (as `open_page_now`: building a window in an event handler
+/// deadlocks WebView2).
+fn ensure(app: &AppHandle) -> Option<WebviewWindow> {
+    // One build at a time: the early build at start-up and a first click
+    // (or `--open=panel`) could otherwise make two pages under one label,
+    // and the answers to one page's calls go to the other.
+    static BUILDING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one = BUILDING.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(w) = app.get_webview_window(LABEL) {
+        return Some(w);
+    }
+    let b = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("panel.html".into()))
+        .initialization_script(app_name_script())
+        .title(APP_NAME)
+        .inner_size(pw::PANEL_WIDTH, pw::PANEL_HEIGHT)
+        .resizable(false)
+        .maximizable(false)
+        .minimizable(false)
+        .decorations(false)
+        .skip_taskbar(true)
+        .always_on_top(true)
+        .visible(false)
+        .shadow(true);
+    // Windows' acrylic behind a slightly see-through ground (DESIGN.md
+    // section 8); the page paints the ground itself where acrylic is
+    // missing (Windows 10, or transparency effects turned off).
+    #[cfg(windows)]
+    let b = b.transparent(true).effects(tauri::utils::config::WindowEffectsConfig {
+        effects: vec![tauri::window::Effect::Acrylic],
+        state: None,
+        radius: None,
+        color: None,
+        ..Default::default()
+    });
+    match b.build() {
+        Ok(w) => {
+            let app2 = app.clone();
+            w.on_window_event(move |e| {
+                // Tests that look at the panel keep it open
+                // (ARBORCLONE_PANEL_PINNED; never in a released build).
+                if let tauri::WindowEvent::Focused(false) = e {
+                    if arborclone_core::dev_env_os("ARBORCLONE_PANEL_PINNED").is_none() {
+                        hide_now(&app2, true);
+                    }
+                }
+            });
+            Some(w)
+        }
+        Err(e) => {
+            tracing::warn!("opening the panel: {e}");
+            None
+        }
+    }
+}
+
+/// Make the panel's window ahead of the first click, so it opens at once.
+pub(crate) fn prepare(app: &AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        ensure(&app);
+    });
+}
+
+/// A left click on the tray icon at `icon` (physical pixels).
+pub(crate) fn on_click(app: &AppHandle, icon: Rect) {
+    let st = app.state::<Arc<AppState>>().inner().clone();
+    *st.tray_rect.lock().unwrap() = Some(icon);
+    let visible = app
+        .get_webview_window(LABEL)
+        .and_then(|w| w.is_visible().ok())
+        .unwrap_or(false);
+    if st.panel_toggle.lock().unwrap().clicked(now_ms(), visible) {
+        show(app);
+    } else if visible {
+        hide_now(app, false);
+    }
+}
+
+/// Show the panel above the tray icon (or where it was last clicked).
+pub(crate) fn show(app: &AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(w) = ensure(&app) else { return };
+        place(&app, &w);
+        let _ = w.show();
+        let _ = w.set_focus();
+        #[cfg(windows)]
+        crate::gui::force_foreground(&w);
+        let _ = w.eval("window.onPanelShown && window.onPanelShown()");
+    });
+}
+
+fn hide_now(app: &AppHandle, by_blur: bool) {
+    let Some(w) = app.get_webview_window(LABEL) else { return };
+    if !w.is_visible().unwrap_or(false) {
+        return;
+    }
+    if by_blur {
+        let st = app.state::<Arc<AppState>>();
+        st.panel_toggle.lock().unwrap().blurred(now_ms());
+    }
+    let _ = w.hide();
+    let _ = w.eval("window.onPanelHidden && window.onPanelHidden()");
+}
+
+/// The tray icon's place: from the last click, else from the tray itself,
+/// else the corner of the main screen by the clock.
+fn icon_rect(app: &AppHandle) -> Option<Rect> {
+    let st = app.state::<Arc<AppState>>();
+    if let Some(r) = *st.tray_rect.lock().unwrap() {
+        return Some(r);
+    }
+    let r = app.tray_by_id(crate::gui::TRAY)?.rect().ok()??;
+    Some(to_rect(&r))
+}
+
+pub(crate) fn to_rect(r: &tauri::Rect) -> Rect {
+    let p = r.position.to_physical::<i32>(1.0);
+    let s = r.size.to_physical::<i32>(1.0);
+    Rect {
+        x: p.x,
+        y: p.y,
+        w: s.width,
+        h: s.height,
+    }
+}
+
+fn place(app: &AppHandle, w: &WebviewWindow) {
+    let icon = icon_rect(app);
+    let monitor = match icon {
+        Some(i) => app
+            .monitor_from_point((i.x + i.w / 2) as f64, (i.y + i.h / 2) as f64)
+            .ok()
+            .flatten(),
+        None => None,
+    }
+    .or_else(|| app.primary_monitor().ok().flatten());
+    let Some(m) = monitor else { return };
+    let scale = m.scale_factor();
+    let mon = Rect {
+        x: m.position().x,
+        y: m.position().y,
+        w: m.size().width as i32,
+        h: m.size().height as i32,
+    };
+    let wa = m.work_area();
+    let work = Rect {
+        x: wa.position.x,
+        y: wa.position.y,
+        w: wa.size.width as i32,
+        h: wa.size.height as i32,
+    };
+    // No icon known: as if it sat in the corner by the clock.
+    let icon = icon.unwrap_or(Rect {
+        x: mon.x + mon.w - 1,
+        y: mon.y + mon.h - 1,
+        w: 1,
+        h: 1,
+    });
+    // One size for every screen and state (DESIGN.md section 6), less on
+    // a work area too short for it.
+    let css_h = pw::panel_height(work.h as f64 / scale);
+    let (pw_px, ph_px) = ((pw::PANEL_WIDTH * scale).round() as i32, (css_h * scale).round() as i32);
+    let gap = (pw::PANEL_GAP * scale).round() as i32;
+    let (x, y) = pw::place(icon, mon, work, pw_px, ph_px, gap);
+    let _ = w.set_size(PhysicalSize::new(pw_px as u32, ph_px as u32));
+    let _ = w.set_position(PhysicalPosition::new(x, y));
+}
+
+// ---------------------------------------------------------------- commands
+
+/// Everything the panel shows, worked out from the service's answers.
+#[tauri::command]
+pub(crate) async fn panel_state(
+    state: State<'_, Arc<AppState>>,
+    utc_offset_min: i32,
+    drive_id: Option<i64>,
+    kind: Option<String>,
+    scale: f64,
+) -> Result<Value, String> {
+    let inputs = panel::gather(&state.client)
+        .await
+        .map_err(|e| arborclone_app::window_error(&e))?;
+    let model = panel::model(
+        &inputs,
+        &Clock {
+            now_ms: now_ms(),
+            utc_offset_min,
+        },
+        &Filter { drive_id, kind },
+    );
+    // The logo mark: the tray's own drawing for this scaling (DESIGN.md
+    // section 12, item 9).
+    let px = pw::mark_px(if scale.is_finite() && scale > 0.0 { scale } else { 1.0 });
+    #[cfg(windows)]
+    let mark = Some(pw::png_data_uri(arborclone_app::tray_icons::png(
+        arborclone_app::tray_icons::TrayState::UpToDate,
+        px,
+    )));
+    #[cfg(not(windows))]
+    let mark: Option<String> = None;
+    Ok(json!({ "model": model, "mark": mark, "mark_px": px, "help_url": pw::HELP_URL }))
+}
+
+/// Esc, or an action that opens a window or Explorer.
+#[tauri::command]
+pub(crate) async fn panel_hide(app: AppHandle) {
+    hide_now(&app, false);
+}
+
+/// "Open folder" and "Open Arborclone folder": Explorer on that folder.
+#[tauri::command]
+pub(crate) async fn panel_open_folder(app: AppHandle, path: String) -> Result<(), String> {
+    hide_now(&app, false);
+    if arborclone_core::dev_env_os("ARBORCLONE_NO_OPEN").is_some() {
+        return Ok(());
+    }
+    #[cfg(windows)]
+    {
+        let _ = &app;
+        arborclone_provider_windows::open_folder(std::path::Path::new(&path)).map_err(|e| e.to_string())
+    }
+    #[cfg(not(windows))]
+    {
+        use tauri_plugin_opener::OpenerExt;
+        app.opener().open_path(path, None::<&str>).map_err(|e| e.to_string())
+    }
+}
+
+/// "Show in folder": Explorer on the file's folder, the file selected.
+#[tauri::command]
+pub(crate) async fn panel_show_in_folder(app: AppHandle, path: String) -> Result<(), String> {
+    hide_now(&app, false);
+    if arborclone_core::dev_env_os("ARBORCLONE_NO_OPEN").is_some() {
+        return Ok(());
+    }
+    #[cfg(windows)]
+    {
+        arborclone_provider_windows::show_in_folder(std::path::Path::new(&path)).map_err(|e| e.to_string())
+    }
+    #[cfg(not(windows))]
+    {
+        use tauri_plugin_opener::OpenerExt;
+        app.opener().reveal_item_in_dir(path).map_err(|e| e.to_string())
+    }
+}
+
+/// A drive's ••• menu: Refresh, Pause, Resume, Connect again, Details…,
+/// Disconnect…, Remove… (what the old tray menu's drive submenus offered).
+#[tauri::command]
+pub(crate) async fn panel_drive(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+    drive_id: i64,
+    action: String,
+) -> Result<Value, String> {
+    if matches!(action.as_str(), "details" | "disconnect" | "remove") {
+        hide_now(&app, false);
+    }
+    crate::gui::drive_action(&app, &state, &format!("drive:{drive_id}:{action}"))
+        .await
+        .map_err(|e| arborclone_app::window_error(&e))
+}

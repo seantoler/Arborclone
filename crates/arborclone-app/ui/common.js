@@ -12,8 +12,8 @@ function fillAppName(root) {
   for (let n = walker.nextNode(); n; n = walker.nextNode()) {
     if (n.nodeValue.includes('{app}')) n.nodeValue = n.nodeValue.replaceAll('{app}', APP);
   }
-  for (const e of root.querySelectorAll('[title], [placeholder], [aria-label], [alt]')) {
-    for (const a of ['title', 'placeholder', 'aria-label', 'alt']) {
+  for (const e of root.querySelectorAll('[title], [placeholder], [aria-label], [alt], [data-tip]')) {
+    for (const a of ['title', 'placeholder', 'aria-label', 'alt', 'data-tip']) {
       const v = e.getAttribute(a);
       if (v && v.includes('{app}')) e.setAttribute(a, v.replaceAll('{app}', APP));
     }

@@ -272,3 +272,15 @@ The commit to tag is **7219c0aeb8948b4f96bc6bbf6acd9ec657c903d4**: main's head o
    The two hashes must be the same; Status `Valid`, your name as signer, and a timestamp.
 5. Optional: the release page of alpha.2 (and alpha.1) can get one line at the top: "Synclone is now Arborclone: install 0.1.0-alpha.3 over this version." (**Edit** on each release.)
 6. Tell the agent it is published: it then makes a snapshot "Agent - alpha.3 installed …" from this release for later rounds (the alpha.2 snapshot stays, for the upgrade check).
+
+## 18. Read each cloud service's logo guidelines (UI batch 1, 17 Dec)
+
+The tray panel shows eleven cloud service logos, bundled with the app. Where each came from and each brand's guidelines page are in `crates/arborclone-app/ui/logos/manifest.json`. Please read each brand's guidelines and say if any logo must be shown differently, or not at all, in an open-source app that names the service a drive connects to:
+
+1. Drime: no published brand guidelines were found (its site is listed). The file is Drime's own 192 px symbol.
+2. OneDrive (Microsoft trademarks page), Google Drive (Google brand resource center), Dropbox (dropbox.com/branding), Box (developer.box.com branding guidelines: it asks for its own logo files, unchanged), pCloud (no brand page found; its About page), MEGA (no brand page found; its terms), Proton Drive (proton.me/media/kit), Amazon S3 (AWS trademark guidelines), Backblaze B2 (its brand guidance PDF).
+3. Koofr: the bundled file is its 32 px app icon only; its press page (linked from its blog post on the new logo) has larger logos. If you can, download the larger logo from there and tell the agent where it is.
+4. Dropbox, Box, pCloud, MEGA and Backblaze come from the open dashboard-icons collection (Apache-2.0); Amazon S3 from gilbarbara/logos (CC0). Where a brand offers its own file, tell the agent and it will swap it in (the weekly logo check then follows the new source).
+
+Nothing is replaced automatically: the weekly check (`Logo check (weekly)` in Actions) opens an issue when a source changes.
+

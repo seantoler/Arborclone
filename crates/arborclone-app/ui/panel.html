@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>{app}</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="panel.css">
+</head>
+<body>
+<div id="panel" class="panel">
+
+  <!-- Top bar: Wordmark, then the six IconButtons (DESIGN.md section 12). -->
+  <header class="topbar" id="topbar">
+    <div class="wordmark"><img id="mark" class="mark" alt=""><span>{app}</span></div>
+    <div class="tools">
+      <button class="icon-button" id="add" data-icon="plus" data-tip="Add cloud storage" aria-label="Add cloud storage"></button>
+      <button class="icon-button" id="folder" data-icon="folder" data-tip="Open {app} folder" aria-label="Open {app} folder"></button>
+      <button class="icon-button" id="trash" data-icon="trash" data-tip="{app}'s Trash" aria-label="{app}'s Trash"></button>
+      <button class="icon-button bell" id="bell" data-icon="bell" data-tip="Needs attention" aria-label="Needs attention"><span class="badge hidden" id="badge"></span></button>
+      <button class="icon-button" id="settings" data-icon="gear" data-tip="Settings" aria-label="Settings"></button>
+      <button class="icon-button" id="more" data-icon="more" data-tip="More (Help and feedback, Quit)" aria-label="More" aria-haspopup="menu"></button>
+    </div>
+  </header>
+
+  <!-- The home page: the two tabs, or the not-set-up card. -->
+  <section id="home" class="page">
+    <div class="tabs" role="tablist" id="tabs">
+      <button class="tab" role="tab" id="tab-drives" aria-selected="true">Cloud drives</button>
+      <button class="tab" role="tab" id="tab-activity" aria-selected="false">All activity</button>
+    </div>
+    <div class="filters hidden" id="filters">
+      <label class="select"><select id="filter-drive" aria-label="Drive"><option value="">All drives</option></select></label>
+      <label class="select"><select id="filter-kind" aria-label="Type">
+        <option value="">All types</option>
+        <option value="audio">Audio</option>
+        <option value="image">Pictures</option>
+        <option value="doc">Documents</option>
+        <option value="video">Video</option>
+        <option value="other">Other</option>
+      </select></label>
+    </div>
+    <div class="scroll" id="list"></div>
+    <div class="scroll hidden" id="first-run">
+      <div class="card first-run">
+        <img class="logo-leaf" src="img/arborclone-leaf.svg" alt="">
+        <h2 class="display">Add your first cloud</h2>
+        <p id="first-run-text">{app} isn't syncing anything yet. Add a cloud drive and its files appear as a folder in <span id="first-run-root"></span>. They download when you open them.</p>
+        <button class="button primary" id="first-run-add">Add cloud storage</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Needs attention, a page inside the panel. -->
+  <section id="attention" class="page hidden">
+    <div class="page-head">
+      <button class="icon-button" id="back" data-icon="back" data-tip="Back" aria-label="Back"></button>
+      <h1 class="display">Needs attention</h1>
+      <button class="button ghost" id="dismiss-all">Dismiss all</button>
+    </div>
+    <p class="reassure">Nothing has been deleted from the cloud.</p>
+    <div class="scroll" id="notices"></div>
+  </section>
+
+  <footer class="footer" id="footer">
+    <div class="status" id="status"><span class="dot" id="status-dot"></span><span id="status-text"></span><span class="percent" id="status-percent"></span></div>
+    <button class="button ghost" id="pause"></button>
+  </footer>
+</div>
+
+<div class="menu hidden" id="menu" role="menu"></div>
+<div class="tooltip hidden" id="tooltip" role="tooltip"></div>
+
+<script src="common.js"></script>
+<script src="panel.js"></script>
+</body>
+</html>

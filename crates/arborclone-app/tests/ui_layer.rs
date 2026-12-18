@@ -995,3 +995,61 @@ fn uninstall_stops_what_runs_from_the_install_folder_and_leaves_no_empty_data_fo
     uninstall(&["--delete-data"]);
     assert!(!state.exists());
 }
+
+/// The tray panel (D-087) works its view out from the service's own
+/// answers: a drive with a failed step says "Needs attention", and so does
+/// the footer, never "Up to date".
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_panel_reads_its_view_from_the_service() {
+    use arborclone_app::panel::{self, Clock, Filter};
+    let d = daemon().await;
+    let c = &d.client;
+    let clock = Clock {
+        now_ms: std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_millis() as i64,
+        utc_offset_min: 0,
+    };
+    let m = panel::model(&panel::gather(c).await.unwrap(), &clock, &Filter::default());
+    assert!(!m.set_up);
+    assert_eq!(m.footer.text, "Not set up yet");
+
+    std::fs::write(d.cloud().join("notes.txt"), b"v1").unwrap();
+    let added = c
+        .add_drive(
+            json!({"type": "alias", "name": "Cloud", "params": {"remote": d.cloud().display().to_string()}}),
+            &mut |_| {},
+        )
+        .await
+        .unwrap();
+    let id = added["id"].as_i64().unwrap();
+    c.ui_call("sync", json!({})).await.unwrap();
+    let m = panel::model(&panel::gather(c).await.unwrap(), &clock, &Filter::default());
+    assert!(m.set_up);
+    assert_eq!(m.drives.len(), 1);
+    assert_eq!(m.drives[0].name, "Cloud");
+    assert_eq!(m.drives[0].status.text, "Up to date");
+    assert_eq!(m.drives[0].logo, None, "an alias drive gets a lettered tile");
+    assert_eq!(m.drives[0].letter, "C");
+    assert_eq!(m.footer.text, "Up to date");
+    assert_eq!(m.attention_count, 0);
+
+    let db = &d.daemon.engine.db;
+    let op = db
+        .enqueue_op(
+            "hydrate",
+            id,
+            &arborclone_core::RelPath::new("notes.txt").unwrap(),
+            &json!({}),
+            i64::MAX,
+        )
+        .unwrap();
+    db.fail_op(op, "the service said: 503 Service Unavailable").unwrap();
+    let m = panel::model(&panel::gather(c).await.unwrap(), &clock, &Filter::default());
+    assert_eq!(m.drives[0].status.text, "Needs attention");
+    assert_eq!(m.footer.text, "Needs attention");
+    assert_eq!(m.attention_count, 1);
+    assert_eq!(m.notices[0].op_id, Some(op));
+    assert_eq!(m.notices[0].tone, "problem");
+}

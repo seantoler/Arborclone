@@ -1,15 +1,50 @@
 # Progress
 
-_Last updated: 2026-12-17 (drawings for 175 %: the tray's 28 px and the app icon's 28, 56 and 84 px, D-086, branch `icons-175`)._
+_Last updated: 2026-12-17 (UI batch 1: the inventory, then the build, branch `ui-batch-1`)._
 
-## Current work: drawings for 175 % (asked 17 Dec), D-086, branch `icons-175`
+## Current work: UI batch 1, the tray panel (asked 17 Dec), branch `ui-batch-1`
+
+- [x] **The inventory (17 Dec, no code):** the owner's design handoff copied to `docs/design/` (DESIGN.md, FRAMES.md, tokens.css, the logo mark and, since the revision of 17 Dec 10:40 pm, the logo's leaf) and every frame PNG downloaded to `docs/design/frames/`. `docs/design/INVENTORY.md` says for each element of the batch 1 frames and DESIGN.md sections 9 to 12 whether the service already provides it (the call or field), partly, or needs service work (rough size), and ends with what batch 1 can build today and what waits for the service batch. Found: every cloud name, cloud-only included, is in the index (the full poll crawls each drive), but there is no search call; conflicts are one grouped attention item; no web address exists for any drive; `drive.list` reports alias drives as `alias`.
+- [x] **The owner's answers (17 Dec):** frames approved; the right-click menu is Open Arborclone (the panel), Open Arborclone folder, Pause all / Resume all, Settings, Quit Arborclone (asks first); the footer shows activity while anything syncs, otherwise "Needs attention" in amber when items are open, never "Up to date" then; the sign-in notice no longer says the drive is paused.
+- [x] **The build, D-087** (tests first throughout): the tray panel replaces the tray menu. Left click opens it above the clock, focus loss and Esc close it, right click gives the owner's short menu. Top bar with the tray's own up-to-date drawing as the mark and six buttons with tooltips; Cloud drives (drive lines with logos or lettered tiles, open drives with Open folder, ••• and three latest files) and All activity (In progress, then by day; drive and type filters); the footer; Needs attention inside the panel; the not-set-up card with the logo's leaf; light, dark and "match Windows". Per-drive words and the footer worked out in the app from the existing calls (`arborclone_app::panel`, 27 tests). Window rules in `panel_window` (12 tests). Open folder and Show in folder in `arborclone-provider-windows` with Layer 3 tests (`panel_explorer.rs`, 3, real Explorer windows). Tokens, Figtree and Besley with their licences, eleven logos and their manifest (`panel_assets.rs`, 6). The weekly logo check (`scripts/check-logos.py`, 7 unit tests in CI on Linux; `logo-check.yml`). Layer 5: `panel_webdriver.rs` drives the real app against a stand-in service through every screen in both themes, checks the calls its buttons make and that Quit asks first; it found two bugs, both fixed (two panel pages under one label; `{app}` left in tooltips). `ui_layer.rs` has the panel reading a real service.
+- [x] **Screenshot sheet** (`target/ui-batch-1-sheet/index.html` and `sheet.png`, not committed): every panel screen and state in dark and light from a local debug build (the WebDriver panel test against a stand-in service), beside the approved frames, with the differences noted, plus the test machine's pictures.
+- [x] **Checks on this PC:** `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo test --workspace --no-fail-fast -j 8`: 590 passed, 0 failed, 1 ignored. An earlier full run stopped on one failure outside this batch (`arborclone-provider-windows` `dec8_retest::files_of_a_deleted_folder_are_in_the_recycle_bin_and_cloud_only_entries_are_just_removed`, line 228: removing its own temp cloud folder hit "being used by another process"); it passed alone and in the full rerun. Added to the known flaky tests below. Layer 3 `panel_explorer` (3) and the WebDriver panel test passed.
+- [x] **Installer** built locally with the test machine off (`cargo tauri build --ci --config tauri.release.conf.json`, unsigned; SHA-256 bfac7b14…a8ce67e).
+- [x] **Test machine**, from "Agent - Arborclone alpha.3 installed (15 Dec)", no sync round, this PC's free memory watched (never below 13 GB):
+  - run `20261217-235948`: installer check 4 of 4; desktop checks 22 of 22 (D1–D9); the first tray panel check failed 11 of 20, all faults of the new check (the window rectangle counted the invisible border; a reopen within the app's 300 ms guard; the menu read through UI Automation, which sees no items). The pictures showed the panel above the clock and the right menu.
+  - runs `…002904`, `…003449`, `…004050`, `…004714`: the check fixed step by step (visible frame, waits, the menu read from the menu itself, keyboard choice after the name is checked, a variable the picture code overwrote).
+  - **run `20261218-005231`: tray panel check 20 of 20 passed** at 100, 125 and 150 %: left click opens, above the clock and over the icon; second click, click elsewhere and Esc close; the menu reads Open Arborclone, Open Arborclone folder, Pause all, Settings, Quit Arborclone…; Open Arborclone opens the panel; Quit asks first and Cancel keeps it running.
+- [x] Pushed once as PR #64 (02d40fd). CI: all checks passed, two of them on a re-run (below).
+- [x] **The owner's follow-up of 18 Dec** (one more push to #64):
+  - The panel is a fixed 400 x 640 in every screen and state (`panel_window::panel_height`: less on a work area shorter than 656); the content-fitting (`panel_fit`, `fit()`) is gone. The bars are pinned, the list and the Needs attention notices scroll, and the not-set-up card is centred. Tests failed first: `panel_window` (3 new, replacing the content-height test the owner's rule retired), and the WebDriver test's size, pinning and centring checks in every state. DESIGN.md section 6 updated.
+  - **Dark ground: made opaque** (#1D2828) in the dark theme; the light theme keeps 92 % over acrylic. In the test machine, with the ground at 92 %, it measured #222C2C against the card's #263232 over both its wallpaper and a plain white desktop (the machine's acrylic shows its plain fallback): lighter, but by half the frame's step, and on real acrylic over a light backdrop it would come out near #2F3939, lighter than the card. Opaque, it measures #1D2828 against #263232 over both, the frame's order. A WebDriver check of the ground in each theme failed first. DESIGN.md section 8 and D-087 say so.
+  - The Needs attention title is 16 px (--text-lg), Besley 600, as in the frame (a WebDriver check failed first at 20 px).
+  - `arborclone-provider-windows`: additions only against main (no line removed or changed): `open_folder`, `show_in_folder`, two binding features, and one export line that also exports the existing `selected_files` under the name `explorer_selected_files`.
+  - Local: fmt, clippy `-D warnings`, `cargo test --workspace --no-fail-fast`: 592 passed, 0 failed, 1 ignored. Installer from 379cd73 (SHA-256 ecfd37e3…971f1f5c).
+  - Test machine, tray panel check with `-TrayPanelDarkPictures`, from "Agent - Arborclone alpha.3 installed (15 Dec)": run `20261218-035801`, **20 of 20** at 100, 125 and 150 % (the panel 640, 800 and 960 device pixels tall), and the dark pictures. An earlier run of this build (`…035141`, also 20 of 20) showed that the dark step left Windows' app mode dark for the later scalings (it restored the opposite value); fixed and run again.
+  - Screenshot sheet updated (`target/ui-batch-1-sheet/`): every screen at 400 x 640 in dark and light, the dark pictures before and after, the test machine at each scaling.
+- [ ] Push to #64, CI on the final commit.
+
+**Left out of batch 1, for the service batch:**
+- the search field and its results (no search call yet);
+- Open on the web (no web address for any drive);
+- one Needs attention item per conflict (the service groups them);
+- the time, drive line and final wording on Needs attention rows (the service gives title and text only; failed items have no drive);
+- the activity drive filter in the service (the panel filters the last 200 rows itself);
+- the real service behind alias drives (an alias drive gets a lettered tile);
+- names for Koofr and Backblaze B2 in the service (the panel names them meanwhile; the footer's "Waiting for …" is the service's own text);
+- which S3 provider a drive uses (Amazon S3's logo waits for it).
+
+**Stopgaps in batch 1:** conflict rows come from `conflicts.list`, one per file, with Show in folder and Mark as done and no dismiss X, shown while the grouped conflicts item is; other rows show the fields the service has today; an open drive with nothing in its activity says "No recent activity". The sign-in notice never said the drive is paused (checked: the service's text is "… no longer accepts this computer's sign-in. Nothing has been changed or removed …"), so nothing changed there.
+
+## Done: drawings for 175 % (asked 17 Dec), D-086; merged 17 Dec as #63 (37fccc3)
 
 - [x] **Files:** the owner's of 16 Dec, copied unchanged: the five tray `.ico` files (8 sizes), a 28 px PNG per state and the 28 px SVGs; `arborclone.ico` (18 sizes) with the 28, 56 and 84 px PNGs and SVGs; both READMEs.
 - [x] **Code:** the tray chooses from 28 px too (`tray_icons::SIZES`); nothing else in the app changed.
 - [x] **Tests** (failing first, then passing): the tray's size at 175 % and its list of sizes; each tray `.ico` is exactly the 8 drawn sizes, each its PNG pixel for pixel (new); `arborclone.ico` and the built .exe hold the 18 sizes, pixel for pixel; the windows' icons at 168 dpi.
 - [x] **Kit:** the icon checks know the new sizes; `vm-run.ps1 -TrayIconScales`.
 - [x] **In the test machine at 175 %**, run `20261217-012731` (build of 5e4d70b, alpha.3 snapshot): exact (the drawing, pixel for pixel) in the tray in all five states (28 px, on whole pixels), the title bars of the Settings window, the installer and the uninstaller (28), the navigation pane's Arborclone folder (28), Start's pinned icon (56) and Explorer's medium icons (84). Still scaled, as before: the taskbar button (42 px, most like 48 or 56), Start search's large picture (112, most like 256) and the desktop shortcut (84 px, but not the 84 drawing: most like 256); Start's All list not seen at 175 % (below the fold). The check's "pinned and recent" place also took the taskbar button for a second Start icon (a fault of the check, not fixed here). Desktop checks: 22 passed, 0 failed.
-- [ ] Pull request, CI, merge on the owner's word.
+- [x] Merged 17 Dec as #63 (37fccc3), on the owner's word.
 
 ## Done: the Windows app icon (asked 15 Dec), D-085; merged 16 Dec as #62 (496ee13)
 
@@ -77,11 +112,18 @@ _Last updated: 2026-12-17 (drawings for 175 %: the tray's 28 px and the app icon
 
 - [x] 8a moves a file between every pair of drives, both ways: with three, Google and Drime as before, plus OneDrive to Google, Google to OneDrive, OneDrive to Drime and Drime to OneDrive. Each file is named for both ends (`from <drive> to <drive>.txt`), and each move is reported as `<from> > <to>`. Checked on the test machine: main's head aa8427d (local distribution build, installer SHA-256 f6236142…f9fda578) with this kit, 8a only, both modes, from "Agent - alpha.2 installed, Windows updated (13 Dec)", run `20261214-175512`: **passed**. All 12 moves passed: Google > Drime, Google > OneDrive, Drime > Google, Drime > OneDrive, OneDrive > Google, OneDrive > Drime, in each mode. Installer check 4 of 4; 13 of 13 in each mode, with the ready checks, 9a and 9b. Requests (Arborclone, kit), whole clouds: Google 45, 10; Drime 45, 10; OneDrive 50, 10; one folder: 56, 9; 57, 9; 61, 9. No service told Arborclone or the kit to slow down, or refused; this PC's free memory never below 3 GB.
 
+## CI to watch (18 Dec, PR #64)
+
+Two jobs on 02d40fd failed once and passed on a re-run. Recorded to watch, not to loosen: nothing was skipped, weakened or given more time.
+- **CI, windows-latest, "Tests (layers 1-2)":** the test program `alpha1_trial` (`arborclone-provider-windows`) stopped with exit code 0xc0000409 (STATUS_STACK_BUFFER_OVERRUN, also how an abort ends on Windows) about a second after it started, before any of its 9 tests finished and with nothing printed. The same commit's other Windows CI job passed; locally 5 runs of that program passed. The re-run passed. Cause not known. If it comes back: rerun with `RUST_BACKTRACE=1` and `--test-threads=1` to see which test was running.
+- **Windows release, windows-installer:** cancelled at the job's 60-minute limit in "Retest kit against the installed copy (local drives)" (that step started at 07:16 UTC and ran about 48 minutes, until 08:04; earlier whole runs took 17 to 27 minutes). GitHub kept no log of the cancelled job. The same kit passed locally against this branch's debug build, and the re-run passed in 33 minutes. Cause not known. If it comes back: give the step its own `timeout-minutes` below the job's so the log is kept, and look at what it waited on.
+
 ## Known flaky tests (14 Dec)
 
 Two tests failed once each in a local `cargo test --workspace --no-fail-fast` on #54's branch, and passed when run alone right after; neither touches what #54 changed. Not skipped, weakened or changed; a failure in CI is reported.
 - `arborclone-provider-windows` `pr9_retest::files_added_from_a_kept_or_freed_folder_are_ordinary_downloads` (Layer 3, a real sync root; failed at line 41 under the full parallel run).
 - `arborclone-rclone` `rcd::sign_in_opens_the_page_once_and_ends_on_a_arborclone_page` (a real rclone; failed at lines 342 and 374 under the full parallel run).
+- `arborclone-provider-windows` `dec8_retest::files_of_a_deleted_folder_are_in_the_recycle_bin_and_cloud_only_entries_are_just_removed` (Layer 3; failed once at line 228 under the full run of 17 Dec on ui-batch-1, "being used by another process" while removing its temp cloud folder; passed alone and in the full rerun).
 
 ## Done: 8a, a move to another drive seen as a delete first, D-081 (asked 14 Dec); merged 14 Dec as #54 (aa8427d)
 

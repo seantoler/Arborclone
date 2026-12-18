@@ -45,3 +45,4 @@ fantoccini = "0.22"
 serde_json.workspace = true
 arborclone-rclone.workspace = true
 tempfile.workspace = true
+sha2.workspace = true

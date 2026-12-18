@@ -1,0 +1,7 @@
+# Bundled artwork is kept byte for byte: the logo manifest records each
+# file's SHA-256 and the weekly logo check compares it with its source
+# (D-087), so no line-ending conversion on any checkout.
+crates/arborclone-app/ui/logos/** -text
+crates/arborclone-app/ui/img/** -text
+crates/arborclone-app/ui/fonts/** -text
+docs/design/*.svg -text

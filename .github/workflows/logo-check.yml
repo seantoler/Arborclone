@@ -1,0 +1,39 @@
+name: Logo check (weekly)
+
+# Fetches each bundled cloud service logo from its source and compares it
+# with the file in crates/arborclone-app/ui/logos (D-087). Opens one issue
+# per changed logo, or comments on the one already open, and one per source
+# that could not be reached. Nothing is replaced automatically: a person
+# reads the brand's guidelines first. Not a pull-request check.
+
+on:
+  schedule:
+    - cron: "41 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: Compare each logo with its source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: >
+          python3 scripts/check-logos.py --issues --out "${{ runner.temp }}/logo-check"
+          --run-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+      - name: Keep the new files and the summary
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: logo-check
+          path: ${{ runner.temp }}/logo-check
+          if-no-files-found: ignore

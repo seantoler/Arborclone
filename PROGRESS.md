@@ -1,8 +1,42 @@
 # Progress
 
-_Last updated: 2026-12-18 (bug list: a cloud item off the "can't sync" list missing from the folder, branch `clash-name-shown`)._
+_Last updated: 2026-12-19 (UI batch 2: Settings, the first-run window, the panel's Trash; branch `ui-batch-2`)._
 
-## Current work: a cloud item off the "can't sync" list is put in the folder (bug list, asked 18 Dec), D-088, branch `clash-name-shown`
+## Current work: UI batch 2 (asked 19 Dec), D-089, branch `ui-batch-2`
+
+- [x] **Housekeeping and designs:** the handoff of 19 Dec copied to `docs/design/` (the arbor drawings copied again after they changed, and the eight All set frames downloaded again); every frame in `docs/design/frames/`.
+- [x] **The inventory** (step 0), approved with the owner's answers of 19 Dec.
+- [x] **Service** (only the three asked for): the app's own settings store (`ui` in `settings.get`/`settings.set`); the Amazon S3 tile asks with Amazon chosen (`drive.service_options` with `provider`); HTTP, DOI, archive, Google Photos and Internet Archive are no longer offered. `ui_layer.rs`: 3 new tests.
+- [x] **The tray panel:** Trash as the third tab ("Trash · N", or "Trash"), Restore, Restore all, Empty Trash and the empty state; five top-bar buttons; fades on the lists; lettered tile, "Waiting for …" and disconnected drive lines; Quit and Empty Trash asked in the panel ("Don't ask again", and Settings > General "Ask before emptying the Trash", on by default); the gear opens Settings at Cloud storage.
+- [x] **Settings** (780 x 640, resizable to 640 x 480, the size kept): General, Cloud storage, Network, Notifications, Advanced, About; each drive's page; Licenses and credits; Rename, Disconnect, Remove and Files that never upload as dialogs in the window.
+- [x] **The first-run window** (720 x 640, fixed, five steps) and adding later inside Settings (four steps), with Discard changes; nine Popular tiles; Drime as a guided paste; All set, static: 1 drive the 1-drive drawing, 2 to 12 the 8-drive one, 13 and up the 20-drive one.
+- [x] **Upload and download limits**, with a test against the real rclone (`rcd.rs` `upload_and_download_limits_go_as_one_pair`).
+- [x] **Notifications:** Windows sound or None (the chime stays hidden); "Something needs attention" on or off; Send a test.
+- [x] The old Settings, wizard, Trash, Conflicts, Activity, Needs attention, Disconnect, Remove, drive and Quit windows and `style.css` removed.
+- [x] **Tests:** `webdriver.rs` ported to the new windows (3 tests, plus one for the sheet only), `panel_webdriver.rs` extended, `windows.rs` (4), `notify_choices.rs` (2), `free_space.rs` (1), `panel_model.rs` (3 new), `panel_assets.rs` (1 new), `ui_text.rs` updated. Not done in order: the Settings and first-run WebDriver tests were written after the pages, not run failing first; they found five bugs, all fixed (the rename call's parameter, two quick limit changes undoing each other, the list not read again after adding, the session on the hidden panel, "add" opening Settings while no cloud is added yet).
+- [ ] Local checks, the screenshot sheet, the installer, one full round, push once, the PR, CI.
+
+**Known:** the All set drawings show 1, 8 or 20 leaves, so between those counts the leaves do not match the number of drives (as asked).
+
+**Left out of batch 2, for the service batch** (each control left out, not shown doing nothing):
+- iCloud Drive (its tile and its search entry; Koofr is the ninth tile);
+- Move the Arborclone folder (General shows the path and Open only);
+- emptying the Trash by itself after a time;
+- Save a report;
+- the new-version notice and Check for updates;
+- Open on the web;
+- transfer notifications and their size;
+- keep the computer awake;
+- storage used and "checked … ago" on a drive's page;
+- the per-drive check interval ("Same as General");
+- the rclone version, detailed logging, choosing rclone drives (Advanced keeps the rclone line without the version, and Logs);
+- "All other open-source libraries — View full list" (no generated list).
+
+**Wordings to look at on the sheet** (the owner's suggestions used as given unless said): Drime's token line; the Empty Trash line; Advanced's rclone line without the version number ("Arborclone uses its own copy of rclone. It shares rclone's settings file with any rclone you installed, so sign-ins made in one show in the other."); the Folder step without "You can move the folder later in Settings."; the Name step's "You can rename it later in Settings. Nothing in {service} is renamed."; the Remove dialog's lines (D-089); About without Check for updates.
+
+**A question for the owner:** the old Trash window's "Delete selected from the cloud" has no place in the design; the service's call and its test stay. Keep it out, or where should it go?
+
+## Done: a cloud item off the "can't sync" list is put in the folder (bug list, asked 18 Dec), D-088, branch `clash-name-shown`
 
 - [x] **Found** (time-boxed at about 2 h; it took less): a folder listing that cleared an item's "can't sync" reason, with the cloud file unchanged, made no placeholder; the next start then took the missing file for a delete made here (Arborclone's Trash). In the clash case, removing the gone name's file here also removed the remaining item's, which is shown under the same name. OneDrive against Drime: the records were the same in the saved databases of the 13 to 15 Dec rounds; Windows fills a folder from the records only when it is first opened, so most likely only which `rename-state` folder had been opened before differed. Details in D-088.
 - [x] **Fixed** (tests first): the listing puts such an item in the folder; a gone item that was on the "can't sync" list only loses its record; a one-time look per drive puts back what the bug left. Layer 3 `windows_names.rs` (1 new, real Explorer), stub `windows_names.rs` (3 new); all four failed before. Kit check 13 has a fourth stage (the other of the pair deleted in the cloud): `-Local`, it failed without the fix and passes with it.

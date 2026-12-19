@@ -7,6 +7,8 @@
 //!   on Quit.
 
 pub mod daemon;
+pub mod disk;
+pub mod notify;
 pub mod panel;
 pub mod panel_window;
 pub mod tray;

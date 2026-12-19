@@ -23,6 +23,8 @@ pub(crate) struct AppState {
     menu_key: std::sync::Mutex<String>,
     /// The newest trash entry already told about (None: not read yet).
     trash_seen: std::sync::Mutex<Option<i64>>,
+    /// Attention items already told in a notification (UI batch 2).
+    attention_seen: std::sync::Mutex<arborclone_app::notify::AttentionWatch>,
     /// The tray picture shown: its state and drawn size (D-083).
     #[cfg_attr(not(windows), allow(dead_code))]
     tray_shown: std::sync::Mutex<Option<(TrayState, u32)>>,
@@ -44,6 +46,7 @@ pub fn run() {
         quitting: AtomicBool::new(false),
         menu_key: Default::default(),
         trash_seen: Default::default(),
+        attention_seen: Default::default(),
         tray_shown: Default::default(),
         panel_toggle: Default::default(),
         tray_rect: Default::default(),
@@ -81,7 +84,9 @@ pub fn run() {
             crate::panel_gui::panel_hide,
             crate::panel_gui::panel_open_folder,
             crate::panel_gui::panel_show_in_folder,
-            crate::panel_gui::panel_drive
+            crate::panel_gui::panel_drive,
+            notify_test,
+            free_space
         ])
         .setup(move |app| {
             // A left click opens the tray panel (D-087); a right click
@@ -212,7 +217,9 @@ fn open_page_now(app: &AppHandle, page: &str, at: Option<&str>) {
     let st = app.state::<Arc<AppState>>().inner().clone();
     // What the service says: the first run, and the size Settings was given.
     let settings = tauri::async_runtime::block_on(st.client.call("settings.get", json!({}))).unwrap_or(Value::Null);
-    let first_run = settings["first_run"] == true;
+    // The first-run window until a cloud is added: the folder can still be
+    // chosen then (retest item 8), as the old wizard did.
+    let first_run = settings["first_run"] == true || settings["sync_root_can_change"] == true;
     let kept = settings["ui"]["settings_size"]
         .as_array()
         .and_then(|a| Some((a.first()?.as_f64()?, a.get(1)?.as_f64()?)));
@@ -375,7 +382,19 @@ async fn refresh_menu(app: &AppHandle, st: &AppState) {
         Err(_) => format!("{APP_NAME} — not running"),
     };
     if let Ok(s) = &status {
-        notify_new_trash(app, st, s["trash_latest"].as_i64().unwrap_or(0));
+        let ui = st
+            .client
+            .call("settings.get", json!({}))
+            .await
+            .map(|v| v["ui"].clone())
+            .unwrap_or(Value::Null);
+        notify_new_trash(app, st, s["trash_latest"].as_i64().unwrap_or(0), &ui);
+        if let Ok(a) = st.client.call("attention", json!({})).await {
+            let told = st.attention_seen.lock().unwrap().new_items(&a, &ui);
+            for title in told {
+                notify(app, &ui, &title);
+            }
+        }
     }
     // The picture, every time round: the state, and the scaling, which can
     // change without anything else changing (D-083).
@@ -462,22 +481,52 @@ fn show_tray_picture(app: &AppHandle, st: &AppState, state: TrayState) {
 
 /// After a file is deleted here (item 16): say where it went. Once per
 /// new trash entry; nothing for those that were there when the app started.
-fn notify_new_trash(app: &AppHandle, st: &AppState, latest: i64) {
+/// One notification, with the sound chosen in Settings > Notifications.
+fn notify(app: &AppHandle, ui: &Value, body: &str) {
     use tauri_plugin_notification::NotificationExt;
+    let mut n = app.notification().builder().title(APP_NAME).body(body);
+    if let Some(sound) = arborclone_app::notify::sound_for(ui) {
+        n = n.sound(sound);
+    }
+    if let Err(e) = n.show() {
+        tracing::warn!("a notification: {e}");
+    }
+}
+
+/// Settings > Notifications > Try it.
+#[tauri::command]
+async fn notify_test(app: AppHandle, state: State<'_, Arc<AppState>>) -> Result<(), String> {
+    let ui = state
+        .client
+        .call("settings.get", json!({}))
+        .await
+        .map(|v| v["ui"].clone())
+        .unwrap_or(Value::Null);
+    notify(&app, &ui, &format!("This is how {APP_NAME} tells you something."));
+    Ok(())
+}
+
+/// The room on the drive of `path` (the wizard's Folder step).
+#[tauri::command]
+fn free_space(path: String) -> Option<u64> {
+    arborclone_app::disk::free_bytes(std::path::Path::new(&path))
+}
+
+fn notify_new_trash(app: &AppHandle, st: &AppState, latest: i64, ui: &Value) {
     let mut seen = st.trash_seen.lock().unwrap();
     let next = latest.max(seen.unwrap_or(0));
     let before = seen.replace(next);
     if let Some(b) = before {
         if latest > b {
-            let _ = app
-                .notification()
-                .builder()
-                .title(APP_NAME)
-                .body(format!(
+            drop(seen);
+            notify(
+                app,
+                ui,
+                &format!(
                     "Moved to {}. Nothing has been deleted from the cloud.",
                     arborclone_core::trash_name()
-                ))
-                .show();
+                ),
+            );
         }
     }
 }
@@ -676,6 +725,11 @@ async fn quit_app(app: AppHandle, state: State<'_, Arc<AppState>>) -> Result<(),
 #[tauri::command]
 async fn pick_folder(app: AppHandle, start: Option<String>) -> Option<String> {
     use tauri_plugin_dialog::DialogExt;
+    // Tests (never in a distributed build): the folder "picked" is the text
+    // of this file, so WebDriver can drive the Folder step.
+    if let Some(f) = arborclone_core::dev_env_os("ARBORCLONE_PICK_FOLDER") {
+        return std::fs::read_to_string(f).ok().map(|s| s.trim().to_string());
+    }
     let mut d = app
         .dialog()
         .file()

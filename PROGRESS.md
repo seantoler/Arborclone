@@ -34,6 +34,8 @@ _Last updated: 2026-12-19 (UI batch 2: Settings, the first-run window, the panel
 
 **Wordings to look at on the sheet** (the owner's suggestions used as given unless said): Drime's token line; the Empty Trash line; Advanced's rclone line without the version number ("Arborclone uses its own copy of rclone. It shares rclone's settings file with any rclone you installed, so sign-ins made in one show in the other."); the Folder step without "You can move the folder later in Settings."; the Name step's "You can rename it later in Settings. Nothing in {service} is renamed."; the Remove dialog's lines (D-089); About without Check for updates.
 
+**Drime's token page:** rclone 1.76.0 names no address for it (its help says only "the web control panel"), so the first step says where to go instead of an "Open Drime" button; the address is not guessed. The owner can give it, or the service batch can carry it.
+
 **A question for the owner:** the old Trash window's "Delete selected from the cloud" has no place in the design; the service's call and its test stay. Keep it out, or where should it go?
 
 ## Done: a cloud item off the "can't sync" list is put in the folder (bug list, asked 18 Dec), D-088, branch `clash-name-shown`

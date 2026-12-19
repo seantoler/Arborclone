@@ -381,7 +381,11 @@ function addFlow(root, opts) {
       const open = button('secondary', `Open ${name}`, () => s.token_help_url && invoke('open_url', { url: s.token_help_url }));
       open.id = 'token-help';
       const rows = [
-        [`Open ${name}'s token page`, 'It opens in your browser. Sign in to Drime there if it asks.'.replace('Drime', name), s.token_help_url ? open : null],
+        // rclone names no address for some services' token pages (Drime's
+        // among them): then the step says where to go instead of a button.
+        s.token_help_url
+          ? [`Open ${name}'s token page`, `It opens in your browser. Sign in to ${name} there if it asks.`, open]
+          : [`Open ${name} in your browser`, `Sign in to ${name} and open its web control panel, where tokens are made.`, null],
         ['Create a token and copy it', `Name it \u201c${APP}\u201d so you can recognize it later.`, null],
         [`Paste your ${name} token`, null, el('div', { class: 'token-line' }, el('label', { class: 'field' }, token), showB)],
       ];

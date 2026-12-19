@@ -269,6 +269,14 @@ impl Engine {
     }
 
     pub(crate) fn on_remote_deleted(&self, d: &Drive, item: &Item) -> Result<()> {
+        // Listed as not synced: it was never in the folder, so nothing on
+        // disk is its own. What is at its name here belongs to another
+        // item (of `a?.txt` and `a？.txt`, both shown as `a？.txt`, the one
+        // left when the other goes; bug list, 15 Dec).
+        if item.unsyncable.is_some() {
+            self.db.delete_subtree(d.id, &item.path)?;
+            return Ok(());
+        }
         let subtree: Vec<Item> = if item.is_dir {
             let mut v = self.db.subtree(d.id, &item.path)?;
             if !v.iter().any(|i| i.path == item.path) {
@@ -620,6 +628,14 @@ impl Engine {
                 queued += 1;
             }
         }
+        // Once per drive, for data from 0.1.0-alpha.3 and before: a cloud
+        // item whose "can't sync" reason went while the cloud file stayed as
+        // it was got no placeholder (bug list, 15 Dec). Such a record says
+        // cloud-only and never synced, and nothing is on disk; it is put in
+        // the folder now rather than taken for a delete made here.
+        let repair_key = format!("repair:missing-placeholders:{}", d.id);
+        let repair = self.db.setting(&repair_key)?.as_deref() != Some("done");
+        let mut put_back: std::collections::BTreeMap<RelPath, Vec<ItemMeta>> = Default::default();
         // Known items that vanished locally (only in folders the OS populated).
         let mut stack = vec![RelPath::root()];
         while let Some(dir) = stack.pop() {
@@ -628,6 +644,15 @@ impl Engine {
             }
             for c in self.db.children(d.id, &dir)? {
                 if c.local_state == LocalState::Trashed || c.unsyncable.is_some() {
+                    continue;
+                }
+                if !seen.contains(&c.path)
+                    && repair
+                    && c.local_state == LocalState::Placeholder
+                    && c.remote.is_some()
+                    && c.synced.is_none()
+                {
+                    put_back.entry(dir.clone()).or_default().push(c.meta());
                     continue;
                 }
                 if !seen.contains(&c.path) {
@@ -641,6 +666,19 @@ impl Engine {
                     stack.push(c.path.clone());
                 }
             }
+        }
+        for (parent, items) in &put_back {
+            tracing::info!(
+                "{}: {} cloud-only item(s) in {parent} were never put in the folder; putting them there",
+                d.display_name,
+                items.len()
+            );
+            if let Err(err) = self.provider.upsert_placeholders(&d, parent, items) {
+                tracing::warn!("placeholders in {parent}: {err:#}");
+            }
+        }
+        if repair {
+            self.db.set_setting(&repair_key, "done")?;
         }
         Ok(queued)
     }

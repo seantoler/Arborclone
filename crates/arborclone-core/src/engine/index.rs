@@ -355,10 +355,25 @@ impl Engine {
                         {
                             learn.push(rel.clone());
                         }
+                        // Listed as not synced until now, and it can be here
+                        // now (the name it would have clashed with is gone,
+                        // or an upgrade shows such names with look-alikes).
+                        let became_syncable = k.unsyncable.is_some() && reason.is_none();
                         if differs || it.unsyncable != reason {
                             it.remote = Some(meta.clone());
                             it.unsyncable = reason.clone();
                             Db::upsert_item_on(&tx, &it)?;
+                            // It was never put in the folder: it comes in as a
+                            // new item does, though the cloud file is as it
+                            // was (bug list, 15 Dec: neither in the folder nor
+                            // listed as not synced, and at the next start taken
+                            // for a delete made here).
+                            if became_syncable && !differs && it.local_state == LocalState::Placeholder {
+                                placeholders.push(it.meta());
+                                if !meta.is_dir {
+                                    changed.push((rel.clone(), RemoteChange::Added));
+                                }
+                            }
                             if differs && !meta.is_dir {
                                 report.modified += 1;
                                 changed.push((

@@ -450,7 +450,7 @@ const BUILT_WITH = [
   ['Tauri', "The app's windows and tray icon.", 'MIT or Apache 2.0', ['Tauri-LICENSE-MIT.txt', 'Tauri-LICENSE-APACHE-2.0.txt']],
   ['Figtree', 'The typeface for text and buttons.', 'SIL Open Font 1.1', ['Figtree-OFL.txt']],
   ['Besley', 'The typeface for titles.', 'SIL Open Font 1.1', ['Besley-OFL.txt']],
-  ['OpenCfDrive', `Parts of how ${APP} runs rclone and compares files.`, 'MIT', ['OpenCfDrive-LICENSE.txt']],
+  ['OpenCfDrive', `How ${APP} runs rclone and tells whether a file changed.`, 'MIT', ['OpenCfDrive-LICENSE.txt']],
 ];
 function licenses() {
   return [

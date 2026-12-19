@@ -21,9 +21,10 @@
     D3  the same on two files and a picture at once
     D4  Windows 11's own Compress to > ZIP file
     D5  the three status icons, and the arrows-then-check of a new file
-    D6  Needs attention in the tray panel with two items: the panel's
-        Dismiss all button and both items are in view (the window "What
-        needs attention" was removed in UI batch 2)
+    D6  Needs attention in the tray panel with two items: the page's
+        Back button (the old window's Close) and the bell are in view, and
+        both items are named (the window "What needs attention" was
+        removed in UI batch 2)
     D9  Drime only: an edit saved in the website's own editor (worked in
         Edge, in the session already signed in) arrives; and with an edit
         waiting on this PC it makes a conflict copy and the website keeps
@@ -531,7 +532,7 @@ function Invoke-DriveChecks($D) {
         Assert ((Get-Icon $new) -eq 2) "the new file ends with $(Get-IconName (Get-Icon $new)), not the outlined check"
         if (-not ($seen.ContainsKey(4) -or $seen.ContainsKey(5) -or $seen.ContainsKey(6))) { throw "INCONCLUSIVE: the new file ended with the outlined check; the sync arrows were not caught on the way (seen: $((@($seen.Keys | Sort-Object | ForEach-Object { Get-IconName $_ })) -join ', '))" }
     }
-    Invoke-Check 'D6' $name 'Needs attention in the tray panel with two items shows them and its Dismiss all button' {
+    Invoke-Check 'D6' $name 'Needs attention in the tray panel with two items shows them, its Back button and the bell' {
         # Two files whose names Windows cannot hold, made in the cloud.
         $tmp = Join-Path ([IO.Path]::GetTempPath()) "arborclone-attn-$($script:Stamp).txt"
         [IO.File]::WriteAllText($tmp, 'a name Windows cannot hold')
@@ -569,7 +570,8 @@ param([string]$Out, [string]$Exe)
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 $nowBase = [DateTime]::Now; $nowClock = [Diagnostics.Stopwatch]::StartNew(); function Get-Now { $nowBase + $nowClock.Elapsed }
 $A = [System.Windows.Automation.AutomationElement]; $T = [System.Windows.Automation.TreeScope]; $C = [System.Windows.Automation.ControlType]
-$until = (Get-Now).AddSeconds(60); $win = $null; $close = $null; $pressed = $false; $r_bell_name = $null
+$until = (Get-Now).AddSeconds(60); $win = $null; $close = $null; $pressed = $false; $pressedAt = [DateTime]::MinValue; $r_presses = 0; $r_bell_name = $null; $r_windows = ''
+
 $me = @(Get-Process Arborclone -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
 # Found by the page's element ids, which WebView2 gives UI Automation:
 # the bell's name carries the count ("Needs attention · 2").
@@ -578,29 +580,40 @@ $button = { param($in, $id) $in.FindFirst($T::Descendants, (New-Object System.Wi
             (New-Object System.Windows.Automation.PropertyCondition($A::AutomationIdProperty, $id))))) }
 # The tray panel (UI batch 2): the app's top-level window named
 # "Arborclone"; its bell, "Needs attention", opens the page, whose pinned
-# head holds Dismiss all.
+# head holds Back, the way out of the page (the old window's Close).
+# Dismiss all is shown only when an item can be dismissed: not these.
 # The panel hides when it loses focus (a program starting can take it),
 # and a hidden window is not in the UI Automation tree: this program
 # opens the panel itself, and again while it is not found.
 $opened = [DateTime]::MinValue
 while ((Get-Now) -lt $until -and -not $close) {
     try {
-        if (((Get-Now) - $opened).TotalSeconds -ge 5) { Start-Process $Exe -ArgumentList '--open', 'panel'; $opened = Get-Now; $pressed = $false; Start-Sleep -Seconds 2 }
-        $win = @($A::RootElement.FindAll($T::Children, [System.Windows.Automation.Condition]::TrueCondition) | Where-Object { $me -contains $_.Current.ProcessId -and "$($_.Current.Name)" -eq 'Arborclone' }) | Select-Object -First 1
-        if ($win -and -not $pressed) {
-            $bell = & $button $win 'bell'
-            if ($bell -and "$($bell.Current.Name)" -notlike 'Needs attention*') { $r_bell_name = "$($bell.Current.Name)"; $bell = $null }
-            if ($bell) { $bell.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); $pressed = $true; Start-Sleep -Seconds 1 }
+        # Every top-level window of the app: the panel is the one that
+        # holds the bell (another window can carry the same name).
+        $mine = @($A::RootElement.FindAll($T::Children, [System.Windows.Automation.Condition]::TrueCondition) | Where-Object { $me -contains $_.Current.ProcessId })
+        $r_windows = @($mine | ForEach-Object { "'$($_.Current.Name)'" }) -join ', '
+        $win = $null; $bell = $null
+        foreach ($w0 in $mine) { $b0 = & $button $w0 'bell'; if ($b0) { $win = $w0; $bell = $b0; break } }
+        # Hidden (or not yet shown): open it, at most every 5 s; it opens
+        # on its home page, so the bell is pressed again then.
+        if (-not $win) {
+            if (((Get-Now) - $opened).TotalSeconds -ge 5) { Start-Process $Exe -ArgumentList '--open', 'panel'; $opened = Get-Now; $pressed = $false; Start-Sleep -Seconds 2 }
+            Start-Sleep -Milliseconds 500
+            continue
         }
-        if ($win -and $pressed) {
-            $close = & $button $win 'dismiss-all'
-            if ($close -and "$($close.Current.Name)" -ne 'Dismiss all') { $close = $null }
-            if ($close -and $close.Current.IsOffscreen) { $close = $null }
+        if ($bell -and "$($bell.Current.Name)" -notlike 'Needs attention*') { $r_bell_name = "$($bell.Current.Name)"; $bell = $null }
+        # The page may be open already (the bell goes back and forth).
+        $close = & $button $win 'back'
+        if ($close -and ("$($close.Current.Name)" -ne 'Back' -or $close.Current.IsOffscreen)) { $close = $null }
+        # Pressed, and the page not shown 5 s later: pressed again.
+        if ($pressed -and -not $close -and ((Get-Now) - $pressedAt).TotalSeconds -ge 5) { $pressed = $false }
+        if (-not $close -and $bell -and -not $pressed) {
+            $bell.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); $pressed = $true; $pressedAt = Get-Now; $r_presses++; Start-Sleep -Seconds 1
         }
     } catch { }
     if (-not $close) { Start-Sleep -Seconds 1 }
 }
-$r = @{ window = [bool]$win; close = [bool]$close; pressed = $pressed; bell_name = $r_bell_name }
+$r = @{ window = [bool]$win; close = [bool]$close; pressed = $pressed; presses = $r_presses; bell_name = $r_bell_name; windows = $r_windows }
 if ($close) {
     # What the window says at the moment it is found, and again later:
     # an empty list at first that fills is the page still asking; an
@@ -641,10 +654,10 @@ if ($close) {
         Assert (Test-Path -LiteralPath $answer) 'the look at the window ended without an answer'
         $seen = Get-Content -LiteralPath $answer -Raw | ConvertFrom-Json
         Remove-Item -LiteralPath $look, $answer -Force -ErrorAction SilentlyContinue
-        Assert ($seen.window) 'the tray panel did not open'
-        Assert ($seen.close) "the panel shows no Dismiss all button a program can find (bell pressed: $($seen.pressed); the bell's name: '$($seen.bell_name)')"
+        Assert ($seen.window) "no window of the app holds the panel's bell (its windows: $($seen.windows))"
+        Assert ($seen.close) "the Needs attention page shows no Back button a program can find (bell pressed $($seen.presses) time(s); the bell's name: '$($seen.bell_name)'; the app's windows: $($seen.windows))"
         $w = @($seen.win); $b = @($seen.button)
-        Assert (-not $seen.offscreen -and ($b[3] - $b[1]) -gt 0 -and $b[1] -ge $w[1] -and $b[3] -le $w[3] -and $b[0] -ge $w[0] -and $b[2] -le $w[2]) "the Dismiss all button is not inside the panel (button $($b -join ','); window $($w -join ','))"
+        Assert (-not $seen.offscreen -and ($b[3] - $b[1]) -gt 0 -and $b[1] -ge $w[1] -and $b[3] -le $w[3] -and $b[0] -ge $w[0] -and $b[2] -le $w[2]) "the Back button is not inside the panel (button $($b -join ','); window $($w -join ','))"
         $g = @($seen.bell)
         Assert ($g.Count -eq 4 -and -not $seen.bell_offscreen -and ($g[3] - $g[1]) -gt 0 -and $g[1] -ge $w[1] -and $g[3] -le $w[3] -and $g[0] -ge $w[0] -and $g[2] -le $w[2]) "the Needs attention bell is not inside the panel (bell $($g -join ','); panel $($w -join ','))"
         $shown = @($seen.texts)

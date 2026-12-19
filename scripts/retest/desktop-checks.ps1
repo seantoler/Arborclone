@@ -21,7 +21,9 @@
     D3  the same on two files and a picture at once
     D4  Windows 11's own Compress to > ZIP file
     D5  the three status icons, and the arrows-then-check of a new file
-    D6  "What needs attention" with two items: the Close button is in view
+    D6  Needs attention in the tray panel with two items: the panel's
+        Dismiss all button and both items are in view (the window "What
+        needs attention" was removed in UI batch 2)
     D9  Drime only: an edit saved in the website's own editor (worked in
         Edge, in the session already signed in) arrives; and with an edit
         waiting on this PC it makes a conflict copy and the website keeps
@@ -365,7 +367,6 @@ function Close-Leftovers {
     # A program a wrong press opened (Notepad, on a text file).
     foreach ($p in @(Get-Process notepad, Notepad -ErrorAction SilentlyContinue | Where-Object { $_.StartTime -gt $script:StartedAt })) { try { $p.Kill() } catch { } }
     Send-Key 'ESC'; Send-Key 'ESC'
-    foreach ($p in @(Get-Process Arborclone -ErrorAction SilentlyContinue | Where-Object { "$($_.MainWindowTitle)" -like 'What needs attention*' })) { try { [void]$p.CloseMainWindow() } catch { } }
     foreach ($b in @(Get-ErrorBoxes)) { [void][ArborcloneDesk.Win]::PostMessage($b.Handle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) }
     Close-ExplorerWindows
 }
@@ -530,7 +531,7 @@ function Invoke-DriveChecks($D) {
         Assert ((Get-Icon $new) -eq 2) "the new file ends with $(Get-IconName (Get-Icon $new)), not the outlined check"
         if (-not ($seen.ContainsKey(4) -or $seen.ContainsKey(5) -or $seen.ContainsKey(6))) { throw "INCONCLUSIVE: the new file ended with the outlined check; the sync arrows were not caught on the way (seen: $((@($seen.Keys | Sort-Object | ForEach-Object { Get-IconName $_ })) -join ', '))" }
     }
-    Invoke-Check 'D6' $name '"What needs attention" with two items shows its Close button without scrolling' {
+    Invoke-Check 'D6' $name 'Needs attention in the tray panel with two items shows them and its Dismiss all button' {
         # Two files whose names Windows cannot hold, made in the cloud.
         $tmp = Join-Path ([IO.Path]::GetTempPath()) "arborclone-attn-$($script:Stamp).txt"
         [IO.File]::WriteAllText($tmp, 'a name Windows cannot hold')
@@ -558,7 +559,6 @@ function Invoke-DriveChecks($D) {
         if (-not $items) { throw "INCONCLUSIVE: the two files are in the cloud and Arborclone lists $(@((Ask 'attention' @{}).items).Count) item(s) needing attention, so the window was not looked at" }
         $state = "$((Ask 'status' @{}).state)"
         Assert ($state -like '*ttention*') "with $($items.Count) items needing attention the tray says '$state'"
-        Start-Process (Get-Process Arborclone | Select-Object -First 1).Path -ArgumentList '--open', 'attention'
         # The window is looked at by a program of its own that can be
         # stopped: asked about its page, a window of this kind has kept
         # the asker waiting without end (seen 10 Dec).
@@ -569,14 +569,24 @@ param([string]$Out)
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 $nowBase = [DateTime]::Now; $nowClock = [Diagnostics.Stopwatch]::StartNew(); function Get-Now { $nowBase + $nowClock.Elapsed }
 $A = [System.Windows.Automation.AutomationElement]; $T = [System.Windows.Automation.TreeScope]; $C = [System.Windows.Automation.ControlType]
-$until = (Get-Now).AddSeconds(60); $win = $null; $close = $null
+$until = (Get-Now).AddSeconds(60); $win = $null; $close = $null; $pressed = $false
+$me = @(Get-Process Arborclone -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
+$button = { param($in, $name) $in.FindFirst($T::Descendants, (New-Object System.Windows.Automation.AndCondition(
+            (New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty, $C::Button)),
+            (New-Object System.Windows.Automation.PropertyCondition($A::NameProperty, $name))))) }
+# The tray panel (UI batch 2): the app's top-level window named
+# "Arborclone"; its bell, "Needs attention", opens the page, whose pinned
+# head holds Dismiss all.
 while ((Get-Now) -lt $until -and -not $close) {
     try {
-        $win = @($A::RootElement.FindAll($T::Children, [System.Windows.Automation.Condition]::TrueCondition) | Where-Object { "$($_.Current.Name)" -like 'What needs attention*' }) | Select-Object -First 1
-        if ($win) {
-            $close = $win.FindFirst($T::Descendants, (New-Object System.Windows.Automation.AndCondition(
-                        (New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty, $C::Button)),
-                        (New-Object System.Windows.Automation.PropertyCondition($A::NameProperty, 'Close')))))
+        $win = @($A::RootElement.FindAll($T::Children, [System.Windows.Automation.Condition]::TrueCondition) | Where-Object { $me -contains $_.Current.ProcessId -and "$($_.Current.Name)" -eq 'Arborclone' }) | Select-Object -First 1
+        if ($win -and -not $pressed) {
+            $bell = & $button $win 'Needs attention'
+            if ($bell) { $bell.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); $pressed = $true; Start-Sleep -Seconds 1 }
+        }
+        if ($win -and $pressed) {
+            $close = & $button $win 'Dismiss all'
+            if ($close -and $close.Current.IsOffscreen) { $close = $null }
         }
     } catch { }
     if (-not $close) { Start-Sleep -Seconds 1 }
@@ -612,23 +622,24 @@ if ($close) {
 [IO.File]::WriteAllText($Out, ($r | ConvertTo-Json -Compress -Depth 4))
 '@)
         Remove-Item -LiteralPath $answer -Force -ErrorAction SilentlyContinue
-        Start-Process (Get-Process Arborclone | Select-Object -First 1).Path -ArgumentList '--open', 'attention'
+        Start-Process (Get-Process Arborclone | Select-Object -First 1).Path -ArgumentList '--open', 'panel'
         Start-Sleep -Seconds 3
         $p = Start-Process powershell.exe -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$look`"", '-Out', "`"$answer`"") -WindowStyle Hidden -PassThru
-        if (-not $p.WaitForExit(150000)) { try { $p.Kill() } catch { }; Save-Screen "D6 $name no answer"; throw 'INCONCLUSIVE: the window "What needs attention" did not answer a program asking where its Close button is, in 150 s; the picture of the screen shows it' }
+        if (-not $p.WaitForExit(150000)) { try { $p.Kill() } catch { }; Save-Screen "D6 $name no answer"; throw 'INCONCLUSIVE: the tray panel did not answer a program asking for its Needs attention page, in 150 s; the picture of the screen shows it' }
         Save-Screen "D6 $name attention"
         Assert (Test-Path -LiteralPath $answer) 'the look at the window ended without an answer'
         $seen = Get-Content -LiteralPath $answer -Raw | ConvertFrom-Json
         Remove-Item -LiteralPath $look, $answer -Force -ErrorAction SilentlyContinue
-        Assert ($seen.window) 'the window "What needs attention" did not open'
-        Assert ($seen.close) 'the window has no Close button a program can find'
+        Assert ($seen.window) 'the tray panel did not open'
+        Assert ($seen.close) 'the panel shows no Dismiss all button a program can find (its Needs attention page did not open, or the button is out of view)'
         $w = @($seen.win); $b = @($seen.button)
-        Assert (-not $seen.offscreen -and ($b[3] - $b[1]) -gt 0 -and $b[1] -ge $w[1] -and $b[3] -le $w[3] -and $b[0] -ge $w[0] -and $b[2] -le $w[2]) "the Close button is not inside the window (button $($b -join ','); window $($w -join ','))"
+        Assert (-not $seen.offscreen -and ($b[3] - $b[1]) -gt 0 -and $b[1] -ge $w[1] -and $b[3] -le $w[3] -and $b[0] -ge $w[0] -and $b[2] -le $w[2]) "the Dismiss all button is not inside the panel (button $($b -join ','); window $($w -join ','))"
         $shown = @($seen.texts)
         $listed = @((Ask 'attention' @{}).items).Count
-        Assert (@($shown | Where-Object { $t = "$_"; @($names | Where-Object { $t.Contains($_) }).Count -gt 0 }).Count -ge 2) "the window does not name both files while the service lists $listed item(s). At first sight it showed: $((@($seen.texts_at_first) | Select-Object -First 8) -join ' | '); seven seconds later: $(($shown | Select-Object -First 8) -join ' | ')"
+        Assert (@($shown | Where-Object { $t = "$_"; @($names | Where-Object { $t.Contains($_) }).Count -gt 0 }).Count -ge 2) "the panel does not name both files while the service lists $listed item(s). At first sight it showed: $((@($seen.texts_at_first) | Select-Object -First 8) -join ' | '); seven seconds later: $(($shown | Select-Object -First 8) -join ' | ')"
         } finally {
-            foreach ($w in @(Get-Process Arborclone -ErrorAction SilentlyContinue | Where-Object { "$($_.MainWindowTitle)" -like 'What needs attention*' })) { try { [void]$w.CloseMainWindow() } catch { } }
+            # The panel hides when it loses focus, or on Esc.
+            Send-Key 'ESC'
             Start-Sleep -Seconds 1
             # Away again, so the drive ends with nothing needing attention.
             foreach ($n in $names) { [void](Invoke-Cloud @('deletefile', "$base/$n")) }

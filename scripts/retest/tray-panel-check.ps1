@@ -306,29 +306,39 @@ function Test-Once {
     $before = @(Get-AppPids)
     $why = Invoke-MenuItem "Quit Arborclone$([char]0x2026)" Last
     if ($why) { Fail 'Quit asks first' $why; return }
+    # Since UI batch 2 the question is asked in the panel itself: the
+    # panel opens with a "Quit Arborclone" button and Cancel.
     $win = $null; $clock = [Diagnostics.Stopwatch]::StartNew()
+    $named = { param($in, $name) $in.FindFirst($T::Descendants, (New-Object System.Windows.Automation.AndCondition(
+                (New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty, $C::Button)),
+                (New-Object System.Windows.Automation.PropertyCondition($A::NameProperty, $name))))) }
     while (-not $win -and $clock.Elapsed.TotalSeconds -lt 15) {
-        $win = @($A::RootElement.FindAll($T::Children, [System.Windows.Automation.Condition]::TrueCondition) | Where-Object { "$($_.Current.Name)" -like 'Quit*Arborclone*' }) | Select-Object -First 1
+        try {
+            $h = Find-Panel
+            if ($h -and [ArborclonePanel.Input]::IsWindowVisible($h)) {
+                $p = $A::FromHandle($h)
+                if ((& $named $p 'Quit Arborclone') -and (& $named $p 'Cancel')) { $win = $p }
+            }
+        } catch { }
         if (-not $win) { Start-Sleep -Milliseconds 300 }
     }
     Start-Sleep -Seconds 2
     $still = @(Get-AppPids)
-    if (-not $win) { Fail 'Quit asks first' "no Quit window within 15 s; Arborclone running: $([bool]$still.Count)"; return }
+    if (-not $win) { Fail 'Quit asks first' "the panel did not ask (no Quit Arborclone and Cancel buttons in it) within 15 s; Arborclone running: $([bool]$still.Count)"; Close-Panel; return }
     try {
         $pic = [ArborclonePanel.Input]::Capture([int]$win.Current.BoundingRectangle.X, [int]$win.Current.BoundingRectangle.Y, [int]$win.Current.BoundingRectangle.Width, [int]$win.Current.BoundingRectangle.Height)
         $pic.Save((Join-Path $script:OutDir 'quit-asks.png'), [System.Drawing.Imaging.ImageFormat]::Png); $pic.Dispose()
     } catch { }
-    $winName = "$($win.Current.Name)"
+    $winName = "the panel ($($win.Current.Name))"
     $cancel = $win.FindFirst($T::Descendants, (New-Object System.Windows.Automation.AndCondition(
                 (New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty, $C::Button)),
                 (New-Object System.Windows.Automation.PropertyCondition($A::NameProperty, 'Cancel')))))
     if (-not $still.Count) { Fail 'Quit asks first' 'Arborclone stopped before the question was answered'; return }
     if ($cancel) { $cancel.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }
     else {
-        # The page's buttons not exposed: closing the window, which is
-        # the same answer as Cancel.
-        Say '   (no Cancel button found through UI Automation: the Quit window is closed instead)'
-        $win.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close()
+        # Esc is the same answer as Cancel.
+        Say '   (no Cancel button found through UI Automation: Esc instead)'
+        [ArborclonePanel.Input]::Key(0x1B)
     }
     Start-Sleep -Seconds 3
     $after = @(Get-AppPids)

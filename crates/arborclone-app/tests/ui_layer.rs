@@ -303,7 +303,10 @@ async fn the_apps_own_settings_are_kept_in_the_service() {
     );
     // One key at a time keeps the others; null takes a choice away.
     let s = c
-        .ui_call("settings.set", json!({"ui": {"appearance": "light", "settings_size": null}}))
+        .ui_call(
+            "settings.set",
+            json!({"ui": {"appearance": "light", "settings_size": null}}),
+        )
         .await
         .unwrap();
     assert_eq!(s["ui"], json!({"appearance": "light", "ask_before_empty": false}));
@@ -320,7 +323,13 @@ async fn the_apps_own_settings_are_kept_in_the_service() {
     // Kept in the service's database, with its other settings.
     let again = d.client.ui_call("settings.get", json!({})).await.unwrap();
     assert_eq!(again["ui"]["appearance"], "light");
-    let stored = d.daemon.engine.db.setting("ui").unwrap().expect("stored in the database");
+    let stored = d
+        .daemon
+        .engine
+        .db
+        .setting("ui")
+        .unwrap()
+        .expect("stored in the database");
     assert!(stored.contains("light"), "{stored}");
 }
 
@@ -336,9 +345,17 @@ async fn services_that_cannot_hold_a_synced_folder_are_not_offered() {
             .ui_call("drive.services", json!({"advanced": advanced}))
             .await
             .unwrap();
-        let types: Vec<&str> = list.as_array().unwrap().iter().map(|s| s["type"].as_str().unwrap()).collect();
+        let types: Vec<&str> = list
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s["type"].as_str().unwrap())
+            .collect();
         for gone in ["http", "doi", "archive", "google photos", "internetarchive"] {
-            assert!(!types.contains(&gone), "{gone} offered (advanced {advanced}): {types:?}");
+            assert!(
+                !types.contains(&gone),
+                "{gone} offered (advanced {advanced}): {types:?}"
+            );
         }
         for kept in ["drive", "onedrive", "drime", "s3", "koofr", "dropbox", "webdav"] {
             assert!(types.contains(&kept), "{kept} missing (advanced {advanced})");
@@ -364,7 +381,10 @@ async fn amazon_s3_is_offered_with_amazon_chosen() {
         .iter()
         .map(|o| o["name"].as_str().unwrap())
         .collect();
-    assert!(!names.contains(&"provider"), "the provider is chosen already: {names:?}");
+    assert!(
+        !names.contains(&"provider"),
+        "the provider is chosen already: {names:?}"
+    );
     for want in ["access_key_id", "secret_access_key", "region"] {
         assert!(names.contains(&want), "{want} missing: {names:?}");
     }
@@ -381,8 +401,14 @@ async fn amazon_s3_is_offered_with_amazon_chosen() {
         .iter()
         .map(|e| e["value"].as_str().unwrap())
         .collect();
-    assert!(values.contains(&"us-east-1") && values.contains(&"eu-west-1"), "{values:?}");
-    assert!(!values.contains(&"nl-ams"), "another provider's region is offered: {values:?}");
+    assert!(
+        values.contains(&"us-east-1") && values.contains(&"eu-west-1"),
+        "{values:?}"
+    );
+    assert!(
+        !values.contains(&"nl-ams"),
+        "another provider's region is offered: {values:?}"
+    );
     // Without a provider, the form is as before: the provider is asked.
     let all = d
         .client
@@ -390,7 +416,11 @@ async fn amazon_s3_is_offered_with_amazon_chosen() {
         .await
         .unwrap();
     assert!(all["preset"].is_null());
-    assert!(all["options"].as_array().unwrap().iter().any(|o| o["name"] == "provider"));
+    assert!(all["options"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|o| o["name"] == "provider"));
     // An unknown provider is refused.
     assert!(d
         .client

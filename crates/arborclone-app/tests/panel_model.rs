@@ -51,6 +51,7 @@ fn inputs(state: &str, drives: Vec<Value>) -> Inputs {
         conflicts: json!([]),
         activity: json!([]),
         ops: json!([]),
+        trash: json!([]),
     }
 }
 
@@ -210,7 +211,7 @@ fn each_drive_says_what_it_is_doing() {
     assert_eq!(drive_status(&m, 2), ("Up to date".into(), "ok"));
     assert_eq!(drive_status(&m, 3), ("Paused".into(), "muted"));
     assert_eq!(drive_status(&m, 4), ("Disconnected".into(), "hollow"));
-    assert_eq!(drive_status(&m, 5), ("Waiting for OneDrive".into(), "info"));
+    assert_eq!(drive_status(&m, 5), ("Waiting for OneDrive".into(), "muted"));
     assert_eq!(drive_status(&m, 6), ("Downloading 2 files".into(), "info"));
     assert_eq!(drive_status(&m, 7), ("Syncing 2 files".into(), "info"));
 }
@@ -330,8 +331,8 @@ fn drives_carry_their_logo_or_a_letter() {
     assert_eq!(d(1).logo.as_deref(), Some("onedrive.svg"));
     assert_eq!(
         (d(2).logo.as_deref(), d(2).letter.as_str()),
-        (None, "T"),
-        "alias: a lettered tile"
+        (None, "A"),
+        "alias: a tile with the service's letter (DESIGN.md section 12, UI batch 2's frame)"
     );
     assert_eq!(d(3).logo.as_deref(), Some("backblaze.svg"));
     assert_eq!(
@@ -458,7 +459,7 @@ fn all_activity_groups_in_progress_today_yesterday_and_older() {
     assert_eq!(m.in_progress[0].meta, "Downloading · 68% of 100 bytes · Drime");
     assert_eq!(m.in_progress[0].mark, "down");
     let titles: Vec<&str> = m.groups.iter().map(|g| g.title.as_str()).collect();
-    assert_eq!(titles, vec!["Today", "Yesterday", "Tuesday 15 December"]);
+    assert_eq!(titles, vec!["Today", "Yesterday", "Tuesday, December 15"]);
     let today: Vec<(&str, &str, &str)> = m.groups[0]
         .rows
         .iter()
@@ -790,6 +791,97 @@ fn services_the_service_cannot_name_yet_are_named_by_the_panel() {
     let mut b = drive(2, "Backups", "b2");
     b["waiting"] = json!("busy");
     let m = model(&inputs("Up to date", vec![k, b]));
-    assert_eq!(drive_status(&m, 1), ("Waiting for Koofr".into(), "info"));
-    assert_eq!(drive_status(&m, 2), ("Waiting for Backblaze B2".into(), "info"));
+    assert_eq!(drive_status(&m, 1), ("Waiting for Koofr".into(), "muted"));
+    assert_eq!(drive_status(&m, 2), ("Waiting for Backblaze B2".into(), "muted"));
+}
+
+fn trashed(id: i64, drive_id: i64, drive: &str, path: &str, size: u64, at: i64) -> Value {
+    json!({"id": id, "drive_id": drive_id, "drive": drive, "path": path, "is_dir": false, "size": size, "deleted_at": at})
+}
+
+/// UI batch 2: Trash is the panel's third tab (DESIGN.md section 12). Each
+/// row says when it was deleted, its size and its drive; the tab and the
+/// header count what is waiting. Newest first.
+#[test]
+fn the_trash_tab_lists_what_waits_with_when_size_and_drive() {
+    let c = clock();
+    let day = 24 * 60 * 60 * 1000;
+    let mut i = inputs(
+        "Up to date",
+        vec![drive(1, "pCloud", "pcloud"), drive(2, "Drime", "drime")],
+    );
+    i.trash = json!([
+        trashed(
+            10,
+            2,
+            "Drime",
+            "Lessons/Rehearsal take 3.m4a",
+            1_288_490_189,
+            c.now_ms - 2 * day
+        ),
+        trashed(11, 1, "pCloud", "Spring 2027 handouts.zip", 50_331_648, c.now_ms - day),
+        trashed(12, 2, "Drime", "old/IMG_2041.jpg", 3_565_158, c.now_ms - 5 * day),
+        trashed(13, 1, "pCloud", "notes.txt", 2_048, c.now_ms - 3 * 60_000),
+        trashed(14, 1, "pCloud", "Taxes 2019.pdf", 1_000, c.now_ms - 40 * day),
+    ]);
+    let m = model(&i);
+    let rows: Vec<(&str, &str, &str, i64)> = m
+        .trash
+        .iter()
+        .map(|t| (t.name.as_str(), t.chip.as_str(), t.meta.as_str(), t.id))
+        .collect();
+    assert_eq!(
+        rows,
+        vec![
+            ("notes.txt", "TXT", "3 min ago · 2.0 KB · pCloud", 13),
+            ("Spring 2027 handouts.zip", "ZIP", "Yesterday · 48 MB · pCloud", 11),
+            ("Rehearsal take 3.m4a", "M4A", "2 days ago · 1.2 GB · Drime", 10),
+            ("IMG_2041.jpg", "JPG", "5 days ago · 3.4 MB · Drime", 12),
+            ("Taxes 2019.pdf", "PDF", "November 7 · 1000 bytes · pCloud", 14),
+        ]
+    );
+    assert_eq!(m.trash[2].kind, "audio");
+    assert_eq!(m.trash_tab, "Trash \u{b7} 5");
+    assert_eq!(m.trash_summary, "5 items \u{b7} 1.3 GB");
+    // Empty: the tab says plain "Trash".
+    let m = model(&inputs("Up to date", vec![drive(1, "pCloud", "pcloud")]));
+    assert!(m.trash.is_empty());
+    assert_eq!(m.trash_tab, "Trash");
+}
+
+/// UI batch 2's "more drive states" frame: a drive of a service with no
+/// brand (WebDAV) gets its service's letter and waits for the drive by
+/// name ("Waiting for Home NAS"); a branded one waits for the service.
+#[test]
+fn an_unbranded_drive_waits_by_its_own_name_with_its_services_letter() {
+    let mut nas = drive(1, "Home NAS", "webdav");
+    nas["waiting"] = json!("busy");
+    let mut od = drive(2, "OneDrive \u{b7} Studio", "onedrive");
+    od["waiting"] = json!("busy");
+    let m = model(&inputs("Up to date", vec![nas, od]));
+    assert_eq!(drive_status(&m, 1), ("Waiting for Home NAS".into(), "muted"));
+    assert_eq!(m.drives[0].letter, "W");
+    assert_eq!(m.drives[0].logo, None);
+    assert_eq!(drive_status(&m, 2), ("Waiting for OneDrive".into(), "muted"));
+}
+
+/// The Quit question counts the uploads moving now (they start again from
+/// the beginning next time), not downloads, and not with the filters.
+#[test]
+fn the_quit_question_counts_uploads_moving_now() {
+    let mut i = inputs("Syncing", vec![drive(1, "OneDrive", "onedrive")]);
+    i.status["transfers"] = json!([
+        transfer(1, "OneDrive", "a.m4b", "upload", 1, 10),
+        transfer(1, "OneDrive", "b.pdf", "download", 1, 10),
+        transfer(1, "OneDrive", "c.pdf", "upload", 1, 10),
+    ]);
+    let filtered = panel::model(
+        &i,
+        &clock(),
+        &Filter {
+            drive_id: Some(99),
+            kind: None,
+        },
+    );
+    assert_eq!(filtered.uploads, 2);
 }

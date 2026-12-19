@@ -213,7 +213,10 @@ pub fn merge_ui_settings(ui: &mut Value, changes: &Value) -> Result<()> {
     let mut next = ui.clone();
     let obj = next.as_object_mut().expect("an object");
     for (k, v) in changes {
-        let plain = !k.is_empty() && k.len() <= 40 && k.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_');
+        let plain = !k.is_empty()
+            && k.len() <= 40
+            && k.bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_');
         if !plain {
             bail!("{k:?} is not a setting name");
         }

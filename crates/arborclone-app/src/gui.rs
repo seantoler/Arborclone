@@ -152,7 +152,7 @@ pub fn run() {
                         Some((page, q)) => open_page(&handle, page, Some(q)),
                         None => open_page(&handle, &p, None),
                     },
-                    None if first_run => open_page(&handle, "wizard", None),
+                    None if first_run => open_page(&handle, "add", None),
                     None => {}
                 }
                 loop {
@@ -203,48 +203,44 @@ fn open_page(app: &AppHandle, page: &str, query: Option<&str>) {
 }
 
 /// [`open_page`] on the current thread; only ever off the main thread.
-fn open_page_now(app: &AppHandle, page: &str, query: Option<&str>) {
-    let (title, w, h) = match page {
+/// The rules (which window, its size) are `arborclone_app::windows`.
+fn open_page_now(app: &AppHandle, page: &str, at: Option<&str>) {
+    if page == "panel" {
         // The tray panel (D-087): `--open=panel` in tests.
-        "panel" => return crate::panel_gui::show(app),
-        "wizard" => ("Add cloud storage", 640.0, 600.0),
-        "trash" => ("Trash", 760.0, 520.0),
-        "conflicts" => ("Conflicts", 760.0, 480.0),
-        "activity" => ("Recent activity", 760.0, 560.0),
-        "settings" => ("Settings", 620.0, 600.0),
-        "attention" => ("What needs attention", 640.0, 520.0),
-        "disconnect" => ("Disconnect", 520.0, 360.0),
-        "remove" => ("Remove", 560.0, 440.0),
-        "drive" => ("Cloud drive", 560.0, 470.0),
-        "quit" => ("Quit", 460.0, 220.0),
-        _ => return,
+        return crate::panel_gui::show(app);
+    }
+    let st = app.state::<Arc<AppState>>().inner().clone();
+    // What the service says: the first run, and the size Settings was given.
+    let settings = tauri::async_runtime::block_on(st.client.call("settings.get", json!({}))).unwrap_or(Value::Null);
+    let first_run = settings["first_run"] == true;
+    let kept = settings["ui"]["settings_size"]
+        .as_array()
+        .and_then(|a| Some((a.first()?.as_f64()?, a.get(1)?.as_f64()?)));
+    let Some(spec) = arborclone_app::windows::window_for(page, at, first_run, kept) else {
+        tracing::warn!("no window {page:?}");
+        return;
     };
-    let label = match query {
-        Some(q) => format!("{page}-{}", q.replace(|c: char| !c.is_ascii_alphanumeric(), "")),
-        None => page.to_string(),
-    };
-    if let Some(w) = app.get_webview_window(&label) {
-        // Asked for again while open: a page that keeps a question or a
-        // note on screen starts over (T3 of the 7 Dec retest).
-        let _ = w.eval("window.onReopen && window.onReopen()");
+    if let Some(w) = app.get_webview_window(spec.label) {
+        // Open already: it goes to the place asked for.
+        let place = spec.url.split_once('#').map(|(_, p)| p).unwrap_or("");
+        let _ = w.eval(format!("window.goTo && window.goTo({})", Value::from(place)));
         let _ = w.show();
         let _ = w.unminimize();
         let _ = w.set_focus();
         return;
     }
-    let url = match query {
-        Some(q) => format!("{page}.html?{q}"),
-        None => format!("{page}.html"),
-    };
-    match WebviewWindowBuilder::new(app, &label, WebviewUrl::App(url.into()))
+    let mut b = WebviewWindowBuilder::new(app, spec.label, WebviewUrl::App(spec.url.clone().into()))
         // The pages take the name from here (D-078): `{app}` and `APP`.
         .initialization_script(app_name_script())
-        .title(format!("{title} — {APP_NAME}"))
-        .inner_size(w, h)
-        .min_inner_size(420.0, 300.0)
-        .center()
-        .build()
-    {
+        .title(&spec.title)
+        .inner_size(spec.width, spec.height)
+        .resizable(spec.resizable)
+        .maximizable(spec.resizable)
+        .center();
+    if let Some((w, h)) = spec.min {
+        b = b.min_inner_size(w, h);
+    }
+    match b.build() {
         Ok(_window) => {
             #[cfg(windows)]
             set_window_icons(&_window);
@@ -298,16 +294,10 @@ fn on_menu(app: &AppHandle, id: &str) {
                 }
             });
         }
-        "add" => open_page(app, "wizard", None),
-        "trash" => open_page(app, "trash", None),
-        "conflicts" => open_page(app, "conflicts", None),
-        "activity" => open_page(app, "activity", None),
         "settings" => open_page(app, "settings", None),
-        // The top line, when something needs attention (bug 9).
-        "status" => open_page(app, "attention", None),
-        // Asks first (retest item 6). Signing out of Windows or shutting
-        // down never comes through here, so it does not ask.
-        "quit" => open_page(app, "quit", None),
+        // Asks first, in the panel (retest item 6, UI batch 2). Signing out
+        // of Windows or shutting down never comes through here.
+        "quit" => crate::panel_gui::show_then(app, "window.onAskQuit && window.onAskQuit()"),
         _ => {
             tauri::async_runtime::spawn(async move {
                 let r = match id.as_str() {
@@ -347,16 +337,13 @@ pub(crate) async fn drive_action(app: &AppHandle, st: &AppState, id: &str) -> an
         "pause" => st.client.call("drive.pause", p).await,
         "resume" => st.client.call("drive.resume", p).await,
         "connect" => arborclone_app::tray::connect_again(&st.client, drive_id).await,
-        "disconnect" => {
-            open_page(app, "disconnect", Some(&format!("id={drive_id}")));
-            Ok(Value::Null)
-        }
-        "remove" => {
-            open_page(app, "remove", Some(&format!("id={drive_id}")));
+        // The drive's page in Settings, with the question asked.
+        "disconnect" | "remove" => {
+            open_page(app, "settings", Some(&format!("drive={drive_id}&ask={action}")));
             Ok(Value::Null)
         }
         "details" => {
-            open_page(app, "drive", Some(&format!("id={drive_id}")));
+            open_page(app, "settings", Some(&format!("drive={drive_id}")));
             Ok(Value::Null)
         }
         _ => Ok(Value::Null),
@@ -716,11 +703,10 @@ async fn wait_service(state: State<'_, Arc<AppState>>, path: String) -> Result<(
 }
 
 // Async, so neither runs on the main thread inside WebView2's callback.
+/// `section`: where Settings opens ("cloud", "drive=3&ask=remove").
 #[tauri::command]
-async fn open_window(app: AppHandle, page: String, drive_id: Option<i64>) {
-    // A window about one drive (Remove from What needs attention).
-    let query = drive_id.map(|id| format!("id={id}"));
-    open_page(&app, &page, query.as_deref());
+async fn open_window(app: AppHandle, page: String, section: Option<String>) {
+    open_page(&app, &page, section.as_deref());
 }
 
 #[tauri::command]

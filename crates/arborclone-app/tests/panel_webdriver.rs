@@ -15,7 +15,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use fantoccini::{Client as Wd, ClientBuilder, Locator};
+use fantoccini::{Client as Wd, ClientBuilder};
 use serde_json::{json, Value};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::windows::named_pipe::ServerOptions;
@@ -65,7 +65,21 @@ async fn serve(name: String, state: Arc<Mutex<Value>>, calls: Calls) {
                 let result = {
                     let s = state.lock().unwrap();
                     match method.as_str() {
-                        "settings.get" => json!({ "first_run": false }),
+                        // The app's own settings (UI batch 2) are kept here
+                        // across states, as the service keeps them.
+                        "settings.get" | "settings.set" => {
+                            let mut ui = UI.lock().unwrap();
+                            if let Some(Value::Object(changes)) = req["params"].get("ui") {
+                                for (k, v) in changes {
+                                    if v.is_null() {
+                                        ui.as_object_mut().unwrap().remove(k);
+                                    } else {
+                                        ui[k] = v.clone();
+                                    }
+                                }
+                            }
+                            json!({ "first_run": false, "ui": *ui })
+                        }
                         m => s.get(m).cloned().unwrap_or(Value::Null),
                     }
                 };
@@ -79,6 +93,9 @@ async fn serve(name: String, state: Arc<Mutex<Value>>, calls: Calls) {
 }
 
 const ROOT: &str = r"C:\Users\Sean\Arborclone";
+
+/// The app's own settings as the stand-in service keeps them.
+static UI: std::sync::LazyLock<Mutex<Value>> = std::sync::LazyLock::new(|| Mutex::new(json!({})));
 
 fn drive(id: i64, name: &str, kind: &str, remote: &str) -> Value {
     json!({
@@ -144,7 +161,41 @@ fn busy(now: i64) -> Value {
             act(4, 27 * 60 * min, 1, "Recital 2027/Programme.pdf", "rename", "Renamed Recital 2027/Programme.pdf", false),
         ],
         "ops": [{ "id": 12, "kind": "upload", "drive_id": 6, "path": "Winter recital order.docx", "state": "failed" }],
+        // The Trash tab's frame: four items, 1.3 GB.
+        "trash.list": [
+            { "id": 21, "drive_id": 5, "drive": "pCloud", "path": "Spring 2027 handouts.zip", "is_dir": false,
+              "size": 50_331_648u64, "deleted_at": now - 26 * 60 * min },
+            { "id": 22, "drive_id": 1, "drive": "Drime", "path": "Lessons/Rehearsal take 3.m4a", "is_dir": false,
+              "size": 1_288_490_189u64, "deleted_at": now - 2 * 24 * 60 * min },
+            { "id": 23, "drive_id": 6, "drive": "OneDrive · Studio", "path": "Old lesson plan.docx", "is_dir": false,
+              "size": 31_744u64, "deleted_at": now - 2 * 24 * 60 * min - 5 * min },
+            { "id": 24, "drive_id": 3, "drive": "Google Drive · Audiobooks", "path": "Photos/IMG_2041.jpg", "is_dir": false,
+              "size": 3_565_158u64, "deleted_at": now - 5 * 24 * 60 * min },
+        ],
+        "trash.restore": { "restored": 1 },
+        "trash.empty": { "deleted": 4 },
     })
+}
+
+/// A long Trash: the list scrolls, and fades where there is more.
+fn long_trash(now: i64) -> Value {
+    let mut s = up_to_date(now);
+    s["trash.list"] = Value::Array(
+        (0..14)
+            .map(|i| {
+                json!({ "id": 100 + i, "drive_id": 1, "drive": "Drime", "path": format!("Scans/Page {i}.pdf"),
+                        "is_dir": false, "size": 200_000, "deleted_at": now - i * 60_000 })
+            })
+            .collect(),
+    );
+    s
+}
+
+fn empty_trash(now: i64) -> Value {
+    let mut s = up_to_date(now);
+    s["trash.list"] = json!([]);
+    s["status"]["trash"] = json!({ "count": 0, "total_size": 0 });
+    s
 }
 
 /// All activity's frame: a download as well.
@@ -206,13 +257,25 @@ fn odd_ones(now: i64) -> Value {
     s
 }
 
+/// The frame "More drive states": a WebDAV drive waiting, a Box drive
+/// disconnected, under the six of the story.
+fn more_states(now: i64) -> Value {
+    let mut s = busy(now);
+    let mut nas = drive(7, "Home NAS", "webdav", "nas");
+    nas["waiting"] = json!("The NAS does not answer; trying again in a minute.");
+    let mut boxd = drive(8, "Box", "box", "box");
+    boxd["state"] = json!("disconnected");
+    s["drive.list"].as_array_mut().unwrap().extend([nas, boxd]);
+    s
+}
+
 fn not_set_up(_now: i64) -> Value {
     json!({
         "status": { "state": "Not set up yet", "pending": 0, "failed": 0, "trash": { "count": 0, "total_size": 0 },
                     "transfers": [], "sync_root": ROOT, "trash_latest": 0 },
         "drive.list": [],
         "attention": { "items": [], "dismissed_still_going_on": 0 },
-        "conflicts.list": [], "activity": [], "ops": [],
+        "conflicts.list": [], "activity": [], "ops": [], "trash.list": [],
     })
 }
 
@@ -457,9 +520,18 @@ async fn the_tray_panel_in_every_state_and_both_themes() {
         assert_eq!(text(&c, "#status-percent").await, "41%");
         assert_eq!(text(&c, "#pause").await, "Pause all");
         assert_eq!(text(&c, "#badge").await, "3");
+        // UI batch 2: five buttons; the Trash is the third tab.
         assert_eq!(
-            js(&c, "return document.getElementById('trash').dataset.tip;").await,
-            "Arborclone's Trash · 4 items"
+            js(
+                &c,
+                "return [...document.querySelectorAll('.tools .icon-button')].map(b => b.id);"
+            )
+            .await,
+            json!(["add", "folder", "bell", "settings", "more"])
+        );
+        assert_eq!(
+            texts(&c, ".tab").await,
+            ["Cloud drives", "All activity", "Trash \u{b7} 4"]
         );
         assert_eq!(
             texts(&c, ".drive.open .file-row .meta").await,
@@ -592,6 +664,191 @@ async fn the_tray_panel_in_every_state_and_both_themes() {
         );
         shot(&c, &format!("not-set-up-{theme}")).await;
 
+        // ---- Trash (frame "Trash").
+        show_state(&c, &state, busy(now), &format!("{HOME}; setTab('trash')")).await;
+        assert_eq!(
+            text(&c, "#trash-intro").await,
+            "Files you deleted on this computer. They are still in the cloud until you empty the Trash."
+        );
+        assert_eq!(text(&c, "#trash-summary").await, "4 items \u{b7} 1.3 GB");
+        assert_eq!(
+            texts(&c, "#trash-head .button").await,
+            ["Restore all", "Empty Trash\u{2026}"]
+        );
+        assert_eq!(
+            texts(&c, "#list .file-row .file-name").await,
+            [
+                "Spring 2027 handouts.zip",
+                "Rehearsal take 3.m4a",
+                "Old lesson plan.docx",
+                "IMG_2041.jpg"
+            ]
+        );
+        assert_eq!(
+            texts(&c, "#list .file-row .meta").await[0],
+            "Yesterday \u{b7} 48 MB \u{b7} pCloud"
+        );
+        assert_eq!(
+            texts(&c, "#list .file-row .button").await,
+            ["Restore", "Restore", "Restore", "Restore"]
+        );
+        assert_eq!(
+            js(
+                &c,
+                "return document.querySelectorAll('#list .file-row .cloud-mark').length;"
+            )
+            .await,
+            json!(4),
+            "each row says it is still in the cloud"
+        );
+        shot(&c, &format!("trash-{theme}")).await;
+
+        // ---- The Empty Trash question (frame "Empty Trash question").
+        js(
+            &c,
+            "document.querySelector('#trash-head .button.danger').click(); return true;",
+        )
+        .await;
+        wait_until("the Empty Trash question", 10, async || {
+            js(
+                &c,
+                "return !document.getElementById('dialog').classList.contains('hidden');",
+            )
+            .await
+                == json!(true)
+        })
+        .await;
+        assert_eq!(text(&c, "#dialog h2").await, "Empty the Trash?");
+        assert_eq!(
+            texts(&c, "#dialog p").await,
+            [
+                "4 items (1.3 GB) will be removed from their clouds.",
+                "Where a cloud has a trash of its own, they go there, and you can restore them on its website for a while."
+            ]
+        );
+        assert_eq!(text(&c, "#dialog label.checkbox").await, "Don't ask again");
+        assert_eq!(
+            texts(&c, "#dialog .dialog-buttons .button").await,
+            ["Empty Trash", "Cancel"],
+            "Windows order: the main button, then Cancel"
+        );
+        let scrim = js(&c, "const r = document.getElementById('scrim').getBoundingClientRect(); return [r.width === innerWidth, r.height === innerHeight, getComputedStyle(document.getElementById('scrim')).backgroundColor];").await;
+        assert_eq!(
+            scrim,
+            json!([true, true, "rgba(0, 0, 0, 0.45)"]),
+            "the scrim covers the panel"
+        );
+        shot(&c, &format!("empty-trash-question-{theme}")).await;
+        js(
+            &c,
+            "document.querySelector('#dialog .dialog-buttons .button:last-child').click(); return true;",
+        )
+        .await;
+        assert_eq!(
+            js(
+                &c,
+                "return document.getElementById('dialog').classList.contains('hidden');"
+            )
+            .await,
+            json!(true),
+            "Cancel closes the question"
+        );
+
+        // ---- The Trash, empty (frame "Trash, empty").
+        show_state(&c, &state, empty_trash(now), &format!("{HOME}; setTab('trash')")).await;
+        assert_eq!(texts(&c, ".tab").await[2], "Trash");
+        assert_eq!(text(&c, ".empty-state h2").await, "The Trash is empty");
+        assert_eq!(
+            text(&c, ".empty-state p").await,
+            "Files you delete in the Arborclone folder wait here, and stay in the cloud until you empty the Trash."
+        );
+        assert_eq!(
+            js(
+                &c,
+                "return document.getElementById('trash-head').classList.contains('hidden');"
+            )
+            .await,
+            json!(true),
+            "nothing to restore or empty"
+        );
+        shot(&c, &format!("trash-empty-{theme}")).await;
+
+        // ---- A long list fades where there is more (DESIGN.md section 12).
+        show_state(&c, &state, long_trash(now), &format!("{HOME}; setTab('trash')")).await;
+        let fades = "const l = document.getElementById('list'); return [l.classList.contains('fade-top'), l.classList.contains('fade-bottom')];";
+        assert_eq!(
+            js(&c, fades).await,
+            json!([false, true]),
+            "at the top: a fade at the bottom only"
+        );
+        js(&c, "const l = document.getElementById('list'); l.scrollTop = 120; l.dispatchEvent(new Event('scroll')); return true;").await;
+        assert_eq!(js(&c, fades).await, json!([true, true]), "in the middle: both");
+        js(&c, "const l = document.getElementById('list'); l.scrollTop = l.scrollHeight; l.dispatchEvent(new Event('scroll')); return true;").await;
+        assert_eq!(js(&c, fades).await, json!([true, false]), "at the end: the top only");
+        let mask = js(
+            &c,
+            "return getComputedStyle(document.getElementById('list')).webkitMaskImage;",
+        )
+        .await;
+        assert!(
+            mask.as_str().unwrap().contains("linear-gradient"),
+            "the fade is a mask: {mask}"
+        );
+        shot(&c, &format!("trash-long-scrolled-{theme}")).await;
+
+        // ---- The Quit question (frame "Quit question").
+        show_state(&c, &state, busy(now), &format!("{HOME}; openDrives.add(2)")).await;
+        js(&c, "document.getElementById('more').click(); [...document.querySelectorAll('#menu .menu-item')].pop().click(); return true;").await;
+        assert_eq!(text(&c, "#dialog h2").await, "Quit Arborclone?");
+        assert_eq!(
+            texts(&c, "#dialog p").await,
+            [
+                "Syncing stops until you open Arborclone again, and cloud-only files won't open while it is closed.",
+                "1 upload is in progress. It starts again from the beginning next time."
+            ]
+        );
+        assert_eq!(
+            texts(&c, "#dialog .dialog-buttons .button").await,
+            ["Quit Arborclone", "Cancel"]
+        );
+        shot(&c, &format!("quit-question-{theme}")).await;
+        js(
+            &c,
+            "document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); return true;",
+        )
+        .await;
+        assert_eq!(
+            js(
+                &c,
+                "return document.getElementById('dialog').classList.contains('hidden');"
+            )
+            .await,
+            json!(true),
+            "Esc closes the question, not the panel"
+        );
+
+        // ---- More drive states (frame "More drive states").
+        show_state(&c, &state, more_states(now), HOME).await;
+        assert_eq!(
+            texts(&c, ".drive-head .status-badge").await[6..],
+            ["Waiting for Home NAS", "Disconnected"]
+        );
+        assert_eq!(
+            js(
+                &c,
+                "return [...document.querySelectorAll('.drive-head .status-badge')].slice(6).map(b => b.className);"
+            )
+            .await,
+            json!(["status-badge tone-muted", "status-badge tone-hollow"])
+        );
+        assert_eq!(texts(&c, ".logo-tile.letter").await, ["W"]);
+        assert_eq!(
+            js(&c, "return document.querySelector('.drive.disconnected') !== null;").await,
+            json!(true),
+            "the disconnected drive is greyed"
+        );
+        shot(&c, &format!("more-drive-states-{theme}")).await;
+
         // ---- States without a frame.
         show_state(&c, &state, waiting_on_you(now), HOME).await;
         assert_eq!(
@@ -637,8 +894,8 @@ async fn the_tray_panel_in_every_state_and_both_themes() {
         );
         assert_eq!(
             texts(&c, ".logo-tile.letter").await,
-            ["M", "S"],
-            "alias and WebDAV drives get a letter"
+            ["A", "W"],
+            "alias and WebDAV drives get their service's letter"
         );
         assert_eq!(text(&c, ".drive.open .empty").await, "No recent activity");
         shot(&c, &format!("other-drives-{theme}")).await;
@@ -708,33 +965,121 @@ async fn the_tray_panel_in_every_state_and_both_themes() {
     })
     .await;
 
-    // ---- Quit asks first: the More menu opens the Quit window.
-    show_state(&c, &state, busy(now), HOME).await;
-    let base = c.window().await.unwrap();
-    js(&c, "document.getElementById('more').click(); [...document.querySelectorAll('#menu .menu-item')].pop().click(); return true;").await;
-    let t = Instant::now();
-    let quit = loop {
-        if let Some(h) = c.windows().await.unwrap().into_iter().find(|h| *h != base) {
-            break h;
-        }
-        assert!(t.elapsed() < Duration::from_secs(15), "no Quit window");
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    };
-    c.switch_to_window(quit).await.unwrap();
-    wait_until("the Quit window", 15, async || {
-        c.find(Locator::Css("#quit")).await.is_ok()
+    // ---- Restore, Restore all, Empty Trash: the calls, with the items shown.
+    calls.lock().unwrap().clear();
+    *UI.lock().unwrap() = json!({});
+    show_state(&c, &state, busy(now), &format!("{HOME}; setTab('trash')")).await;
+    js(
+        &c,
+        "document.querySelectorAll('#list .file-row .button')[1].click(); return true;",
+    )
+    .await;
+    wait_until("trash.restore", 10, async || {
+        !called(&calls, "trash.restore").is_empty()
     })
     .await;
-    assert!(c
-        .find(Locator::Css("h1"))
-        .await
-        .unwrap()
-        .text()
-        .await
-        .unwrap()
-        .starts_with("Quit Arborclone?"));
+    assert_eq!(called(&calls, "trash.restore"), [json!({ "id": 22 })]);
+    js(
+        &c,
+        "document.querySelector('#trash-head .button.secondary').click(); return true;",
+    )
+    .await;
+    wait_until("Restore all", 10, async || called(&calls, "trash.restore").len() == 2).await;
+    assert_eq!(called(&calls, "trash.restore")[1], json!({ "all": true }));
+    // Empty Trash: asks; "Don't ask again" is kept; the items shown, only.
+    js(
+        &c,
+        "document.querySelector('#trash-head .button.danger').click(); return true;",
+    )
+    .await;
+    assert!(
+        called(&calls, "trash.empty").is_empty(),
+        "nothing is emptied before the answer"
+    );
+    js(&c, "document.querySelector('#dialog input[type=checkbox]').click(); document.querySelector('#dialog .dialog-buttons .button.primary').click(); return true;").await;
+    wait_until("trash.empty", 10, async || !called(&calls, "trash.empty").is_empty()).await;
+    assert_eq!(
+        called(&calls, "trash.empty"),
+        [json!({ "confirm": true, "ids": [21, 22, 23, 24] })]
+    );
+    wait_until("the choice is kept", 10, async || {
+        !called(&calls, "settings.set").is_empty()
+    })
+    .await;
+    assert_eq!(
+        called(&calls, "settings.set"),
+        [json!({ "ui": { "ask_before_empty": false } })]
+    );
+    // Next time, no question; the button says so.
+    show_state(&c, &state, busy(now), &format!("{HOME}; setTab('trash')")).await;
+    assert_eq!(texts(&c, "#trash-head .button").await, ["Restore all", "Empty Trash"]);
+    js(
+        &c,
+        "document.querySelector('#trash-head .button.danger').click(); return true;",
+    )
+    .await;
+    wait_until("trash.empty again", 10, async || {
+        called(&calls, "trash.empty").len() == 2
+    })
+    .await;
+    assert_eq!(
+        js(
+            &c,
+            "return document.getElementById('dialog').classList.contains('hidden');"
+        )
+        .await,
+        json!(true),
+        "no question once the person said so"
+    );
+    // Settings > General turns the question back on; the panel asks again.
+    *UI.lock().unwrap() = json!({ "ask_before_empty": true });
+    show_state(&c, &state, busy(now), &format!("{HOME}; setTab('trash')")).await;
+    js(
+        &c,
+        "document.querySelector('#trash-head .button.danger').click(); return true;",
+    )
+    .await;
+    assert_eq!(text(&c, "#dialog h2").await, "Empty the Trash?");
+    assert_eq!(called(&calls, "trash.empty").len(), 2);
+    // A double click on the answer empties once (the old window's 700 ms guard).
+    js(&c, "const b = document.querySelector('#dialog .dialog-buttons .button.primary'); b.click(); b.click(); return true;").await;
+    wait_until("trash.empty a third time", 10, async || {
+        called(&calls, "trash.empty").len() == 3
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(800)).await;
+    assert_eq!(called(&calls, "trash.empty").len(), 3, "one answer, one call");
+    // The question never shows a list it did not empty: with the items
+    // gone the Trash shows empty, no question left over.
+    show_state(&c, &state, empty_trash(now), "").await;
+    assert_eq!(
+        js(
+            &c,
+            "return document.getElementById('dialog').classList.contains('hidden');"
+        )
+        .await,
+        json!(true)
+    );
+
+    // ---- Quit asks first, in the panel; nothing stops before the answer.
+    show_state(&c, &state, busy(now), HOME).await;
+    let windows = c.windows().await.unwrap().len();
+    js(&c, "document.getElementById('more').click(); [...document.querySelectorAll('#menu .menu-item')].pop().click(); return true;").await;
+    assert_eq!(text(&c, "#dialog h2").await, "Quit Arborclone?");
+    assert_eq!(c.windows().await.unwrap().len(), windows, "no Quit window");
     assert!(called(&calls, "shutdown").is_empty(), "nothing stops before the answer");
-    c.find(Locator::Css("#cancel")).await.unwrap().click().await.unwrap();
-    c.switch_to_window(base).await.unwrap();
+    js(
+        &c,
+        "document.querySelector('#dialog .dialog-buttons .button:last-child').click(); return true;",
+    )
+    .await;
+    assert_eq!(
+        js(
+            &c,
+            "return document.getElementById('dialog').classList.contains('hidden');"
+        )
+        .await,
+        json!(true)
+    );
     let _ = c.close().await;
 }

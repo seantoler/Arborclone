@@ -201,8 +201,15 @@ fn every_window_page_exists() {
 fn the_add_steps_buttons_stay_below_the_part_that_scrolls() {
     let js = std::fs::read_to_string(ui_dir().join("addflow.js")).unwrap();
     assert!(
-        js.contains("el('div', { class: 'flow', id: 'flow' }, head, body, buttons)"),
+        js.contains("el('div', { class: 'flow', id: 'flow' }, canopy, head, body, buttons)"),
         "the buttons are not the flow's last part"
+    );
+    // The faint leaves in the corner take no room in the flow.
+    let css0 = std::fs::read_to_string(ui_dir().join("window.css")).unwrap();
+    assert!(
+        css0.lines()
+            .any(|l| l.trim_start().starts_with(".canopy {") && l.contains("position: absolute")),
+        "the canopy takes room in the flow"
     );
     assert!(js.contains("class: 'flow-body scroll'"));
     let css = std::fs::read_to_string(ui_dir().join("window.css")).unwrap();
@@ -294,4 +301,13 @@ fn every_page_uses_the_new_look() {
         assert!(src.contains("tokens.css") && !src.contains("style.css"), "{page}");
     }
     assert!(!ui_dir().join("style.css").exists());
+}
+
+/// Drime's Open button goes to Drime's own app, where the Developers page
+/// is (the owner's words, 19 Dec); the WebDriver test does not click it,
+/// since it would open a real browser.
+#[test]
+fn the_open_drime_button_goes_to_drimes_app() {
+    let flow = std::fs::read_to_string(ui_dir().join("addflow.js")).unwrap();
+    assert!(flow.contains("url: 'https://app.drime.cloud/drive',"), "addflow.js");
 }

@@ -36,6 +36,21 @@ const LOGOS = {
   drime: 'drime.png', onedrive: 'onedrive.svg', drive: 'google-drive.svg', dropbox: 'dropbox.svg', box: 'box.svg',
   pcloud: 'pcloud.svg', mega: 'mega.svg', protondrive: 'proton-drive.svg', koofr: 'koofr.png', b2: 'backblaze.svg',
 };
+// Plain forms (the owner's sheet review, 19 Dec): the fields asked first,
+// with their labels; the rest go under "More settings".
+const PLAIN_FORMS = {
+  's3:AWS': [['access_key_id', 'Access key ID'], ['secret_access_key', 'Secret access key'], ['region', 'Region']],
+};
+// Services that sign in with a token: where to make one, in the owner's
+// words (19 Dec).
+const TOKEN_GUIDES = {
+  drime: {
+    url: 'https://app.drime.cloud/drive',
+    open: ['Open Drime in your browser', 'Sign in, click your profile picture at the top right and choose Settings. Go to Developers and turn on Developer mode if it is off.'],
+    create: ['Create a token and copy it', `Under API access tokens, choose Create token. Name it \u201c${APP}\u201d so you can recognize it later.`],
+    note: 'The token is saved on this computer and is only ever sent to Drime. You can revoke it at any time under Developers in Drime\'s settings.',
+  },
+};
 // Whose sign-in page the browser shows.
 const SIGN_IN_OWNER = { onedrive: 'Microsoft', drive: 'Google' };
 
@@ -90,7 +105,11 @@ function addFlow(root, opts) {
   const head = el('div', { class: 'flow-head' });
   const body = el('div', { class: 'flow-body scroll', id: 'flow-body' });
   const buttons = el('div', { class: 'flow-buttons', id: 'flow-buttons' });
-  const flow = el('div', { class: 'flow', id: 'flow' }, head, body, buttons);
+  // A faint canopy of leaves in the top-right corner of the steps, as on
+  // the frames; not on All set, where the arbor is the only artwork.
+  const canopy = el('div', { class: 'canopy', id: 'canopy', 'aria-hidden': 'true' },
+    el('span', { class: 'c1' }), el('span', { class: 'c2' }), el('span', { class: 'c3' }));
+  const flow = el('div', { class: 'flow', id: 'flow' }, canopy, head, body, buttons);
   root.replaceChildren(flow);
   watchFades(body);
 
@@ -143,6 +162,7 @@ function addFlow(root, opts) {
     st.step = step;
     head.replaceChildren(...(opts.crumbs ? [opts.crumbs()] : []), ...(step === 'done' ? [] : [leafSteps()]));
     head.classList.toggle('hidden', step === 'done' && !opts.crumbs);
+    canopy.classList.toggle('hidden', step === 'done');
     body.scrollTop = 0;
     ({ folder: showFolder, cloud: showCloud, signin: showSignIn, what: showWhat, name: showName, done: showDone })[step]();
     updateFades(body);
@@ -243,7 +263,8 @@ function addFlow(root, opts) {
   function showCloud() {
     const search = el('input', { type: 'search', id: 'service-search', placeholder: 'Search every cloud service', 'aria-label': 'Search every cloud service', autocomplete: 'off', spellcheck: 'false' });
     const searchBox = el('label', { class: 'field search-field' }, icon('search'), search);
-    const results = el('div', { class: 'service-list hidden', id: 'service-list', role: 'listbox' });
+    const results = el('div', { class: 'service-list scroll hidden', id: 'service-list', role: 'listbox' });
+    watchFades(results);
     const tiles = el('div', { class: 'tiles', id: 'tiles' });
     const err = errorLine('cloud-error');
     for (const p of POPULAR) {
@@ -267,7 +288,8 @@ function addFlow(root, opts) {
       if (!q) { results.classList.add('hidden'); return; }
       let all;
       try { all = await loadServices(); } catch (e) { failText(err, e); return; }
-      const hits = all.filter((s) => s.name.toLowerCase().includes(q) || (s.description || '').toLowerCase().includes(q) || s.type.includes(q));
+      // By the name shown only (the owner's sheet review, 19 Dec).
+      const hits = all.filter((s) => s.name.toLowerCase().includes(q));
       results.replaceChildren(...(hits.length
         ? hits.map((s) => {
           const o = el('button', { class: 'service-option', role: 'option', 'data-type': s.type, 'data-provider': s.provider || '', 'aria-pressed': String(samePick(st.pick, s)) });
@@ -278,6 +300,8 @@ function addFlow(root, opts) {
         })
         : [el('p', { class: 'empty', text: 'No service matches.' })]));
       results.classList.remove('hidden');
+      results.scrollTop = 0;
+      updateFades(results);
     }
     search.oninput = render;
     search.onkeydown = (e) => { if (e.key === 'Escape' && search.value) { search.value = ''; render(); e.stopPropagation(); } };
@@ -378,24 +402,29 @@ function addFlow(root, opts) {
       const token = el('input', { type: 'password', id: 'token', autocomplete: 'off', spellcheck: 'false', 'aria-label': `Paste your ${name} token` });
       const showB = button('ghost', 'Show', () => { token.type = token.type === 'password' ? 'text' : 'password'; showB.textContent = token.type === 'password' ? 'Show' : 'Hide'; });
       const ok = el('div', { class: 'ok-line hidden', id: 'token-ok' }, el('span', { class: 'dot' }), el('span', { text: 'Token checked. It works.' }));
-      const open = button('secondary', `Open ${name}`, () => s.token_help_url && invoke('open_url', { url: s.token_help_url }));
+      // Drime's own steps (the owner's words, 19 Dec); another token
+      // service gets the general ones.
+      const guide = TOKEN_GUIDES[s.type];
+      const page = guide ? guide.url : s.token_help_url;
+      const open = button('secondary', `Open ${name}`, () => page && invoke('open_url', { url: page }));
       open.id = 'token-help';
-      const rows = [
-        // rclone names no address for some services' token pages (Drime's
-        // among them): then the step says where to go instead of a button.
-        s.token_help_url
-          ? [`Open ${name}'s token page`, `It opens in your browser. Sign in to ${name} there if it asks.`, open]
-          : [`Open ${name} in your browser`, `Sign in to ${name} and open its web control panel, where tokens are made.`, null],
-        ['Create a token and copy it', `Name it \u201c${APP}\u201d so you can recognize it later.`, null],
-        [`Paste your ${name} token`, null, el('div', { class: 'token-line' }, el('label', { class: 'field' }, token), showB)],
-      ];
+      const pasteRow = [`Paste your ${name} token`, null, el('div', { class: 'token-line' }, el('label', { class: 'field' }, token), showB)];
+      const rows = guide
+        ? [[guide.open[0], guide.open[1], open], [guide.create[0], guide.create[1], null], pasteRow]
+        : [
+          page
+            ? [`Open ${name}'s token page`, `It opens in your browser. Sign in to ${name} there if it asks.`, open]
+            : [`Open ${name} in your browser`, `Sign in to ${name} and open its settings, where tokens are made.`, null],
+          ['Create a token and copy it', `Name it \u201c${APP}\u201d so you can recognize it later.`, null],
+          pasteRow,
+        ];
       const numbered = el('div', { class: 'numbered' }, ...rows.map(([t, d, extra], i) => el('div', { class: 'num-row' },
         el('span', { class: 'num', text: String(i + 1) }),
         el('div', { class: 'text' }, el('div', { class: 'title', text: t }), ...(d ? [el('div', { class: 'desc', text: d })] : [el('div', { class: 'desc' })]), ...(extra ? [extra] : []), ...(i === 2 ? [ok] : [])))));
       body.replaceChildren(
         ...titled(`Connect ${name}`, `${name} uses an access token instead of a sign-in page. It takes about a minute.`),
         accountBox, numbered,
-        el('p', { class: 'step-note', text: `The token is saved on this computer, in rclone's settings, and is only ever sent to ${name}. You can cancel it at any time on ${name}'s token page.` }),
+        el('p', { class: 'step-note', id: 'token-note', text: guide ? guide.note : `The token is saved on this computer and is only ever sent to ${name}. You can revoke it at any time in ${name}'s settings.` }),
         err,
       );
       token.oninput = () => ok.classList.add('hidden');
@@ -408,14 +437,27 @@ function addFlow(root, opts) {
       };
       return;
     }
-    // A form: the service's own questions.
-    const main = s.options.filter((o) => !o.advanced);
-    const adv = s.options.filter((o) => o.advanced);
-    const more = el('details', { class: 'more-settings' }, el('summary', { text: 'More settings' }), el('div', { class: 'form-fields' }, ...adv.map(formField)));
+    // A form: the service's own questions. Some services have a plain
+    // form of their own (PLAIN_FORMS): its fields first, in plain words,
+    // everything else under "More settings", and no rclone help text.
+    const plain = PLAIN_FORMS[`${s.type}:${st.pick.provider || ''}`];
+    const main = plain ? plain.map(([n]) => s.options.find((o) => o.name === n)).filter(Boolean) : s.options.filter((o) => !o.advanced);
+    const adv = s.options.filter((o) => !main.includes(o));
+    const field = (o) => formField(o, plain);
+    const more = el('details', { class: 'more-settings' }, el('summary', { text: 'More settings' }), el('div', { class: 'form-fields' }, ...adv.map(field)));
+    const form = el('div', { id: 'sign-in-form' }, el('div', { class: 'form-fields', id: 'form-fields' }, ...main.map(field)), ...(adv.length ? [more] : []));
+    // With a sign-in made already, it is offered first; the form waits
+    // behind "Sign in with another account".
+    if (accounts.length) {
+      form.classList.add('hidden');
+      const another = button('secondary', 'Sign in with another account', () => { another.remove(); form.classList.remove('hidden'); next.disabled = false; });
+      another.id = 'sign-in-another';
+      accountBox.append(another);
+      next.disabled = true;
+    }
     body.replaceChildren(
       ...titled(`Sign in to ${name}`, `${APP} keeps these on this computer and uses them only to reach ${name}.`),
-      accountBox, el('div', { class: 'form-fields', id: 'form-fields' }, ...main.map(formField)),
-      ...(adv.length ? [more] : []), err,
+      accountBox, form, err,
     );
     if (s.unavailable) more.open = true;
     next.onclick = async () => {
@@ -453,7 +495,7 @@ function addFlow(root, opts) {
     const t = n.replace(/_/g, ' ');
     return t.charAt(0).toUpperCase() + t.slice(1);
   }
-  function formField(o) {
+  function formField(o, plain) {
     const id = `opt-${o.name}`;
     const examples = (o.examples || []).filter((x) => x.value !== '');
     let input;
@@ -462,7 +504,7 @@ function addFlow(root, opts) {
       if (!o.required) input.append(el('option', { value: '', text: '' }));
       for (const x of examples) {
         // The choice's own words where it has them, rather than its value.
-        const opt = el('option', { value: x.value, text: x.help ? x.help.split('\n')[0] : x.value });
+        const opt = el('option', { value: x.value, text: x.help && !plain ? x.help.split('\n')[0] : x.value });
         if (String(o.default) === x.value) opt.selected = true;
         input.append(opt);
       }
@@ -473,7 +515,8 @@ function addFlow(root, opts) {
         placeholder: o.default !== '' && o.default !== null && o.default !== undefined && o.default !== false ? String(o.default) : '',
       }));
     }
-    return el('div', {}, el('label', { class: 'field-label', for: id, text: optionLabel(o.name) + (o.required ? '' : ' (optional)') }), input, el('div', { class: 'hint', text: o.help || '' }));
+    const label = (plain && (plain.find(([n]) => n === o.name) || [])[1]) || optionLabel(o.name) + (o.required ? '' : ' (optional)');
+    return el('div', {}, el('label', { class: 'field-label', for: id, text: label }), input, ...(plain ? [] : [el('div', { class: 'hint', text: o.help || '' })]));
   }
 
   // ---- 4. What to sync: the whole cloud, or one folder of it (D-034).

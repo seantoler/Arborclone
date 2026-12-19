@@ -234,11 +234,32 @@ async fn text_ending(c: &Wd, css: &str, want: &str) -> String {
     }
 }
 
-/// Picks `name` in the search list of the Cloud step.
-async fn search_and_pick(c: &Wd, name: &str) {
-    type_into(c, "#service-search", name).await;
-    click(c, &format!(".service-option[data-type='{name}']")).await;
+/// Searches the Cloud step for `query` (the name shown) and picks the
+/// service of rclone type `kind`.
+async fn search_and_pick(c: &Wd, query: &str, kind: &str) {
+    type_into(c, "#service-search", query).await;
+    click(c, &format!(".service-option[data-type='{kind}']")).await;
     click(c, "#flow-next").await;
+}
+
+/// The test's local cloud, an rclone alias, as the search list shows it.
+const LOCAL: &str = "folder on this computer";
+
+/// The visible text of the page (the window's own words, not its source).
+async fn page_text(c: &Wd) -> String {
+    js(c, "return document.body.innerText;")
+        .await
+        .as_str()
+        .unwrap_or("")
+        .to_string()
+}
+
+/// No rclone type name in what the window shows (the owner's sheet
+/// review, 19 Dec): "alias" above all, where "the cloud" is meant.
+fn assert_no_type_names(said: &str) {
+    for word in ["alias", "Remote or path"] {
+        assert!(!said.contains(word), "{word:?} shown: {said}");
+    }
 }
 
 /// The first-run window (UI batch 2): a fixed 720 x 640, five steps; then
@@ -358,7 +379,43 @@ async fn first_run_window_then_adding_inside_settings() {
         !found.contains(&"http".to_string()) && !found.contains(&"googlephotos".to_string()),
         "{found:?}"
     );
+    // The thin scrollbar and the bottom fade of the panel's lists.
+    assert_eq!(
+        js(
+            &c,
+            "return document.getElementById('service-list').classList.contains('scroll');"
+        )
+        .await,
+        json!(true)
+    );
     shot(&c, "wizard-2-cloud-search").await;
+    // Found by the name shown only: not by rclone's type or description.
+    type_into(&c, "#service-search", "alias").await;
+    assert_eq!(
+        js(
+            &c,
+            "return document.querySelectorAll('#service-list .service-option').length;"
+        )
+        .await,
+        json!(0),
+        "found by its rclone type"
+    );
+    type_into(&c, "#service-search", "e").await;
+    wait_js(
+        &c,
+        "the bottom fade",
+        "return document.getElementById('service-list').classList.contains('fade-bottom');",
+        10,
+    )
+    .await;
+    // The list scrolls inside itself, at most 300 px tall.
+    let tall = js(
+        &c,
+        "return document.getElementById('service-list').getBoundingClientRect().height;",
+    )
+    .await;
+    assert!(tall.as_f64().unwrap() <= 300.5, "the search list is {tall} px tall");
+    shot(&c, "wizard-2-cloud-search-scrolls").await;
     type_into(&c, "#service-search", "").await;
     click(&c, "#tiles .service-tile[data-provider='AWS']").await;
     assert_eq!(
@@ -370,11 +427,23 @@ async fn first_run_window_then_adding_inside_settings() {
     assert_eq!(text(&c, "#step-title").await, "Sign in to Amazon S3");
     assert!(!visible(&c, "#opt-provider").await, "the provider is chosen already");
     assert!(visible(&c, "#opt-access_key_id").await);
+    // Plain labels; everything else under More settings; no rclone help.
+    let labels = js(
+        &c,
+        "return [...document.querySelectorAll('#form-fields > div > .field-label')].map((l) => l.textContent);",
+    )
+    .await;
+    assert_eq!(labels, json!(["Access key ID", "Secret access key", "Region"]));
+    let body = js(&c, "return document.getElementById('flow-body').textContent;").await;
+    let body = body.as_str().unwrap();
+    assert!(!body.contains("Get AWS credentials"), "rclone's help shown: {body}");
+    assert!(!body.contains("AWS Access Key ID"), "rclone's help shown: {body}");
+    assert!(visible(&c, ".more-settings").await);
     shot(&c, "wizard-3-sign-in-s3").await;
     click(&c, "#flow-buttons .button.secondary").await; // Back
 
     // ---- A local folder as the cloud (an rclone alias), one folder of it.
-    search_and_pick(&c, "alias").await;
+    search_and_pick(&c, LOCAL, "alias").await;
     type_into(&c, "#opt-remote", &cloud2.display().to_string()).await;
     click(&c, "#flow-next").await;
     wait_visible(&c, "#what-whole", 30).await;
@@ -415,6 +484,7 @@ async fn first_run_window_then_adding_inside_settings() {
             .starts_with("You can rename it later in Settings."),
         "{note}"
     );
+    assert!(visible(&c, "#canopy").await, "the faint leaves on the steps");
     shot(&c, "wizard-5-name").await;
     click(&c, "#finish").await;
     // ---- All set: the first drive's drawing.
@@ -425,12 +495,19 @@ async fn first_run_window_then_adding_inside_settings() {
     );
     assert_eq!(text(&c, "#done-count").await, "Your first cloud drive is connected");
     assert_eq!(text(&c, "#done-text").await, "Projects is now a folder in Arborclone.");
+    assert!(!visible(&c, "#canopy").await, "the arbor is All set's only artwork");
     shot(&c, "wizard-all-set-1").await;
 
     // ---- Same account, another folder; an overlapping one is refused.
     click(&c, "#add-another").await;
-    search_and_pick(&c, "alias").await;
+    search_and_pick(&c, LOCAL, "alias").await;
     wait_visible(&c, "#accounts-box .account-choice", 15).await;
+    // The account signed in already is offered; the sign-in form (for
+    // the test's cloud, rclone's "Remote" field) waits behind "Sign in
+    // with another account", and What to sync picks the folder.
+    assert!(!visible(&c, "#opt-remote").await, "the form shows beside the account");
+    assert!(visible(&c, "#sign-in-another").await);
+    assert_no_type_names(&page_text(&c).await);
     shot(&c, "wizard-same-account").await;
     click(&c, "#accounts-box .account-choice").await;
     click(&c, "#what-folder").await;
@@ -522,8 +599,9 @@ async fn first_run_window_then_adding_inside_settings() {
     shot(&c, "discard-changes").await;
     click(&c, "#dialog .dialog-buttons .button.secondary").await;
     assert!(visible(&c, "#tiles").await, "Cancel stays on the step");
-    search_and_pick(&c, "alias").await;
+    search_and_pick(&c, LOCAL, "alias").await;
     // The accounts already signed in are offered; a new one is asked here.
+    click(&c, "#sign-in-another").await;
     wait_visible(&c, "#opt-remote", 15).await;
     type_into(&c, "#opt-remote", &d.cloud().display().to_string()).await;
     click(&c, "#flow-next").await;
@@ -698,6 +776,15 @@ async fn settings_window_through_webdriver() {
     shot(&c, "settings-advanced").await;
     click(&c, ".nav-item[data-section='about']").await;
     wait_visible(&c, "#view-licenses", 10).await;
+    assert_eq!(
+        js(
+            &c,
+            "return document.querySelector('.about-card img').getAttribute('src');"
+        )
+        .await,
+        json!("img/app-icon.png"),
+        "the app icon (panel_assets checks the picture)"
+    );
     shot(&c, "settings-about").await;
     click(&c, "#view-licenses").await;
     wait_visible(&c, "#built-with", 10).await;
@@ -716,6 +803,9 @@ async fn settings_window_through_webdriver() {
     click(&c, ".nav-item[data-section='cloud']").await;
     click(&c, &format!("#drive-rows .open-drive[data-drive='{}']", ids[0])).await;
     assert_eq!(text(&c, "#drive-title").await, "Cloud");
+    let page = text_ending(&c, "#page", "").await;
+    assert!(page.contains("All of the cloud"), "{page}");
+    assert_no_type_names(&page);
     assert_eq!(
         js(&c, "return document.getElementById('page-crumbs').textContent;").await,
         json!("Cloud storage/Cloud")
@@ -765,9 +855,10 @@ async fn settings_window_through_webdriver() {
     );
     assert!(said.contains("Nothing is deleted from"), "{said}");
     assert!(
-        said.contains("also deletes its sign-in to alias, which it made and no other drive uses."),
+        said.contains("also deletes its sign-in to the cloud, which it made and no other drive uses."),
         "{said}"
     );
+    assert_no_type_names(&said);
     let order = js(
         &c,
         "return [...document.querySelectorAll('#dialog .dialog-buttons .button')].map((b) => b.textContent);",
@@ -931,6 +1022,26 @@ async fn screens_for_the_sheet() {
     click(&c, ".service-option[data-type='drime']").await;
     click(&c, "#flow-next").await;
     wait_visible(&c, "#token", 15).await;
+    // Drime's three steps and note, in the owner's words (19 Dec).
+    let steps = js(
+        &c,
+        "return [...document.querySelectorAll('.numbered .num-row')].map((r) => [r.querySelector('.title').textContent, r.querySelector('.desc').textContent]);",
+    )
+    .await;
+    assert_eq!(
+        steps,
+        json!([
+            ["Open Drime in your browser", "Sign in, click your profile picture at the top right and choose Settings. Go to Developers and turn on Developer mode if it is off."],
+            ["Create a token and copy it", "Under API access tokens, choose Create token. Name it \u{201c}Arborclone\u{201d} so you can recognize it later."],
+            ["Paste your Drime token", ""]
+        ])
+    );
+    assert!(visible(&c, "#token-help").await, "the Open Drime button");
+    assert_eq!(text(&c, "#token-help").await, "Open Drime");
+    assert_eq!(
+        text(&c, "#token-note").await,
+        "The token is saved on this computer and is only ever sent to Drime. You can revoke it at any time under Developers in Drime's settings."
+    );
     shot(&c, "wizard-3-sign-in-drime-token").await;
     // All set at 20 drives: the steps' own drawing, with what a 20th
     // drive's answers would be.

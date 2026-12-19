@@ -211,3 +211,16 @@ fn the_licenses_the_app_shows_are_the_repositorys() {
     let notices = read(&repo().join("THIRD-PARTY-NOTICES.md"));
     assert!(notices.contains("licenses/Tauri-LICENSE-MIT.txt"));
 }
+
+/// About shows the app's own icon, the drawing of icons/app, not the old
+/// placeholder (the owner's sheet review, 19 Dec).
+#[test]
+fn about_shows_the_app_icon() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let shown = std::fs::read(dir.join("ui/img/app-icon.png")).unwrap();
+    let icon = std::fs::read(dir.join("icons/app/arborclone-app-256.png")).unwrap();
+    assert!(
+        shown == icon,
+        "ui/img/app-icon.png is not icons/app/arborclone-app-256.png"
+    );
+}

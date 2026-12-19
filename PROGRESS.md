@@ -14,7 +14,18 @@ _Last updated: 2026-12-19 (UI batch 2: Settings, the first-run window, the panel
 - [x] **Notifications:** Windows sound or None (the chime stays hidden); "Something needs attention" on or off; Send a test.
 - [x] The old Settings, wizard, Trash, Conflicts, Activity, Needs attention, Disconnect, Remove, drive and Quit windows and `style.css` removed.
 - [x] **Tests:** `webdriver.rs` ported to the new windows (3 tests, plus one for the sheet only), `panel_webdriver.rs` extended, `windows.rs` (4), `notify_choices.rs` (2), `free_space.rs` (1), `panel_model.rs` (3 new), `panel_assets.rs` (1 new), `ui_text.rs` updated. Not done in order: the Settings and first-run WebDriver tests were written after the pages, not run failing first; they found five bugs, all fixed (the rename call's parameter, two quick limit changes undoing each other, the list not read again after adding, the session on the hidden panel, "add" opening Settings while no cloud is added yet).
-- [ ] Local checks, the screenshot sheet, the installer, one full round, push once, the PR, CI.
+- [x] Local checks, the screenshot sheet, the installer, one full round on the build of 0985923 (results below).
+- [ ] **The owner's sheet review (19 Dec), eight fixes, all in the app crate's text, pictures and wizard forms** (tests first: `webdriver.rs`, `ui_text.rs`, `panel_assets.rs`):
+  1. No rclone type name in default text: "alias" became "the cloud" on a drive's page and in Disconnect, Remove and Rename (`cloudOf` in `settings.js`).
+  2. About shows the app icon (`icons/app`, 256 px), not the old blue cloud.
+  3. With a sign-in already made, the sign-in form (the test service's "Remote" field) waits behind "Sign in with another account"; What to sync picks the folder.
+  4. Drime: the owner's three steps and note; Open Drime opens https://app.drime.cloud/drive.
+  5. All set has no corner leaf; the other steps have a faint canopy, as on the frames. The arbor folder copied again (unchanged since 13:40).
+  6. Amazon S3: Access key ID, Secret access key and Region; everything else under More settings; no rclone help text.
+  7. The search list: thin scrollbar and bottom fade; found by the name shown only.
+  8. "A folder on this computer" (rclone's alias) is advanced mode only: offered only with `ARBORCLONE_ADVANCED=1`, read through `dev_env`, which a user build ignores; `ui_layer` checks it is not offered by default. The WebDriver tests set it to use a local folder as their cloud.
+  DESIGN.md copied again from the handoff (its refresh of 19 Dec 15:10).
+- [ ] After the fixes: rebuild, the unit and UI tests, the installer check, the desktop checks and the wizard checks in the test machine (no second full round, on the owner's word), the sheet again, push once, the PR, CI.
 
 **Known:** the All set drawings show 1, 8 or 20 leaves, so between those counts the leaves do not match the number of drives (as asked).
 
@@ -30,11 +41,11 @@ _Last updated: 2026-12-19 (UI batch 2: Settings, the first-run window, the panel
 - storage used and "checked … ago" on a drive's page;
 - the per-drive check interval ("Same as General");
 - the rclone version, detailed logging, choosing rclone drives (Advanced keeps the rclone line without the version, and Logs);
-- "All other open-source libraries — View full list" (no generated list).
+- "All other open-source libraries — View full list". **It must return before any release, as a generated list of the license notices** of every library the app is built from (the owner's word, 19 Dec).
 
 **Wordings to look at on the sheet** (the owner's suggestions used as given unless said): Drime's token line; the Empty Trash line; Advanced's rclone line without the version number ("Arborclone uses its own copy of rclone. It shares rclone's settings file with any rclone you installed, so sign-ins made in one show in the other."); the Folder step without "You can move the folder later in Settings."; the Name step's "You can rename it later in Settings. Nothing in {service} is renamed."; the Remove dialog's lines (D-089); About without Check for updates.
 
-**Drime's token page:** rclone 1.76.0 names no address for it (its help says only "the web control panel"), so the first step says where to go instead of an "Open Drime" button; the address is not guessed. The owner can give it, or the service batch can carry it.
+**Drime's token page:** rclone 1.76.0 names no address for it; the owner gave the steps and the address (https://app.drime.cloud/drive) on 19 Dec.
 
 **Delete selected from the cloud** (the old Trash window): left out of the app in this batch, on the owner's word (19 Dec); the service's call and its `ui_layer` test stay. It returns with the panel's right-click menus on files, as "Delete from the cloud…" on a Trash item.
 

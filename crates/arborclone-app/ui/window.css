@@ -229,7 +229,14 @@ details.more-settings summary { color: var(--color-ink-muted); font-size: var(--
 
 /* The first-run window: the corner leaves. */
 .wizard { position: absolute; inset: 0; display: flex; flex-direction: column; overflow: hidden; }
-.wizard .corner { position: absolute; top: -10px; right: -30px; width: 110px; opacity: .18; pointer-events: none; }
+/* The canopy: leaf shapes in the ink colour, barely there (the frames). */
+.flow { position: relative; overflow: hidden; }
+.flow > :not(.canopy) { position: relative; }
+.canopy { position: absolute; top: 0; right: 0; width: 140px; height: 160px; pointer-events: none; }
+.canopy span { position: absolute; background: var(--color-ink); opacity: .05; -webkit-mask: url(img/leaves/arborclone-leaf-A.svg) center / contain no-repeat; mask: url(img/leaves/arborclone-leaf-A.svg) center / contain no-repeat; }
+.canopy .c1 { width: 58px; height: 58px; right: 52px; top: -24px; transform: rotate(-150deg); }
+.canopy .c2 { width: 86px; height: 86px; right: -26px; top: -14px; transform: rotate(-110deg); }
+.canopy .c3 { width: 70px; height: 70px; right: -30px; top: 72px; transform: rotate(-60deg); }
 
 @media (prefers-reduced-motion: reduce) {
   .service-tile { transition: none; }
@@ -238,3 +245,5 @@ details.more-settings summary { color: var(--color-ink-muted); font-size: var(--
 .flow-root { position: relative; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 /* A lettered tile inside a big tile: the letter alone, larger. */
 .big-tile .logo-tile.letter, .tile-logo .logo-tile.letter, .badge-card .tile .logo-tile.letter { border: none; background: none; font-size: var(--text-lg); }
+/* The search list scrolls like the panel's lists: thin scrollbar, fades. */
+.service-list.scroll { flex: none; padding: var(--spacing-1); scrollbar-gutter: auto; }

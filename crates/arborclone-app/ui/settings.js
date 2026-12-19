@@ -234,7 +234,7 @@ function drivePage(id, ask) {
     actions,
     el('h3', { class: 'group-title', text: 'What it syncs' }),
     rows(
-      row('Cloud folder', d.cloud_folder ? `Only \u201c${d.cloud_folder}\u201d in ${d.service}. Nothing outside it is shown, downloaded, uploaded or deleted.` : `All of ${d.service}: every file and folder in it.`),
+      row('Cloud folder', d.cloud_folder ? `Only \u201c${d.cloud_folder}\u201d in ${cloudOf(d)}. Nothing outside it is shown, downloaded, uploaded or deleted.` : `All of ${cloudOf(d)}: every file and folder in it.`),
       row('On this computer', d.folder, rename),
       // A sign-in by token or form has no account to name.
       ...(d.account || BROWSER_SIGN_IN.includes(d.type) ? [row('Account', accountText(d, owner), ...(connected && BROWSER_SIGN_IN.includes(d.type) ? [signIn] : []))] : []),
@@ -243,8 +243,8 @@ function drivePage(id, ask) {
     rows(row('How changes are found', d.compared_by_text || '')),
     el('h3', { class: 'group-title', text: 'Stop syncing' }),
     rows(
-      ...(connected ? [row('Disconnect', `Stops syncing. Downloaded files stay in the folder, and you can connect it again later. Nothing is deleted from ${d.service}.`, disc)] : []),
-      row('Remove', `Stops syncing and removes its folder from this computer; downloaded files go to the Recycle Bin. Nothing is deleted from ${d.service}.`, rem),
+      ...(connected ? [row('Disconnect', `Stops syncing. Downloaded files stay in the folder, and you can connect it again later. Nothing is deleted from ${cloudOf(d)}.`, disc)] : []),
+      row('Remove', `Stops syncing and removes its folder from this computer; downloaded files go to the Recycle Bin. Nothing is deleted from ${cloudOf(d)}.`, rem),
     ),
   ];
   if (ask === 'disconnect' && connected) setTimeout(() => askDisconnect(d));
@@ -253,10 +253,19 @@ function drivePage(id, ask) {
   return out;
 }
 
+// The service's name as people know it. The service sends rclone's type
+// name where it has no name of its own (and for a drive whose real cloud
+// is not known yet, such as one made from another sign-in): then "the
+// cloud". No rclone type name shows outside Advanced.
+function cloudOf(d) {
+  if (!d || !d.service || d.type === 'alias') return 'the cloud';
+  if (d.service !== d.type) return d.service;
+  return NAMES[d.type] && d.type !== 'alias' ? NAMES[d.type] : 'the cloud';
+}
 // Services whose sign-in happens in the browser, so it can be done again.
 const BROWSER_SIGN_IN = ['onedrive', 'drive', 'dropbox', 'box', 'pcloud', 'yandex', 'zoho', 'hidrive', 'jottacloud', 'sharefile', 'putio', 'premiumizeme'];
 function accountText(d, owner) {
-  const whose = owner ? `The ${owner} account` : `The ${d.service} account`;
+  const whose = owner ? `The ${owner} account` : 'The account';
   if (!d.account) return `${whose} this drive signed in with.`;
   return d.account_kind === 'email' ? `${whose} ${d.account}.` : `${whose} of ${d.account}.`;
 }
@@ -266,7 +275,7 @@ function askDisconnect(d) {
     title: `Disconnect ${d.name}?`,
     lines: [
       { text: `${APP} stops syncing this drive. Files already downloaded stay in its folder, and you can connect it again later.` },
-      { text: `Nothing is deleted from ${d.service}.` },
+      { text: `Nothing is deleted from ${cloudOf(d)}.` },
     ],
     // It can take 15 to 20 seconds: nothing can be pressed meanwhile, and
     // the dialog says so (retest item 7).
@@ -297,12 +306,12 @@ async function askRemove(d, preview) {
     { text: p.folder_files
       ? `${APP} stops syncing this drive and takes it off the list. Its folder is removed from this computer, and the ${plural(p.folder_files, 'file', 'files')} downloaded to it go to the Windows Recycle Bin.`
       : `${APP} stops syncing this drive and takes it off the list. Its folder, which holds no downloaded files, is removed from this computer.` },
-    { text: `Nothing is deleted from ${p.service}.` },
+    { text: `Nothing is deleted from ${cloudOf(d)}.` },
   ];
-  if (p.trash) lines.push({ small: true, text: `${plural(p.trash, 'item', 'items')} waiting in ${APP}'s Trash for this drive ${p.trash === 1 ? 'is' : 'are'} taken out of the Trash and ${p.trash === 1 ? 'stays' : 'stay'} in ${p.service}.` });
+  if (p.trash) lines.push({ small: true, text: `${plural(p.trash, 'item', 'items')} waiting in ${APP}'s Trash for this drive ${p.trash === 1 ? 'is' : 'are'} taken out of the Trash and ${p.trash === 1 ? 'stays' : 'stay'} in ${cloudOf(d)}.` });
   lines.push({ small: true, text: p.deletes_sign_in
-    ? `${APP} also deletes its sign-in to ${p.service}, which it made and no other drive uses.`
-    : `The sign-in to ${p.service} stays: another drive uses it, or ${APP} did not make it.` });
+    ? `${APP} also deletes its sign-in to ${cloudOf(d)}, which it made and no other drive uses.`
+    : `The sign-in to ${cloudOf(d)} stays: another drive uses it, or ${APP} did not make it.` });
   const body = [];
   if (n) {
     lines.push({ small: true, text: `${plural(n, 'file has', 'files have')} not finished uploading. Remove waits until ${n === 1 ? 'it is' : 'they are'} uploaded, or keep ${n === 1 ? 'it' : 'them'} in a Recovered folder on this computer and remove now.` });
@@ -313,7 +322,7 @@ async function askRemove(d, preview) {
   const go = (keep) => async () => {
     const r = await rpc('drive.remove_for_good', { drive_id: d.id, keep_unsynced: keep });
     clearTimeout(removeTimer);
-    let t = `Nothing was deleted from ${p.service}.`;
+    let t = `Nothing was deleted from ${cloudOf(d)}.`;
     if (r.recycled) t += ` ${plural(r.recycled, 'downloaded file is', 'downloaded files are')} in the Windows Recycle Bin.`;
     if (r.recovered) t += ` ${plural(r.kept_in_recovered, 'file', 'files')} not uploaded ${r.kept_in_recovered === 1 ? 'is' : 'are'} kept in ${r.recovered}.`;
     if (place.startsWith('drive=')) place = 'cloud';
@@ -344,7 +353,7 @@ function askRename(d) {
     title: `Rename ${d.name}`,
     field: { label: 'New name', value: d.name },
     lines: [],
-    body: [el('p', { text: `This also renames its folder inside ${APP}.` }), el('p', { text: `Nothing in ${d.service} is renamed.` })],
+    body: [el('p', { text: `This also renames its folder inside ${APP}.` }), el('p', { text: `Nothing in ${cloudOf(d)} is renamed.` })],
     buttons: [{ label: 'Rename', kind: 'primary', run: async ({ value }) => {
       const name = value.trim();
       if (!name || name === d.name) return;

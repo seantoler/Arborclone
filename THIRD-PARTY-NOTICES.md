@@ -6,6 +6,10 @@ Arborclone bundles and runs [rclone](https://rclone.org) (pinned version in `scr
 
 Arborclone is built on rclone and is not affiliated with or endorsed by the rclone project.
 
+## Tauri
+
+The app's windows and tray icon are built with [Tauri](https://tauri.app), under the MIT license or the Apache License 2.0 (full texts in [`licenses/Tauri-LICENSE-MIT.txt`](licenses/Tauri-LICENSE-MIT.txt) and [`licenses/Tauri-LICENSE-APACHE-2.0.txt`](licenses/Tauri-LICENSE-APACHE-2.0.txt)).
+
 ## OpenCfDrive
 
 Parts of Arborclone's rclone integration are adapted from [OpenCfDrive](https://github.com/dkgs2000/OpenCfDrive) by dkgs2000, under the MIT license (full text in [`licenses/OpenCfDrive-LICENSE.txt`](licenses/OpenCfDrive-LICENSE.txt)). Adapted designs are listed in `DECISIONS.md` (D-006) and marked in source comments:

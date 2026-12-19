@@ -66,7 +66,7 @@ fn the_tokens_are_the_designs_less_the_mockup_only_ones() {
 
 #[test]
 fn figtree_and_besley_are_bundled_with_their_licences() {
-    let css = read(&app().join("ui/panel.css"));
+    let css = read(&app().join("ui/kit.css"));
     for (file, family, weight) in [
         ("Figtree-Regular.woff2", "Figtree", 400),
         ("Figtree-Medium.woff2", "Figtree", 500),
@@ -188,4 +188,26 @@ fn the_notices_say_the_logos_are_their_owners_trademarks() {
     let notices = read(&repo().join("THIRD-PARTY-NOTICES.md"));
     assert!(notices.contains("ui/logos/manifest.json"));
     assert!(notices.to_lowercase().contains("trademarks of their owners"));
+}
+
+/// Settings > About > Licenses and credits shows each license from a copy
+/// bundled with the app (UI batch 2): the same text as `licenses/`.
+#[test]
+fn the_licenses_the_app_shows_are_the_repositorys() {
+    for f in [
+        "rclone-COPYING.txt",
+        "Tauri-LICENSE-MIT.txt",
+        "Tauri-LICENSE-APACHE-2.0.txt",
+        "Figtree-OFL.txt",
+        "Besley-OFL.txt",
+        "OpenCfDrive-LICENSE.txt",
+    ] {
+        assert_eq!(
+            read(&app().join("ui/licenses").join(f)),
+            read(&repo().join("licenses").join(f)),
+            "{f}"
+        );
+    }
+    let notices = read(&repo().join("THIRD-PARTY-NOTICES.md"));
+    assert!(notices.contains("licenses/Tauri-LICENSE-MIT.txt"));
 }

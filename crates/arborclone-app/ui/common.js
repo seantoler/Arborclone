@@ -1,5 +1,11 @@
 // Shared helpers for every window. User-visible text lives in the pages;
 // tests check it for rclone vocabulary (PLAN.md §6.2).
+
+// Script errors, kept in the page for the WebDriver tests to show when a
+// step fails. They stay in the page; nothing is sent anywhere.
+window.__errors = [];
+window.addEventListener('error', (e) => window.__errors.push(String(e.message)));
+window.addEventListener('unhandledrejection', (e) => window.__errors.push(String(e.reason && (e.reason.message || e.reason))));
 const invoke = window.__TAURI__.core.invoke;
 
 // The product's name, set by the app before the page loads (D-078); it is

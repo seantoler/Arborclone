@@ -47,6 +47,7 @@ const ICONS = {
   cloud: '<path d="M7 18.5h10.5a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.4 9.6 4.5 4.5 0 0 0 7 18.5z"/>',
   search: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/>',
   globe: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.6 3.5 5.5 3.5 8.5s-1 5.9-3.5 8.5c-2.5-2.6-3.5-5.5-3.5-8.5s1-5.9 3.5-8.5z"/>',
+  code: '<path d="M8.5 7.5L4 12l4.5 4.5M15.5 7.5L20 12l-4.5 4.5M13.5 5l-3 14"/>',
   sliders: '<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>',
   wifi: '<path d="M4 9.5a12 12 0 0 1 16 0M7 13a7.5 7.5 0 0 1 10 0M10 16.4a3 3 0 0 1 4 0"/><circle cx="12" cy="19" r=".6" fill="currentColor"/>',
   wrench: '<path d="M14.5 5.5a4 4 0 0 0 4.9 4.9L20 11l-9 9a2.1 2.1 0 0 1-3-3l9-9 .6-.6a4 4 0 0 1-3.1-1.9z"/>',
@@ -196,7 +197,7 @@ function iconButton(name, tipText, run) {
 
 // ------------------------------------------------------------------ Dialog
 // A question over a scrim, inside the window. `spec`: { title, lines:
-// [{ text, small }], checkbox, field: { label, value, placeholder },
+// [{ text, small }], body: [nodes], wide, checkbox, field: { label, value, placeholder },
 // buttons: [{ label, kind, main, run(answer) }] } in Windows' order: the
 // main button first, then Cancel. A main button's `run` gets { checked,
 // value }; while it runs every button is off, so a double click answers
@@ -223,6 +224,7 @@ function openDialog(spec) {
   const d = $('dialog');
   const nodes = [el('h2', { id: 'dialog-title', class: 'display', text: spec.title })];
   for (const l of spec.lines || []) nodes.push(el('p', { class: l.small ? 'small' : undefined, text: l.text }));
+  for (const n of spec.body || []) nodes.push(n);
   let input = null;
   if (spec.field) {
     input = el('input', { type: 'text', value: spec.field.value || '', placeholder: spec.field.placeholder || '', 'aria-label': spec.field.label || '' });
@@ -259,6 +261,7 @@ function openDialog(spec) {
   bar.append(...buttons);
   nodes.push(bar);
   d.replaceChildren(...nodes);
+  d.className = `dialog${spec.wide ? ' wide' : ''}`;
   d.setAttribute('aria-labelledby', 'dialog-title');
   show('scrim', true);
   show('dialog', true);

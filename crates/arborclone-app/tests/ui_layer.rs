@@ -1180,7 +1180,8 @@ async fn the_panel_reads_its_view_from_the_service() {
     assert_eq!(m.drives[0].name, "Cloud");
     assert_eq!(m.drives[0].status.text, "Up to date");
     assert_eq!(m.drives[0].logo, None, "an alias drive gets a lettered tile");
-    assert_eq!(m.drives[0].letter, "C");
+    // The service's letter, as the frames show it (D-089): "A" for alias.
+    assert_eq!(m.drives[0].letter, "A");
     assert_eq!(m.footer.text, "Up to date");
     assert_eq!(m.attention_count, 0);
 

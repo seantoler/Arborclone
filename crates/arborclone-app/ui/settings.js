@@ -1,0 +1,579 @@
+// Settings (UI batch 2): General, Cloud storage (and each drive's page),
+// Network, Notifications, Advanced, About (and Licenses and credits), and
+// the steps to add a cloud (addflow.js). Settings save as they change,
+// with no line saying so (DESIGN.md section 12). What the service cannot
+// do yet is left out, never shown doing nothing (PROGRESS.md lists it).
+
+let settings = null; // settings.get
+let drives = []; // drive.list
+let model = null; // the panel's view: each drive's status
+let helpUrl = '';
+let place = 'cloud';
+let flow = null;
+let status = null;
+
+const content = $('content');
+function fail(e) {
+  console.warn(errorText(e));
+}
+
+// ------------------------------------------------------------ the pieces
+function section(title, lead, ...right) {
+  const head = el('div', { class: 'section-head' }, el('div', {}, el('h2', { id: 'section-title', text: title }), ...(lead ? [el('p', { text: lead })] : [])), ...right);
+  return head;
+}
+function crumbs(...parts) {
+  const box = el('div', { class: 'crumbs', id: 'page-crumbs' });
+  parts.forEach(([text, to], i) => {
+    if (i) box.append(el('span', { text: '/' }));
+    if (to) {
+      const b = el('button', { class: 'crumb', text });
+      b.onclick = () => navigate(to);
+      box.append(b);
+    } else box.append(el('span', { text }));
+  });
+  return box;
+}
+// SettingRow: a title, a sentence, and its controls.
+function row(title, desc, ...controls) {
+  return el('div', { class: 'row' }, el('div', { class: 'text' }, el('div', { class: 'title', text: title }), ...(desc ? [el('div', { class: 'desc', text: desc })] : [])), el('div', { class: 'controls' }, ...controls));
+}
+function rows(...r) {
+  return el('div', { class: 'rows' }, ...r);
+}
+function toggle(id, on, change) {
+  const t = el('input', { type: 'checkbox', class: 'toggle', id, role: 'switch' });
+  t.checked = on;
+  t.onchange = () => change(t.checked).catch((e) => { t.checked = !t.checked; fail(e); });
+  return t;
+}
+function select(id, options, value, change, label) {
+  const s = el('select', { id, 'aria-label': label || id });
+  for (const [v, text] of options) s.append(el('option', { value: v, text }));
+  s.value = value;
+  s.onchange = () => change(s.value).catch(fail);
+  return el('label', { class: 'select' }, s);
+}
+const setUi = async (changes) => {
+  const s = await rpc('settings.set', { ui: changes });
+  settings = s;
+  return s;
+};
+const ui = () => (settings && settings.ui) || {};
+
+// ----------------------------------------------------------------- General
+const POLL = [[1, 'Every minute'], [2, 'Every 2 minutes'], [5, 'Every 5 minutes'], [10, 'Every 10 minutes'], [15, 'Every 15 minutes'], [30, 'Every 30 minutes'], [60, 'Every hour']];
+async function general() {
+  const auto = await invoke('autostart_get').catch(() => false);
+  const appearance = ui().appearance || 'match';
+  let poll = settings.poll_minutes;
+  const polls = POLL.slice();
+  if (!polls.some(([m]) => m === poll)) polls.push([poll, `Every ${poll} minutes`]);
+  const mine = (settings.ignore || []).length;
+  const builtin = settings.builtin_ignore || [];
+  const open = button('secondary', 'Open', () => invoke('open_path', { path: settings.sync_root }).catch(fail));
+  open.id = 'open-root';
+  const edit = button('secondary', 'Edit list\u2026', editIgnore);
+  edit.id = 'edit-ignore';
+  return [
+    section('General'),
+    rows(
+      row(`Start ${APP} when I sign in`, 'Your cloud drives are ready as soon as the computer is.',
+        toggle('autostart', auto, async (on) => { await invoke('autostart_set', { on }); })),
+      row('Appearance', 'Light, dark, or system. System follows Windows.',
+        select('appearance', [['light', 'Light'], ['dark', 'Dark'], ['match', 'System']], appearance, async (v) => {
+          setAppearance(v);
+          await setUi({ appearance: v });
+        }, 'Appearance')),
+    ),
+    rows(row(`${APP} folder`, `${settings.sync_root} \u00b7 every cloud drive is a folder inside it.`, open)),
+    rows(
+      row('Check each cloud for changes', 'Changes you make on this computer upload within seconds. Opening a folder also checks it.',
+        select('poll', polls.map(([m, t]) => [String(m), t]), String(poll), async (v) => { settings = await rpc('settings.set', { poll_minutes: Number(v) }); }, 'Check each cloud for changes')),
+      row('Files that never upload', ignoreSummary(builtin, mine), edit),
+      row('Ask before emptying the Trash', 'Shows how many items will be removed from their clouds, so you can check first.',
+        toggle('ask-before-empty', ui().ask_before_empty !== false, (on) => setUi({ ask_before_empty: on }))),
+    ),
+  ];
+}
+// "temporary files" stands for the patterns of programs' temporary files.
+const TEMP_PATTERNS = ['~$*', '.~lock.*', '*.tmp', '*.partial', '*.crdownload'];
+function ignoreSummary(builtin, mine) {
+  const named = [];
+  if (TEMP_PATTERNS.some((p) => builtin.includes(p))) named.push('temporary files');
+  for (const p of ['.DS_Store', 'Thumbs.db']) if (builtin.includes(p)) named.push(p);
+  const covered = builtin.filter((p) => TEMP_PATTERNS.includes(p) || p === '.DS_Store' || p === 'Thumbs.db').length;
+  const rest = builtin.length - covered;
+  let t = `Always skipped: ${named.join(', ')}${rest > 0 ? ` and ${rest} more` : ''}.`;
+  t += mine ? ` You have added ${mine} of your own.` : ' You have not added any of your own.';
+  return t;
+}
+function editIgnore() {
+  const mine = (settings.ignore || []).slice();
+  const list = el('div', { class: 'mine', id: 'ignore-mine' });
+  const input = el('input', { type: 'text', id: 'ignore-add', placeholder: 'A name or pattern, like *.bak', 'aria-label': 'A name or pattern', spellcheck: 'false' });
+  const err = el('div', { class: 'error hidden', role: 'alert' });
+  async function save(next) {
+    settings = await rpc('settings.set', { ignore: next });
+    mine.splice(0, mine.length, ...(settings.ignore || []));
+    draw();
+  }
+  function draw() {
+    list.replaceChildren(...mine.map((p) => {
+      const x = iconButton('x', `Remove ${p}`, () => save(mine.filter((q) => q !== p)).catch((e) => { err.textContent = errorText(e); err.classList.remove('hidden'); }));
+      return el('div', { class: 'mine-row' }, el('span', { text: p }), x);
+    }));
+    if (!mine.length) list.append(el('p', { class: 'small', text: 'None yet.' }));
+  }
+  draw();
+  const add = button('secondary', 'Add', async () => {
+    const p = input.value.trim();
+    if (!p || mine.includes(p)) return;
+    try { await save([...mine, p]); input.value = ''; input.focus(); } catch (e) { err.textContent = errorText(e); err.classList.remove('hidden'); }
+  });
+  add.id = 'ignore-add-button';
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') add.click(); });
+  openDialog({
+    title: 'Files that never upload',
+    wide: true,
+    lines: [{ text: 'These stay on this computer and are never sent to a cloud.' }],
+    body: [
+      el('p', { class: 'label-caps', text: 'Always skipped' }),
+      el('div', { class: 'chips', id: 'ignore-builtin' }, ...(settings.builtin_ignore || []).map((p) => el('span', { class: 'code-chip', text: p.replace('\r', '') }))),
+      el('p', { class: 'label-caps', text: 'Yours' }),
+      list,
+      el('div', { class: 'add-line' }, el('label', { class: 'field' }, input), add),
+      el('p', { class: 'small', text: 'Use * for any run of characters. Files that are already in a cloud stay there.' }),
+      err,
+    ],
+    buttons: [{ label: 'Done', kind: 'primary', run: () => render() }],
+  });
+  input.focus();
+}
+
+// ------------------------------------------------------------ Cloud storage
+function scopeText(d) {
+  if (d.state !== 'connected') return 'downloaded files stay in its folder';
+  return d.cloud_folder ? `only \u201c${d.cloud_folder.split('/').pop()}\u201d` : 'the whole cloud';
+}
+function statusOf(d) {
+  const m = model && model.drives.find((x) => x.id === d.id);
+  return m ? m.status : { text: d.state === 'connected' ? '' : 'Disconnected', tone: d.state === 'connected' ? 'muted' : 'hollow' };
+}
+function tileOf(d) {
+  const m = model && model.drives.find((x) => x.id === d.id);
+  if (m && m.logo) return el('img', { class: 'logo-tile', src: `logos/${m.logo}`, alt: '' });
+  return el('span', { class: 'logo-tile letter', text: (m && m.letter) || d.service.charAt(0).toUpperCase(), 'aria-hidden': 'true' });
+}
+function cloudStorage() {
+  const add = button('primary', 'Add cloud storage', () => navigate('add'));
+  add.id = 'add-cloud';
+  const out = [section('Cloud storage', `Each cloud drive appears as a folder inside your ${APP} folder.`, add)];
+  if (!drives.length) {
+    out.push(el('div', { class: 'rows' }, el('div', { class: 'empty-state' }, icon('leaf'), el('h2', { text: 'No cloud drives yet' }), el('p', { text: `Add one and it appears as a folder inside your ${APP} folder.` }))));
+    return out;
+  }
+  const list = el('div', { class: 'rows', id: 'drive-rows' });
+  for (const d of drives) {
+    const s = statusOf(d);
+    const name = el('button', { class: 'open-drive', 'data-drive': String(d.id) },
+      el('span', { class: 'title', text: d.name }),
+      el('span', { class: 'status-line' }, el('span', { class: `dot tone-${s.tone}` }), el('span', { text: `${s.text} \u00b7 ${scopeText(d)}` })));
+    name.onclick = () => navigate(`drive=${d.id}`);
+    const folder = iconButton('folder', `Open ${d.name} folder`, () => invoke('open_path', { path: d.folder }).catch(fail));
+    const more = iconButton('more', `More for ${d.name}`, () => openMenu(more, driveMenu(d)));
+    more.setAttribute('aria-haspopup', 'menu');
+    list.append(el('div', { class: `drive-row${d.state === 'connected' ? '' : ' disconnected'}` }, tileOf(d), name, ...(d.state === 'connected' ? [folder] : []), more));
+  }
+  out.push(list, el('p', { class: 'note', text: 'Open a drive to pause, disconnect or remove it. Removing a drive never deletes anything from the cloud.' }));
+  return out;
+}
+function driveMenu(d) {
+  const items = [{ label: 'Open its page', run: () => navigate(`drive=${d.id}`) }];
+  if (d.state === 'connected') {
+    items.push(d.paused ? { label: 'Resume syncing', run: () => rpc('drive.resume', { drive_id: d.id }).then(refresh, fail) } : { label: 'Pause syncing', run: () => rpc('drive.pause', { drive_id: d.id }).then(refresh, fail) });
+    items.push('-', { label: 'Disconnect\u2026', run: () => askDisconnect(d) });
+  }
+  items.push({ label: 'Remove\u2026', run: () => askRemove(d) });
+  return items;
+}
+
+// ------------------------------------------------------------ a drive's page
+function drivePage(id, ask) {
+  const d = drives.find((x) => x.id === id);
+  if (!d) {
+    return [crumbs(['Cloud storage', 'cloud'], ['Not found']), el('p', { class: 'note', id: 'drive-gone', text: `This cloud drive is not in ${APP} any more.` })];
+  }
+  const s = statusOf(d);
+  const connected = d.state === 'connected';
+  const actions = el('div', { class: 'actions-line' });
+  if (connected) {
+    actions.append(button('secondary', 'Open folder', () => invoke('open_path', { path: d.folder }).catch(fail)));
+    const pause = button('secondary', d.paused ? 'Resume syncing' : 'Pause syncing', () => rpc(d.paused ? 'drive.resume' : 'drive.pause', { drive_id: d.id }).then(refresh, fail));
+    pause.id = 'drive-pause';
+    actions.append(pause);
+  } else {
+    const again = button('secondary', 'Connect again', () => invoke('panel_drive', { driveId: d.id, action: 'connect' }).then(refresh, fail));
+    again.id = 'drive-connect';
+    actions.append(again);
+  }
+  const rename = button('secondary', 'Rename\u2026', () => askRename(d));
+  rename.id = 'drive-rename';
+  const signIn = button('ghost', 'Sign in again', () => invoke('sign_in_again', { params: { drive_id: d.id } }).then(refresh, fail));
+  signIn.id = 'drive-sign-in';
+  const disc = button('secondary', 'Disconnect\u2026', () => askDisconnect(d));
+  disc.id = 'drive-disconnect';
+  const rem = button('danger', 'Remove\u2026', () => askRemove(d));
+  rem.id = 'drive-remove';
+  const owner = { onedrive: 'Microsoft', drive: 'Google' }[d.type];
+  const out = [
+    crumbs(['Cloud storage', 'cloud'], [d.name]),
+    el('div', { class: 'drive-head' }, el('span', { class: 'big-tile' }, tileOf(d)),
+      el('div', {}, el('h2', { id: 'drive-title', text: d.name }),
+        el('div', { class: 'status-line' }, el('span', { class: `dot tone-${s.tone}` }), el('span', { class: `tone-${s.tone === 'warn' ? 'warn' : 'muted'}`, id: 'drive-status', text: s.text })))),
+    actions,
+    el('h3', { class: 'group-title', text: 'What it syncs' }),
+    rows(
+      row('Cloud folder', d.cloud_folder ? `Only \u201c${d.cloud_folder}\u201d in ${d.service}. Nothing outside it is shown, downloaded, uploaded or deleted.` : `All of ${d.service}: every file and folder in it.`),
+      row('On this computer', d.folder, rename),
+      // A sign-in by token or form has no account to name.
+      ...(d.account || BROWSER_SIGN_IN.includes(d.type) ? [row('Account', accountText(d, owner), ...(connected && BROWSER_SIGN_IN.includes(d.type) ? [signIn] : []))] : []),
+    ),
+    el('h3', { class: 'group-title', text: 'Changes' }),
+    rows(row('How changes are found', d.compared_by_text || '')),
+    el('h3', { class: 'group-title', text: 'Stop syncing' }),
+    rows(
+      ...(connected ? [row('Disconnect', `Stops syncing. Downloaded files stay in the folder, and you can connect it again later. Nothing is deleted from ${d.service}.`, disc)] : []),
+      row('Remove', `Stops syncing and removes its folder from this computer; downloaded files go to the Recycle Bin. Nothing is deleted from ${d.service}.`, rem),
+    ),
+  ];
+  if (ask === 'disconnect' && connected) setTimeout(() => askDisconnect(d));
+  if (ask === 'remove') setTimeout(() => askRemove(d));
+  if (ask === 'rename') setTimeout(() => askRename(d));
+  return out;
+}
+
+// Services whose sign-in happens in the browser, so it can be done again.
+const BROWSER_SIGN_IN = ['onedrive', 'drive', 'dropbox', 'box', 'pcloud', 'yandex', 'zoho', 'hidrive', 'jottacloud', 'sharefile', 'putio', 'premiumizeme'];
+function accountText(d, owner) {
+  const whose = owner ? `The ${owner} account` : `The ${d.service} account`;
+  if (!d.account) return `${whose} this drive signed in with.`;
+  return d.account_kind === 'email' ? `${whose} ${d.account}.` : `${whose} of ${d.account}.`;
+}
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+function askDisconnect(d) {
+  openDialog({
+    title: `Disconnect ${d.name}?`,
+    lines: [
+      { text: `${APP} stops syncing this drive. Files already downloaded stay in its folder, and you can connect it again later.` },
+      { text: `Nothing is deleted from ${d.service}.` },
+    ],
+    // It can take 15 to 20 seconds: nothing can be pressed meanwhile, and
+    // the dialog says so (retest item 7).
+    buttons: [{ label: 'Disconnect', kind: 'primary', run: async () => {
+      const busy = el('p', { class: 'small', id: 'dialog-busy', role: 'status', text: 'Disconnecting\u2026 This can take a few seconds.' });
+      $('dialog').querySelector('.dialog-buttons').before(busy);
+      await rpc('drive.remove', { drive_id: d.id });
+      await refresh();
+      openDialog({ title: `${d.name} is disconnected`, lines: [{ text: 'Its files on this computer are still in its folder.' }], buttons: [{ label: 'Close', kind: 'primary' }] });
+      return 'keep';
+    } }, { label: 'Cancel' }],
+  });
+}
+
+// Remove says what really happens (the owner, 19 Dec): the downloaded files
+// go to the Recycle Bin, the folder is removed, a file not yet uploaded
+// stops it until it is uploaded or kept, and the sign-in goes only if
+// the app made it and no other drive uses it.
+let removeTimer = null;
+async function askRemove(d, preview) {
+  clearTimeout(removeTimer);
+  let p = preview;
+  if (!p) {
+    try { p = await rpc('drive.remove_preview', { drive_id: d.id }); } catch (e) { fail(e); return; }
+  }
+  const n = p.unsynced.length;
+  const lines = [
+    { text: p.folder_files
+      ? `${APP} stops syncing this drive and takes it off the list. Its folder is removed from this computer, and the ${plural(p.folder_files, 'file', 'files')} downloaded to it go to the Windows Recycle Bin.`
+      : `${APP} stops syncing this drive and takes it off the list. Its folder, which holds no downloaded files, is removed from this computer.` },
+    { text: `Nothing is deleted from ${p.service}.` },
+  ];
+  if (p.trash) lines.push({ small: true, text: `${plural(p.trash, 'item', 'items')} waiting in ${APP}'s Trash for this drive ${p.trash === 1 ? 'is' : 'are'} taken out of the Trash and ${p.trash === 1 ? 'stays' : 'stay'} in ${p.service}.` });
+  lines.push({ small: true, text: p.deletes_sign_in
+    ? `${APP} also deletes its sign-in to ${p.service}, which it made and no other drive uses.`
+    : `The sign-in to ${p.service} stays: another drive uses it, or ${APP} did not make it.` });
+  const body = [];
+  if (n) {
+    lines.push({ small: true, text: `${plural(n, 'file has', 'files have')} not finished uploading. Remove waits until ${n === 1 ? 'it is' : 'they are'} uploaded, or keep ${n === 1 ? 'it' : 'them'} in a Recovered folder on this computer and remove now.` });
+    const ul = el('ul', { class: 'small', id: 'remove-unsynced' }, ...p.unsynced.slice(0, 6).map((f) => el('li', { text: f })));
+    if (n > 6) ul.append(el('li', { text: `and ${n - 6} more` }));
+    body.push(ul);
+  }
+  const go = (keep) => async () => {
+    const r = await rpc('drive.remove_for_good', { drive_id: d.id, keep_unsynced: keep });
+    clearTimeout(removeTimer);
+    let t = `Nothing was deleted from ${p.service}.`;
+    if (r.recycled) t += ` ${plural(r.recycled, 'downloaded file is', 'downloaded files are')} in the Windows Recycle Bin.`;
+    if (r.recovered) t += ` ${plural(r.kept_in_recovered, 'file', 'files')} not uploaded ${r.kept_in_recovered === 1 ? 'is' : 'are'} kept in ${r.recovered}.`;
+    if (place.startsWith('drive=')) place = 'cloud';
+    await refresh();
+    openDialog({ title: `${r.name || d.name} is removed`, lines: [{ text: t }], buttons: [{ label: 'Close', kind: 'primary' }] });
+    return 'keep';
+  };
+  openDialog({
+    title: `Remove ${d.name}?`,
+    lines,
+    body,
+    buttons: n
+      ? [{ label: 'Keep them and remove', kind: 'danger', run: go(true) }, { label: 'Cancel' }]
+      : [{ label: 'Remove', kind: 'danger', run: go(false) }, { label: 'Cancel' }],
+  });
+  // While files wait to upload, the question updates by itself.
+  if (n) {
+    removeTimer = setTimeout(async () => {
+      const t = $('dialog-title');
+      if (!dialogOpen() || !t || t.textContent !== `Remove ${d.name}?`) return;
+      try { await askRemove(d, await rpc('drive.remove_preview', { drive_id: d.id })); } catch (e) { fail(e); }
+    }, 5000);
+  }
+}
+
+function askRename(d) {
+  const r = openDialog({
+    title: `Rename ${d.name}`,
+    field: { label: 'New name', value: d.name },
+    lines: [],
+    body: [el('p', { text: `This also renames its folder inside ${APP}.` }), el('p', { text: `Nothing in ${d.service} is renamed.` })],
+    buttons: [{ label: 'Rename', kind: 'primary', run: async ({ value }) => {
+      const name = value.trim();
+      if (!name || name === d.name) return;
+      await rpc('drive.rename', { drive_id: d.id, new_name: name });
+      await refresh();
+    } }, { label: 'Cancel' }],
+  });
+  // The field comes first, as in the frame.
+  const title = $('dialog-title');
+  title.after(r.input.parentElement);
+}
+
+// ---------------------------------------------------------------- Network
+const SPEEDS = [['off', 'No limit'], ['256k', '256 KB/s'], ['512k', '512 KB/s'], ['1M', '1 MB/s'], ['2M', '2 MB/s'], ['4M', '4 MB/s'], ['8M', '8 MB/s'], ['16M', '16 MB/s'], ['32M', '32 MB/s']];
+// The service keeps one rate for rclone: "UP:DOWN", or one for both.
+function speeds() {
+  const raw = (settings.bandwidth_limit || 'off').trim();
+  const [up, down] = raw.includes(':') ? raw.split(':') : [raw, raw];
+  return { up: up || 'off', down: down || 'off' };
+}
+function speedText(v) {
+  const k = SPEEDS.find(([x]) => x.toLowerCase() === v.toLowerCase());
+  return k ? k[1] : v.replace(/k$/i, ' KB/s').replace(/M$/i, ' MB/s');
+}
+let saving = Promise.resolve();
+function network() {
+  const now = speeds();
+  const opts = (v) => (SPEEDS.some(([x]) => x.toLowerCase() === v.toLowerCase()) ? SPEEDS : [...SPEEDS, [v, speedText(v)]]);
+  // Both fields make the rate, saved one change after another, so two
+  // quick changes never undo each other.
+  const set = () => {
+    const up = $('upload-speed').value;
+    const down = $('download-speed').value;
+    const rate = up === 'off' && down === 'off' ? 'off' : `${up}:${down}`;
+    saving = saving.catch(() => {}).then(async () => { settings = await rpc('settings.set', { bandwidth_limit: rate }); });
+    return saving;
+  };
+  const val = (v) => (opts(v).find(([x]) => x.toLowerCase() === v.toLowerCase()) || [v])[0];
+  return [
+    section('Network'),
+    rows(
+      row('Upload speed', 'Limit how fast files go to the cloud.', select('upload-speed', opts(now.up), val(now.up), set, 'Upload speed')),
+      row('Download speed', 'Limit how fast files come to this computer.', select('download-speed', opts(now.down), val(now.down), set, 'Download speed')),
+    ),
+    el('p', { class: 'note', text: 'Limits apply to all cloud drives together.' }),
+  ];
+}
+
+// ---------------------------------------------------------- Notifications
+function notifications() {
+  const test = button('secondary', 'Send a test', () => invoke('notify_test').catch(fail));
+  test.id = 'notify-test';
+  return [
+    section('Notifications'),
+    rows(row('Something needs attention', 'A conflict, a file that could not upload, or a cloud that needs you to sign in again.',
+      toggle('notify-attention', ui().notify_attention !== false, (on) => setUi({ notify_attention: on })))),
+    rows(row('Sound', 'The Windows sound, or none.',
+      select('sound', [['windows', 'Windows sound'], ['none', 'None']], ui().sound === 'none' ? 'none' : 'windows', (v) => setUi({ sound: v }), 'Sound'))),
+    rows(row('Try it', 'Sends one sample notification so you can see and hear it.', test)),
+  ];
+}
+
+// ---------------------------------------------------------------- Advanced
+function advanced() {
+  const logs = button('secondary', 'Open logs folder', () => invoke('open_path', { path: `${settings.state_dir}\\logs` }).catch(fail));
+  logs.id = 'open-logs';
+  return [
+    section('Advanced'),
+    rows(
+      row('rclone', `${APP} uses its own copy of rclone. It shares rclone's settings file with any rclone you installed, so sign-ins made in one show in the other.`),
+      row('Logs', `What ${APP} did, for tracking down a problem. They stay on this computer.`, logs),
+    ),
+  ];
+}
+
+// ------------------------------------------------------------------- About
+function versionLine() {
+  if (!status) return '';
+  const v = status.version;
+  const kind = /alpha/.test(v) ? 'early alpha' : /beta/.test(v) ? 'beta' : '';
+  return `Version ${v}${kind ? ` \u00b7 ${kind}` : ''} for Windows`;
+}
+function about() {
+  const site = helpUrl.replace(/\/issues\/?$/, '');
+  const web = button('secondary', 'Open website', () => invoke('open_url', { url: site }).catch(fail));
+  const gh = button('secondary', 'Open GitHub', () => invoke('open_url', { url: helpUrl }).catch(fail));
+  const view = button('secondary', 'View', () => navigate('licenses'));
+  view.id = 'view-licenses';
+  return [
+    section('About'),
+    el('div', { class: 'rows' }, el('div', { class: 'about-card' }, el('img', { src: 'img/app-icon.png', alt: '' }),
+      el('div', {}, el('h2', { text: APP }), el('div', { class: 'desc', id: 'about-version', text: versionLine() })))),
+    rows(
+      row('Help', `How ${APP} works, and answers to common questions.`, web),
+      row('Report a problem or suggest something', `Opens ${APP}'s page on GitHub.`, gh),
+      row('Licenses and credits', `rclone, Figtree, Besley and the other open-source work ${APP} is built on.`, view),
+    ),
+    el('p', { class: 'note', text: `${APP} is built on rclone and is not affiliated with or endorsed by the rclone project.` }),
+  ];
+}
+const BUILT_WITH = [
+  ['rclone', 'Talks to every cloud service.', 'MIT', ['rclone-COPYING.txt']],
+  ['Tauri', "The app's windows and tray icon.", 'MIT or Apache 2.0', ['Tauri-LICENSE-MIT.txt', 'Tauri-LICENSE-APACHE-2.0.txt']],
+  ['Figtree', 'The typeface for text and buttons.', 'SIL Open Font 1.1', ['Figtree-OFL.txt']],
+  ['Besley', 'The typeface for titles.', 'SIL Open Font 1.1', ['Besley-OFL.txt']],
+  ['OpenCfDrive', `Parts of how ${APP} runs rclone and compares files.`, 'MIT', ['OpenCfDrive-LICENSE.txt']],
+];
+function licenses() {
+  return [
+    crumbs(['About', 'about'], ['Licenses and credits']),
+    section('Licenses and credits', `${APP} is free and open source, and stands on other people's open-source work.`),
+    el('h3', { class: 'group-title', text: 'Built with' }),
+    el('div', { class: 'rows', id: 'built-with' }, ...BUILT_WITH.map(([name, what, lic, files]) => {
+      const v = button('ghost', 'View license', () => showLicense(name, files));
+      return row(name, what, el('span', { class: 'license-tag', text: lic }), v);
+    })),
+    el('p', { class: 'note', text: `Cloud service names and logos belong to their owners and are shown only to identify each service. ${APP} is built on rclone and is not affiliated with or endorsed by the rclone project.` }),
+  ];
+}
+async function showLicense(name, files) {
+  const texts = [];
+  for (const f of files) {
+    try { texts.push(await (await fetch(`licenses/${f}`)).text()); } catch (e) { texts.push(errorText(e)); }
+  }
+  openDialog({ title: `${name} license`, wide: true, body: [el('pre', { class: 'license-text', text: texts.join('\n\n\u2014\u2014\u2014\n\n') })], buttons: [{ label: 'Close', kind: 'primary' }] });
+}
+
+// ------------------------------------------------------------- navigation
+const SECTIONS = { general, cloud: cloudStorage, network, notifications, advanced, about, licenses };
+const NAV_OF = { licenses: 'about', add: 'cloud' };
+async function refresh() {
+  try {
+    const [s, d, st, p] = await Promise.all([
+      rpc('settings.get'),
+      rpc('drive.list'),
+      rpc('status'),
+      invoke('panel_state', { utcOffsetMin: -new Date().getTimezoneOffset(), driveId: null, kind: null, scale: window.devicePixelRatio || 1 }),
+    ]);
+    settings = s;
+    drives = d;
+    status = st;
+    model = p.model;
+    helpUrl = p.help_url;
+    $('version').textContent = `${APP} ${st.version}`;
+    if (ui().appearance && ui().appearance !== localStorage.getItem(THEME_KEY)) setAppearance(ui().appearance);
+  } catch (e) {
+    fail(e);
+  }
+  if (place !== 'add') await render();
+}
+// Draw the place again, keeping where the page was scrolled.
+let scroller = null;
+async function render() {
+  const [name, ask] = place.split('&ask=');
+  const nav = name.startsWith('drive=') ? 'cloud' : NAV_OF[name] || name;
+  for (const b of document.querySelectorAll('.nav-item')) b.setAttribute('aria-current', b.dataset.section === nav ? 'page' : 'false');
+  if (!settings) return;
+  const nodes = name.startsWith('drive=') ? drivePage(Number(name.slice(6)), ask) : await (SECTIONS[name] || cloudStorage)();
+  // A question asked once: drawn again later, the page does not ask again.
+  if (ask) place = name;
+  const top = scroller && scroller.dataset.place === name ? scroller.scrollTop : 0;
+  scroller = el('div', { class: 'scroll', id: 'page', 'data-place': name }, ...nodes);
+  content.replaceChildren(scroller);
+  scroller.scrollTop = top;
+  watchFades(scroller);
+}
+function startAdd() {
+  flow = addFlow(content, {
+    inSettings: true,
+    crumbs: () => crumbs(['Cloud storage', 'cloud'], ['Add cloud storage']),
+    onLeave: () => { flow = null; navigate('cloud', true); },
+  });
+}
+// Leaving the add steps asks first when something would be lost.
+function navigate(to, force) {
+  closeMenu();
+  if (!force && place === 'add' && flow && flow.state.pick && flow.state.step !== 'done') {
+    const wanted = to;
+    flow.leave = flow.leave || (() => {});
+    return askLeave(wanted);
+  }
+  const fromAdd = place === 'add';
+  place = to;
+  history.replaceState(null, '', `#${to}`);
+  if (to === 'add') {
+    for (const b of document.querySelectorAll('.nav-item')) b.setAttribute('aria-current', b.dataset.section === 'cloud' ? 'page' : 'false');
+    scroller = null;
+    startAdd();
+    return;
+  }
+  flow = null;
+  scroller = null;
+  // Back from the add steps: a drive may have been added meanwhile.
+  if (fromAdd) refresh();
+  else render();
+}
+function askLeave(to) {
+  const name = flow.state.pick.name;
+  openDialog({
+    title: 'Discard changes?',
+    lines: flow.state.account
+      ? [{ text: 'This cloud drive has not been added yet. If you stop now, it is not added; the sign-in is kept for next time.' }, { text: `Nothing in ${name} changes.` }]
+      : [{ text: 'This cloud drive has not been added yet. If you stop now, nothing is saved.' }, { text: `Nothing in ${name} changes.` }],
+    buttons: [{ label: 'Discard', kind: 'primary', run: () => { if (flow.state.signingIn) rpc('drive.cancel_signin').catch(() => {}); navigate(to, true); } }, { label: 'Cancel' }],
+  });
+}
+for (const b of document.querySelectorAll('.nav-item')) b.onclick = () => navigate(b.dataset.section);
+
+// The app sends Settings to a place when it is open already.
+window.goTo = (to) => {
+  if (dialogOpen()) closeDialog();
+  navigate(to || place);
+};
+
+// The size the person gives the window is kept (Settings never resizes
+// itself); the app opens it at that size next time.
+let sizeTimer = null;
+const firstSize = [innerWidth, innerHeight];
+window.addEventListener('resize', () => {
+  clearTimeout(sizeTimer);
+  sizeTimer = setTimeout(() => {
+    if (innerWidth === firstSize[0] && innerHeight === firstSize[1]) return;
+    firstSize[0] = innerWidth;
+    firstSize[1] = innerHeight;
+    setUi({ settings_size: [innerWidth, innerHeight] }).catch(fail);
+  }, 600);
+});
+
+// Statuses change while the window is open.
+setInterval(() => { if (!dialogOpen() && !menuOpen() && place !== 'add') refresh(); }, 5000);
+place = decodeURIComponent(location.hash.slice(1)) || 'cloud';
+refresh().then(() => { if (place === 'add') navigate('add', true); });

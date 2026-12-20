@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   The steps of the manual page that a script can do after all, on the
   desktop of the test account: it works File Explorer's own menus and
@@ -935,10 +935,14 @@ function Invoke-NotificationCheck($D) {
             [void](Ask 'sync' @{ drive_id = $D.id } 300)
             # The notification: Windows shows it in a window named "New
             # notification"; its text names the app.
-            $toast = $null; $until = (Get-Now).AddSeconds(90)
+            # What came and went meanwhile: every top-level window's name and
+            # pictures in the first seconds, for a notification missed.
+            $toast = $null; $start = Get-Now; $until = $start.AddSeconds(90); $names_seen = @{}; $pics = @(2, 5, 9, 14, 20)
             while (-not $toast -and (Get-Now) -lt $until) {
+                if ($pics.Count -and ((Get-Now) - $start).TotalSeconds -ge $pics[0]) { Save-Screen "D10 $name after $($pics[0]) s"; $pics = @($pics | Select-Object -Skip 1) }
                 try {
                     foreach ($w in $A::RootElement.FindAll($T::Children, [System.Windows.Automation.Condition]::TrueCondition)) {
+                        $names_seen["$($w.Current.Name) [$($w.Current.ClassName)]"] = 1
                         if ("$($w.Current.Name)" -ne 'New notification') { continue }
                         $hit = @($w.FindAll($T::Descendants, [System.Windows.Automation.Condition]::TrueCondition) | Where-Object { "$($_.Current.Name)" -like '*Arborclone*' -and $_.Current.BoundingRectangle.Width -gt 0 }) | Select-Object -First 1
                         if ($hit) { $toast = $hit; break }
@@ -946,7 +950,7 @@ function Invoke-NotificationCheck($D) {
                 } catch { }
                 if (-not $toast) { Start-Sleep -Milliseconds 500 }
             }
-            if (-not $toast) { Save-Screen "D10 $name no notification"; throw "INCONCLUSIVE: no notification from Arborclone was seen in 90 s ($(@((Ask 'attention' @{}).items).Count) item(s) need attention); the picture shows the screen" }
+            if (-not $toast) { Save-Screen "D10 $name no notification"; throw "INCONCLUSIVE: no notification from Arborclone was seen in 90 s ($(@((Ask 'attention' @{}).items).Count) item(s) need attention); the pictures show the screen. Top-level windows seen meanwhile: $(@($names_seen.Keys | Sort-Object) -join ' | ')" }
             Save-Screen "D10 $name notification"
             $q = $toast.Current.BoundingRectangle
             [ArborcloneDesk.Win]::SetCursorPos([int]($q.X + $q.Width / 2), [int]($q.Y + $q.Height / 2)); Start-Sleep -Milliseconds 100

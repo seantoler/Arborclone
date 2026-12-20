@@ -242,6 +242,10 @@ pub struct ConfigExample {
     pub value: String,
     #[serde(rename = "Help", default)]
     pub help: String,
+    /// The S3 providers it is for (rclone's form: "AWS,Ceph", or
+    /// "!AWS" for all but those; empty for all).
+    #[serde(rename = "Provider", default)]
+    pub provider: String,
 }
 
 /// Options for `config/create` and `config/update`.
@@ -306,6 +310,25 @@ pub struct ProviderOption {
     pub kind: String,
     #[serde(rename = "Examples", default)]
     pub examples: Option<Vec<ConfigExample>>,
+    /// The S3 providers it is for, as on [`ConfigExample::provider`].
+    #[serde(rename = "Provider", default)]
+    pub provider: String,
+}
+
+/// Whether an option or example marked for `filter` (rclone's form:
+/// "AWS,Ceph", "!AWS,Minio" for all but those, or empty for all) applies
+/// to `provider`.
+pub fn for_provider(filter: &str, provider: &str) -> bool {
+    let filter = filter.trim();
+    if filter.is_empty() {
+        return true;
+    }
+    let (negate, list) = match filter.strip_prefix('!') {
+        Some(rest) => (true, rest),
+        None => (false, filter),
+    };
+    let listed = list.split(',').any(|p| p.trim().eq_ignore_ascii_case(provider));
+    listed != negate
 }
 
 /// `config/oauthstatus`.
@@ -396,6 +419,17 @@ pub struct ConfigPaths {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn provider_marks_read_as_rclone_writes_them() {
+        assert!(for_provider("", "AWS"), "no mark: every provider");
+        assert!(for_provider("AWS,Ceph", "AWS"));
+        assert!(for_provider("AWS,Ceph", "aws"), "case does not matter");
+        assert!(!for_provider("IBMCOS", "AWS"));
+        assert!(!for_provider("!AWS,Minio", "AWS"), "! means all but these");
+        assert!(for_provider("!AWS,Minio", "Wasabi"));
+        assert!(!for_provider("AWSX", "AWS"), "whole names only");
+    }
 
     #[test]
     fn parses_versions() {

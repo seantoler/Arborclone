@@ -3,91 +3,31 @@
 <head>
 <meta charset="utf-8">
 <title>Settings</title>
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="kit.css">
+<link rel="stylesheet" href="window.css">
 </head>
 <body>
-<main>
-  <h1>Settings</h1>
-
-  <h2>General</h2>
-  <label><input type="checkbox" id="autostart"> Start {app} when I sign in to this computer</label>
-
-  <h2>Checking for changes</h2>
-  <label for="poll">Check each cloud for changes every (minutes)</label>
-  <input type="number" id="poll" min="1" max="1440">
-  <div class="hint">Changes you make on this computer upload within seconds. Opening a folder also checks it.</div>
-
-  <h2>Speed</h2>
-  <label for="bw">Bandwidth limit</label>
-  <input type="text" id="bw" placeholder="off">
-  <div class="hint">For example 2M for 2 MB/s, or 1M:4M for 1 MB/s up and 4 MB/s down. Leave empty for no limit.</div>
-
-  <h2>Files that never upload</h2>
-  <label for="ignore">Your own patterns, one per line</label>
-  <textarea id="ignore" rows="4" spellcheck="false" placeholder="*.bak"></textarea>
-  <div class="hint">Always skipped: <span id="builtin"></span>. Changes apply after {app} restarts.</div>
-
-  <h2>Where your cloud drives are</h2>
-  <p id="root" class="muted"></p>
-
-  <h2>About</h2>
-  <p id="version" class="muted"></p>
-
-  <div id="error" class="error hidden"></div>
-  <div id="saved" class="ok hidden">Saved.</div>
-  <div class="actions">
-    <button id="open-root" class="left">Open the {app} folder</button>
-  </div>
-</main>
+<!-- Settings (UI batch 2, DESIGN.md section 12): six sections, each drive's
+     page, About's Licenses and credits, and the steps to add a cloud. -->
+<div class="settings" id="settings">
+  <nav class="sidebar" aria-label="Settings">
+    <h1 class="display">Settings</h1>
+    <div class="nav" id="nav">
+      <button class="nav-item" data-section="general" data-icon="sliders">General</button>
+      <button class="nav-item" data-section="cloud" data-icon="cloud">Cloud storage</button>
+      <button class="nav-item" data-section="network" data-icon="globe">Network</button>
+      <button class="nav-item" data-section="notifications" data-icon="bell">Notifications</button>
+      <button class="nav-item" data-section="advanced" data-icon="code">Advanced</button>
+      <button class="nav-item" data-section="about" data-icon="info">About</button>
+    </div>
+    <div class="version" id="version"></div>
+  </nav>
+  <main class="content" id="content"></main>
+</div>
 <script src="common.js"></script>
-<script>
-let current = null;
-async function load() {
-  try {
-    current = await rpc('settings.get');
-    $('poll').value = current.poll_minutes;
-    $('bw').value = current.bandwidth_limit === 'off' ? '' : current.bandwidth_limit;
-    $('ignore').value = (current.ignore || []).join('\n');
-    $('builtin').textContent = current.builtin_ignore.join('  ');
-    $('root').textContent = current.sync_root;
-    $('autostart').checked = await invoke('autostart_get');
-  } catch (e) {
-    $('error').textContent = errorText(e);
-    show('error', true);
-  }
-}
-// Each setting saves as soon as it changes (the owner's decision, 29 Nov).
-let savedTimer = null;
-async function save(what, fn) {
-  show('error', false);
-  try {
-    await fn();
-    show('saved', true);
-    clearTimeout(savedTimer);
-    savedTimer = setTimeout(() => show('saved', false), 2500);
-  } catch (e) {
-    show('saved', false);
-    $('error').textContent = `${what}: ${errorText(e)}`;
-    show('error', true);
-  }
-}
-$('autostart').onchange = () =>
-  save('Start when I sign in', async () => {
-    $('autostart').checked = await invoke('autostart_set', { on: $('autostart').checked });
-  });
-$('poll').onchange = () =>
-  save('Checking for changes', () => rpc('settings.set', { poll_minutes: Number($('poll').value) || 5 }));
-$('bw').onchange = () =>
-  save('Bandwidth limit', () => rpc('settings.set', { bandwidth_limit: $('bw').value.trim() }));
-$('ignore').onchange = () =>
-  save('Files that never upload', () => rpc('settings.set', { ignore: $('ignore').value.split(String.fromCharCode(10)) }));
-rpc('status')
-  .then((st) => {
-    $('version').textContent = `${st.app} ${st.version}` + (st.version.includes('-') ? ' (early test version)' : '');
-  })
-  .catch(() => {});
-$('open-root').onclick = () => invoke('open_path', { path: current.sync_root });
-load();
-</script>
+<script src="kit.js"></script>
+<script src="addflow.js"></script>
+<script src="settings.js"></script>
 </body>
 </html>

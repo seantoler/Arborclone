@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   The steps of the manual page that a script can do after all, on the
   desktop of the test account: it works File Explorer's own menus and
@@ -21,7 +21,12 @@
     D3  the same on two files and a picture at once
     D4  Windows 11's own Compress to > ZIP file
     D5  the three status icons, and the arrows-then-check of a new file
-    D6  "What needs attention" with two items: the Close button is in view
+    D6  Needs attention in the tray panel with two items: the page's
+        Back button (the old window's Close) and the bell are in view, and
+        both items are named (the window "What needs attention" was
+        removed in UI batch 2)
+    D10 Once, on the first drive: a click on the "needs attention"
+        notification opens the tray panel on its Needs attention page.
     D9  Drime only: an edit saved in the website's own editor (worked in
         Edge, in the session already signed in) arrives; and with an edit
         waiting on this PC it makes a conflict copy and the website keeps
@@ -40,7 +45,7 @@
   (see retest.ps1).
 
 .PARAMETER Only
-  Run only these checks (D1 to D9).
+  Run only these checks (D1 to D10).
 #>
 param(
     [string[]]$Drives,
@@ -71,6 +76,8 @@ Add-Type -Namespace ArborcloneDesk -Name Win -MemberDefinition @'
 [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
 [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
 [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
+[DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string title);
 [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
 [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint x, uint y, uint d, UIntPtr e);
 [DllImport("user32.dll")] public static extern short VkKeyScan(char c);
@@ -365,7 +372,6 @@ function Close-Leftovers {
     # A program a wrong press opened (Notepad, on a text file).
     foreach ($p in @(Get-Process notepad, Notepad -ErrorAction SilentlyContinue | Where-Object { $_.StartTime -gt $script:StartedAt })) { try { $p.Kill() } catch { } }
     Send-Key 'ESC'; Send-Key 'ESC'
-    foreach ($p in @(Get-Process Arborclone -ErrorAction SilentlyContinue | Where-Object { "$($_.MainWindowTitle)" -like 'What needs attention*' })) { try { [void]$p.CloseMainWindow() } catch { } }
     foreach ($b in @(Get-ErrorBoxes)) { [void][ArborcloneDesk.Win]::PostMessage($b.Handle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) }
     Close-ExplorerWindows
 }
@@ -530,7 +536,7 @@ function Invoke-DriveChecks($D) {
         Assert ((Get-Icon $new) -eq 2) "the new file ends with $(Get-IconName (Get-Icon $new)), not the outlined check"
         if (-not ($seen.ContainsKey(4) -or $seen.ContainsKey(5) -or $seen.ContainsKey(6))) { throw "INCONCLUSIVE: the new file ended with the outlined check; the sync arrows were not caught on the way (seen: $((@($seen.Keys | Sort-Object | ForEach-Object { Get-IconName $_ })) -join ', '))" }
     }
-    Invoke-Check 'D6' $name '"What needs attention" with two items shows its Close button without scrolling' {
+    Invoke-Check 'D6' $name 'Needs attention in the tray panel with two items shows them, its Back button and the bell' {
         # Two files whose names Windows cannot hold, made in the cloud.
         $tmp = Join-Path ([IO.Path]::GetTempPath()) "arborclone-attn-$($script:Stamp).txt"
         [IO.File]::WriteAllText($tmp, 'a name Windows cannot hold')
@@ -558,30 +564,140 @@ function Invoke-DriveChecks($D) {
         if (-not $items) { throw "INCONCLUSIVE: the two files are in the cloud and Arborclone lists $(@((Ask 'attention' @{}).items).Count) item(s) needing attention, so the window was not looked at" }
         $state = "$((Ask 'status' @{}).state)"
         Assert ($state -like '*ttention*') "with $($items.Count) items needing attention the tray says '$state'"
-        Start-Process (Get-Process Arborclone | Select-Object -First 1).Path -ArgumentList '--open', 'attention'
         # The window is looked at by a program of its own that can be
         # stopped: asked about its page, a window of this kind has kept
         # the asker waiting without end (seen 10 Dec).
         $look = Join-Path $script:OutDir 'look-at-window.ps1'
         $answer = Join-Path $script:OutDir 'look-at-window.json'
         [IO.File]::WriteAllText($look, @'
-param([string]$Out)
+param([string]$Out, [string]$Exe)
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+# Real clicks, in physical pixels (per-monitor aware, as UI Automation
+# gives them): the panel is opened and its bell pressed as a person does.
+Add-Type -Namespace D6 -Name Input -MemberDefinition @"
+[DllImport("user32.dll")] public static extern System.IntPtr SetThreadDpiAwarenessContext(System.IntPtr ctx);
+[DllImport("user32.dll")] public static extern bool IsWindowVisible(System.IntPtr h);
+[DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+[DllImport("user32.dll")] public static extern void mouse_event(uint f, int dx, int dy, uint data, System.UIntPtr extra);
+public static void Click(int x, int y) { SetCursorPos(x, y); System.Threading.Thread.Sleep(80); mouse_event(2, 0, 0, 0, System.UIntPtr.Zero); mouse_event(4, 0, 0, 0, System.UIntPtr.Zero); }
+"@
+[void][D6.Input]::SetThreadDpiAwarenessContext([IntPtr](-4))
+# A trace of what was done and seen, with a picture of the screen after
+# each click, beside the answer: a failure then says what happened.
+Add-Type -AssemblyName System.Drawing, System.Windows.Forms
+$r_trace = New-Object System.Collections.Generic.List[string]; $lastSeen = ''; $shots = 0
+function Trace([string]$t) { $r_trace.Add("$((Get-Now).ToString('HH:mm:ss.f')) $t") }
+function Shot([string]$tag) {
+    try {
+        $script:shots++
+        $sc = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+        $bm = New-Object System.Drawing.Bitmap $sc.Width, $sc.Height
+        $g = [System.Drawing.Graphics]::FromImage($bm); $g.CopyFromScreen($sc.X, $sc.Y, 0, 0, $bm.Size); $g.Dispose()
+        $f = Join-Path (Split-Path $Out) ("D6 look {0:00} {1}.png" -f $script:shots, $tag)
+        $bm.Save($f, [System.Drawing.Imaging.ImageFormat]::Png); $bm.Dispose(); Trace "picture: $(Split-Path $f -Leaf)"
+    } catch { Trace "picture failed: $($_.Exception.Message)" }
+}
+function Click-Element($e, [string]$what) {
+    $q = $e.Current.BoundingRectangle; $x = [int]($q.X + $q.Width / 2); $y = [int]($q.Y + $q.Height / 2)
+    Trace "click $what at $x,$y (its rect $q)"
+    [D6.Input]::Click($x, $y); Start-Sleep -Milliseconds 1500; Shot "after clicking $what"
+}
+# The app's icon in the taskbar's notification area, kept in view.
+foreach ($k in Get-ChildItem 'HKCU:\Control Panel\NotifyIconSettings' -ErrorAction SilentlyContinue) {
+    $p0 = Get-ItemProperty $k.PSPath
+    if ("$($p0.ExecutablePath)" -like '*\Arborclone.exe') { Set-ItemProperty -Path $k.PSPath -Name IsPromoted -Value 1 -Type DWord }
+}
+function Find-TrayIcon {
+    $bar = $A::RootElement.FindFirst($T::Children, (New-Object System.Windows.Automation.PropertyCondition($A::ClassNameProperty, 'Shell_TrayWnd')))
+    if (-not $bar) { return $null }
+    foreach ($e in $bar.FindAll($T::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+        if ("$($e.Current.Name)" -like 'Arborclone*' -and -not $e.Current.IsOffscreen -and $e.Current.BoundingRectangle.Width -gt 0) { return $e }
+    }
+    return $null
+}
 $nowBase = [DateTime]::Now; $nowClock = [Diagnostics.Stopwatch]::StartNew(); function Get-Now { $nowBase + $nowClock.Elapsed }
 $A = [System.Windows.Automation.AutomationElement]; $T = [System.Windows.Automation.TreeScope]; $C = [System.Windows.Automation.ControlType]
-$until = (Get-Now).AddSeconds(60); $win = $null; $close = $null
+$until = (Get-Now).AddSeconds(60); $win = $null; $close = $null; $pressed = $false; $pressedAt = [DateTime]::MinValue; $r_presses = 0; $r_opened_by = ''; $r_errors = 0; $r_bell = @(); $r_bell_offscreen = $true; $r_bell_panel = @(); $r_bell_name = $null; $r_windows = ''
+
+$me = @(Get-Process Arborclone -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
+# Found by the page's element ids, which WebView2 gives UI Automation:
+# the bell's name carries the count ("Needs attention · 2").
+$button = { param($in, $id) $in.FindFirst($T::Descendants, (New-Object System.Windows.Automation.AndCondition(
+            (New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty, $C::Button)),
+            (New-Object System.Windows.Automation.PropertyCondition($A::AutomationIdProperty, $id))))) }
+# The tray panel (UI batch 2): the app's top-level window named
+# "Arborclone"; its bell, "Needs attention", opens the page, whose pinned
+# head holds Back, the way out of the page (the old window's Close).
+# Dismiss all is shown only when an item can be dismissed: not these.
+# The panel hides when it loses focus, and a hidden window is not in the
+# UI Automation tree. Opened by `--open panel` from this hidden program it
+# is shown without focus, and pressing its bell through UI Automation then
+# hides it (found on 19 Dec): so it is opened by a left click on the
+# app's tray icon and the bell pressed by a click, as a person does
+# (`--open panel` only if the icon cannot be found).
+$opened = [DateTime]::MinValue
 while ((Get-Now) -lt $until -and -not $close) {
     try {
-        $win = @($A::RootElement.FindAll($T::Children, [System.Windows.Automation.Condition]::TrueCondition) | Where-Object { "$($_.Current.Name)" -like 'What needs attention*' }) | Select-Object -First 1
+        # Every top-level window of the app: the panel is the one that
+        # holds the bell (another window can carry the same name).
+        $mine = @($A::RootElement.FindAll($T::Children, [System.Windows.Automation.Condition]::TrueCondition) | Where-Object { $me -contains $_.Current.ProcessId })
+        $r_windows = @($mine | ForEach-Object { "'$($_.Current.Name)'" }) -join ', '
+        # The panel: the app's shown window named "Arborclone" (shown or
+        # not is Windows' word). On its Needs attention page the top bar,
+        # bell included, is hidden by design: the panel is not found by
+        # its bell.
+        $win = $null; $bell = $null
+        foreach ($w0 in $mine) {
+            if ("$($w0.Current.Name)" -eq 'Arborclone' -and [D6.Input]::IsWindowVisible([IntPtr]$w0.Current.NativeWindowHandle)) { $win = $w0; break }
+        }
         if ($win) {
-            $close = $win.FindFirst($T::Descendants, (New-Object System.Windows.Automation.AndCondition(
-                        (New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty, $C::Button)),
-                        (New-Object System.Windows.Automation.PropertyCondition($A::NameProperty, 'Close')))))
+            try {
+                $close = & $button $win 'back'
+                if ($close -and ("$($close.Current.Name)" -ne 'Back' -or $close.Current.IsOffscreen)) { $close = $null }
+                if (-not $close) { $bell = & $button $win 'bell' }
+            } catch { $r_errors++ }
+        }
+        $now = "windows [$r_windows] panel shown=$([bool]$win) page open=$([bool]$close) bell found=$([bool]$bell)"
+        if ($now -ne $lastSeen) { Trace $now; $lastSeen = $now }
+        if ($close) { break }
+        # Hidden (or not yet shown): open it from the tray icon, at most
+        # every 5 s; it opens on its home page.
+        if (-not $win) {
+            if (((Get-Now) - $opened).TotalSeconds -ge 5) {
+                $icon = Find-TrayIcon
+                if ($icon) { Click-Element $icon 'the tray icon'; $r_opened_by = 'tray icon' } else { Start-Process $Exe -ArgumentList '--open', 'panel'; $r_opened_by = '--open panel (no tray icon found)' }
+                $opened = Get-Now; $pressed = $false; Start-Sleep -Seconds 2
+            }
+            Start-Sleep -Milliseconds 500
+            continue
+        }
+        if ($bell -and "$($bell.Current.Name)" -notlike 'Needs attention*') { $r_bell_name = "$($bell.Current.Name)"; $bell = $null }
+        # Pressed, and the page not shown 5 s later: pressed again.
+        if ($pressed -and ((Get-Now) - $pressedAt).TotalSeconds -ge 5) { $pressed = $false }
+        if ($bell -and -not $pressed) {
+            # The bell in view in the panel, measured where it is pressed
+            # (the home page; the page it opens hides the top bar).
+            $g = $bell.Current.BoundingRectangle; $pw = $win.Current.BoundingRectangle
+            $r_bell = @([int]$g.Left, [int]$g.Top, [int]$g.Right, [int]$g.Bottom); $r_bell_offscreen = [bool]$bell.Current.IsOffscreen
+            $r_bell_panel = @([int]$pw.Left, [int]$pw.Top, [int]$pw.Right, [int]$pw.Bottom)
+            Click-Element $bell 'the bell'; $pressed = $true; $pressedAt = Get-Now; $r_presses++; Start-Sleep -Seconds 1
         }
     } catch { }
     if (-not $close) { Start-Sleep -Seconds 1 }
 }
-$r = @{ window = [bool]$win; close = [bool]$close }
+# Not found: what each window of the app offers UI Automation, so a
+# failure can say why (hidden, empty, or the buttons under other ids).
+$r_seen = ''
+if (-not $close) {
+    try {
+        $all = @($A::RootElement.FindAll($T::Children, [System.Windows.Automation.Condition]::TrueCondition) | Where-Object { $me -contains $_.Current.ProcessId })
+        $r_seen = @($all | ForEach-Object {
+            $w1 = $_; $bs = @($w1.FindAll($T::Descendants, (New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty, $C::Button))))
+            "'$($w1.Current.Name)' offscreen=$($w1.Current.IsOffscreen) rect=$($w1.Current.BoundingRectangle) buttons=$($bs.Count) [" + (@($bs | Select-Object -First 12 | ForEach-Object { "$($_.Current.AutomationId)=$($_.Current.Name)" }) -join '; ') + ']'
+        }) -join ' | '
+    } catch { $r_seen = "(could not list: $($_.Exception.Message))" }
+}
+$r = @{ window = [bool]$win; close = [bool]$close; pressed = $pressed; presses = $r_presses; opened_by = $r_opened_by; errors = $r_errors; trace = @($r_trace); bell_name = $r_bell_name; windows = $r_windows; seen = $r_seen }
 if ($close) {
     # What the window says at the moment it is found, and again later:
     # an empty list at first that fills is the page still asking; an
@@ -595,6 +711,8 @@ if ($close) {
     $w = $win.Current.BoundingRectangle; $b = $close.Current.BoundingRectangle
     $r.win = @([int]$w.Left, [int]$w.Top, [int]$w.Right, [int]$w.Bottom)
     $r.button = @([int]$b.Left, [int]$b.Top, [int]$b.Right, [int]$b.Bottom)
+    # The bell, as measured when it was pressed, with the panel then.
+    $r.bell = $r_bell; $r.bell_offscreen = $r_bell_offscreen; $r.bell_panel = $r_bell_panel
     $r.offscreen = [bool]$close.Current.IsOffscreen
     $r.handle = [int]$win.Current.NativeWindowHandle
     # The page puts its list in anew every five seconds: texts found just
@@ -612,23 +730,27 @@ if ($close) {
 [IO.File]::WriteAllText($Out, ($r | ConvertTo-Json -Compress -Depth 4))
 '@)
         Remove-Item -LiteralPath $answer -Force -ErrorAction SilentlyContinue
-        Start-Process (Get-Process Arborclone | Select-Object -First 1).Path -ArgumentList '--open', 'attention'
-        Start-Sleep -Seconds 3
-        $p = Start-Process powershell.exe -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$look`"", '-Out', "`"$answer`"") -WindowStyle Hidden -PassThru
-        if (-not $p.WaitForExit(150000)) { try { $p.Kill() } catch { }; Save-Screen "D6 $name no answer"; throw 'INCONCLUSIVE: the window "What needs attention" did not answer a program asking where its Close button is, in 150 s; the picture of the screen shows it' }
+        $exe = (Get-Process Arborclone | Select-Object -First 1).Path
+        $p = Start-Process powershell.exe -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$look`"", '-Out', "`"$answer`"", '-Exe', "`"$exe`"") -WindowStyle Hidden -PassThru
+        if (-not $p.WaitForExit(150000)) { try { $p.Kill() } catch { }; Save-Screen "D6 $name no answer"; throw 'INCONCLUSIVE: the tray panel did not answer a program asking for its Needs attention page, in 150 s; the picture of the screen shows it' }
         Save-Screen "D6 $name attention"
         Assert (Test-Path -LiteralPath $answer) 'the look at the window ended without an answer'
         $seen = Get-Content -LiteralPath $answer -Raw | ConvertFrom-Json
         Remove-Item -LiteralPath $look, $answer -Force -ErrorAction SilentlyContinue
-        Assert ($seen.window) 'the window "What needs attention" did not open'
-        Assert ($seen.close) 'the window has no Close button a program can find'
+        Assert ($seen.window) "no window of the app holds the panel's bell (what D6 did: $((@($seen.trace) | Select-Object -First 25) -join ' / '); panel opened by $($seen.opened_by); UI Automation errors $($seen.errors); its windows: $($seen.windows); what they offer: $($seen.seen))"
+        Assert ($seen.close) "the Needs attention page shows no Back button a program can find (what D6 did: $((@($seen.trace) | Select-Object -First 25) -join ' / '); panel opened by $($seen.opened_by); bell pressed $($seen.presses) time(s); the bell's name: '$($seen.bell_name)'; the app's windows: $($seen.seen))"
         $w = @($seen.win); $b = @($seen.button)
-        Assert (-not $seen.offscreen -and ($b[3] - $b[1]) -gt 0 -and $b[1] -ge $w[1] -and $b[3] -le $w[3] -and $b[0] -ge $w[0] -and $b[2] -le $w[2]) "the Close button is not inside the window (button $($b -join ','); window $($w -join ','))"
+        Assert (-not $seen.offscreen -and ($b[3] - $b[1]) -gt 0 -and $b[1] -ge $w[1] -and $b[3] -le $w[3] -and $b[0] -ge $w[0] -and $b[2] -le $w[2]) "the Back button is not inside the panel (button $($b -join ','); window $($w -join ','))"
+        # The bell, measured on the home page where it was pressed (the
+        # Needs attention page hides the top bar by design).
+        $g = @($seen.bell); $gp = @($seen.bell_panel)
+        Assert ($g.Count -eq 4 -and $gp.Count -eq 4 -and -not $seen.bell_offscreen -and ($g[3] - $g[1]) -gt 0 -and $g[1] -ge $gp[1] -and $g[3] -le $gp[3] -and $g[0] -ge $gp[0] -and $g[2] -le $gp[2]) "the Needs attention bell was not inside the panel when pressed (bell $($g -join ','); panel $($gp -join ','))"
         $shown = @($seen.texts)
         $listed = @((Ask 'attention' @{}).items).Count
-        Assert (@($shown | Where-Object { $t = "$_"; @($names | Where-Object { $t.Contains($_) }).Count -gt 0 }).Count -ge 2) "the window does not name both files while the service lists $listed item(s). At first sight it showed: $((@($seen.texts_at_first) | Select-Object -First 8) -join ' | '); seven seconds later: $(($shown | Select-Object -First 8) -join ' | ')"
+        Assert (@($shown | Where-Object { $t = "$_"; @($names | Where-Object { $t.Contains($_) }).Count -gt 0 }).Count -ge 2) "the panel does not name both files while the service lists $listed item(s). At first sight it showed: $((@($seen.texts_at_first) | Select-Object -First 8) -join ' | '); seven seconds later: $(($shown | Select-Object -First 8) -join ' | ')"
         } finally {
-            foreach ($w in @(Get-Process Arborclone -ErrorAction SilentlyContinue | Where-Object { "$($_.MainWindowTitle)" -like 'What needs attention*' })) { try { [void]$w.CloseMainWindow() } catch { } }
+            # The panel hides when it loses focus, or on Esc.
+            Send-Key 'ESC'
             Start-Sleep -Seconds 1
             # Away again, so the drive ends with nothing needing attention.
             foreach ($n in $names) { [void](Invoke-Cloud @('deletefile', "$base/$n")) }
@@ -788,6 +910,88 @@ function Invoke-DrimeChecks($D) {
     }
 }
 
+# D10: a click on the notification that something needs attention opens
+# the tray panel on its Needs attention page (the owner's request of
+# 19 Dec; before the fix it was not known what the click does, and a
+# failure says what opened instead). Once, on the first drive.
+function Invoke-NotificationCheck($D) {
+    $name = "$($D.name)"
+    Invoke-Check 'D10' $name 'A click on the "needs attention" notification opens the tray panel on its Needs attention page' {
+        $tmp = Join-Path ([IO.Path]::GetTempPath()) "arborclone-note-$($script:Stamp).txt"
+        [IO.File]::WriteAllText($tmp, 'a name Windows cannot hold')
+        $base = "$($D.remote):$(if ("$($D.cloud_folder)".Trim('/')) { "$("$($D.cloud_folder)".Trim('/'))/" })$($script:Folder)"
+        $names = $null
+        foreach ($pair in @(@('con.txt', 'prn.txt'), @('note?.txt', "note$([char]0xFF1F).txt"))) {
+            $made = 0
+            foreach ($n in $pair) { if ((Invoke-Cloud @('copyto', $tmp, "$base/$n")) -eq 0) { $made++ } }
+            if ($made -eq 2) { $names = $pair; break }
+            foreach ($n in $pair) { [void](Invoke-Cloud @('deletefile', "$base/$n")) }
+        }
+        Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
+        if (-not $names) { throw 'SKIP: this cloud takes none of the names that need attention here' }
+        $A = [System.Windows.Automation.AutomationElement]; $T = [System.Windows.Automation.TreeScope]
+        $settingsTitle = "Settings $([char]0x2014) Arborclone"
+        try {
+            Send-Key 'ESC'
+            [void](Ask 'sync' @{ drive_id = $D.id } 300)
+            # The notification: Windows shows it in a window named "New
+            # notification"; its text names the app.
+            # What came and went meanwhile: every top-level window's name and
+            # pictures in the first seconds, for a notification missed.
+            $toast = $null; $start = Get-Now; $until = $start.AddSeconds(90); $names_seen = @{}; $pics = @(2, 5, 9, 14, 20)
+            while (-not $toast -and (Get-Now) -lt $until) {
+                if ($pics.Count -and ((Get-Now) - $start).TotalSeconds -ge $pics[0]) { Save-Screen "D10 $name after $($pics[0]) s"; $pics = @($pics | Select-Object -Skip 1) }
+                try {
+                    foreach ($w in $A::RootElement.FindAll($T::Children, [System.Windows.Automation.Condition]::TrueCondition)) {
+                        $names_seen["$($w.Current.Name) [$($w.Current.ClassName)]"] = 1
+                    }
+                    # Windows 11 shows a notification in a window of its own
+                    # that UI Automation does not list among the desktop's
+                    # children (run 20261219-230318: the pictures show it,
+                    # the list did not): found through Windows' window list.
+                    $h = [IntPtr]::Zero
+                    while (-not $toast) {
+                        $h = [ArborcloneDesk.Win]::FindWindowEx([IntPtr]::Zero, $h, 'Windows.UI.Core.CoreWindow', 'New notification')
+                        if ($h -eq [IntPtr]::Zero) { break }
+                        if (-not [ArborcloneDesk.Win]::IsWindowVisible($h)) { continue }
+                        $w = $A::FromHandle($h)
+                        $names_seen["$($w.Current.Name) [$($w.Current.ClassName)] (window list)"] = 1
+                        $hit = @($w.FindAll($T::Descendants, [System.Windows.Automation.Condition]::TrueCondition) | Where-Object { "$($_.Current.Name)" -like '*Arborclone*' -and $_.Current.BoundingRectangle.Width -gt 0 }) | Select-Object -First 1
+                        # Clicked in its middle, on its text, away from its buttons.
+                        if ($hit) { $toast = $w }
+                    }
+                } catch { }
+                if (-not $toast) { Start-Sleep -Milliseconds 500 }
+            }
+            if (-not $toast) { Save-Screen "D10 $name no notification"; throw "INCONCLUSIVE: no notification from Arborclone was seen in 90 s ($(@((Ask 'attention' @{}).items).Count) item(s) need attention); the pictures show the screen. Top-level windows seen meanwhile: $(@($names_seen.Keys | Sort-Object) -join ' | ')" }
+            Save-Screen "D10 $name notification"
+            $q = $toast.Current.BoundingRectangle
+            [ArborcloneDesk.Win]::SetCursorPos([int]($q.X + $q.Width / 2), [int]($q.Y + $q.Height / 2)); Start-Sleep -Milliseconds 100
+            [ArborcloneDesk.Win]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [ArborcloneDesk.Win]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+            Start-Sleep -Seconds 5
+            Save-Screen "D10 $name after the click"
+            # What is shown now: the app's windows and, in the panel, the
+            # Needs attention page's Back button.
+            $me = @(Get-Process Arborclone -ErrorAction SilentlyContinue | ForEach-Object Id)
+            $shown = @($A::RootElement.FindAll($T::Children, [System.Windows.Automation.Condition]::TrueCondition) | Where-Object { $me -contains $_.Current.ProcessId -and [ArborcloneDesk.Win]::IsWindowVisible([IntPtr]$_.Current.NativeWindowHandle) })
+            $what = @($shown | ForEach-Object { "'$($_.Current.Name)'" }) -join ', '
+            $panel = $shown | Where-Object { "$($_.Current.Name)" -eq 'Arborclone' } | Select-Object -First 1
+            $back = $null
+            if ($panel) { $back = $panel.FindFirst($T::Descendants, (New-Object System.Windows.Automation.PropertyCondition($A::AutomationIdProperty, 'back'))) }
+            Assert ($panel -and $back -and "$($back.Current.Name)" -eq 'Back' -and -not $back.Current.IsOffscreen) "the click did not open the tray panel on its Needs attention page; the app's windows shown after it: $(if ($what) { $what } else { 'none' })"
+        } finally {
+            Send-Key 'ESC'
+            $me = @(Get-Process Arborclone -ErrorAction SilentlyContinue | ForEach-Object Id)
+            foreach ($w in @($A::RootElement.FindAll($T::Children, [System.Windows.Automation.Condition]::TrueCondition) | Where-Object { $me -contains $_.Current.ProcessId -and "$($_.Current.Name)" -eq $settingsTitle })) {
+                [void][ArborcloneDesk.Win]::PostMessage([IntPtr]$w.Current.NativeWindowHandle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
+            }
+            foreach ($n in $names) { [void](Invoke-Cloud @('deletefile', "$base/$n")) }
+            try { [void](Ask 'sync' @{ drive_id = $D.id } 300) } catch { }
+        }
+        [void](Wait-For { @((Ask 'attention' @{}).items).Count -eq 0 } 120 'What needs attention to be empty again')
+    }
+}
+
 function Invoke-MachineChecks {
     Invoke-Check 'D7' '' 'Windows Security''s protection history has nothing about Arborclone' {
         $found = @()
@@ -841,6 +1045,7 @@ try {
     } else { $checked = $mine }
 
     foreach ($d in $checked) { Invoke-DriveChecks $d; if ("$($d.type)" -eq 'drime') { Invoke-DrimeChecks $d } }
+    if (@($checked).Count) { Invoke-NotificationCheck @($checked)[0] }
     Invoke-MachineChecks
 } catch {
     Add-Result '' '' 'FAIL' 0 'The desktop checks could not run' "$($_.Exception.Message)"

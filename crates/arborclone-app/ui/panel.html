@@ -4,29 +4,31 @@
 <meta charset="utf-8">
 <title>{app}</title>
 <link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="kit.css">
 <link rel="stylesheet" href="panel.css">
 </head>
 <body>
 <div id="panel" class="panel">
 
-  <!-- Top bar: Wordmark, then the six IconButtons (DESIGN.md section 12). -->
+  <!-- Top bar: Wordmark, then the five IconButtons (DESIGN.md section 12;
+       the Trash is the third tab, UI batch 2). -->
   <header class="topbar" id="topbar">
     <div class="wordmark"><img id="mark" class="mark" alt=""><span>{app}</span></div>
     <div class="tools">
       <button class="icon-button" id="add" data-icon="plus" data-tip="Add cloud storage" aria-label="Add cloud storage"></button>
       <button class="icon-button" id="folder" data-icon="folder" data-tip="Open {app} folder" aria-label="Open {app} folder"></button>
-      <button class="icon-button" id="trash" data-icon="trash" data-tip="{app}'s Trash" aria-label="{app}'s Trash"></button>
       <button class="icon-button bell" id="bell" data-icon="bell" data-tip="Needs attention" aria-label="Needs attention"><span class="badge hidden" id="badge"></span></button>
       <button class="icon-button" id="settings" data-icon="gear" data-tip="Settings" aria-label="Settings"></button>
       <button class="icon-button" id="more" data-icon="more" data-tip="More (Help and feedback, Quit)" aria-label="More" aria-haspopup="menu"></button>
     </div>
   </header>
 
-  <!-- The home page: the two tabs, or the not-set-up card. -->
+  <!-- The home page: the three tabs, or the not-set-up card. -->
   <section id="home" class="page">
     <div class="tabs" role="tablist" id="tabs">
       <button class="tab" role="tab" id="tab-drives" aria-selected="true">Cloud drives</button>
       <button class="tab" role="tab" id="tab-activity" aria-selected="false">All activity</button>
+      <button class="tab" role="tab" id="tab-trash" aria-selected="false">Trash</button>
     </div>
     <div class="filters hidden" id="filters">
       <label class="select"><select id="filter-drive" aria-label="Drive"><option value="">All drives</option></select></label>
@@ -38,6 +40,14 @@
         <option value="video">Video</option>
         <option value="other">Other</option>
       </select></label>
+    </div>
+    <div class="trash-head hidden" id="trash-head">
+      <p class="intro" id="trash-intro">Files you deleted on this computer. They are still in the cloud until you empty the Trash.</p>
+      <div class="trash-bar">
+        <span class="trash-summary" id="trash-summary"></span>
+        <button class="button secondary" id="restore-all">Restore all</button>
+        <button class="button danger" id="empty-trash">Empty Trash&hellip;</button>
+      </div>
     </div>
     <div class="scroll" id="list"></div>
     <div class="scroll hidden" id="first-run">
@@ -67,10 +77,15 @@
   </footer>
 </div>
 
+<!-- Dialog: a question inside the panel, over a scrim (DESIGN.md 11). -->
+<div class="scrim hidden" id="scrim"></div>
+<div class="dialog hidden" id="dialog" role="alertdialog" aria-modal="true" aria-labelledby="dialog-title"></div>
+
 <div class="menu hidden" id="menu" role="menu"></div>
 <div class="tooltip hidden" id="tooltip" role="tooltip"></div>
 
 <script src="common.js"></script>
+<script src="kit.js"></script>
 <script src="panel.js"></script>
 </body>
 </html>

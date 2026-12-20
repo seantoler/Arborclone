@@ -22,6 +22,8 @@ pub struct Inputs {
     pub conflicts: Value,
     pub activity: Value,
     pub ops: Value,
+    /// `trash.list` (UI batch 2: the Trash tab).
+    pub trash: Value,
 }
 
 /// Now, and the local time zone (minutes east of UTC; the page sends
@@ -137,6 +139,27 @@ pub struct Model {
     pub in_progress: Vec<FileRow>,
     pub groups: Vec<Group>,
     pub notices: Vec<Notice>,
+    /// Uploads moving now: the Quit question says they start again.
+    pub uploads: usize,
+    /// The Trash tab (UI batch 2), newest first.
+    pub trash: Vec<TrashRow>,
+    /// The tab's name: "Trash · 4", or "Trash" when it is empty.
+    pub trash_tab: String,
+    /// "4 items · 1.3 GB".
+    pub trash_summary: String,
+}
+
+/// One item waiting in the Trash.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TrashRow {
+    /// The service's id for `trash.restore` and `trash.empty`.
+    pub id: i64,
+    pub name: String,
+    pub chip: String,
+    pub kind: &'static str,
+    pub is_dir: bool,
+    /// "Yesterday · 48 MB · pCloud".
+    pub meta: String,
 }
 
 /// How many files an open drive shows.
@@ -150,12 +173,13 @@ pub async fn gather(client: &crate::Client) -> anyhow::Result<Inputs> {
     use serde_json::json;
     // The status says whether the service is there at all.
     let status = client.call("status", json!({})).await?;
-    let (drives, attention, conflicts, activity, ops) = tokio::join!(
+    let (drives, attention, conflicts, activity, ops, trash) = tokio::join!(
         client.call("drive.list", json!({})),
         client.call("attention", json!({})),
         client.call("conflicts.list", json!({})),
         client.call("activity", json!({ "limit": ACTIVITY_LIMIT })),
         client.call("ops", json!({})),
+        client.call("trash.list", json!({})),
     );
     let or_empty = |r: anyhow::Result<Value>, empty: Value| r.unwrap_or(empty);
     Ok(Inputs {
@@ -165,6 +189,7 @@ pub async fn gather(client: &crate::Client) -> anyhow::Result<Inputs> {
         conflicts: or_empty(conflicts, json!([])),
         activity: or_empty(activity, json!([])),
         ops: or_empty(ops, json!([])),
+        trash: or_empty(trash, json!([])),
     })
 }
 
@@ -252,9 +277,20 @@ pub fn model(i: &Inputs, clock: &Clock, filter: &Filter) -> Model {
                 tone: "muted",
             }
         } else if d["waiting"].is_string() {
+            // A grey dot: nothing is moving (DESIGN.md section 12, the
+            // more drive states frame).
             Status {
-                text: format!("Waiting for {}", service_title(kind)),
-                tone: "info",
+                // A branded service by its name; an unbranded one (WebDAV,
+                // SFTP) by the drive's own name, "Waiting for Home NAS".
+                text: format!(
+                    "Waiting for {}",
+                    if logo_for(kind).is_some() {
+                        service_title(kind)
+                    } else {
+                        name.clone()
+                    }
+                ),
+                tone: "muted",
             }
         } else if ups > 0 && downs == 0 {
             Status {
@@ -294,7 +330,8 @@ pub fn model(i: &Inputs, clock: &Clock, filter: &Filter) -> Model {
         recent.truncate(RECENT_PER_DRIVE);
         drives.push(DriveLine {
             id,
-            letter: name
+            // The service's letter (DESIGN.md section 12, logo tiles).
+            letter: service_title(kind)
                 .chars()
                 .find(|c| c.is_alphanumeric())
                 .map(|c| c.to_uppercase().collect())
@@ -331,6 +368,39 @@ pub fn model(i: &Inputs, clock: &Clock, filter: &Filter) -> Model {
             _ => groups.push(Group { title, rows: vec![row] }),
         }
     }
+
+    // The Trash tab, newest first.
+    let mut waiting: Vec<&Value> = i.trash.as_array().map(|a| a.iter().collect()).unwrap_or_default();
+    waiting.sort_by_key(|t| std::cmp::Reverse(t["deleted_at"].as_i64().unwrap_or(0)));
+    let trash: Vec<TrashRow> = waiting
+        .iter()
+        .map(|t| {
+            let name = last_segment(t["path"].as_str().unwrap_or("")).to_string();
+            let is_dir = t["is_dir"].as_bool().unwrap_or(false);
+            let mut meta = vec![deleted_when(t["deleted_at"].as_i64().unwrap_or(0), clock)];
+            if !is_dir {
+                meta.push(size_text(t["size"].as_u64().unwrap_or(0)));
+            }
+            if let Some(d) = t["drive"].as_str().filter(|d| !d.is_empty()) {
+                meta.push(d.to_string());
+            }
+            TrashRow {
+                id: t["id"].as_i64().unwrap_or(0),
+                chip: if is_dir { String::new() } else { chip(&name) },
+                kind: if is_dir { "other" } else { file_kind(&name) },
+                name,
+                is_dir,
+                meta: meta.join(" \u{b7} "),
+            }
+        })
+        .collect();
+    let trash_bytes: u64 = waiting.iter().map(|t| t["size"].as_u64().unwrap_or(0)).sum();
+    let trash_tab = if trash.is_empty() {
+        "Trash".to_string()
+    } else {
+        format!("Trash \u{b7} {}", trash.len())
+    };
+    let trash_summary = format!("{} \u{b7} {}", count(trash.len(), "item"), size_text(trash_bytes));
 
     // Footer (DESIGN.md section 12, item 8, and the owner's rule of 17 Dec).
     let all_paused = set_up && drives_json.iter().all(|d| d["paused"].as_bool().unwrap_or(false));
@@ -399,6 +469,10 @@ pub fn model(i: &Inputs, clock: &Clock, filter: &Filter) -> Model {
         in_progress,
         groups,
         notices,
+        uploads: transfers.iter().filter(|t| t["direction"] == "upload").count(),
+        trash,
+        trash_tab,
+        trash_summary,
     }
 }
 
@@ -575,6 +649,21 @@ fn clock_time(at: i64, clock: &Clock) -> String {
     format!("{h12}:{m:02} {}", if h < 12 { "AM" } else { "PM" })
 }
 
+const MONTH_NAMES: [&str; 12] = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+];
+
 fn day_title(at: i64, clock: &Clock) -> String {
     let (day, today) = (local_day(at, clock), local_day(clock.now_ms, clock));
     if day == today {
@@ -593,27 +682,33 @@ fn day_title(at: i64, clock: &Clock) -> String {
         "Tuesday",
         "Wednesday",
     ];
-    const MONTHS: [&str; 12] = [
-        "January",
-        "February",
-        "March",
-        "April",
-        "May",
-        "June",
-        "July",
-        "August",
-        "September",
-        "October",
-        "November",
-        "December",
-    ];
     let weekday = WEEKDAYS[day.rem_euclid(7) as usize];
     let year = if y == civil(today).0 {
         String::new()
     } else {
-        format!(" {y}")
+        format!(", {y}")
     };
-    format!("{weekday} {d} {}{year}", MONTHS[(m - 1) as usize])
+    format!("{weekday}, {} {d}{year}", MONTH_NAMES[(m - 1) as usize])
+}
+
+/// When an item went to the Trash: as [`when`] today, then "Yesterday",
+/// "3 days ago" in the last week, and the date before that.
+fn deleted_when(at: i64, clock: &Clock) -> String {
+    let days = local_day(clock.now_ms, clock) - local_day(at, clock);
+    match days {
+        ..=0 => when(at, clock),
+        1 => "Yesterday".into(),
+        2..=6 => format!("{days} days ago"),
+        _ => {
+            let (y, m, d) = civil(local_day(at, clock));
+            let year = if y == civil(local_day(clock.now_ms, clock)).0 {
+                String::new()
+            } else {
+                format!(", {y}")
+            };
+            format!("{} {d}{year}", MONTH_NAMES[(m - 1) as usize])
+        }
+    }
 }
 
 /// Days since 1970-01-01 to (year, month, day) (H. Hinnant's algorithm).

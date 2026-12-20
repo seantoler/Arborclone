@@ -280,6 +280,155 @@ async fn settings_round_trip() {
     assert_eq!(s["bandwidth_limit"], "off");
 }
 
+/// UI batch 2: the app's own settings (appearance, the Empty Trash
+/// question, notification choices, the Settings window's size) live in the
+/// service with the others, so every window and a reinstall that keeps the
+/// settings see the same values.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_apps_own_settings_are_kept_in_the_service() {
+    let d = daemon().await;
+    let c = &d.client;
+    let s = c.ui_call("settings.get", json!({})).await.unwrap();
+    assert_eq!(s["ui"], json!({}), "nothing chosen yet: {s}");
+    let s = c
+        .ui_call(
+            "settings.set",
+            json!({"ui": {"appearance": "dark", "ask_before_empty": false, "settings_size": [900, 700]}}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        s["ui"],
+        json!({"appearance": "dark", "ask_before_empty": false, "settings_size": [900, 700]})
+    );
+    // One key at a time keeps the others; null takes a choice away.
+    let s = c
+        .ui_call(
+            "settings.set",
+            json!({"ui": {"appearance": "light", "settings_size": null}}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(s["ui"], json!({"appearance": "light", "ask_before_empty": false}));
+    // The other settings are untouched.
+    assert_eq!(s["poll_minutes"], 5);
+    // Only plain names, and nothing large.
+    for bad in [
+        json!({"ui": {"Bad Name": 1}}),
+        json!({"ui": {"big": "x".repeat(5000)}}),
+        json!({"ui": "not an object"}),
+    ] {
+        assert!(c.ui_call("settings.set", bad.clone()).await.is_err(), "{bad} was taken");
+    }
+    // Kept in the service's database, with its other settings.
+    let again = d.client.ui_call("settings.get", json!({})).await.unwrap();
+    assert_eq!(again["ui"]["appearance"], "light");
+    let stored = d
+        .daemon
+        .engine
+        .db
+        .setting("ui")
+        .unwrap()
+        .expect("stored in the database");
+    assert!(stored.contains("light"), "{stored}");
+}
+
+/// UI batch 2: the search list leaves out services that cannot hold a
+/// synced folder (read-only or not a file store, D-050's audit), even in
+/// advanced mode, and keeps the rest.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn services_that_cannot_hold_a_synced_folder_are_not_offered() {
+    let d = daemon().await;
+    for advanced in [false, true] {
+        let list = d
+            .client
+            .ui_call("drive.services", json!({"advanced": advanced}))
+            .await
+            .unwrap();
+        let types: Vec<&str> = list
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s["type"].as_str().unwrap())
+            .collect();
+        for gone in ["http", "doi", "archive", "google photos", "internetarchive"] {
+            assert!(
+                !types.contains(&gone),
+                "{gone} offered (advanced {advanced}): {types:?}"
+            );
+        }
+        for kept in ["drive", "onedrive", "drime", "s3", "koofr", "dropbox", "webdav"] {
+            assert!(types.contains(&kept), "{kept} missing (advanced {advanced})");
+        }
+    }
+}
+
+/// UI batch 2: the Amazon S3 tile asks only what Amazon needs. Asked with
+/// a provider, the form has that provider chosen and leaves out what only
+/// other providers use; their examples go too.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn amazon_s3_is_offered_with_amazon_chosen() {
+    let d = daemon().await;
+    let f = d
+        .client
+        .ui_call("drive.service_options", json!({"type": "s3", "provider": "AWS"}))
+        .await
+        .unwrap();
+    assert_eq!(f["preset"], json!({"provider": "AWS"}), "{f}");
+    let names: Vec<&str> = f["options"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|o| o["name"].as_str().unwrap())
+        .collect();
+    assert!(
+        !names.contains(&"provider"),
+        "the provider is chosen already: {names:?}"
+    );
+    for want in ["access_key_id", "secret_access_key", "region"] {
+        assert!(names.contains(&want), "{want} missing: {names:?}");
+    }
+    assert!(!names.contains(&"ibm_api_key"), "IBM's own option is shown for Amazon");
+    let region = f["options"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|o| o["name"] == "region")
+        .unwrap();
+    let values: Vec<&str> = region["examples"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["value"].as_str().unwrap())
+        .collect();
+    assert!(
+        values.contains(&"us-east-1") && values.contains(&"eu-west-1"),
+        "{values:?}"
+    );
+    assert!(
+        !values.contains(&"nl-ams"),
+        "another provider's region is offered: {values:?}"
+    );
+    // Without a provider, the form is as before: the provider is asked.
+    let all = d
+        .client
+        .ui_call("drive.service_options", json!({"type": "s3"}))
+        .await
+        .unwrap();
+    assert!(all["preset"].is_null());
+    assert!(all["options"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|o| o["name"] == "provider"));
+    // An unknown provider is refused.
+    assert!(d
+        .client
+        .ui_call("drive.service_options", json!({"type": "s3", "provider": "Nobody"}))
+        .await
+        .is_err());
+}
+
 fn arborclone_provider_stub_ext() -> &'static str {
     ".sclstub"
 }
@@ -1031,7 +1180,8 @@ async fn the_panel_reads_its_view_from_the_service() {
     assert_eq!(m.drives[0].name, "Cloud");
     assert_eq!(m.drives[0].status.text, "Up to date");
     assert_eq!(m.drives[0].logo, None, "an alias drive gets a lettered tile");
-    assert_eq!(m.drives[0].letter, "C");
+    // The service's letter, as the frames show it (D-089): "A" for alias.
+    assert_eq!(m.drives[0].letter, "A");
     assert_eq!(m.footer.text, "Up to date");
     assert_eq!(m.attention_count, 0);
 

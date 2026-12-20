@@ -873,6 +873,7 @@ impl MockRclone {
         let example = |value: &str, help: &str| crate::types::ConfigExample {
             value: value.into(),
             help: help.into(),
+            provider: String::new(),
         };
         Some(match state {
             "choose_type" => ConfigStep {
@@ -1242,6 +1243,7 @@ impl RcloneApi for MockRclone {
             hide: 0,
             kind: "string".into(),
             examples: None,
+            provider: String::new(),
         };
         let p = |name: &str, desc: &str, options: Vec<ProviderOption>| ProviderInfo {
             name: name.into(),

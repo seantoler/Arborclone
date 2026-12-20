@@ -192,6 +192,55 @@ pub const ADVANCED_ONLY_SERVICES: &[&str] = &[
     "alias", "cache", "chunker", "combine", "compress", "crypt", "hasher", "local", "memory", "union",
 ];
 
+/// Where the app's own settings are kept (UI batch 2), as one JSON object.
+pub const UI_SETTINGS: &str = "ui";
+
+/// The app's own settings as stored; anything unreadable counts as none.
+pub fn ui_settings(stored: Option<&str>) -> Value {
+    match stored.and_then(|s| serde_json::from_str::<Value>(s).ok()) {
+        Some(v @ Value::Object(_)) => v,
+        _ => json!({}),
+    }
+}
+
+/// Apply `changes` (an object; null takes a key away) to the app's own
+/// settings. Names are short plain words; a value is small. Nothing is
+/// changed when anything is refused.
+pub fn merge_ui_settings(ui: &mut Value, changes: &Value) -> Result<()> {
+    let Value::Object(changes) = changes else {
+        bail!("the app's settings come as names and values");
+    };
+    let mut next = ui.clone();
+    let obj = next.as_object_mut().expect("an object");
+    for (k, v) in changes {
+        let plain = !k.is_empty()
+            && k.len() <= 40
+            && k.bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_');
+        if !plain {
+            bail!("{k:?} is not a setting name");
+        }
+        if serde_json::to_string(v)?.len() > 1024 {
+            bail!("the value for {k} is too large");
+        }
+        if v.is_null() {
+            obj.remove(k);
+        } else {
+            obj.insert(k.clone(), v.clone());
+        }
+    }
+    if serde_json::to_string(&next)?.len() > 16 * 1024 {
+        bail!("too many settings");
+    }
+    *ui = next;
+    Ok(())
+}
+
+/// Services that cannot hold a synced folder: read-only, or not a store of
+/// files and folders (D-050's audit). Never offered, in advanced mode
+/// either (UI batch 2).
+pub const NOT_A_SYNC_FOLDER: &[&str] = &["archive", "doi", "google photos", "http", "internetarchive"];
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProviderKind {
     Stub,
@@ -636,6 +685,9 @@ impl Daemon {
             // The folder chosen on first run could not be connected (D-039).
             "location_error": location_error(&self.config.state_dir),
             "state_dir": self.config.state_dir,
+            // The app's own choices (UI batch 2): appearance, the Empty
+            // Trash question, notifications, window sizes.
+            "ui": ui_settings(db.setting(UI_SETTINGS)?.as_deref()),
         }))
     }
 
@@ -936,7 +988,11 @@ impl Daemon {
                 Value::Array(
                     provs
                         .into_iter()
-                        .filter(|p| !p.hide && (advanced || !ADVANCED_ONLY_SERVICES.contains(&p.name.as_str())))
+                        .filter(|p| {
+                            !p.hide
+                                && !NOT_A_SYNC_FOLDER.contains(&p.name.as_str())
+                                && (advanced || !ADVANCED_ONLY_SERVICES.contains(&p.name.as_str()))
+                        })
                         .map(|p| json!({"type": p.name, "name": arborclone_core::engine::drives::service_name(&p.name), "description": p.description}))
                         .collect(),
                 )
@@ -1196,7 +1252,12 @@ impl Daemon {
                     .into_iter()
                     .find(|x| x.name == kind)
                     .ok_or_else(|| anyhow!("unknown kind of cloud storage {kind:?}"))?;
-                let mut form = service_form(&prov);
+                // A Popular tile for one S3 provider (Amazon S3): that
+                // provider chosen, and only what it uses (UI batch 2).
+                let mut form = match p.get("provider").and_then(Value::as_str) {
+                    Some(provider) => service_form_for(&prov, provider)?,
+                    None => service_form(&prov),
+                };
                 if kind == "drive" && !e.google_available() {
                     form["unavailable"] = json!(arborclone_core::oauth::GOOGLE_UNAVAILABLE);
                 }
@@ -1247,6 +1308,11 @@ impl Daemon {
                         .map(str::to_string)
                         .collect();
                     e.db.set_setting("extra_ignore", &serde_json::to_string(&pats)?)?;
+                }
+                if let Some(changes) = p.get("ui") {
+                    let mut ui = ui_settings(e.db.setting(UI_SETTINGS)?.as_deref());
+                    merge_ui_settings(&mut ui, changes)?;
+                    e.db.set_setting(UI_SETTINGS, &serde_json::to_string(&ui)?)?;
                 }
                 self.settings_json()?
             }
@@ -1541,6 +1607,42 @@ pub fn plain_location_error(e: &anyhow::Error) -> String {
 /// What the "Add cloud storage" wizard needs to sign in to a service
 /// (PLAN.md §6.2): browser sign-in, a pasted token, or a form built from
 /// the service's options (required ones first; the rest under Advanced).
+/// [`service_form`] for one provider of a service that has several (S3):
+/// the `provider` option is answered (`preset`), and options and examples
+/// meant only for other providers are left out.
+pub fn service_form_for(prov: &arborclone_rclone::ProviderInfo, provider: &str) -> Result<Value> {
+    use arborclone_rclone::for_provider;
+    let choice = prov
+        .options
+        .iter()
+        .find(|o| o.name == "provider")
+        .ok_or_else(|| anyhow!("{} has no providers to choose from", prov.name))?;
+    let known = choice
+        .examples
+        .iter()
+        .flatten()
+        .any(|x| x.value.eq_ignore_ascii_case(provider));
+    if !known {
+        bail!("{} has no provider {provider:?}", prov.name);
+    }
+    let mut only = prov.clone();
+    only.options = prov
+        .options
+        .iter()
+        .filter(|o| o.name != "provider" && for_provider(&o.provider, provider))
+        .cloned()
+        .map(|mut o| {
+            if let Some(ex) = o.examples.as_mut() {
+                ex.retain(|x| for_provider(&x.provider, provider));
+            }
+            o
+        })
+        .collect();
+    let mut form = service_form(&only);
+    form["preset"] = json!({ "provider": provider });
+    Ok(form)
+}
+
 pub fn service_form(prov: &arborclone_rclone::ProviderInfo) -> Value {
     let has = |n: &str| prov.options.iter().any(|o| o.name == n);
     let auth = if prov.name == "drime" || (has("access_token") && !has("token")) {

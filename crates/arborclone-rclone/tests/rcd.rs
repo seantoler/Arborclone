@@ -466,3 +466,29 @@ async fn copyfile_sends_the_file_even_when_size_and_time_match() {
     assert_eq!(std::fs::read(dst.join("a.txt")).unwrap(), b"the edited text!");
     d.shutdown().await;
 }
+
+/// UI batch 2: Settings > Network has an upload and a download speed. They
+/// go to rclone together as "UP:DOWN", either side "off" (VERIFY, D-089):
+/// the real rclone keeps the two apart.
+#[tokio::test]
+async fn upload_and_download_limits_go_as_one_pair() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = start(&dir).await;
+    let c = d.client();
+    let mib = 1024 * 1024;
+    for (rate, tx, rx) in [
+        ("4M:off", 4 * mib, -1),
+        ("off:2M", -1, 2 * mib),
+        ("1M:8M", mib, 8 * mib),
+        ("off", -1, -1),
+    ] {
+        c.bwlimit(rate).await.unwrap_or_else(|e| panic!("{rate}: {e}"));
+        let now = c.call("core/bwlimit", serde_json::json!({})).await.unwrap();
+        assert_eq!(
+            (now["bytesPerSecondTx"].as_i64(), now["bytesPerSecondRx"].as_i64()),
+            (Some(tx), Some(rx)),
+            "{rate}: {now}"
+        );
+    }
+    d.shutdown().await;
+}

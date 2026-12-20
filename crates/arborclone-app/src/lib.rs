@@ -7,6 +7,8 @@
 //!   on Quit.
 
 pub mod daemon;
+pub mod disk;
+pub mod notify;
 pub mod panel;
 pub mod panel_window;
 pub mod tray;
@@ -14,6 +16,7 @@ pub mod tray_icons;
 pub mod uninstall;
 #[cfg(windows)]
 pub mod window_icon;
+pub mod windows;
 
 use anyhow::{bail, Result};
 use serde_json::Value;

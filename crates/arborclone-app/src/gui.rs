@@ -23,6 +23,8 @@ pub(crate) struct AppState {
     menu_key: std::sync::Mutex<String>,
     /// The newest trash entry already told about (None: not read yet).
     trash_seen: std::sync::Mutex<Option<i64>>,
+    /// Attention items already told in a notification (UI batch 2).
+    attention_seen: std::sync::Mutex<arborclone_app::notify::AttentionWatch>,
     /// The tray picture shown: its state and drawn size (D-083).
     #[cfg_attr(not(windows), allow(dead_code))]
     tray_shown: std::sync::Mutex<Option<(TrayState, u32)>>,
@@ -44,6 +46,7 @@ pub fn run() {
         quitting: AtomicBool::new(false),
         menu_key: Default::default(),
         trash_seen: Default::default(),
+        attention_seen: Default::default(),
         tray_shown: Default::default(),
         panel_toggle: Default::default(),
         tray_rect: Default::default(),
@@ -81,7 +84,9 @@ pub fn run() {
             crate::panel_gui::panel_hide,
             crate::panel_gui::panel_open_folder,
             crate::panel_gui::panel_show_in_folder,
-            crate::panel_gui::panel_drive
+            crate::panel_gui::panel_drive,
+            notify_test,
+            free_space
         ])
         .setup(move |app| {
             // A left click opens the tray panel (D-087); a right click
@@ -152,7 +157,7 @@ pub fn run() {
                         Some((page, q)) => open_page(&handle, page, Some(q)),
                         None => open_page(&handle, &p, None),
                     },
-                    None if first_run => open_page(&handle, "wizard", None),
+                    None if first_run => open_page(&handle, "add", None),
                     None => {}
                 }
                 loop {
@@ -203,48 +208,47 @@ fn open_page(app: &AppHandle, page: &str, query: Option<&str>) {
 }
 
 /// [`open_page`] on the current thread; only ever off the main thread.
-fn open_page_now(app: &AppHandle, page: &str, query: Option<&str>) {
-    let (title, w, h) = match page {
-        // The tray panel (D-087): `--open=panel` in tests.
-        "panel" => return crate::panel_gui::show(app),
-        "wizard" => ("Add cloud storage", 640.0, 600.0),
-        "trash" => ("Trash", 760.0, 520.0),
-        "conflicts" => ("Conflicts", 760.0, 480.0),
-        "activity" => ("Recent activity", 760.0, 560.0),
-        "settings" => ("Settings", 620.0, 600.0),
-        "attention" => ("What needs attention", 640.0, 520.0),
-        "disconnect" => ("Disconnect", 520.0, 360.0),
-        "remove" => ("Remove", 560.0, 440.0),
-        "drive" => ("Cloud drive", 560.0, 470.0),
-        "quit" => ("Quit", 460.0, 220.0),
-        _ => return,
+/// The rules (which window, its size) are `arborclone_app::windows`.
+fn open_page_now(app: &AppHandle, page: &str, at: Option<&str>) {
+    if let Some(p) = arborclone_app::windows::panel_page(page) {
+        // The tray panel (D-087): `--open=panel` in tests; `--open=attention`
+        // and a click on that notification, on its Needs attention page.
+        return crate::panel_gui::show_page(app, p);
+    }
+    let st = app.state::<Arc<AppState>>().inner().clone();
+    // What the service says: the first run, and the size Settings was given.
+    let settings = tauri::async_runtime::block_on(st.client.call("settings.get", json!({}))).unwrap_or(Value::Null);
+    // The first-run window until a cloud is added: the folder can still be
+    // chosen then (retest item 8), as the old wizard did.
+    let first_run = settings["first_run"] == true || settings["sync_root_can_change"] == true;
+    let kept = settings["ui"]["settings_size"]
+        .as_array()
+        .and_then(|a| Some((a.first()?.as_f64()?, a.get(1)?.as_f64()?)));
+    let Some(spec) = arborclone_app::windows::window_for(page, at, first_run, kept) else {
+        tracing::warn!("no window {page:?}");
+        return;
     };
-    let label = match query {
-        Some(q) => format!("{page}-{}", q.replace(|c: char| !c.is_ascii_alphanumeric(), "")),
-        None => page.to_string(),
-    };
-    if let Some(w) = app.get_webview_window(&label) {
-        // Asked for again while open: a page that keeps a question or a
-        // note on screen starts over (T3 of the 7 Dec retest).
-        let _ = w.eval("window.onReopen && window.onReopen()");
+    if let Some(w) = app.get_webview_window(spec.label) {
+        // Open already: it goes to the place asked for.
+        let place = spec.url.split_once('#').map(|(_, p)| p).unwrap_or("");
+        let _ = w.eval(format!("window.goTo && window.goTo({})", Value::from(place)));
         let _ = w.show();
         let _ = w.unminimize();
         let _ = w.set_focus();
         return;
     }
-    let url = match query {
-        Some(q) => format!("{page}.html?{q}"),
-        None => format!("{page}.html"),
-    };
-    match WebviewWindowBuilder::new(app, &label, WebviewUrl::App(url.into()))
+    let mut b = WebviewWindowBuilder::new(app, spec.label, WebviewUrl::App(spec.url.clone().into()))
         // The pages take the name from here (D-078): `{app}` and `APP`.
         .initialization_script(app_name_script())
-        .title(format!("{title} — {APP_NAME}"))
-        .inner_size(w, h)
-        .min_inner_size(420.0, 300.0)
-        .center()
-        .build()
-    {
+        .title(&spec.title)
+        .inner_size(spec.width, spec.height)
+        .resizable(spec.resizable)
+        .maximizable(spec.resizable)
+        .center();
+    if let Some((w, h)) = spec.min {
+        b = b.min_inner_size(w, h);
+    }
+    match b.build() {
         Ok(_window) => {
             #[cfg(windows)]
             set_window_icons(&_window);
@@ -298,16 +302,10 @@ fn on_menu(app: &AppHandle, id: &str) {
                 }
             });
         }
-        "add" => open_page(app, "wizard", None),
-        "trash" => open_page(app, "trash", None),
-        "conflicts" => open_page(app, "conflicts", None),
-        "activity" => open_page(app, "activity", None),
         "settings" => open_page(app, "settings", None),
-        // The top line, when something needs attention (bug 9).
-        "status" => open_page(app, "attention", None),
-        // Asks first (retest item 6). Signing out of Windows or shutting
-        // down never comes through here, so it does not ask.
-        "quit" => open_page(app, "quit", None),
+        // Asks first, in the panel (retest item 6, UI batch 2). Signing out
+        // of Windows or shutting down never comes through here.
+        "quit" => crate::panel_gui::show_then(app, "window.onAskQuit && window.onAskQuit()"),
         _ => {
             tauri::async_runtime::spawn(async move {
                 let r = match id.as_str() {
@@ -347,16 +345,13 @@ pub(crate) async fn drive_action(app: &AppHandle, st: &AppState, id: &str) -> an
         "pause" => st.client.call("drive.pause", p).await,
         "resume" => st.client.call("drive.resume", p).await,
         "connect" => arborclone_app::tray::connect_again(&st.client, drive_id).await,
-        "disconnect" => {
-            open_page(app, "disconnect", Some(&format!("id={drive_id}")));
-            Ok(Value::Null)
-        }
-        "remove" => {
-            open_page(app, "remove", Some(&format!("id={drive_id}")));
+        // The drive's page in Settings, with the question asked.
+        "disconnect" | "remove" => {
+            open_page(app, "settings", Some(&format!("drive={drive_id}&ask={action}")));
             Ok(Value::Null)
         }
         "details" => {
-            open_page(app, "drive", Some(&format!("id={drive_id}")));
+            open_page(app, "settings", Some(&format!("drive={drive_id}")));
             Ok(Value::Null)
         }
         _ => Ok(Value::Null),
@@ -388,7 +383,19 @@ async fn refresh_menu(app: &AppHandle, st: &AppState) {
         Err(_) => format!("{APP_NAME} — not running"),
     };
     if let Ok(s) = &status {
-        notify_new_trash(app, st, s["trash_latest"].as_i64().unwrap_or(0));
+        let ui = st
+            .client
+            .call("settings.get", json!({}))
+            .await
+            .map(|v| v["ui"].clone())
+            .unwrap_or(Value::Null);
+        notify_new_trash(app, st, s["trash_latest"].as_i64().unwrap_or(0), &ui);
+        if let Ok(a) = st.client.call("attention", json!({})).await {
+            let told = st.attention_seen.lock().unwrap().new_items(&a, &ui);
+            for title in told {
+                notify(app, &ui, &title, "attention");
+            }
+        }
     }
     // The picture, every time round: the state, and the scaling, which can
     // change without anything else changing (D-083).
@@ -475,22 +482,98 @@ fn show_tray_picture(app: &AppHandle, st: &AppState, state: TrayState) {
 
 /// After a file is deleted here (item 16): say where it went. Once per
 /// new trash entry; nothing for those that were there when the app started.
-fn notify_new_trash(app: &AppHandle, st: &AppState, latest: i64) {
+/// One notification, with the sound chosen in Settings > Notifications.
+/// A click on it opens the tray panel at `page` (see
+/// `arborclone_app::windows::panel_page`): "attention" for something that
+/// needs attention, "panel" for the rest.
+#[cfg(windows)]
+fn notify(app: &AppHandle, ui: &Value, body: &str, page: &'static str) {
+    // Shown here rather than by the notification plugin, which drops the
+    // click (19 Dec): the same toast, and a click handler.
+    use std::str::FromStr;
+    use tauri_winrt_notification::{Duration, Sound, Toast};
+    // The installed app's identity; a build run from target\ has none
+    // registered and borrows PowerShell's, as the plugin does.
+    let dir = std::env::current_exe()
+        .ok()
+        .and_then(|e| e.parent().map(|p| p.to_path_buf()));
+    let dev = dir.is_some_and(|d| d.ends_with(r"target\debug") || d.ends_with(r"target\release"));
+    let id = if dev {
+        Toast::POWERSHELL_APP_ID.to_string()
+    } else {
+        app.config().identifier.clone()
+    };
+    let sound = arborclone_app::notify::sound_for(ui).and_then(|s| Sound::from_str(s).ok());
+    let app2 = app.clone();
+    let shown = Toast::new(&id)
+        .title(APP_NAME)
+        .text1("")
+        .text2(body)
+        .sound(sound)
+        .duration(Duration::Short)
+        .on_activated(move |_| {
+            let p = arborclone_app::windows::panel_page(page).unwrap_or("home");
+            crate::panel_gui::show_page(&app2, p);
+            Ok(())
+        })
+        .show();
+    if let Err(e) = shown {
+        tracing::warn!("a notification: {e:?}");
+    }
+}
+
+#[cfg(not(windows))]
+fn notify(app: &AppHandle, ui: &Value, body: &str, _page: &'static str) {
     use tauri_plugin_notification::NotificationExt;
+    let mut n = app.notification().builder().title(APP_NAME).body(body);
+    if let Some(sound) = arborclone_app::notify::sound_for(ui) {
+        n = n.sound(sound);
+    }
+    if let Err(e) = n.show() {
+        tracing::warn!("a notification: {e}");
+    }
+}
+
+/// Settings > Notifications > Try it.
+#[tauri::command]
+async fn notify_test(app: AppHandle, state: State<'_, Arc<AppState>>) -> Result<(), String> {
+    let ui = state
+        .client
+        .call("settings.get", json!({}))
+        .await
+        .map(|v| v["ui"].clone())
+        .unwrap_or(Value::Null);
+    notify(
+        &app,
+        &ui,
+        &format!("This is how {APP_NAME} tells you something."),
+        "panel",
+    );
+    Ok(())
+}
+
+/// The room on the drive of `path` (the wizard's Folder step).
+#[tauri::command]
+fn free_space(path: String) -> Option<u64> {
+    arborclone_app::disk::free_bytes(std::path::Path::new(&path))
+}
+
+fn notify_new_trash(app: &AppHandle, st: &AppState, latest: i64, ui: &Value) {
     let mut seen = st.trash_seen.lock().unwrap();
     let next = latest.max(seen.unwrap_or(0));
     let before = seen.replace(next);
     if let Some(b) = before {
         if latest > b {
-            let _ = app
-                .notification()
-                .builder()
-                .title(APP_NAME)
-                .body(format!(
+            drop(seen);
+            notify(
+                app,
+                ui,
+                &format!(
                     "Moved to {}. Nothing has been deleted from the cloud.",
                     arborclone_core::trash_name()
-                ))
-                .show();
+                ),
+                "panel",
+            );
         }
     }
 }
@@ -689,6 +772,11 @@ async fn quit_app(app: AppHandle, state: State<'_, Arc<AppState>>) -> Result<(),
 #[tauri::command]
 async fn pick_folder(app: AppHandle, start: Option<String>) -> Option<String> {
     use tauri_plugin_dialog::DialogExt;
+    // Tests (never in a distributed build): the folder "picked" is the text
+    // of this file, so WebDriver can drive the Folder step.
+    if let Some(f) = arborclone_core::dev_env_os("ARBORCLONE_PICK_FOLDER") {
+        return std::fs::read_to_string(f).ok().map(|s| s.trim().to_string());
+    }
     let mut d = app
         .dialog()
         .file()
@@ -716,11 +804,10 @@ async fn wait_service(state: State<'_, Arc<AppState>>, path: String) -> Result<(
 }
 
 // Async, so neither runs on the main thread inside WebView2's callback.
+/// `section`: where Settings opens ("cloud", "drive=3&ask=remove").
 #[tauri::command]
-async fn open_window(app: AppHandle, page: String, drive_id: Option<i64>) {
-    // A window about one drive (Remove from What needs attention).
-    let query = drive_id.map(|id| format!("id={id}"));
-    open_page(&app, &page, query.as_deref());
+async fn open_window(app: AppHandle, page: String, section: Option<String>) {
+    open_page(&app, &page, section.as_deref());
 }
 
 #[tauri::command]

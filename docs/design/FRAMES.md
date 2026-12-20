@@ -1,30 +1,97 @@
-# Batch 1 frames (tray panel and Needs attention)
+# Frames for UI batch 2 (and the tray panel as it now stands)
 
 Doop canvas "Arborclone": https://doop.design/c/pWLvnNwiWy
 Each frame renders publicly as a PNG at https://doop.design/i/<id>.png?scale=2
-Download every PNG below into docs/design/frames/ (file name = the frame name, lower case, spaces as hyphens).
+Download every PNG below into docs/design/frames/ (file name = the frame name, lower case, spaces as hyphens, then -dark or -light). Download all of them again, including the tray panel ones: every frame has changed since the batch 1 copy.
 
-Status: all frames are Draft until Sean approves them. Build only from frames he has approved.
+Status on 19 Dec 2026, 1 pm: **every frame in the first three tables is approved by Sean.** Build only from these. Anything on the canvas's "Archive (superseded)" page is not to be built.
 
-| Frame | Dark | Light |
-|---|---|---|
-| Cloud drives (one drive open) | l-TJ6VNoNL | G7bC5Y-bQq |
-| All activity | N9xWwIu1NP | ubeGchyRG_ |
-| Needs attention | K0alj_3eyt | M_gXVu7pMy |
-| More menu with Quit (was "Settings menu") | 2d7VhCuder | 3UUP7uHxXB |
-| Search results (service batch, not batch 1) | MdwCUm8i1c | 2ok-tq9mFj |
-| Not set up yet | YELvDKvpt9 | NOijAv31wB |
-| Top bar tooltips | q-wpAavgco | (dark only) |
-| On the Windows 11 taskbar (placement, shadow, tray icon, right-click menu note) | h9mX31dTwG | (dark only) |
+## Tray panel
 
-Components page (one frame per component, both themes come from the tokens): Wordmark, Leaf, Menu, MenuItem, IconButton, BellButton, SearchField, Tab, DriveLine, FileRow, StatusBadge, NoticeRow, Button, Tooltip.
+Built in UI batch 1 (#64) with two tabs and six top-bar buttons. **Changed since then, to build in batch 2:** Trash is a third tab, the top bar has five buttons (no Trash button), lists fade at the bottom when they scroll, and the frames marked * are new.
 
-Files beside this one:
-- DESIGN.md: the design rules (a copy of the Project's master; the master wins if they ever differ).
-- tokens.css: the canvas tokens, light in :root, dark in [data-theme="dark"].
-- arborclone-mark.svg: the logo without its tile (reference; in the app the top bar uses the pixel-fitted tray drawings).
-- arborclone-leaf.svg: the logo's own leaf with stem and veins, for the first-run card.
+| Frame | Size | Dark | Light |
+|---|---|---|---|
+| Cloud drives | 400 × 640 | l-TJ6VNoNL | G7bC5Y-bQq |
+| All activity | 400 × 640 | N9xWwIu1NP | ubeGchyRG_ |
+| Trash * | 400 × 640 | bkdr9JbBfr | tShxTbyFZk |
+| Trash, empty * | 400 × 640 | jCKNcnvlUw | TSYrZ6Dxca |
+| Needs attention | 400 × 640 | K0alj_3eyt | M_gXVu7pMy |
+| More menu with Quit | 400 × 640 | 2d7VhCuder | 3UUP7uHxXB |
+| search results | 400 × 640 | MdwCUm8i1c | 2ok-tq9mFj |
+| not set up yet | 400 × 640 | YELvDKvpt9 | NOijAv31wB |
+| everything paused * | 400 × 640 | CMURBBK0Gm | a4z5KJTXXc |
+| nothing syncing, items open * | 400 × 640 | tIjNpME-OD | pdF_utwzGC |
+| up to date, drives open * | 400 × 640 | KAAKpNk7n4 | 4EylLMfSHu |
+| top bar tooltip | 400 × 319 | q-wpAavgco | (dark only) |
+| on the Windows 11 taskbar | 680 × 780 | h9mX31dTwG | (dark only) |
+| Quit question * | 400 × 640 | S_kKS3mS75 | gtIMXtDB2i |
+| Empty Trash question * | 400 × 640 | JAeSmLkEtL | lBhNxvVW1E |
+| more drive states: lettered tile, waiting, disconnected * | 400 × 640 | 18EteE2zf7 | wJWdP5ziZ7 |
+| Tray icon · right-click menu * | 560 × 330 | rEkVV4WPDR | sndxU3MbWy |
 
-Revised 17 Dec 2026, 10:40 pm: every frame changed after the first copy (gear for Settings, a sixth More button, logo leaf on the first-run card, no helper lines in search, wording). Download all PNGs again.
+## Settings and wizard
 
-Fonts: Figtree (400, 500, 600, 700) and Besley (600) from Google Fonts, both under the SIL Open Font License. Bundle the font files with the app and keep their licence files.
+All new in batch 2. Settings frames are 780 × 640, wizard frames 720 × 640.
+
+| Frame | Size | Dark | Light |
+|---|---|---|---|
+| Settings: Cloud storage | 780 × 640 | XFtFmh5nc- | VLijrW2nRv |
+| Wizard: 1 Folder | 720 × 640 | xvmrPe06vm | rgOtFbjtDy |
+| Wizard: 2 Cloud | 720 × 640 | wPpO34KOdK | V3raSLv_eI |
+| Settings: Cloud storage › drive page | 780 × 640 | iYiKuhZSyq | YP4P9PwGj7 |
+| Wizard: 3 Sign in, in the browser | 720 × 640 | gZph_ellNM | v2tqL-pLU7 |
+| Settings: General | 780 × 640 | jbShBl4Igc | 1cFQ1yUrG- |
+| Wizard: 3 Sign in, Drime token | 720 × 640 | mcCd8P4REM | mmJzPJA35p |
+| Settings: Network | 780 × 640 | jDQ2vGBxkM | DvdSvAicN2 |
+| Wizard: 4 What to sync | 720 × 640 | yPzVL2vjse | SFwAuDhBfY |
+| Settings: Notifications | 780 × 640 | OjtW-Nvsdc | Z0lnsgudsU |
+| Wizard: 5 Name | 720 × 640 | QzPCpcOJcC | I-ESgF8Cnc |
+| Settings: Advanced | 780 × 640 | zwwvDrffTP | KsIef2CBdQ |
+| Wizard: inside Settings, adding a drive later | 780 × 640 | ONDzXhYNcg | VUh5TAAnFT |
+| Settings: About | 780 × 640 | 2I5l3DXeM1 | wSb7c9ciXr |
+| Wizard: All set, 8 drives | 720 × 640 | YfN6zwsQcC | iuNocauohO |
+| Settings: About › Licenses and credits | 780 × 640 | 6fE7oaOjwp | 5c-X7IvXSa |
+| All set · new strand grows, animation preview, loops | 720 × 640 | TxnFXiz4b9 | sj1EGeMxP- |
+| Settings: Cloud storage › drive page, scrolled to the end | 780 × 640 | v35VSIShlY | 60l83iKOQA |
+| Wizard: 2 Cloud, search list open | 720 × 640 | SS4PEhavTV | zVLKNW1K0t |
+| Wizard: All set, first drive | 720 × 640 | -sA4bOZhwM | 04NdtfxS8K |
+| Wizard: All set, 20 drives | 720 × 640 | f4bTVWOMNh | GOpEgrvE4f |
+
+## Dialogs and menus
+
+All new in batch 2.
+
+| Frame | Size | Dark | Light |
+|---|---|---|---|
+| Disconnect a drive | 560 × 279 | 9PjytXn8Bp | JpZ2B8BhRU |
+| Remove a drive | 560 × 326 | 17xzB3uM1- | SrFRlkmnH5 |
+| Discard changes, leaving the wizard | 520 × 279 | 7f5iS4zn_W | lqBD1HHPeU |
+| Move the Arborclone folder | 560 × 308 | 1mPs0rl6Ke | mSY_Y8DZ9H |
+| Rename a drive | 520 × 303 | fTHt4KxHCo | yH9scUjMUm |
+| Files that never upload | 600 × 469 | QG1OI-tBef | Fi90dLPgMk |
+| how a dialog sits over the Settings window | 780 × 640 | nAvfF8yYjm | sg1frctr6J |
+
+## Logo and icons
+
+Reference only; already built (#59, #62, #63). Not marked approved on the canvas, though Sean approved them in chat on 15 Dec.
+
+| Frame | Size | Dark | Light |
+|---|---|---|---|
+| Logo and app icon · final | 880 × 818 | lcNhZf5Ae4 | (one frame) |
+| Tray icon · status marks (dark and light taskbars) | 872 × 883 | UlAal0uSS- | (one frame) |
+
+## Components
+
+The canvas's Components page has one frame per component (not marked approved; the screens above are the authority): AppIcon, BellButton, Button, Checkbox, ChoiceCard, Dialog, DriveLine, DriveRow, Field, FileRow, FolderRow, IconButton, Leaf, LeafSteps, LogoLeaf, Menu, MenuItem, NavItem, NoticeRow, SearchField, ServiceOption, ServiceTile, SettingRow, StatusBadge, Tab, Toggle, Tooltip, WindowBar, Wordmark. VineSteps is superseded by LeafSteps. DESIGN.md section 11 says what each is for.
+
+## Files beside this one
+
+- DESIGN.md: the design rules, copied from the Project's master on 19 Dec 2026 (the master wins if they ever differ). Replaces the copy in docs/design/.
+- tokens.css: the canvas tokens, light in :root, dark in [data-theme="dark"]. Unchanged since batch 1.
+- arborclone-mark.svg, arborclone-leaf.svg: unchanged since batch 1.
+- arbor/: the All set arbor drawn for 1, 8 and 20 drives (SVG, no background), and `Arborclone arbor - new strand animation.svg`, which carries the animation's CSS for the 8-drive drawing (the motion itself belongs to the last batch).
+- leaves/: the four leaf variants A to D, each as artwork (gradient and veins) and as a one-colour line icon.
+- The drawing scripts and VectorCraft files stay in `D:\Documents\Arborclone logo\arbor\` and `...\leaves\`; they are not needed in the repo.
+
+Fonts: Figtree (400, 500, 600, 700) and Besley (600), already bundled in batch 1.

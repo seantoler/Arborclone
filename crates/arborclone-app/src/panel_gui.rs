@@ -103,9 +103,24 @@ pub(crate) fn on_click(app: &AppHandle, icon: Rect) {
     }
 }
 
+/// Show the panel at `page` ("home", or "attention" for its Needs
+/// attention page).
+pub(crate) fn show_page(app: &AppHandle, page: &str) {
+    match page {
+        "attention" => show_then(app, "window.onOpenAttention && window.onOpenAttention()"),
+        _ => show(app),
+    }
+}
+
 /// Show the panel above the tray icon (or where it was last clicked).
 pub(crate) fn show(app: &AppHandle) {
-    let app = app.clone();
+    show_then(app, "");
+}
+
+/// [`show`], then run `script` in the page (the tray menu's Quit asks in
+/// the panel).
+pub(crate) fn show_then(app: &AppHandle, script: &str) {
+    let (app, script) = (app.clone(), script.to_string());
     tauri::async_runtime::spawn_blocking(move || {
         let Some(w) = ensure(&app) else { return };
         place(&app, &w);
@@ -114,6 +129,9 @@ pub(crate) fn show(app: &AppHandle) {
         #[cfg(windows)]
         crate::gui::force_foreground(&w);
         let _ = w.eval("window.onPanelShown && window.onPanelShown()");
+        if !script.is_empty() {
+            let _ = w.eval(&script);
+        }
     });
 }
 

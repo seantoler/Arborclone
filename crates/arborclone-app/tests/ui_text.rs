@@ -164,62 +164,76 @@ fn bundle_name_matches_app_name() {
     assert_eq!(conf["version"], arborclone_core::VERSION);
 }
 
-/// Every page loads the shared helpers and the stylesheet, and every
-/// window the tray opens exists.
+/// Every page loads the shared helpers and the design's stylesheets, and
+/// the windows the app opens exist (UI batch 2: the first-run window,
+/// Settings and the tray panel; the old windows are gone, D-089).
 #[test]
 fn every_window_page_exists() {
-    for page in [
-        "wizard",
+    for page in ["wizard", "settings", "panel"] {
+        let src = std::fs::read_to_string(ui_dir().join(format!("{page}.html"))).unwrap();
+        for part in ["common.js", "kit.js", "tokens.css", "kit.css"] {
+            assert!(src.contains(part), "{page} lacks {part}");
+        }
+    }
+    for page in ["wizard", "settings"] {
+        let src = std::fs::read_to_string(ui_dir().join(format!("{page}.html"))).unwrap();
+        assert!(src.contains("window.css") && src.contains("addflow.js"), "{page}");
+    }
+    for gone in [
         "trash",
         "conflicts",
         "activity",
-        "settings",
+        "attention",
         "disconnect",
         "remove",
         "drive",
-        "attention",
         "quit",
     ] {
-        let src = std::fs::read_to_string(ui_dir().join(format!("{page}.html"))).unwrap();
-        assert!(src.contains("common.js") && src.contains("style.css"), "{page}");
+        assert!(!ui_dir().join(format!("{gone}.html")).exists(), "{gone}.html is back");
     }
 }
 
-/// D1 of the 8 Dec retest: with two items What needs attention cut off its
-/// Close button. Its buttons are pinned to the window's bottom edge. The
-/// behaviour itself is checked in a real window (`webdriver.rs`,
-/// `attention_buttons_stay_in_reach_with_two_items`, which CI does not
-/// run); this keeps the two pieces it rests on from being dropped unseen.
+/// D1 of the 8 Dec retest: a window's buttons were cut off below its
+/// content. In the steps to add a cloud the buttons sit below the part
+/// that scrolls, never inside it, and do not shrink (checked on screen by
+/// `webdriver.rs`, which CI does not run).
 #[test]
-fn the_attention_windows_buttons_are_pinned_to_its_bottom_edge() {
-    let html = std::fs::read_to_string(ui_dir().join("attention.html")).unwrap();
-    let close = html.find(r#"id="close""#).expect("the Close button");
-    let bar = html[..close].rfind("<div").expect("the buttons' bar");
-    let bar = &html[bar..close];
+fn the_add_steps_buttons_stay_below_the_part_that_scrolls() {
+    let js = std::fs::read_to_string(ui_dir().join("addflow.js")).unwrap();
     assert!(
-        bar.contains(r#"class="actions pinned""#),
-        "Close is not in the pinned bar: {bar}"
+        js.contains("el('div', { class: 'flow', id: 'flow' }, canopy, head, body, buttons)"),
+        "the buttons are not the flow's last part"
     );
-    let css = std::fs::read_to_string(ui_dir().join("style.css")).unwrap();
+    // The faint leaves in the corner take no room in the flow.
+    let css0 = std::fs::read_to_string(ui_dir().join("window.css")).unwrap();
+    assert!(
+        css0.lines()
+            .any(|l| l.trim_start().starts_with(".canopy {") && l.contains("position: absolute")),
+        "the canopy takes room in the flow"
+    );
+    assert!(js.contains("class: 'flow-body scroll'"));
+    let css = std::fs::read_to_string(ui_dir().join("window.css")).unwrap();
     let rule = css
         .lines()
-        .find(|l| l.trim_start().starts_with(".actions.pinned"))
-        .expect("a rule for .actions.pinned");
-    assert!(
-        rule.contains("position: sticky") && rule.contains("bottom: 0") && rule.contains("background:"),
-        "{rule}"
-    );
+        .find(|l| l.trim_start().starts_with(".flow-buttons {"))
+        .expect("a rule for .flow-buttons");
+    assert!(rule.contains("flex: none"), "{rule}");
+    let body = css
+        .lines()
+        .find(|l| l.trim_start().starts_with(".flow-body {"))
+        .expect("a rule for .flow-body");
+    assert!(body.contains("min-height: 0"), "{body}");
 }
 
 /// The wizard splits a failed sign-in's text where the service puts the
 /// mark, and shows the rest under "Details" (O2 of the 10 Dec round).
 #[test]
 fn the_wizard_puts_technical_text_under_details() {
-    let js = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/ui/wizard.js")).unwrap();
+    let js = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/ui/addflow.js")).unwrap();
     let mark = arborclone_core::engine::drives::DETAILS_MARK.replace('\n', "\\n");
     assert!(
         js.contains(&format!("split('{mark}')")),
-        "wizard.js does not split at {mark:?}"
+        "addflow.js does not split at {mark:?}"
     );
     assert!(js.contains("el('summary', { text: 'Details' })"));
 }
@@ -278,18 +292,22 @@ fn every_command_a_window_invokes_exists() {
     assert!(missing.is_empty(), "not registered: {missing:?}");
 }
 
-/// The tray panel uses the design's tokens and its own stylesheet; the old
-/// windows keep style.css until batch 2 (D-087).
+/// Every page uses the design's tokens; the old stylesheet is gone (UI
+/// batch 2, D-089).
 #[test]
-fn the_panel_page_uses_the_new_look_and_the_old_windows_keep_theirs() {
-    let panel = std::fs::read_to_string(ui_dir().join("panel.html")).unwrap();
-    assert!(panel.contains("tokens.css") && panel.contains("panel.css") && panel.contains("common.js"));
-    assert!(!panel.contains("style.css"));
-    for page in ["wizard", "settings"] {
+fn every_page_uses_the_new_look() {
+    for page in ["panel", "wizard", "settings"] {
         let src = std::fs::read_to_string(ui_dir().join(format!("{page}.html"))).unwrap();
-        assert!(
-            !src.contains("tokens.css") && !src.contains("panel.css"),
-            "{page} keeps its old look"
-        );
+        assert!(src.contains("tokens.css") && !src.contains("style.css"), "{page}");
     }
+    assert!(!ui_dir().join("style.css").exists());
+}
+
+/// Drime's Open button goes to Drime's own app, where the Developers page
+/// is (the owner's words, 19 Dec); the WebDriver test does not click it,
+/// since it would open a real browser.
+#[test]
+fn the_open_drime_button_goes_to_drimes_app() {
+    let flow = std::fs::read_to_string(ui_dir().join("addflow.js")).unwrap();
+    assert!(flow.contains("url: 'https://app.drime.cloud/drive',"), "addflow.js");
 }

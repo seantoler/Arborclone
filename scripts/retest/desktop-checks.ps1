@@ -613,7 +613,7 @@ function Find-TrayIcon {
 }
 $nowBase = [DateTime]::Now; $nowClock = [Diagnostics.Stopwatch]::StartNew(); function Get-Now { $nowBase + $nowClock.Elapsed }
 $A = [System.Windows.Automation.AutomationElement]; $T = [System.Windows.Automation.TreeScope]; $C = [System.Windows.Automation.ControlType]
-$until = (Get-Now).AddSeconds(60); $win = $null; $close = $null; $pressed = $false; $pressedAt = [DateTime]::MinValue; $r_presses = 0; $r_opened_by = ''; $r_errors = 0; $r_bell_name = $null; $r_windows = ''
+$until = (Get-Now).AddSeconds(60); $win = $null; $close = $null; $pressed = $false; $pressedAt = [DateTime]::MinValue; $r_presses = 0; $r_opened_by = ''; $r_errors = 0; $r_bell = @(); $r_bell_offscreen = $true; $r_bell_panel = @(); $r_bell_name = $null; $r_windows = ''
 
 $me = @(Get-Process Arborclone -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
 # Found by the page's element ids, which WebView2 gives UI Automation:
@@ -638,21 +638,26 @@ while ((Get-Now) -lt $until -and -not $close) {
         # holds the bell (another window can carry the same name).
         $mine = @($A::RootElement.FindAll($T::Children, [System.Windows.Automation.Condition]::TrueCondition) | Where-Object { $me -contains $_.Current.ProcessId })
         $r_windows = @($mine | ForEach-Object { "'$($_.Current.Name)'" }) -join ', '
-        $win = $null; $bell = $null; $shown = $false
+        # The panel: the app's shown window named "Arborclone" (shown or
+        # not is Windows' word). On its Needs attention page the top bar,
+        # bell included, is hidden by design: the panel is not found by
+        # its bell.
+        $win = $null; $bell = $null
         foreach ($w0 in $mine) {
-            # The panel's window is named "Arborclone"; shown or not is
-            # Windows' word, not whether its buttons can be read yet.
-            if ("$($w0.Current.Name)" -eq 'Arborclone' -and [D6.Input]::IsWindowVisible([IntPtr]$w0.Current.NativeWindowHandle)) { $shown = $true }
-            $b0 = $null; try { $b0 = & $button $w0 'bell' } catch { $r_errors++ }
-            if ($b0) { $win = $w0; $bell = $b0; break }
+            if ("$($w0.Current.Name)" -eq 'Arborclone' -and [D6.Input]::IsWindowVisible([IntPtr]$w0.Current.NativeWindowHandle)) { $win = $w0; break }
         }
-        # Hidden (or not yet shown): open it, at most every 5 s; it opens
-        # on its home page, so the bell is pressed again then.
-        # Shown but its page not read yet: wait (a click on the tray icon
-        # now would close it again).
-        $now = "windows [$r_windows] panel shown=$shown bell found=$([bool]$bell)"
+        if ($win) {
+            try {
+                $close = & $button $win 'back'
+                if ($close -and ("$($close.Current.Name)" -ne 'Back' -or $close.Current.IsOffscreen)) { $close = $null }
+                if (-not $close) { $bell = & $button $win 'bell' }
+            } catch { $r_errors++ }
+        }
+        $now = "windows [$r_windows] panel shown=$([bool]$win) page open=$([bool]$close) bell found=$([bool]$bell)"
         if ($now -ne $lastSeen) { Trace $now; $lastSeen = $now }
-        if (-not $win -and $shown) { Start-Sleep -Seconds 1; continue }
+        if ($close) { break }
+        # Hidden (or not yet shown): open it from the tray icon, at most
+        # every 5 s; it opens on its home page.
         if (-not $win) {
             if (((Get-Now) - $opened).TotalSeconds -ge 5) {
                 $icon = Find-TrayIcon
@@ -663,12 +668,14 @@ while ((Get-Now) -lt $until -and -not $close) {
             continue
         }
         if ($bell -and "$($bell.Current.Name)" -notlike 'Needs attention*') { $r_bell_name = "$($bell.Current.Name)"; $bell = $null }
-        # The page may be open already (the bell goes back and forth).
-        $close = & $button $win 'back'
-        if ($close -and ("$($close.Current.Name)" -ne 'Back' -or $close.Current.IsOffscreen)) { $close = $null }
         # Pressed, and the page not shown 5 s later: pressed again.
-        if ($pressed -and -not $close -and ((Get-Now) - $pressedAt).TotalSeconds -ge 5) { $pressed = $false }
-        if (-not $close -and $bell -and -not $pressed) {
+        if ($pressed -and ((Get-Now) - $pressedAt).TotalSeconds -ge 5) { $pressed = $false }
+        if ($bell -and -not $pressed) {
+            # The bell in view in the panel, measured where it is pressed
+            # (the home page; the page it opens hides the top bar).
+            $g = $bell.Current.BoundingRectangle; $pw = $win.Current.BoundingRectangle
+            $r_bell = @([int]$g.Left, [int]$g.Top, [int]$g.Right, [int]$g.Bottom); $r_bell_offscreen = [bool]$bell.Current.IsOffscreen
+            $r_bell_panel = @([int]$pw.Left, [int]$pw.Top, [int]$pw.Right, [int]$pw.Bottom)
             Click-Element $bell 'the bell'; $pressed = $true; $pressedAt = Get-Now; $r_presses++; Start-Sleep -Seconds 1
         }
     } catch { }
@@ -700,9 +707,8 @@ if ($close) {
     $w = $win.Current.BoundingRectangle; $b = $close.Current.BoundingRectangle
     $r.win = @([int]$w.Left, [int]$w.Top, [int]$w.Right, [int]$w.Bottom)
     $r.button = @([int]$b.Left, [int]$b.Top, [int]$b.Right, [int]$b.Bottom)
-    # The way back, the bell in the pinned top bar, in view as well.
-    $bellNow = & $button $win 'bell'
-    if ($bellNow) { $g = $bellNow.Current.BoundingRectangle; $r.bell = @([int]$g.Left, [int]$g.Top, [int]$g.Right, [int]$g.Bottom); $r.bell_offscreen = [bool]$bellNow.Current.IsOffscreen }
+    # The bell, as measured when it was pressed, with the panel then.
+    $r.bell = $r_bell; $r.bell_offscreen = $r_bell_offscreen; $r.bell_panel = $r_bell_panel
     $r.offscreen = [bool]$close.Current.IsOffscreen
     $r.handle = [int]$win.Current.NativeWindowHandle
     # The page puts its list in anew every five seconds: texts found just
@@ -731,8 +737,10 @@ if ($close) {
         Assert ($seen.close) "the Needs attention page shows no Back button a program can find (what D6 did: $((@($seen.trace) | Select-Object -First 25) -join ' / '); panel opened by $($seen.opened_by); bell pressed $($seen.presses) time(s); the bell's name: '$($seen.bell_name)'; the app's windows: $($seen.seen))"
         $w = @($seen.win); $b = @($seen.button)
         Assert (-not $seen.offscreen -and ($b[3] - $b[1]) -gt 0 -and $b[1] -ge $w[1] -and $b[3] -le $w[3] -and $b[0] -ge $w[0] -and $b[2] -le $w[2]) "the Back button is not inside the panel (button $($b -join ','); window $($w -join ','))"
-        $g = @($seen.bell)
-        Assert ($g.Count -eq 4 -and -not $seen.bell_offscreen -and ($g[3] - $g[1]) -gt 0 -and $g[1] -ge $w[1] -and $g[3] -le $w[3] -and $g[0] -ge $w[0] -and $g[2] -le $w[2]) "the Needs attention bell is not inside the panel (bell $($g -join ','); panel $($w -join ','))"
+        # The bell, measured on the home page where it was pressed (the
+        # Needs attention page hides the top bar by design).
+        $g = @($seen.bell); $gp = @($seen.bell_panel)
+        Assert ($g.Count -eq 4 -and $gp.Count -eq 4 -and -not $seen.bell_offscreen -and ($g[3] - $g[1]) -gt 0 -and $g[1] -ge $gp[1] -and $g[3] -le $gp[3] -and $g[0] -ge $gp[0] -and $g[2] -le $gp[2]) "the Needs attention bell was not inside the panel when pressed (bell $($g -join ','); panel $($gp -join ','))"
         $shown = @($seen.texts)
         $listed = @((Ask 'attention' @{}).items).Count
         Assert (@($shown | Where-Object { $t = "$_"; @($names | Where-Object { $t.Contains($_) }).Count -gt 0 }).Count -ge 2) "the panel does not name both files while the service lists $listed item(s). At first sight it showed: $((@($seen.texts_at_first) | Select-Object -First 8) -join ' | '); seven seconds later: $(($shown | Select-Object -First 8) -join ' | ')"

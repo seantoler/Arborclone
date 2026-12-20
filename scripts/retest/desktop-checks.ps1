@@ -25,6 +25,8 @@
         Back button (the old window's Close) and the bell are in view, and
         both items are named (the window "What needs attention" was
         removed in UI batch 2)
+    D10 Once, on the first drive: a click on the "needs attention"
+        notification opens the tray panel on its Needs attention page.
     D9  Drime only: an edit saved in the website's own editor (worked in
         Edge, in the session already signed in) arrives; and with an edit
         waiting on this PC it makes a conflict copy and the website keeps
@@ -43,7 +45,7 @@
   (see retest.ps1).
 
 .PARAMETER Only
-  Run only these checks (D1 to D9).
+  Run only these checks (D1 to D10).
 #>
 param(
     [string[]]$Drives,
@@ -74,6 +76,7 @@ Add-Type -Namespace ArborcloneDesk -Name Win -MemberDefinition @'
 [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
 [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
 [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
+[DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
 [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
 [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint x, uint y, uint d, UIntPtr e);
 [DllImport("user32.dll")] public static extern short VkKeyScan(char c);
@@ -906,6 +909,72 @@ function Invoke-DrimeChecks($D) {
     }
 }
 
+# D10: a click on the notification that something needs attention opens
+# the tray panel on its Needs attention page (the owner's request of
+# 19 Dec; before the fix it was not known what the click does, and a
+# failure says what opened instead). Once, on the first drive.
+function Invoke-NotificationCheck($D) {
+    $name = "$($D.name)"
+    Invoke-Check 'D10' $name 'A click on the "needs attention" notification opens the tray panel on its Needs attention page' {
+        $tmp = Join-Path ([IO.Path]::GetTempPath()) "arborclone-note-$($script:Stamp).txt"
+        [IO.File]::WriteAllText($tmp, 'a name Windows cannot hold')
+        $base = "$($D.remote):$(if ("$($D.cloud_folder)".Trim('/')) { "$("$($D.cloud_folder)".Trim('/'))/" })$($script:Folder)"
+        $names = $null
+        foreach ($pair in @(@('nul2.txt', 'aux2.txt'), @('note?.txt', "note$([char]0xFF1F).txt"))) {
+            $made = 0
+            foreach ($n in $pair) { if ((Invoke-Cloud @('copyto', $tmp, "$base/$n")) -eq 0) { $made++ } }
+            if ($made -eq 2) { $names = $pair; break }
+            foreach ($n in $pair) { [void](Invoke-Cloud @('deletefile', "$base/$n")) }
+        }
+        Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
+        if (-not $names) { throw 'SKIP: this cloud takes none of the names that need attention here' }
+        $A = [System.Windows.Automation.AutomationElement]; $T = [System.Windows.Automation.TreeScope]
+        $settingsTitle = "Settings $([char]0x2014) Arborclone"
+        try {
+            Send-Key 'ESC'
+            [void](Ask 'sync' @{ drive_id = $D.id } 300)
+            # The notification: Windows shows it in a window named "New
+            # notification"; its text names the app.
+            $toast = $null; $until = (Get-Now).AddSeconds(90)
+            while (-not $toast -and (Get-Now) -lt $until) {
+                try {
+                    foreach ($w in $A::RootElement.FindAll($T::Children, [System.Windows.Automation.Condition]::TrueCondition)) {
+                        if ("$($w.Current.Name)" -ne 'New notification') { continue }
+                        $hit = @($w.FindAll($T::Descendants, [System.Windows.Automation.Condition]::TrueCondition) | Where-Object { "$($_.Current.Name)" -like '*Arborclone*' -and $_.Current.BoundingRectangle.Width -gt 0 }) | Select-Object -First 1
+                        if ($hit) { $toast = $hit; break }
+                    }
+                } catch { }
+                if (-not $toast) { Start-Sleep -Milliseconds 500 }
+            }
+            if (-not $toast) { Save-Screen "D10 $name no notification"; throw "INCONCLUSIVE: no notification from Arborclone was seen in 90 s ($(@((Ask 'attention' @{}).items).Count) item(s) need attention); the picture shows the screen" }
+            Save-Screen "D10 $name notification"
+            $q = $toast.Current.BoundingRectangle
+            [ArborcloneDesk.Win]::SetCursorPos([int]($q.X + $q.Width / 2), [int]($q.Y + $q.Height / 2)); Start-Sleep -Milliseconds 100
+            [ArborcloneDesk.Win]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [ArborcloneDesk.Win]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+            Start-Sleep -Seconds 5
+            Save-Screen "D10 $name after the click"
+            # What is shown now: the app's windows and, in the panel, the
+            # Needs attention page's Back button.
+            $me = @(Get-Process Arborclone -ErrorAction SilentlyContinue | ForEach-Object Id)
+            $shown = @($A::RootElement.FindAll($T::Children, [System.Windows.Automation.Condition]::TrueCondition) | Where-Object { $me -contains $_.Current.ProcessId -and [ArborcloneDesk.Win]::IsWindowVisible([IntPtr]$_.Current.NativeWindowHandle) })
+            $what = @($shown | ForEach-Object { "'$($_.Current.Name)'" }) -join ', '
+            $panel = $shown | Where-Object { "$($_.Current.Name)" -eq 'Arborclone' } | Select-Object -First 1
+            $back = $null
+            if ($panel) { $back = $panel.FindFirst($T::Descendants, (New-Object System.Windows.Automation.PropertyCondition($A::AutomationIdProperty, 'back'))) }
+            Assert ($panel -and $back -and "$($back.Current.Name)" -eq 'Back' -and -not $back.Current.IsOffscreen) "the click did not open the tray panel on its Needs attention page; the app's windows shown after it: $(if ($what) { $what } else { 'none' })"
+        } finally {
+            Send-Key 'ESC'
+            $me = @(Get-Process Arborclone -ErrorAction SilentlyContinue | ForEach-Object Id)
+            foreach ($w in @($A::RootElement.FindAll($T::Children, [System.Windows.Automation.Condition]::TrueCondition) | Where-Object { $me -contains $_.Current.ProcessId -and "$($_.Current.Name)" -eq $settingsTitle })) {
+                [void][ArborcloneDesk.Win]::PostMessage([IntPtr]$w.Current.NativeWindowHandle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
+            }
+            foreach ($n in $names) { [void](Invoke-Cloud @('deletefile', "$base/$n")) }
+            try { [void](Ask 'sync' @{ drive_id = $D.id } 300) } catch { }
+        }
+        [void](Wait-For { @((Ask 'attention' @{}).items).Count -eq 0 } 120 'What needs attention to be empty again')
+    }
+}
+
 function Invoke-MachineChecks {
     Invoke-Check 'D7' '' 'Windows Security''s protection history has nothing about Arborclone' {
         $found = @()
@@ -959,6 +1028,7 @@ try {
     } else { $checked = $mine }
 
     foreach ($d in $checked) { Invoke-DriveChecks $d; if ("$($d.type)" -eq 'drime') { Invoke-DrimeChecks $d } }
+    if (@($checked).Count) { Invoke-NotificationCheck @($checked)[0] }
     Invoke-MachineChecks
 } catch {
     Add-Result '' '' 'FAIL' 0 'The desktop checks could not run' "$($_.Exception.Message)"

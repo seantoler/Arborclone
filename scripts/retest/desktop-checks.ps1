@@ -572,6 +572,7 @@ Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 # gives them): the panel is opened and its bell pressed as a person does.
 Add-Type -Namespace D6 -Name Input -MemberDefinition @"
 [DllImport("user32.dll")] public static extern System.IntPtr SetThreadDpiAwarenessContext(System.IntPtr ctx);
+[DllImport("user32.dll")] public static extern bool IsWindowVisible(System.IntPtr h);
 [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
 [DllImport("user32.dll")] public static extern void mouse_event(uint f, int dx, int dy, uint data, System.UIntPtr extra);
 public static void Click(int x, int y) { SetCursorPos(x, y); System.Threading.Thread.Sleep(80); mouse_event(2, 0, 0, 0, System.UIntPtr.Zero); mouse_event(4, 0, 0, 0, System.UIntPtr.Zero); }
@@ -593,7 +594,7 @@ function Find-TrayIcon {
 }
 $nowBase = [DateTime]::Now; $nowClock = [Diagnostics.Stopwatch]::StartNew(); function Get-Now { $nowBase + $nowClock.Elapsed }
 $A = [System.Windows.Automation.AutomationElement]; $T = [System.Windows.Automation.TreeScope]; $C = [System.Windows.Automation.ControlType]
-$until = (Get-Now).AddSeconds(60); $win = $null; $close = $null; $pressed = $false; $pressedAt = [DateTime]::MinValue; $r_presses = 0; $r_opened_by = ''; $r_bell_name = $null; $r_windows = ''
+$until = (Get-Now).AddSeconds(60); $win = $null; $close = $null; $pressed = $false; $pressedAt = [DateTime]::MinValue; $r_presses = 0; $r_opened_by = ''; $r_errors = 0; $r_bell_name = $null; $r_windows = ''
 
 $me = @(Get-Process Arborclone -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
 # Found by the page's element ids, which WebView2 gives UI Automation:
@@ -618,10 +619,19 @@ while ((Get-Now) -lt $until -and -not $close) {
         # holds the bell (another window can carry the same name).
         $mine = @($A::RootElement.FindAll($T::Children, [System.Windows.Automation.Condition]::TrueCondition) | Where-Object { $me -contains $_.Current.ProcessId })
         $r_windows = @($mine | ForEach-Object { "'$($_.Current.Name)'" }) -join ', '
-        $win = $null; $bell = $null
-        foreach ($w0 in $mine) { $b0 = & $button $w0 'bell'; if ($b0) { $win = $w0; $bell = $b0; break } }
+        $win = $null; $bell = $null; $shown = $false
+        foreach ($w0 in $mine) {
+            # The panel's window is named "Arborclone"; shown or not is
+            # Windows' word, not whether its buttons can be read yet.
+            if ("$($w0.Current.Name)" -eq 'Arborclone' -and [D6.Input]::IsWindowVisible([IntPtr]$w0.Current.NativeWindowHandle)) { $shown = $true }
+            $b0 = $null; try { $b0 = & $button $w0 'bell' } catch { $r_errors++ }
+            if ($b0) { $win = $w0; $bell = $b0; break }
+        }
         # Hidden (or not yet shown): open it, at most every 5 s; it opens
         # on its home page, so the bell is pressed again then.
+        # Shown but its page not read yet: wait (a click on the tray icon
+        # now would close it again).
+        if (-not $win -and $shown) { Start-Sleep -Seconds 1; continue }
         if (-not $win) {
             if (((Get-Now) - $opened).TotalSeconds -ge 5) {
                 $icon = Find-TrayIcon
@@ -655,7 +665,7 @@ if (-not $close) {
         }) -join ' | '
     } catch { $r_seen = "(could not list: $($_.Exception.Message))" }
 }
-$r = @{ window = [bool]$win; close = [bool]$close; pressed = $pressed; presses = $r_presses; opened_by = $r_opened_by; bell_name = $r_bell_name; windows = $r_windows; seen = $r_seen }
+$r = @{ window = [bool]$win; close = [bool]$close; pressed = $pressed; presses = $r_presses; opened_by = $r_opened_by; errors = $r_errors; bell_name = $r_bell_name; windows = $r_windows; seen = $r_seen }
 if ($close) {
     # What the window says at the moment it is found, and again later:
     # an empty list at first that fills is the page still asking; an
@@ -696,7 +706,7 @@ if ($close) {
         Assert (Test-Path -LiteralPath $answer) 'the look at the window ended without an answer'
         $seen = Get-Content -LiteralPath $answer -Raw | ConvertFrom-Json
         Remove-Item -LiteralPath $look, $answer -Force -ErrorAction SilentlyContinue
-        Assert ($seen.window) "no window of the app holds the panel's bell (its windows: $($seen.windows); what they offer: $($seen.seen))"
+        Assert ($seen.window) "no window of the app holds the panel's bell (panel opened by $($seen.opened_by); UI Automation errors $($seen.errors); its windows: $($seen.windows); what they offer: $($seen.seen))"
         Assert ($seen.close) "the Needs attention page shows no Back button a program can find (panel opened by $($seen.opened_by); bell pressed $($seen.presses) time(s); the bell's name: '$($seen.bell_name)'; the app's windows: $($seen.seen))"
         $w = @($seen.win); $b = @($seen.button)
         Assert (-not $seen.offscreen -and ($b[3] - $b[1]) -gt 0 -and $b[1] -ge $w[1] -and $b[3] -le $w[3] -and $b[0] -ge $w[0] -and $b[2] -le $w[2]) "the Back button is not inside the panel (button $($b -join ','); window $($w -join ','))"

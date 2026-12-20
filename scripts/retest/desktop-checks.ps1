@@ -77,6 +77,7 @@ Add-Type -Namespace ArborcloneDesk -Name Win -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
 [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
 [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string title);
 [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
 [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint x, uint y, uint d, UIntPtr e);
 [DllImport("user32.dll")] public static extern short VkKeyScan(char c);
@@ -943,9 +944,21 @@ function Invoke-NotificationCheck($D) {
                 try {
                     foreach ($w in $A::RootElement.FindAll($T::Children, [System.Windows.Automation.Condition]::TrueCondition)) {
                         $names_seen["$($w.Current.Name) [$($w.Current.ClassName)]"] = 1
-                        if ("$($w.Current.Name)" -ne 'New notification') { continue }
+                    }
+                    # Windows 11 shows a notification in a window of its own
+                    # that UI Automation does not list among the desktop's
+                    # children (run 20261219-230318: the pictures show it,
+                    # the list did not): found through Windows' window list.
+                    $h = [IntPtr]::Zero
+                    while (-not $toast) {
+                        $h = [ArborcloneDesk.Win]::FindWindowEx([IntPtr]::Zero, $h, 'Windows.UI.Core.CoreWindow', 'New notification')
+                        if ($h -eq [IntPtr]::Zero) { break }
+                        if (-not [ArborcloneDesk.Win]::IsWindowVisible($h)) { continue }
+                        $w = $A::FromHandle($h)
+                        $names_seen["$($w.Current.Name) [$($w.Current.ClassName)] (window list)"] = 1
                         $hit = @($w.FindAll($T::Descendants, [System.Windows.Automation.Condition]::TrueCondition) | Where-Object { "$($_.Current.Name)" -like '*Arborclone*' -and $_.Current.BoundingRectangle.Width -gt 0 }) | Select-Object -First 1
-                        if ($hit) { $toast = $hit; break }
+                        # Clicked in its middle, on its text, away from its buttons.
+                        if ($hit) { $toast = $w }
                     }
                 } catch { }
                 if (-not $toast) { Start-Sleep -Milliseconds 500 }

@@ -4,7 +4,7 @@
 //! the first-run wizard is a fixed 720 x 640; adding a cloud later happens
 //! inside Settings. The old windows are gone.
 
-use arborclone_app::windows::{window_for, SETTINGS_MIN, SETTINGS_SIZE, WIZARD_SIZE};
+use arborclone_app::windows::{panel_page, window_for, SETTINGS_MIN, SETTINGS_SIZE, WIZARD_SIZE};
 
 #[test]
 fn settings_opens_at_its_size_or_the_one_the_person_gave_it() {
@@ -80,4 +80,15 @@ fn the_old_windows_are_gone() {
     ] {
         assert!(window_for(old, None, false, None).is_none(), "{old}");
     }
+}
+
+/// "Needs attention" (a click on its notification, `--open=attention`)
+/// opens the tray panel on its Needs attention page, not a window of its
+/// own (the owner's request of 19 Dec); `--open=panel` opens it at home.
+#[test]
+fn needs_attention_opens_the_tray_panel_on_its_page() {
+    assert_eq!(panel_page("attention"), Some("attention"));
+    assert_eq!(panel_page("panel"), Some("home"));
+    assert_eq!(panel_page("settings"), None);
+    assert!(window_for("attention", None, false, None).is_none());
 }

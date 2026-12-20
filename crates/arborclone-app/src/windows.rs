@@ -64,6 +64,18 @@ pub fn window_for(page: &str, at: Option<&str>, first_run: bool, kept: Option<(f
     }
 }
 
+/// The tray panel's page for `page`, when the panel is where it opens:
+/// "panel" at home, "attention" on its Needs attention page (a click on
+/// that notification; there is no window of its own). None for the
+/// windows.
+pub fn panel_page(page: &str) -> Option<&'static str> {
+    match page {
+        "panel" => Some("home"),
+        "attention" => Some("attention"),
+        _ => None,
+    }
+}
+
 /// The places Settings opens at: a section, the add steps, or a drive's
 /// page with one of its questions.
 pub fn settings_place(at: &str) -> bool {

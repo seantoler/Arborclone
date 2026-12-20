@@ -103,6 +103,15 @@ pub(crate) fn on_click(app: &AppHandle, icon: Rect) {
     }
 }
 
+/// Show the panel at `page` ("home", or "attention" for its Needs
+/// attention page).
+pub(crate) fn show_page(app: &AppHandle, page: &str) {
+    match page {
+        "attention" => show_then(app, "window.onOpenAttention && window.onOpenAttention()"),
+        _ => show(app),
+    }
+}
+
 /// Show the panel above the tray icon (or where it was last clicked).
 pub(crate) fn show(app: &AppHandle) {
     show_then(app, "");

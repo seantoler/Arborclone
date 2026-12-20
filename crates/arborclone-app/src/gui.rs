@@ -210,9 +210,10 @@ fn open_page(app: &AppHandle, page: &str, query: Option<&str>) {
 /// [`open_page`] on the current thread; only ever off the main thread.
 /// The rules (which window, its size) are `arborclone_app::windows`.
 fn open_page_now(app: &AppHandle, page: &str, at: Option<&str>) {
-    if page == "panel" {
-        // The tray panel (D-087): `--open=panel` in tests.
-        return crate::panel_gui::show(app);
+    if let Some(p) = arborclone_app::windows::panel_page(page) {
+        // The tray panel (D-087): `--open=panel` in tests; `--open=attention`
+        // and a click on that notification, on its Needs attention page.
+        return crate::panel_gui::show_page(app, p);
     }
     let st = app.state::<Arc<AppState>>().inner().clone();
     // What the service says: the first run, and the size Settings was given.
@@ -392,7 +393,7 @@ async fn refresh_menu(app: &AppHandle, st: &AppState) {
         if let Ok(a) = st.client.call("attention", json!({})).await {
             let told = st.attention_seen.lock().unwrap().new_items(&a, &ui);
             for title in told {
-                notify(app, &ui, &title);
+                notify(app, &ui, &title, "attention");
             }
         }
     }
@@ -482,7 +483,41 @@ fn show_tray_picture(app: &AppHandle, st: &AppState, state: TrayState) {
 /// After a file is deleted here (item 16): say where it went. Once per
 /// new trash entry; nothing for those that were there when the app started.
 /// One notification, with the sound chosen in Settings > Notifications.
-fn notify(app: &AppHandle, ui: &Value, body: &str) {
+/// A click on it opens the tray panel at `page` (see
+/// `arborclone_app::windows::panel_page`): "attention" for something that
+/// needs attention, "panel" for the rest.
+#[cfg(windows)]
+fn notify(app: &AppHandle, ui: &Value, body: &str, page: &'static str) {
+    // Shown here rather than by the notification plugin, which drops the
+    // click (19 Dec): the same toast, and a click handler.
+    use std::str::FromStr;
+    use tauri_winrt_notification::{Duration, Sound, Toast};
+    // The installed app's identity; a build run from target\ has none
+    // registered and borrows PowerShell's, as the plugin does.
+    let dir = std::env::current_exe().ok().and_then(|e| e.parent().map(|p| p.to_path_buf()));
+    let dev = dir.is_some_and(|d| d.ends_with(r"target\debug") || d.ends_with(r"target\release"));
+    let id = if dev { Toast::POWERSHELL_APP_ID.to_string() } else { app.config().identifier.clone() };
+    let sound = arborclone_app::notify::sound_for(ui).and_then(|s| Sound::from_str(s).ok());
+    let app2 = app.clone();
+    let shown = Toast::new(&id)
+        .title(APP_NAME)
+        .text1("")
+        .text2(body)
+        .sound(sound)
+        .duration(Duration::Short)
+        .on_activated(move |_| {
+            let p = arborclone_app::windows::panel_page(page).unwrap_or("home");
+            crate::panel_gui::show_page(&app2, p);
+            Ok(())
+        })
+        .show();
+    if let Err(e) = shown {
+        tracing::warn!("a notification: {e:?}");
+    }
+}
+
+#[cfg(not(windows))]
+fn notify(app: &AppHandle, ui: &Value, body: &str, _page: &'static str) {
     use tauri_plugin_notification::NotificationExt;
     let mut n = app.notification().builder().title(APP_NAME).body(body);
     if let Some(sound) = arborclone_app::notify::sound_for(ui) {
@@ -502,7 +537,7 @@ async fn notify_test(app: AppHandle, state: State<'_, Arc<AppState>>) -> Result<
         .await
         .map(|v| v["ui"].clone())
         .unwrap_or(Value::Null);
-    notify(&app, &ui, &format!("This is how {APP_NAME} tells you something."));
+    notify(&app, &ui, &format!("This is how {APP_NAME} tells you something."), "panel");
     Ok(())
 }
 
@@ -526,6 +561,7 @@ fn notify_new_trash(app: &AppHandle, st: &AppState, latest: i64, ui: &Value) {
                     "Moved to {}. Nothing has been deleted from the cloud.",
                     arborclone_core::trash_name()
                 ),
+                "panel",
             );
         }
     }

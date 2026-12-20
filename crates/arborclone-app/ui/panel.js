@@ -376,4 +376,7 @@ window.onPanelHidden = () => {
 };
 // The tray menu's Quit: the panel opens with the question.
 window.onAskQuit = () => { setPage('home'); askQuit(); };
+// The app opens the Needs attention page itself (a click on that
+// notification, `--open=attention`).
+window.onOpenAttention = () => setPage('attention');
 readSettings().then(refresh);

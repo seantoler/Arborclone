@@ -568,9 +568,32 @@ function Invoke-DriveChecks($D) {
         [IO.File]::WriteAllText($look, @'
 param([string]$Out, [string]$Exe)
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+# Real clicks, in physical pixels (per-monitor aware, as UI Automation
+# gives them): the panel is opened and its bell pressed as a person does.
+Add-Type -Namespace D6 -Name Input -MemberDefinition @"
+[DllImport("user32.dll")] public static extern System.IntPtr SetThreadDpiAwarenessContext(System.IntPtr ctx);
+[DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+[DllImport("user32.dll")] public static extern void mouse_event(uint f, int dx, int dy, uint data, System.UIntPtr extra);
+public static void Click(int x, int y) { SetCursorPos(x, y); System.Threading.Thread.Sleep(80); mouse_event(2, 0, 0, 0, System.UIntPtr.Zero); mouse_event(4, 0, 0, 0, System.UIntPtr.Zero); }
+"@
+[void][D6.Input]::SetThreadDpiAwarenessContext([IntPtr](-4))
+function Click-Element($e) { $q = $e.Current.BoundingRectangle; [D6.Input]::Click([int]($q.X + $q.Width / 2), [int]($q.Y + $q.Height / 2)) }
+# The app's icon in the taskbar's notification area, kept in view.
+foreach ($k in Get-ChildItem 'HKCU:\Control Panel\NotifyIconSettings' -ErrorAction SilentlyContinue) {
+    $p0 = Get-ItemProperty $k.PSPath
+    if ("$($p0.ExecutablePath)" -like '*\Arborclone.exe') { Set-ItemProperty -Path $k.PSPath -Name IsPromoted -Value 1 -Type DWord }
+}
+function Find-TrayIcon {
+    $bar = $A::RootElement.FindFirst($T::Children, (New-Object System.Windows.Automation.PropertyCondition($A::ClassNameProperty, 'Shell_TrayWnd')))
+    if (-not $bar) { return $null }
+    foreach ($e in $bar.FindAll($T::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+        if ("$($e.Current.Name)" -like 'Arborclone*' -and -not $e.Current.IsOffscreen -and $e.Current.BoundingRectangle.Width -gt 0) { return $e }
+    }
+    return $null
+}
 $nowBase = [DateTime]::Now; $nowClock = [Diagnostics.Stopwatch]::StartNew(); function Get-Now { $nowBase + $nowClock.Elapsed }
 $A = [System.Windows.Automation.AutomationElement]; $T = [System.Windows.Automation.TreeScope]; $C = [System.Windows.Automation.ControlType]
-$until = (Get-Now).AddSeconds(60); $win = $null; $close = $null; $pressed = $false; $pressedAt = [DateTime]::MinValue; $r_presses = 0; $r_bell_name = $null; $r_windows = ''
+$until = (Get-Now).AddSeconds(60); $win = $null; $close = $null; $pressed = $false; $pressedAt = [DateTime]::MinValue; $r_presses = 0; $r_opened_by = ''; $r_bell_name = $null; $r_windows = ''
 
 $me = @(Get-Process Arborclone -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
 # Found by the page's element ids, which WebView2 gives UI Automation:
@@ -582,9 +605,12 @@ $button = { param($in, $id) $in.FindFirst($T::Descendants, (New-Object System.Wi
 # "Arborclone"; its bell, "Needs attention", opens the page, whose pinned
 # head holds Back, the way out of the page (the old window's Close).
 # Dismiss all is shown only when an item can be dismissed: not these.
-# The panel hides when it loses focus (a program starting can take it),
-# and a hidden window is not in the UI Automation tree: this program
-# opens the panel itself, and again while it is not found.
+# The panel hides when it loses focus, and a hidden window is not in the
+# UI Automation tree. Opened by `--open panel` from this hidden program it
+# is shown without focus, and pressing its bell through UI Automation then
+# hides it (found on 19 Dec): so it is opened by a left click on the
+# app's tray icon and the bell pressed by a click, as a person does
+# (`--open panel` only if the icon cannot be found).
 $opened = [DateTime]::MinValue
 while ((Get-Now) -lt $until -and -not $close) {
     try {
@@ -597,7 +623,11 @@ while ((Get-Now) -lt $until -and -not $close) {
         # Hidden (or not yet shown): open it, at most every 5 s; it opens
         # on its home page, so the bell is pressed again then.
         if (-not $win) {
-            if (((Get-Now) - $opened).TotalSeconds -ge 5) { Start-Process $Exe -ArgumentList '--open', 'panel'; $opened = Get-Now; $pressed = $false; Start-Sleep -Seconds 2 }
+            if (((Get-Now) - $opened).TotalSeconds -ge 5) {
+                $icon = Find-TrayIcon
+                if ($icon) { Click-Element $icon; $r_opened_by = 'tray icon' } else { Start-Process $Exe -ArgumentList '--open', 'panel'; $r_opened_by = '--open panel (no tray icon found)' }
+                $opened = Get-Now; $pressed = $false; Start-Sleep -Seconds 2
+            }
             Start-Sleep -Milliseconds 500
             continue
         }
@@ -608,12 +638,24 @@ while ((Get-Now) -lt $until -and -not $close) {
         # Pressed, and the page not shown 5 s later: pressed again.
         if ($pressed -and -not $close -and ((Get-Now) - $pressedAt).TotalSeconds -ge 5) { $pressed = $false }
         if (-not $close -and $bell -and -not $pressed) {
-            $bell.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); $pressed = $true; $pressedAt = Get-Now; $r_presses++; Start-Sleep -Seconds 1
+            Click-Element $bell; $pressed = $true; $pressedAt = Get-Now; $r_presses++; Start-Sleep -Seconds 1
         }
     } catch { }
     if (-not $close) { Start-Sleep -Seconds 1 }
 }
-$r = @{ window = [bool]$win; close = [bool]$close; pressed = $pressed; presses = $r_presses; bell_name = $r_bell_name; windows = $r_windows }
+# Not found: what each window of the app offers UI Automation, so a
+# failure can say why (hidden, empty, or the buttons under other ids).
+$r_seen = ''
+if (-not $close) {
+    try {
+        $all = @($A::RootElement.FindAll($T::Children, [System.Windows.Automation.Condition]::TrueCondition) | Where-Object { $me -contains $_.Current.ProcessId })
+        $r_seen = @($all | ForEach-Object {
+            $w1 = $_; $bs = @($w1.FindAll($T::Descendants, (New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty, $C::Button))))
+            "'$($w1.Current.Name)' offscreen=$($w1.Current.IsOffscreen) rect=$($w1.Current.BoundingRectangle) buttons=$($bs.Count) [" + (@($bs | Select-Object -First 12 | ForEach-Object { "$($_.Current.AutomationId)=$($_.Current.Name)" }) -join '; ') + ']'
+        }) -join ' | '
+    } catch { $r_seen = "(could not list: $($_.Exception.Message))" }
+}
+$r = @{ window = [bool]$win; close = [bool]$close; pressed = $pressed; presses = $r_presses; opened_by = $r_opened_by; bell_name = $r_bell_name; windows = $r_windows; seen = $r_seen }
 if ($close) {
     # What the window says at the moment it is found, and again later:
     # an empty list at first that fills is the page still asking; an
@@ -654,8 +696,8 @@ if ($close) {
         Assert (Test-Path -LiteralPath $answer) 'the look at the window ended without an answer'
         $seen = Get-Content -LiteralPath $answer -Raw | ConvertFrom-Json
         Remove-Item -LiteralPath $look, $answer -Force -ErrorAction SilentlyContinue
-        Assert ($seen.window) "no window of the app holds the panel's bell (its windows: $($seen.windows))"
-        Assert ($seen.close) "the Needs attention page shows no Back button a program can find (bell pressed $($seen.presses) time(s); the bell's name: '$($seen.bell_name)'; the app's windows: $($seen.windows))"
+        Assert ($seen.window) "no window of the app holds the panel's bell (its windows: $($seen.windows); what they offer: $($seen.seen))"
+        Assert ($seen.close) "the Needs attention page shows no Back button a program can find (panel opened by $($seen.opened_by); bell pressed $($seen.presses) time(s); the bell's name: '$($seen.bell_name)'; the app's windows: $($seen.seen))"
         $w = @($seen.win); $b = @($seen.button)
         Assert (-not $seen.offscreen -and ($b[3] - $b[1]) -gt 0 -and $b[1] -ge $w[1] -and $b[3] -le $w[3] -and $b[0] -ge $w[0] -and $b[2] -le $w[2]) "the Back button is not inside the panel (button $($b -join ','); window $($w -join ','))"
         $g = @($seen.bell)

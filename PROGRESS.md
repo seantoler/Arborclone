@@ -39,6 +39,8 @@ _Last updated: 2026-12-19 (UI batch 2: Settings, the first-run window, the panel
 
 **Known:** the All set drawings show 1, 8 or 20 leaves, so between those counts the leaves do not match the number of drives (as asked).
 
+**Follow-up (the owner, 20 Dec, after the sheet):** in the wizard's Cloud step, while the search list is open the "Popular" heading shows just below it; hide the heading while the list is open (app crate, with a WebDriver test first).
+
 **Left out of batch 2, for the service batch** (each control left out, not shown doing nothing):
 - iCloud Drive (its tile and its search entry; Koofr is the ninth tile);
 - Move the Arborclone folder (General shows the path and Open only);

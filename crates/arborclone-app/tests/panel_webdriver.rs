@@ -608,7 +608,11 @@ async fn the_tray_panel_in_every_state_and_both_themes() {
         // attention" notification): from home, its hook shows the page.
         show_state(&c, &state, busy(now), HOME).await;
         let page = js(&c, "window.onOpenAttention(); return [document.getElementById('attention').classList.contains('hidden'), document.getElementById('home').classList.contains('hidden')];").await;
-        assert_eq!(page, json!([false, true]), "the app's hook opens the Needs attention page");
+        assert_eq!(
+            page,
+            json!([false, true]),
+            "the app's hook opens the Needs attention page"
+        );
 
         // ---- The More menu (frame "More menu with Quit").
         show_state(

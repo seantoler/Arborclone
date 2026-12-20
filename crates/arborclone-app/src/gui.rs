@@ -494,9 +494,15 @@ fn notify(app: &AppHandle, ui: &Value, body: &str, page: &'static str) {
     use tauri_winrt_notification::{Duration, Sound, Toast};
     // The installed app's identity; a build run from target\ has none
     // registered and borrows PowerShell's, as the plugin does.
-    let dir = std::env::current_exe().ok().and_then(|e| e.parent().map(|p| p.to_path_buf()));
+    let dir = std::env::current_exe()
+        .ok()
+        .and_then(|e| e.parent().map(|p| p.to_path_buf()));
     let dev = dir.is_some_and(|d| d.ends_with(r"target\debug") || d.ends_with(r"target\release"));
-    let id = if dev { Toast::POWERSHELL_APP_ID.to_string() } else { app.config().identifier.clone() };
+    let id = if dev {
+        Toast::POWERSHELL_APP_ID.to_string()
+    } else {
+        app.config().identifier.clone()
+    };
     let sound = arborclone_app::notify::sound_for(ui).and_then(|s| Sound::from_str(s).ok());
     let app2 = app.clone();
     let shown = Toast::new(&id)
@@ -537,7 +543,12 @@ async fn notify_test(app: AppHandle, state: State<'_, Arc<AppState>>) -> Result<
         .await
         .map(|v| v["ui"].clone())
         .unwrap_or(Value::Null);
-    notify(&app, &ui, &format!("This is how {APP_NAME} tells you something."), "panel");
+    notify(
+        &app,
+        &ui,
+        &format!("This is how {APP_NAME} tells you something."),
+        "panel",
+    );
     Ok(())
 }
 

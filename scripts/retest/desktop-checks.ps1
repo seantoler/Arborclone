@@ -578,7 +578,26 @@ Add-Type -Namespace D6 -Name Input -MemberDefinition @"
 public static void Click(int x, int y) { SetCursorPos(x, y); System.Threading.Thread.Sleep(80); mouse_event(2, 0, 0, 0, System.UIntPtr.Zero); mouse_event(4, 0, 0, 0, System.UIntPtr.Zero); }
 "@
 [void][D6.Input]::SetThreadDpiAwarenessContext([IntPtr](-4))
-function Click-Element($e) { $q = $e.Current.BoundingRectangle; [D6.Input]::Click([int]($q.X + $q.Width / 2), [int]($q.Y + $q.Height / 2)) }
+# A trace of what was done and seen, with a picture of the screen after
+# each click, beside the answer: a failure then says what happened.
+Add-Type -AssemblyName System.Drawing, System.Windows.Forms
+$r_trace = New-Object System.Collections.Generic.List[string]; $lastSeen = ''; $shots = 0
+function Trace([string]$t) { $r_trace.Add("$((Get-Now).ToString('HH:mm:ss.f')) $t") }
+function Shot([string]$tag) {
+    try {
+        $script:shots++
+        $sc = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+        $bm = New-Object System.Drawing.Bitmap $sc.Width, $sc.Height
+        $g = [System.Drawing.Graphics]::FromImage($bm); $g.CopyFromScreen($sc.X, $sc.Y, 0, 0, $bm.Size); $g.Dispose()
+        $f = Join-Path (Split-Path $Out) ("D6 look {0:00} {1}.png" -f $script:shots, $tag)
+        $bm.Save($f, [System.Drawing.Imaging.ImageFormat]::Png); $bm.Dispose(); Trace "picture: $(Split-Path $f -Leaf)"
+    } catch { Trace "picture failed: $($_.Exception.Message)" }
+}
+function Click-Element($e, [string]$what) {
+    $q = $e.Current.BoundingRectangle; $x = [int]($q.X + $q.Width / 2); $y = [int]($q.Y + $q.Height / 2)
+    Trace "click $what at $x,$y (its rect $q)"
+    [D6.Input]::Click($x, $y); Start-Sleep -Milliseconds 1500; Shot "after clicking $what"
+}
 # The app's icon in the taskbar's notification area, kept in view.
 foreach ($k in Get-ChildItem 'HKCU:\Control Panel\NotifyIconSettings' -ErrorAction SilentlyContinue) {
     $p0 = Get-ItemProperty $k.PSPath
@@ -631,11 +650,13 @@ while ((Get-Now) -lt $until -and -not $close) {
         # on its home page, so the bell is pressed again then.
         # Shown but its page not read yet: wait (a click on the tray icon
         # now would close it again).
+        $now = "windows [$r_windows] panel shown=$shown bell found=$([bool]$bell)"
+        if ($now -ne $lastSeen) { Trace $now; $lastSeen = $now }
         if (-not $win -and $shown) { Start-Sleep -Seconds 1; continue }
         if (-not $win) {
             if (((Get-Now) - $opened).TotalSeconds -ge 5) {
                 $icon = Find-TrayIcon
-                if ($icon) { Click-Element $icon; $r_opened_by = 'tray icon' } else { Start-Process $Exe -ArgumentList '--open', 'panel'; $r_opened_by = '--open panel (no tray icon found)' }
+                if ($icon) { Click-Element $icon 'the tray icon'; $r_opened_by = 'tray icon' } else { Start-Process $Exe -ArgumentList '--open', 'panel'; $r_opened_by = '--open panel (no tray icon found)' }
                 $opened = Get-Now; $pressed = $false; Start-Sleep -Seconds 2
             }
             Start-Sleep -Milliseconds 500
@@ -648,7 +669,7 @@ while ((Get-Now) -lt $until -and -not $close) {
         # Pressed, and the page not shown 5 s later: pressed again.
         if ($pressed -and -not $close -and ((Get-Now) - $pressedAt).TotalSeconds -ge 5) { $pressed = $false }
         if (-not $close -and $bell -and -not $pressed) {
-            Click-Element $bell; $pressed = $true; $pressedAt = Get-Now; $r_presses++; Start-Sleep -Seconds 1
+            Click-Element $bell 'the bell'; $pressed = $true; $pressedAt = Get-Now; $r_presses++; Start-Sleep -Seconds 1
         }
     } catch { }
     if (-not $close) { Start-Sleep -Seconds 1 }
@@ -665,7 +686,7 @@ if (-not $close) {
         }) -join ' | '
     } catch { $r_seen = "(could not list: $($_.Exception.Message))" }
 }
-$r = @{ window = [bool]$win; close = [bool]$close; pressed = $pressed; presses = $r_presses; opened_by = $r_opened_by; errors = $r_errors; bell_name = $r_bell_name; windows = $r_windows; seen = $r_seen }
+$r = @{ window = [bool]$win; close = [bool]$close; pressed = $pressed; presses = $r_presses; opened_by = $r_opened_by; errors = $r_errors; trace = @($r_trace); bell_name = $r_bell_name; windows = $r_windows; seen = $r_seen }
 if ($close) {
     # What the window says at the moment it is found, and again later:
     # an empty list at first that fills is the page still asking; an
@@ -706,8 +727,8 @@ if ($close) {
         Assert (Test-Path -LiteralPath $answer) 'the look at the window ended without an answer'
         $seen = Get-Content -LiteralPath $answer -Raw | ConvertFrom-Json
         Remove-Item -LiteralPath $look, $answer -Force -ErrorAction SilentlyContinue
-        Assert ($seen.window) "no window of the app holds the panel's bell (panel opened by $($seen.opened_by); UI Automation errors $($seen.errors); its windows: $($seen.windows); what they offer: $($seen.seen))"
-        Assert ($seen.close) "the Needs attention page shows no Back button a program can find (panel opened by $($seen.opened_by); bell pressed $($seen.presses) time(s); the bell's name: '$($seen.bell_name)'; the app's windows: $($seen.seen))"
+        Assert ($seen.window) "no window of the app holds the panel's bell (what D6 did: $((@($seen.trace) | Select-Object -First 25) -join ' / '); panel opened by $($seen.opened_by); UI Automation errors $($seen.errors); its windows: $($seen.windows); what they offer: $($seen.seen))"
+        Assert ($seen.close) "the Needs attention page shows no Back button a program can find (what D6 did: $((@($seen.trace) | Select-Object -First 25) -join ' / '); panel opened by $($seen.opened_by); bell pressed $($seen.presses) time(s); the bell's name: '$($seen.bell_name)'; the app's windows: $($seen.seen))"
         $w = @($seen.win); $b = @($seen.button)
         Assert (-not $seen.offscreen -and ($b[3] - $b[1]) -gt 0 -and $b[1] -ge $w[1] -and $b[3] -le $w[3] -and $b[0] -ge $w[0] -and $b[2] -le $w[2]) "the Back button is not inside the panel (button $($b -join ','); window $($w -join ','))"
         $g = @($seen.bell)

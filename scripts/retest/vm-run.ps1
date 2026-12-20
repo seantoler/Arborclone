@@ -132,6 +132,8 @@ param(
     [switch]$SkipInstallerCheck,
     [switch]$SkipRetest,
     [switch]$SkipDesktopChecks,
+    # Only these desktop checks (D1 to D9), for a check being worked on.
+    [string[]]$DesktopOnly,
     [switch]$TrayIconCheck,
     [switch]$AppIconCheck,
     [switch]$TrayPanelCheck,
@@ -517,6 +519,7 @@ try {
         if (-not $SkipDesktopChecks -and (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'desktop-checks.ps1'))) {
             $a = "-OutRoot '$guestRun'"
             if ($m -eq 'WholeCloud') { $a += ' -WholeCloud' }
+            if ($DesktopOnly) { $a += " -Only $(($DesktopOnly | ForEach-Object { "'$_'" }) -join ',')" }
             [void](Invoke-Step "Desktop checks ($what)" "& powershell.exe -NoProfile -ExecutionPolicy Bypass -File '$guestKit\desktop-checks.ps1' $a; exit `$LASTEXITCODE" 3600 "desktop-$m")
         }
         $first = $false

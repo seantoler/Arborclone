@@ -2,7 +2,17 @@
 
 _Last updated: 2026-12-19 (UI batch 2: Settings, the first-run window, the panel's Trash; branch `ui-batch-2`)._
 
-## Current work: UI batch 2 (asked 19 Dec), D-089, branch `ui-batch-2`
+## Current work: main's CI failure of `progressive.rs` (20 Dec), branch `progressive-early-bytes` (local, not pushed)
+
+Its own entry, not a known timing test (the owner, 20 Dec). The service batch's step 0 waits for it.
+
+- **What failed:** CI on main for 7289655 (#66's merge), run 50684879333, windows-latest: `arborclone-provider-windows` `progressive.rs` `a_reader_gets_nothing_until_the_whole_file_is_here_and_checked`, "the copy got bytes 199 ms before the download was complete" (download 4458 ms, first bytes at 4259 ms). First failure on record; it passed in the four Windows jobs on #66's head. The whole job log is in `docs/evidence/ci-20261220-progressive/`, saved before the re-run.
+- **Re-run:** attempt 2 (GitHub re-ran all three jobs): all passed; margin there -35 ms.
+- **On this PC:** 100 runs quiet and 100 under load (24 busy CPUs and a disk writer): 0 failed; in every run the copy's first bytes came before the test's "complete" (quiet 3 to 13 ms, under load 1 to 33 ms).
+- **Why:** the test's "complete" is not the moment of release. The provider (`Filter::transfer`) hands 1 MiB at a time to Windows while downloading and keeps the last part back; once all bytes are in, `check.verify()` runs, then the last part is handed over (`write_at`), then `report_progress`, then the tray's record is updated. Under Full hydration Windows completes reads only when the last bytes arrive. The test stamps "complete" when its watcher, polling the tray's record every 10 ms, sees it full: after the release, by a few ms to tens of ms, more on a busy machine. Timestamps inside `transfer` (temporary build, not kept), 40 runs quiet and loaded: the copy's first bytes came 1 to 13 ms after the check passed and 0 to 7 ms after the last hand-over returned; never before either.
+- **Proposed (waiting for the owner):** the test measures against the moment the check passed, stamped by the provider (a test-visible time, like its existing `progress_reports` count), with the copy stamped from Windows' precise clock, and no slack: the copy's first bytes must not come before the check passed. The old test allowed bytes up to 100 ms before a moment that is itself after the release.
+
+## Done: UI batch 2 (asked 19 Dec), D-089, branch `ui-batch-2`
 
 - [x] **Housekeeping and designs:** the handoff of 19 Dec copied to `docs/design/` (the arbor drawings copied again after they changed, and the eight All set frames downloaded again); every frame in `docs/design/frames/`.
 - [x] **The inventory** (step 0), approved with the owner's answers of 19 Dec.

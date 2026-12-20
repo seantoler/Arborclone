@@ -1,0 +1,1756 @@
+﻿2026-12-20T21:53:00.8769861Z Current runner version: '2.338.2'
+2026-12-20T21:53:00.8797204Z ##[group]Runner Image Provisioner
+2026-12-20T21:53:00.8798188Z Hosted Compute Agent
+2026-12-20T21:53:00.8798824Z Version: 20261207.648
+2026-12-20T21:53:00.8799810Z Commit: 28fb6ac5947595b6550f32bd231881ac121b6eb5
+2026-12-20T21:53:00.8800717Z Build Date: 2026-12-07T12:11:09Z
+2026-12-20T21:53:00.8801510Z Worker ID: {faf1e4b5-d43d-4137-8384-eccf2624b277}
+2026-12-20T21:53:00.8802348Z Region: centralus
+2026-12-20T21:53:00.8802950Z Cloud: Azure
+2026-12-20T21:53:00.8803573Z ##[endgroup]
+2026-12-20T21:53:00.8805145Z ##[group]Operating System
+2026-12-20T21:53:00.8805990Z Microsoft Windows Server 2025
+2026-12-20T21:53:00.8806758Z 10.0.26100
+2026-12-20T21:53:00.8807316Z Datacenter
+2026-12-20T21:53:00.8807869Z ##[endgroup]
+2026-12-20T21:53:00.8808538Z ##[group]Runner Image
+2026-12-20T21:53:00.8809268Z Image: windows-2025-vs2026
+2026-12-20T21:53:00.8809976Z Version: 20261213.340.1
+2026-12-20T21:53:00.8811707Z Included Software: https://github.com/actions/runner-images/blob/win25-vs2026/20261213.340/images/windows/Windows2025-VS2026-Readme.md
+2026-12-20T21:53:00.8813887Z Image Release: https://github.com/actions/runner-images/releases/tag/win25-vs2026%2F20261213.340
+2026-12-20T21:53:00.8815073Z ##[endgroup]
+2026-12-20T21:53:00.8816326Z ##[group]GITHUB_TOKEN Permissions
+2026-12-20T21:53:00.8819084Z Contents: read
+2026-12-20T21:53:00.8819601Z Metadata: read
+2026-12-20T21:53:00.8820063Z ##[endgroup]
+2026-12-20T21:53:00.8822209Z Secret source: Actions
+2026-12-20T21:53:00.8823174Z Cache mode: write
+2026-12-20T21:53:00.8823883Z Prepare workflow directory
+2026-12-20T21:53:00.9158063Z Prepare all required actions
+2026-12-20T21:53:00.9219393Z Getting action download info
+2026-12-20T21:53:01.2718337Z Download action repository 'actions/checkout@v7' (SHA:3d3c42e5aac5ba805825da76410c181273ba90b1)
+2026-12-20T21:53:01.3738113Z Download action repository 'dtolnay/rust-toolchain@stable' (SHA:e3de266d830a87de7ef0d2a8fd0427848d6e58f1)
+2026-12-20T21:53:01.5180056Z Download action repository 'Swatinem/rust-cache@v2' (SHA:d1527c8f67ef9af357290475d4af4b0fab8f12e0)
+2026-12-20T21:53:01.9079945Z Download action repository 'actions/upload-artifact@v7' (SHA:cf430e030ddbb5b0abf93d22962f4752f3646cd9)
+2026-12-20T21:53:02.1149255Z Complete job name: windows-latest
+2026-12-20T21:53:02.2358080Z ##[group]Run actions/checkout@v7
+2026-12-20T21:53:02.2359107Z with:
+2026-12-20T21:53:02.2359538Z   repository: seantoler/Arborclone
+2026-12-20T21:53:02.2362896Z   token: ***
+2026-12-20T21:53:02.2363321Z   ssh-strict: true
+2026-12-20T21:53:02.2363732Z   ssh-user: git
+2026-12-20T21:53:02.2364194Z   persist-credentials: true
+2026-12-20T21:53:02.2364658Z   clean: true
+2026-12-20T21:53:02.2365079Z   sparse-checkout-cone-mode: true
+2026-12-20T21:53:02.2365583Z   fetch-depth: 1
+2026-12-20T21:53:02.2366008Z   fetch-tags: false
+2026-12-20T21:53:02.2366443Z   show-progress: true
+2026-12-20T21:53:02.2366869Z   lfs: false
+2026-12-20T21:53:02.2367287Z   submodules: false
+2026-12-20T21:53:02.2368119Z   set-safe-directory: true
+2026-12-20T21:53:02.2368600Z   allow-unsafe-pr-checkout: false
+2026-12-20T21:53:02.2369337Z env:
+2026-12-20T21:53:02.2369729Z   CARGO_TERM_COLOR: always
+2026-12-20T21:53:02.2370180Z   CARGO_BUILD_JOBS: default
+2026-12-20T21:53:02.2370744Z   RUST_BACKTRACE: 1
+2026-12-20T21:53:02.2371139Z ##[endgroup]
+2026-12-20T21:53:02.3584193Z Syncing repository: seantoler/Arborclone
+2026-12-20T21:53:02.3586495Z ##[group]Getting Git version info
+2026-12-20T21:53:02.3587282Z Working directory is 'D:\a\Arborclone\Arborclone'
+2026-12-20T21:53:02.4212157Z [command]"C:\Program Files\Git\bin\git.exe" version
+2026-12-20T21:53:02.7085733Z git version 2.56.1.windows.2
+2026-12-20T21:53:02.7121365Z ##[endgroup]
+2026-12-20T21:53:02.7135087Z Temporarily overriding HOME='D:\a\_temp\1dac7758-7889-42b2-a499-d090d6b87aa4' before making global git config changes
+2026-12-20T21:53:02.7136422Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-20T21:53:02.7143173Z [command]"C:\Program Files\Git\bin\git.exe" config --global --add safe.directory D:\a\Arborclone\Arborclone
+2026-12-20T21:53:02.7663958Z Deleting the contents of 'D:\a\Arborclone\Arborclone'
+2026-12-20T21:53:02.7668121Z ##[group]Determining repository object format
+2026-12-20T21:53:02.7670047Z ##[endgroup]
+2026-12-20T21:53:02.7671005Z ##[group]Initializing the repository
+2026-12-20T21:53:02.7677299Z [command]"C:\Program Files\Git\bin\git.exe" init D:\a\Arborclone\Arborclone
+2026-12-20T21:53:02.8338710Z Initialized empty Git repository in D:/a/Arborclone/Arborclone/.git/
+2026-12-20T21:53:02.8372238Z [command]"C:\Program Files\Git\bin\git.exe" remote add origin https://github.com/seantoler/Arborclone
+2026-12-20T21:53:02.9018531Z ##[endgroup]
+2026-12-20T21:53:02.9019919Z ##[group]Disabling automatic garbage collection
+2026-12-20T21:53:02.9025134Z [command]"C:\Program Files\Git\bin\git.exe" config --local gc.auto 0
+2026-12-20T21:53:02.9406377Z ##[endgroup]
+2026-12-20T21:53:02.9408594Z ##[group]Setting up auth
+2026-12-20T21:53:02.9410260Z Removing SSH command configuration
+2026-12-20T21:53:02.9414990Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+2026-12-20T21:53:02.9731048Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+2026-12-20T21:53:04.1263980Z Removing HTTP extra header
+2026-12-20T21:53:04.1271297Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-20T21:53:04.1547470Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+2026-12-20T21:53:04.5742008Z Removing includeIf entries pointing to credentials config files
+2026-12-20T21:53:04.5752993Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-20T21:53:04.6047773Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+2026-12-20T21:53:05.0163217Z [command]"C:\Program Files\Git\bin\git.exe" config --file D:\a\_temp\git-credentials-982c60d8-759e-45ed-aafb-5dd066a8549c.config http.https://github.com/.extraheader "AUTHORIZATION: basic ***"
+2026-12-20T21:53:05.0501214Z [command]"C:\Program Files\Git\bin\git.exe" config --local includeIf.gitdir:D:/a/Arborclone/Arborclone/.git.path D:\a\_temp\git-credentials-982c60d8-759e-45ed-aafb-5dd066a8549c.config
+2026-12-20T21:53:05.0782841Z [command]"C:\Program Files\Git\bin\git.exe" config --local includeIf.gitdir:D:/a/Arborclone/Arborclone/.git/worktrees/*.path D:\a\_temp\git-credentials-982c60d8-759e-45ed-aafb-5dd066a8549c.config
+2026-12-20T21:53:05.1105968Z [command]"C:\Program Files\Git\bin\git.exe" config --local includeIf.gitdir:/github/workspace/.git.path /github/runner_temp/git-credentials-982c60d8-759e-45ed-aafb-5dd066a8549c.config
+2026-12-20T21:53:05.1441682Z [command]"C:\Program Files\Git\bin\git.exe" config --local includeIf.gitdir:/github/workspace/.git/worktrees/*.path /github/runner_temp/git-credentials-982c60d8-759e-45ed-aafb-5dd066a8549c.config
+2026-12-20T21:53:05.1715095Z ##[endgroup]
+2026-12-20T21:53:05.1715590Z ##[group]Fetching the repository
+2026-12-20T21:53:05.1724117Z [command]"C:\Program Files\Git\bin\git.exe" -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +728965519a6dbe8bfffcf16fee329e6155e23fe0:refs/remotes/origin/main
+2026-12-20T21:53:07.5311892Z From https://github.com/seantoler/Arborclone
+2026-12-20T21:53:07.5312527Z  * [new ref]         728965519a6dbe8bfffcf16fee329e6155e23fe0 -> origin/main
+2026-12-20T21:53:07.5350495Z [command]"C:\Program Files\Git\bin\git.exe" branch --list --remote origin/main
+2026-12-20T21:53:07.5690362Z   origin/main
+2026-12-20T21:53:07.5725228Z [command]"C:\Program Files\Git\bin\git.exe" rev-parse refs/remotes/origin/main
+2026-12-20T21:53:07.6008511Z 728965519a6dbe8bfffcf16fee329e6155e23fe0
+2026-12-20T21:53:07.6032219Z ##[endgroup]
+2026-12-20T21:53:07.6032618Z ##[group]Determining the checkout info
+2026-12-20T21:53:07.6033152Z ##[endgroup]
+2026-12-20T21:53:07.6040085Z [command]"C:\Program Files\Git\bin\git.exe" sparse-checkout disable
+2026-12-20T21:53:07.6423103Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset-all extensions.worktreeConfig
+2026-12-20T21:53:07.6695172Z ##[group]Checking out the ref
+2026-12-20T21:53:07.6699849Z [command]"C:\Program Files\Git\bin\git.exe" checkout --progress --force -B main refs/remotes/origin/main
+2026-12-20T21:53:07.9060625Z Switched to a new branch 'main'
+2026-12-20T21:53:07.9113994Z branch 'main' set up to track 'origin/main'.
+2026-12-20T21:53:07.9162583Z ##[endgroup]
+2026-12-20T21:53:07.9547066Z [command]"C:\Program Files\Git\bin\git.exe" log -1 --format=%H
+2026-12-20T21:53:07.9800653Z 728965519a6dbe8bfffcf16fee329e6155e23fe0
+2026-12-20T21:53:08.0240526Z ##[group]Run dtolnay/rust-toolchain@stable
+2026-12-20T21:53:08.0240805Z with:
+2026-12-20T21:53:08.0240969Z   components: rustfmt, clippy
+2026-12-20T21:53:08.0241153Z   toolchain: stable
+2026-12-20T21:53:08.0241297Z env:
+2026-12-20T21:53:08.0241435Z   CARGO_TERM_COLOR: always
+2026-12-20T21:53:08.0241608Z   CARGO_BUILD_JOBS: default
+2026-12-20T21:53:08.0241772Z   RUST_BACKTRACE: 1
+2026-12-20T21:53:08.0241922Z ##[endgroup]
+2026-12-20T21:53:08.0295091Z ##[start-action display=Parse toolchain version;id=__dtolnay_rust-toolchain.parse]
+2026-12-20T21:53:08.0426261Z ##[group]Run if [[ -z $toolchain ]]; then
+2026-12-20T21:53:08.0426556Z [36;1mif [[ -z $toolchain ]]; then[0m
+2026-12-20T21:53:08.0426992Z [36;1m  # GitHub does not enforce `required: true` inputs itself. https://github.com/actions/runner/issues/1070[0m
+2026-12-20T21:53:08.0427441Z [36;1m  echo "'toolchain' is a required input" >&2[0m
+2026-12-20T21:53:08.0427661Z [36;1m  exit 1[0m
+2026-12-20T21:53:08.0427952Z [36;1melif [[ $toolchain =~ ^stable' '[0-9]+' '(year|month|week|day)s?' 'ago$ ]]; then[0m
+2026-12-20T21:53:08.0428262Z [36;1m  if [[ Windows == macOS ]]; then[0m
+2026-12-20T21:53:08.0428663Z [36;1m    echo "toolchain=1.$((($(date -v-$(sed 's/stable \([0-9]*\) \(.\).*/\1\2/' <<< $toolchain) +%s)/60/60/24-16569)/7/6))" >> $GITHUB_OUTPUT[0m
+2026-12-20T21:53:08.0429374Z [36;1m  else[0m
+2026-12-20T21:53:08.0429710Z [36;1m    echo "toolchain=1.$((($(date --date "${toolchain#stable }" +%s)/60/60/24-16569)/7/6))" >> $GITHUB_OUTPUT[0m
+2026-12-20T21:53:08.0430040Z [36;1m  fi[0m
+2026-12-20T21:53:08.0430266Z [36;1melif [[ $toolchain =~ ^stable' 'minus' '[0-9]+' 'releases?$ ]]; then[0m
+2026-12-20T21:53:08.0430652Z [36;1m  echo "toolchain=1.$((($(date +%s)/60/60/24-16569)/7/6-${toolchain//[^0-9]/}))" >> $GITHUB_OUTPUT[0m
+2026-12-20T21:53:08.0430999Z [36;1melif [[ $toolchain =~ ^1\.[0-9]+$ ]]; then[0m
+2026-12-20T21:53:08.0431383Z [36;1m  echo "toolchain=1.$((i=${toolchain#1.}, c=($(date +%s)/60/60/24-16569)/7/6, i+9*i*(10*i<=c)+90*i*(100*i<=c)))" >> $GITHUB_OUTPUT[0m
+2026-12-20T21:53:08.0431736Z [36;1melse[0m
+2026-12-20T21:53:08.0431888Z [36;1m  delimiter=EOF[0m
+2026-12-20T21:53:08.0432119Z [36;1m  while [[ $toolchain == *$delimiter* ]]; do delimiter+=_; done[0m
+2026-12-20T21:53:08.0432500Z [36;1m  printf 'toolchain<<%s\n%s\n%s\n' "$delimiter" "$toolchain" "$delimiter" >> $GITHUB_OUTPUT[0m
+2026-12-20T21:53:08.0432809Z [36;1mfi[0m
+2026-12-20T21:53:08.0449637Z shell: C:\Program Files\Git\bin\bash.EXE --noprofile --norc -e -o pipefail {0}
+2026-12-20T21:53:08.0450011Z env:
+2026-12-20T21:53:08.0450193Z   CARGO_TERM_COLOR: always
+2026-12-20T21:53:08.0450376Z   CARGO_BUILD_JOBS: default
+2026-12-20T21:53:08.0450550Z   RUST_BACKTRACE: 1
+2026-12-20T21:53:08.0450700Z   toolchain: stable
+2026-12-20T21:53:08.0450846Z ##[endgroup]
+2026-12-20T21:53:08.1803944Z ##[end-action id=__dtolnay_rust-toolchain.parse;outcome=success;conclusion=success;duration_ms=150]
+2026-12-20T21:53:08.1807742Z ##[start-action display=Set $CARGO_HOME;id=__dtolnay_rust-toolchain.__run]
+2026-12-20T21:53:08.1928978Z ##[group]Run echo CARGO_HOME=${CARGO_HOME:-"$USERPROFILE\.cargo"} >> $GITHUB_ENV
+2026-12-20T21:53:08.1929368Z [36;1mecho CARGO_HOME=${CARGO_HOME:-"$USERPROFILE\.cargo"} >> $GITHUB_ENV[0m
+2026-12-20T21:53:08.1940549Z shell: C:\Program Files\Git\bin\bash.EXE --noprofile --norc -e -o pipefail {0}
+2026-12-20T21:53:08.1940869Z env:
+2026-12-20T21:53:08.1941022Z   CARGO_TERM_COLOR: always
+2026-12-20T21:53:08.1941200Z   CARGO_BUILD_JOBS: default
+2026-12-20T21:53:08.1941372Z   RUST_BACKTRACE: 1
+2026-12-20T21:53:08.1941525Z ##[endgroup]
+2026-12-20T21:53:08.2329785Z ##[end-action id=__dtolnay_rust-toolchain.__run;outcome=success;conclusion=success;duration_ms=52]
+2026-12-20T21:53:08.2332038Z ##[start-action display=Install rustup if needed;id=__dtolnay_rust-toolchain.__run_2]
+2026-12-20T21:53:08.2343391Z ##[end-action id=__dtolnay_rust-toolchain.__run_2;outcome=skipped;conclusion=skipped;duration_ms=0]
+2026-12-20T21:53:08.2345446Z ##[start-action display=Install rustup if needed on windows;id=__dtolnay_rust-toolchain.__run_3]
+2026-12-20T21:53:08.2455388Z ##[group]Run if ! command -v rustup &>/dev/null; then
+2026-12-20T21:53:08.2455670Z [36;1mif ! command -v rustup &>/dev/null; then[0m
+2026-12-20T21:53:08.2456255Z [36;1m  curl --proto '=https' --tlsv1.2 --retry 10 --retry-connrefused --location --silent --show-error --fail https://win.rustup.rs/x86_64 --output 'D:\a\_temp\rustup-init.exe'[0m
+2026-12-20T21:53:08.2456891Z [36;1m  'D:\a\_temp\rustup-init.exe' --default-toolchain none --no-modify-path -y[0m
+2026-12-20T21:53:08.2457221Z [36;1m  echo "$CARGO_HOME\bin" >> $GITHUB_PATH[0m
+2026-12-20T21:53:08.2457428Z [36;1mfi[0m
+2026-12-20T21:53:08.2467811Z shell: C:\Program Files\Git\bin\bash.EXE --noprofile --norc -e -o pipefail {0}
+2026-12-20T21:53:08.2468122Z env:
+2026-12-20T21:53:08.2468273Z   CARGO_TERM_COLOR: always
+2026-12-20T21:53:08.2468454Z   CARGO_BUILD_JOBS: default
+2026-12-20T21:53:08.2468704Z   RUST_BACKTRACE: 1
+2026-12-20T21:53:08.2468983Z   CARGO_HOME: C:\Users\runneradmin\.cargo
+2026-12-20T21:53:08.2469186Z ##[endgroup]
+2026-12-20T21:53:08.2901174Z ##[end-action id=__dtolnay_rust-toolchain.__run_3;outcome=success;conclusion=success;duration_ms=55]
+2026-12-20T21:53:08.2914284Z ##[start-action display=rustup toolchain install stable;id=__dtolnay_rust-toolchain.__run_4]
+2026-12-20T21:53:08.3013514Z ##[group]Run set -f  # split targets and components on commas and whitespace, without glob expansion
+2026-12-20T21:53:08.3014020Z [36;1mset -f  # split targets and components on commas and whitespace, without glob expansion[0m
+2026-12-20T21:53:08.3014338Z [36;1mflags=()[0m
+2026-12-20T21:53:08.3014545Z [36;1mfor t in ${targets//,/ }; do flags+=(--target "$t"); done[0m
+2026-12-20T21:53:08.3014850Z [36;1mfor c in ${components//,/ }; do flags+=(--component "$c"); done[0m
+2026-12-20T21:53:08.3015258Z [36;1mif [[ $toolchain == nightly && -n $components ]]; then flags+=(--allow-downgrade); fi[0m
+2026-12-20T21:53:08.3015569Z [36;1mlog=$(mktemp)[0m
+2026-12-20T21:53:08.3015746Z [36;1mtrap 'rm -f "$log"' EXIT[0m
+2026-12-20T21:53:08.3015943Z [36;1mfor attempt in 1 2 3 4 5; do[0m
+2026-12-20T21:53:08.3016373Z [36;1m  if rustup toolchain install "$toolchain" "${flags[@]}" --profile minimal --no-self-update --force-non-host 2>&1 | tee "$log"; then[0m
+2026-12-20T21:53:08.3016779Z [36;1m    break[0m
+2026-12-20T21:53:08.3016934Z [36;1m  else[0m
+2026-12-20T21:53:08.3017085Z [36;1m    status=$?[0m
+2026-12-20T21:53:08.3017250Z [36;1m  fi[0m
+2026-12-20T21:53:08.3017481Z [36;1m  if [[ $attempt == 5 ]] || ! grep -Fq 'checksum failed for ' "$log" \[0m
+2026-12-20T21:53:08.3017900Z [36;1m      || ! grep -Fq 'this is likely due to an ongoing update of the official release server' "$log"; then[0m
+2026-12-20T21:53:08.3018391Z [36;1m    exit "$status"[0m
+2026-12-20T21:53:08.3018561Z [36;1m  fi[0m
+2026-12-20T21:53:08.3018833Z [36;1m  echo "Retrying rustup toolchain install in 30 seconds (retry $attempt of 4)" >&2[0m
+2026-12-20T21:53:08.3019142Z [36;1m  sleep 30[0m
+2026-12-20T21:53:08.3019293Z [36;1mdone[0m
+2026-12-20T21:53:08.3029503Z shell: C:\Program Files\Git\bin\bash.EXE --noprofile --norc -e -o pipefail {0}
+2026-12-20T21:53:08.3029807Z env:
+2026-12-20T21:53:08.3029955Z   CARGO_TERM_COLOR: always
+2026-12-20T21:53:08.3030129Z   CARGO_BUILD_JOBS: default
+2026-12-20T21:53:08.3030300Z   RUST_BACKTRACE: 1
+2026-12-20T21:53:08.3030467Z   CARGO_HOME: C:\Users\runneradmin\.cargo
+2026-12-20T21:53:08.3030668Z   toolchain: stable
+2026-12-20T21:53:08.3030821Z   targets: 
+2026-12-20T21:53:08.3030972Z   components: rustfmt, clippy
+2026-12-20T21:53:08.3031157Z   RUSTUP_PERMIT_COPY_RENAME: 1
+2026-12-20T21:53:08.3031330Z ##[endgroup]
+2026-12-20T21:53:11.3487833Z info: syncing channel updates for stable-x86_64-pc-windows-msvc
+2026-12-20T21:53:11.8413992Z info: latest update on 2026-11-27 for version 1.100.1 (20ddd0171 2026-11-25)
+2026-12-20T21:53:11.8868879Z info: component clippy is up to date
+2026-12-20T21:53:11.8869300Z info: component rustfmt is up to date
+2026-12-20T21:53:11.8869533Z 
+2026-12-20T21:53:11.9027583Z   stable-x86_64-pc-windows-msvc unchanged - rustc 1.100.1 (20ddd0171 2026-11-25)
+2026-12-20T21:53:11.9027873Z 
+2026-12-20T21:53:11.9427458Z ##[end-action id=__dtolnay_rust-toolchain.__run_4;outcome=success;conclusion=success;duration_ms=3651]
+2026-12-20T21:53:11.9434015Z ##[start-action display=rustup default stable;id=__dtolnay_rust-toolchain.__run_5]
+2026-12-20T21:53:11.9536408Z ##[group]Run rustup default "$toolchain" --force-non-host
+2026-12-20T21:53:11.9536715Z [36;1mrustup default "$toolchain" --force-non-host[0m
+2026-12-20T21:53:11.9546923Z shell: C:\Program Files\Git\bin\bash.EXE --noprofile --norc -e -o pipefail {0}
+2026-12-20T21:53:11.9547220Z env:
+2026-12-20T21:53:11.9547365Z   CARGO_TERM_COLOR: always
+2026-12-20T21:53:11.9547554Z   CARGO_BUILD_JOBS: default
+2026-12-20T21:53:11.9547724Z   RUST_BACKTRACE: 1
+2026-12-20T21:53:11.9547905Z   CARGO_HOME: C:\Users\runneradmin\.cargo
+2026-12-20T21:53:11.9548102Z   toolchain: stable
+2026-12-20T21:53:11.9548249Z ##[endgroup]
+2026-12-20T21:53:12.0108765Z info: using existing install for stable-x86_64-pc-windows-msvc
+2026-12-20T21:53:12.0149131Z info: default toolchain set to stable-x86_64-pc-windows-msvc
+2026-12-20T21:53:12.0149441Z 
+2026-12-20T21:53:12.0318249Z   stable-x86_64-pc-windows-msvc unchanged - rustc 1.100.1 (20ddd0171 2026-11-25)
+2026-12-20T21:53:12.0318531Z 
+2026-12-20T21:53:12.1187830Z ##[end-action id=__dtolnay_rust-toolchain.__run_5;outcome=success;conclusion=success;duration_ms=175]
+2026-12-20T21:53:12.1190952Z ##[start-action display=Create cachekey;id=__dtolnay_rust-toolchain.rustc-version]
+2026-12-20T21:53:12.1289895Z ##[group]Run DATE=$(rustc +"$toolchain" --version --verbose | sed -ne 's/^commit-date: \(20[0-9][0-9]\)-\([01][0-9]\)-\([0-3][0-9]\)$/\1\2\3/p')
+2026-12-20T21:53:12.1290542Z [36;1mDATE=$(rustc +"$toolchain" --version --verbose | sed -ne 's/^commit-date: \(20[0-9][0-9]\)-\([01][0-9]\)-\([0-3][0-9]\)$/\1\2\3/p')[0m
+2026-12-20T21:53:12.1291081Z [36;1mHASH=$(rustc +"$toolchain" --version --verbose | sed -ne 's/^commit-hash: //p')[0m
+2026-12-20T21:53:12.1291469Z [36;1mecho "cachekey=$(echo $DATE$HASH | head -c12)" >> $GITHUB_OUTPUT[0m
+2026-12-20T21:53:12.1300835Z shell: C:\Program Files\Git\bin\bash.EXE --noprofile --norc -e -o pipefail {0}
+2026-12-20T21:53:12.1301122Z env:
+2026-12-20T21:53:12.1301339Z   CARGO_TERM_COLOR: always
+2026-12-20T21:53:12.1301633Z   CARGO_BUILD_JOBS: default
+2026-12-20T21:53:12.1301816Z   RUST_BACKTRACE: 1
+2026-12-20T21:53:12.1301984Z   CARGO_HOME: C:\Users\runneradmin\.cargo
+2026-12-20T21:53:12.1302180Z   toolchain: stable
+2026-12-20T21:53:12.1302333Z ##[endgroup]
+2026-12-20T21:53:12.7777461Z ##[end-action id=__dtolnay_rust-toolchain.rustc-version;outcome=success;conclusion=success;duration_ms=658]
+2026-12-20T21:53:12.7780566Z ##[start-action display=Disable incremental compilation;id=__dtolnay_rust-toolchain.__run_6]
+2026-12-20T21:53:12.7892482Z ##[group]Run if [ -z "${CARGO_INCREMENTAL+set}" ]; then
+2026-12-20T21:53:12.7892788Z [36;1mif [ -z "${CARGO_INCREMENTAL+set}" ]; then[0m
+2026-12-20T21:53:12.7893039Z [36;1m  echo CARGO_INCREMENTAL=0 >> $GITHUB_ENV[0m
+2026-12-20T21:53:12.7893244Z [36;1mfi[0m
+2026-12-20T21:53:12.7902604Z shell: C:\Program Files\Git\bin\bash.EXE --noprofile --norc -e -o pipefail {0}
+2026-12-20T21:53:12.7902908Z env:
+2026-12-20T21:53:12.7903053Z   CARGO_TERM_COLOR: always
+2026-12-20T21:53:12.7903230Z   CARGO_BUILD_JOBS: default
+2026-12-20T21:53:12.7903405Z   RUST_BACKTRACE: 1
+2026-12-20T21:53:12.7903578Z   CARGO_HOME: C:\Users\runneradmin\.cargo
+2026-12-20T21:53:12.7903779Z ##[endgroup]
+2026-12-20T21:53:12.8231355Z ##[end-action id=__dtolnay_rust-toolchain.__run_6;outcome=success;conclusion=success;duration_ms=45]
+2026-12-20T21:53:12.8233993Z ##[start-action display=Enable colors in Cargo output;id=__dtolnay_rust-toolchain.__run_7]
+2026-12-20T21:53:12.8353883Z ##[group]Run if [ -z "${CARGO_TERM_COLOR+set}" ]; then
+2026-12-20T21:53:12.8354180Z [36;1mif [ -z "${CARGO_TERM_COLOR+set}" ]; then[0m
+2026-12-20T21:53:12.8354438Z [36;1m  echo CARGO_TERM_COLOR=always >> $GITHUB_ENV[0m
+2026-12-20T21:53:12.8354658Z [36;1mfi[0m
+2026-12-20T21:53:12.8364188Z shell: C:\Program Files\Git\bin\bash.EXE --noprofile --norc -e -o pipefail {0}
+2026-12-20T21:53:12.8364485Z env:
+2026-12-20T21:53:12.8364632Z   CARGO_TERM_COLOR: always
+2026-12-20T21:53:12.8364807Z   CARGO_BUILD_JOBS: default
+2026-12-20T21:53:12.8364978Z   RUST_BACKTRACE: 1
+2026-12-20T21:53:12.8365151Z   CARGO_HOME: C:\Users\runneradmin\.cargo
+2026-12-20T21:53:12.8365768Z   CARGO_INCREMENTAL: 0
+2026-12-20T21:53:12.8365928Z ##[endgroup]
+2026-12-20T21:53:12.8666185Z ##[end-action id=__dtolnay_rust-toolchain.__run_7;outcome=success;conclusion=success;duration_ms=43]
+2026-12-20T21:53:12.8668977Z ##[start-action display=Enable Cargo sparse registry;id=__dtolnay_rust-toolchain.__run_8]
+2026-12-20T21:53:12.8771564Z ##[group]Run # implemented in 1.66, stabilized in 1.68, made default in 1.70
+2026-12-20T21:53:12.8771977Z [36;1m# implemented in 1.66, stabilized in 1.68, made default in 1.70[0m
+2026-12-20T21:53:12.8772475Z [36;1mif [ -z "${CARGO_REGISTRIES_CRATES_IO_PROTOCOL+set}" -o -f "D:\a\_temp"/.implicit_cargo_registries_crates_io_protocol ]; then[0m
+2026-12-20T21:53:12.8772983Z [36;1m  if rustc +"$toolchain" --version --verbose | grep -q '^release: 1\.6[89]\.'; then[0m
+2026-12-20T21:53:12.8773412Z [36;1m    touch "D:\a\_temp"/.implicit_cargo_registries_crates_io_protocol || true[0m
+2026-12-20T21:53:12.8773831Z [36;1m    echo CARGO_REGISTRIES_CRATES_IO_PROTOCOL=sparse >> $GITHUB_ENV[0m
+2026-12-20T21:53:12.8774245Z [36;1m  elif rustc +"$toolchain" --version --verbose | grep -q '^release: 1\.6[67]\.'; then[0m
+2026-12-20T21:53:12.8774649Z [36;1m    touch "D:\a\_temp"/.implicit_cargo_registries_crates_io_protocol || true[0m
+2026-12-20T21:53:12.8775018Z [36;1m    echo CARGO_REGISTRIES_CRATES_IO_PROTOCOL=git >> $GITHUB_ENV[0m
+2026-12-20T21:53:12.8775303Z [36;1m  fi[0m
+2026-12-20T21:53:12.8775449Z [36;1mfi[0m
+2026-12-20T21:53:12.8786594Z shell: C:\Program Files\Git\bin\bash.EXE --noprofile --norc -e -o pipefail {0}
+2026-12-20T21:53:12.8786895Z env:
+2026-12-20T21:53:12.8787044Z   CARGO_TERM_COLOR: always
+2026-12-20T21:53:12.8787225Z   CARGO_BUILD_JOBS: default
+2026-12-20T21:53:12.8787396Z   RUST_BACKTRACE: 1
+2026-12-20T21:53:12.8787563Z   CARGO_HOME: C:\Users\runneradmin\.cargo
+2026-12-20T21:53:12.8787773Z   CARGO_INCREMENTAL: 0
+2026-12-20T21:53:12.8787947Z   toolchain: stable
+2026-12-20T21:53:12.8788105Z ##[endgroup]
+2026-12-20T21:53:13.0473083Z ##[end-action id=__dtolnay_rust-toolchain.__run_8;outcome=success;conclusion=success;duration_ms=180]
+2026-12-20T21:53:13.0477218Z ##[start-action display=Work around spurious network errors in curl 8.0;id=__dtolnay_rust-toolchain.__run_9]
+2026-12-20T21:53:13.0594659Z ##[group]Run # https://rust-lang.zulipchat.com/#narrow/stream/246057-t-cargo/topic/timeout.20investigation
+2026-12-20T21:53:13.0595227Z [36;1m# https://rust-lang.zulipchat.com/#narrow/stream/246057-t-cargo/topic/timeout.20investigation[0m
+2026-12-20T21:53:13.0595685Z [36;1mif rustc +"$toolchain" --version --verbose | grep -q '^release: 1\.7[01]\.'; then[0m
+2026-12-20T21:53:13.0596034Z [36;1m  echo CARGO_HTTP_MULTIPLEXING=false >> $GITHUB_ENV[0m
+2026-12-20T21:53:13.0596263Z [36;1mfi[0m
+2026-12-20T21:53:13.0605631Z shell: C:\Program Files\Git\bin\bash.EXE --noprofile --norc -e -o pipefail {0}
+2026-12-20T21:53:13.0605932Z env:
+2026-12-20T21:53:13.0606081Z   CARGO_TERM_COLOR: always
+2026-12-20T21:53:13.0606259Z   CARGO_BUILD_JOBS: default
+2026-12-20T21:53:13.0606431Z   RUST_BACKTRACE: 1
+2026-12-20T21:53:13.0606599Z   CARGO_HOME: C:\Users\runneradmin\.cargo
+2026-12-20T21:53:13.0606798Z   CARGO_INCREMENTAL: 0
+2026-12-20T21:53:13.0606956Z   toolchain: stable
+2026-12-20T21:53:13.0607114Z ##[endgroup]
+2026-12-20T21:53:13.1427611Z ##[end-action id=__dtolnay_rust-toolchain.__run_9;outcome=success;conclusion=success;duration_ms=94]
+2026-12-20T21:53:13.1431609Z ##[start-action display=rustc +stable --version --verbose;id=__dtolnay_rust-toolchain.__run_10]
+2026-12-20T21:53:13.1534053Z ##[group]Run rustc +"$toolchain" --version --verbose
+2026-12-20T21:53:13.1534343Z [36;1mrustc +"$toolchain" --version --verbose[0m
+2026-12-20T21:53:13.1543863Z shell: C:\Program Files\Git\bin\bash.EXE --noprofile --norc -e -o pipefail {0}
+2026-12-20T21:53:13.1544169Z env:
+2026-12-20T21:53:13.1544566Z   CARGO_TERM_COLOR: always
+2026-12-20T21:53:13.1544749Z   CARGO_BUILD_JOBS: default
+2026-12-20T21:53:13.1544929Z   RUST_BACKTRACE: 1
+2026-12-20T21:53:13.1545098Z   CARGO_HOME: C:\Users\runneradmin\.cargo
+2026-12-20T21:53:13.1545304Z   CARGO_INCREMENTAL: 0
+2026-12-20T21:53:13.1545463Z   toolchain: stable
+2026-12-20T21:53:13.1545613Z ##[endgroup]
+2026-12-20T21:53:13.2184776Z rustc 1.100.1 (20ddd0171 2026-11-25)
+2026-12-20T21:53:13.2185129Z binary: rustc
+2026-12-20T21:53:13.2185448Z commit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf
+2026-12-20T21:53:13.2185735Z commit-date: 2026-11-25
+2026-12-20T21:53:13.2185915Z host: x86_64-pc-windows-msvc
+2026-12-20T21:53:13.2186109Z release: 1.100.1
+2026-12-20T21:53:13.2187058Z LLVM version: 23.1.5
+2026-12-20T21:53:13.2278414Z ##[end-action id=__dtolnay_rust-toolchain.__run_10;outcome=success;conclusion=success;duration_ms=84]
+2026-12-20T21:53:13.2449544Z ##[group]Run Swatinem/rust-cache@v2
+2026-12-20T21:53:13.2449807Z with:
+2026-12-20T21:53:13.2449967Z   prefix-key: v0-rust
+2026-12-20T21:53:13.2450147Z   add-job-id-key: true
+2026-12-20T21:53:13.2450328Z   add-rust-environment-hash-key: true
+2026-12-20T21:53:13.2450529Z   cache-targets: true
+2026-12-20T21:53:13.2450691Z   cache-all-crates: false
+2026-12-20T21:53:13.2450877Z   cache-workspace-crates: false
+2026-12-20T21:53:13.2451058Z   save-if: true
+2026-12-20T21:53:13.2451235Z   cache-provider: github
+2026-12-20T21:53:13.2451401Z   cache-bin: true
+2026-12-20T21:53:13.2451551Z   lookup-only: false
+2026-12-20T21:53:13.2451712Z   cmd-format: {0}
+2026-12-20T21:53:13.2451858Z env:
+2026-12-20T21:53:13.2451999Z   CARGO_TERM_COLOR: always
+2026-12-20T21:53:13.2452174Z   CARGO_BUILD_JOBS: default
+2026-12-20T21:53:13.2452342Z   RUST_BACKTRACE: 1
+2026-12-20T21:53:13.2452506Z   CARGO_HOME: C:\Users\runneradmin\.cargo
+2026-12-20T21:53:13.2452705Z   CARGO_INCREMENTAL: 0
+2026-12-20T21:53:13.2452895Z ##[endgroup]
+2026-12-20T21:53:15.2173131Z ##[group]Cache Configuration
+2026-12-20T21:53:15.2173510Z Cache Provider:
+2026-12-20T21:53:15.2173762Z     github
+2026-12-20T21:53:15.2173985Z Workspaces:
+2026-12-20T21:53:15.2174230Z     D:\a\Arborclone\Arborclone
+2026-12-20T21:53:15.2174679Z Cache Paths:
+2026-12-20T21:53:15.2174916Z     C:\Users\runneradmin\.cargo\bin
+2026-12-20T21:53:15.2175253Z     C:\Users\runneradmin\.cargo\.crates.toml
+2026-12-20T21:53:15.2175626Z     C:\Users\runneradmin\.cargo\.crates2.json
+2026-12-20T21:53:15.2176327Z     C:\Users\runneradmin\.cargo\registry
+2026-12-20T21:53:15.2176665Z     C:\Users\runneradmin\.cargo\git
+2026-12-20T21:53:15.2176997Z     D:\a\Arborclone\Arborclone\target
+2026-12-20T21:53:15.2177301Z Restore Key:
+2026-12-20T21:53:15.2177575Z     v0-rust-test-Windows_NT-x64-0884d621
+2026-12-20T21:53:15.2177897Z Cache Key:
+2026-12-20T21:53:15.2178165Z     v0-rust-test-Windows_NT-x64-0884d621-36fe535c
+2026-12-20T21:53:15.2178533Z .. Prefix:
+2026-12-20T21:53:15.2178780Z   - v0-rust-test-Windows_NT-x64
+2026-12-20T21:53:15.2179094Z .. Environment considered:
+2026-12-20T21:53:15.2179370Z   - Rust Versions:
+2026-12-20T21:53:15.2182561Z     - 1.100.1 x86_64-pc-windows-msvc 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf
+2026-12-20T21:53:15.2183399Z   - CARGO_BUILD_JOBS
+2026-12-20T21:53:15.2183785Z   - CARGO_HOME
+2026-12-20T21:53:15.2184256Z   - CARGO_INCREMENTAL
+2026-12-20T21:53:15.2184671Z   - CARGO_TERM_COLOR
+2026-12-20T21:53:15.2185080Z   - RUST_BACKTRACE
+2026-12-20T21:53:15.2185481Z .. Lockfiles considered:
+2026-12-20T21:53:15.2185961Z   - D:\a\Arborclone\Arborclone\.cargo\config.toml
+2026-12-20T21:53:15.2186513Z   - D:\a\Arborclone\Arborclone\Cargo.lock
+2026-12-20T21:53:15.2187104Z   - D:\a\Arborclone\Arborclone\crates\arborclone-app\Cargo.toml
+2026-12-20T21:53:15.2187764Z   - D:\a\Arborclone\Arborclone\crates\arborclone-cli\Cargo.toml
+2026-12-20T21:53:15.2188450Z   - D:\a\Arborclone\Arborclone\crates\arborclone-core\Cargo.toml
+2026-12-20T21:53:15.2189138Z   - D:\a\Arborclone\Arborclone\crates\arborclone-daemon\Cargo.toml
+2026-12-20T21:53:15.2189810Z   - D:\a\Arborclone\Arborclone\crates\arborclone-name\Cargo.toml
+2026-12-20T21:53:15.2190535Z   - D:\a\Arborclone\Arborclone\crates\arborclone-provider-macos\Cargo.toml
+2026-12-20T21:53:15.2191292Z   - D:\a\Arborclone\Arborclone\crates\arborclone-provider-stub\Cargo.toml
+2026-12-20T21:53:15.2192737Z   - D:\a\Arborclone\Arborclone\crates\arborclone-provider-windows\Cargo.toml
+2026-12-20T21:53:15.2193937Z   - D:\a\Arborclone\Arborclone\crates\arborclone-rclone\Cargo.toml
+2026-12-20T21:53:15.2194805Z ##[endgroup]
+2026-12-20T21:53:15.2195124Z 
+2026-12-20T21:53:15.2195409Z ... Restoring cache ...
+2026-12-20T21:53:15.4271804Z Cache hit for restore-key: v0-rust-test-Windows_NT-x64-0884d621-14565353
+2026-12-20T21:53:16.8413519Z Received 134217728 of 1073285400 (12.5%), 99.7 MBs/sec
+2026-12-20T21:53:17.8485324Z Received 268435456 of 1073285400 (25.0%), 111.6 MBs/sec
+2026-12-20T21:53:18.8745561Z Received 402653184 of 1073285400 (37.5%), 115.7 MBs/sec
+2026-12-20T21:53:19.8737110Z Received 536870912 of 1073285400 (50.0%), 118.6 MBs/sec
+2026-12-20T21:53:20.8997118Z Received 671088640 of 1073285400 (62.5%), 119.8 MBs/sec
+2026-12-20T21:53:21.9102710Z Received 805306368 of 1073285400 (75.0%), 120.8 MBs/sec
+2026-12-20T21:53:22.9284833Z Received 939524096 of 1073285400 (87.5%), 121.5 MBs/sec
+2026-12-20T21:53:23.8770933Z Received 1073285400 of 1073285400 (100.0%), 123.0 MBs/sec
+2026-12-20T21:53:23.8773728Z Cache Size: ~1024 MB (1073285400 B)
+2026-12-20T21:53:23.8805495Z [command]"C:\Program Files\Git\usr\bin\tar.exe" -xf D:/a/_temp/40282443-099e-432e-905f-b8516c0d9b63/cache.tzst -P -C D:/a/Arborclone/Arborclone --force-local --use-compress-program "zstd -d"
+2026-12-20T21:53:40.9473849Z Cache restored successfully
+2026-12-20T21:53:40.9979868Z Restored from cache key "v0-rust-test-Windows_NT-x64-0884d621-14565353" full match: false.
+2026-12-20T21:53:41.1585696Z ##[group]Run scripts/fetch-rclone
+2026-12-20T21:53:41.1586010Z [36;1mscripts/fetch-rclone[0m
+2026-12-20T21:53:41.1595627Z shell: C:\Program Files\Git\bin\bash.EXE --noprofile --norc -e -o pipefail {0}
+2026-12-20T21:53:41.1595949Z env:
+2026-12-20T21:53:41.1596113Z   CARGO_TERM_COLOR: always
+2026-12-20T21:53:41.1596305Z   CARGO_BUILD_JOBS: default
+2026-12-20T21:53:41.1596491Z   RUST_BACKTRACE: 1
+2026-12-20T21:53:41.1596673Z   CARGO_HOME: C:\Users\runneradmin\.cargo
+2026-12-20T21:53:41.1596898Z   CARGO_INCREMENTAL: 0
+2026-12-20T21:53:41.1597221Z   CACHE_ON_FAILURE: false
+2026-12-20T21:53:41.1597975Z ##[endgroup]
+2026-12-20T21:53:41.5559577Z downloading https://github.com/rclone/rclone/releases/download/v1.76.0/rclone-v1.76.0-windows-amd64.zip
+2026-12-20T21:53:43.3738403Z /d/a/Arborclone/Arborclone/vendor/rclone/windows-amd64/rclone.exe
+2026-12-20T21:53:43.4157234Z ##[group]Run cargo fmt --all -- --check
+2026-12-20T21:53:43.4157704Z [36;1mcargo fmt --all -- --check[0m
+2026-12-20T21:53:43.4682808Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+2026-12-20T21:53:43.4683094Z env:
+2026-12-20T21:53:43.4683252Z   CARGO_TERM_COLOR: always
+2026-12-20T21:53:43.4683439Z   CARGO_BUILD_JOBS: default
+2026-12-20T21:53:43.4683629Z   RUST_BACKTRACE: 1
+2026-12-20T21:53:43.4683813Z   CARGO_HOME: C:\Users\runneradmin\.cargo
+2026-12-20T21:53:43.4684027Z   CARGO_INCREMENTAL: 0
+2026-12-20T21:53:43.4684206Z   CACHE_ON_FAILURE: false
+2026-12-20T21:53:43.4684390Z ##[endgroup]
+2026-12-20T21:53:46.2479407Z ##[group]Run cargo clippy --workspace --all-targets -- -D warnings
+2026-12-20T21:53:46.2479886Z [36;1mcargo clippy --workspace --all-targets -- -D warnings[0m
+2026-12-20T21:53:46.2533815Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+2026-12-20T21:53:46.2534101Z env:
+2026-12-20T21:53:46.2534268Z   CARGO_TERM_COLOR: always
+2026-12-20T21:53:46.2534462Z   CARGO_BUILD_JOBS: default
+2026-12-20T21:53:46.2534648Z   RUST_BACKTRACE: 1
+2026-12-20T21:53:46.2534834Z   CARGO_HOME: C:\Users\runneradmin\.cargo
+2026-12-20T21:53:46.2535063Z   CARGO_INCREMENTAL: 0
+2026-12-20T21:53:46.2535243Z   CACHE_ON_FAILURE: false
+2026-12-20T21:53:46.2535422Z ##[endgroup]
+2026-12-20T21:53:47.7249942Z [1m[92m    Updating[0m crates.io index
+2026-12-20T21:54:03.8390800Z [1m[92m    Checking[0m arborclone-name v0.1.0-alpha.3 (D:\a\Arborclone\Arborclone\crates\arborclone-name)
+2026-12-20T21:54:03.8404476Z [1m[92m   Compiling[0m arborclone-core v0.1.0-alpha.3 (D:\a\Arborclone\Arborclone\crates\arborclone-core)
+2026-12-20T21:54:03.8706881Z [1m[92m   Compiling[0m arborclone-app v0.1.0-alpha.3 (D:\a\Arborclone\Arborclone\crates\arborclone-app)
+2026-12-20T21:54:08.8221530Z [1m[92m    Checking[0m arborclone-rclone v0.1.0-alpha.3 (D:\a\Arborclone\Arborclone\crates\arborclone-rclone)
+2026-12-20T21:54:13.6238003Z [1m[92m    Checking[0m arborclone-provider-macos v0.1.0-alpha.3 (D:\a\Arborclone\Arborclone\crates\arborclone-provider-macos)
+2026-12-20T21:54:16.7624365Z [1m[92m    Checking[0m arborclone-provider-stub v0.1.0-alpha.3 (D:\a\Arborclone\Arborclone\crates\arborclone-provider-stub)
+2026-12-20T21:54:16.7625796Z [1m[92m    Checking[0m arborclone-provider-windows v0.1.0-alpha.3 (D:\a\Arborclone\Arborclone\crates\arborclone-provider-windows)
+2026-12-20T21:54:18.0414926Z [1m[92m    Checking[0m arborclone-daemon v0.1.0-alpha.3 (D:\a\Arborclone\Arborclone\crates\arborclone-daemon)
+2026-12-20T21:54:19.8174405Z [1m[92m    Checking[0m arborclone-cli v0.1.0-alpha.3 (D:\a\Arborclone\Arborclone\crates\arborclone-cli)
+2026-12-20T21:54:28.0531864Z [1m[92m    Finished[0m `dev` profile [unoptimized + debuginfo] target(s) in 41.05s
+2026-12-20T21:54:28.2361388Z ##[group]Run cargo test --workspace -- --nocapture
+2026-12-20T21:54:28.2361749Z [36;1mcargo test --workspace -- --nocapture[0m
+2026-12-20T21:54:28.2416426Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+2026-12-20T21:54:28.2416707Z env:
+2026-12-20T21:54:28.2416875Z   CARGO_TERM_COLOR: always
+2026-12-20T21:54:28.2417063Z   CARGO_BUILD_JOBS: default
+2026-12-20T21:54:28.2417242Z   RUST_BACKTRACE: 1
+2026-12-20T21:54:28.2417420Z   CARGO_HOME: C:\Users\runneradmin\.cargo
+2026-12-20T21:54:28.2417636Z   CARGO_INCREMENTAL: 0
+2026-12-20T21:54:28.2417802Z   CACHE_ON_FAILURE: false
+2026-12-20T21:54:28.2417991Z   ARBORCLONE_PROPTEST_SEED: fixed
+2026-12-20T21:54:28.2418187Z ##[endgroup]
+2026-12-20T21:54:29.0779936Z [1m[92m   Compiling[0m arborclone-name v0.1.0-alpha.3 (D:\a\Arborclone\Arborclone\crates\arborclone-name)
+2026-12-20T21:54:29.0807875Z [1m[92m   Compiling[0m arborclone-core v0.1.0-alpha.3 (D:\a\Arborclone\Arborclone\crates\arborclone-core)
+2026-12-20T21:54:29.1184507Z [1m[92m   Compiling[0m arborclone-app v0.1.0-alpha.3 (D:\a\Arborclone\Arborclone\crates\arborclone-app)
+2026-12-20T21:54:29.1229255Z [1m[92m   Compiling[0m arborclone-provider-macos v0.1.0-alpha.3 (D:\a\Arborclone\Arborclone\crates\arborclone-provider-macos)
+2026-12-20T21:54:29.2675566Z [1m[92m   Compiling[0m arborclone-rclone v0.1.0-alpha.3 (D:\a\Arborclone\Arborclone\crates\arborclone-rclone)
+2026-12-20T21:54:38.6458877Z [1m[92m   Compiling[0m arborclone-provider-stub v0.1.0-alpha.3 (D:\a\Arborclone\Arborclone\crates\arborclone-provider-stub)
+2026-12-20T21:54:39.4162945Z [1m[92m   Compiling[0m arborclone-provider-windows v0.1.0-alpha.3 (D:\a\Arborclone\Arborclone\crates\arborclone-provider-windows)
+2026-12-20T21:54:41.5846945Z [1m[92m   Compiling[0m arborclone-daemon v0.1.0-alpha.3 (D:\a\Arborclone\Arborclone\crates\arborclone-daemon)
+2026-12-20T21:54:58.7957040Z [1m[92m   Compiling[0m arborclone-cli v0.1.0-alpha.3 (D:\a\Arborclone\Arborclone\crates\arborclone-cli)
+2026-12-20T21:57:21.8787566Z [1m[92m    Finished[0m `test` profile [unoptimized + debuginfo] target(s) in 2m 53s
+2026-12-20T21:57:22.2794082Z [1m[92m     Running[0m unittests src\lib.rs (target\debug\build\arborclone-app/eec4f27ec506ed03\out\arborclone_app-eec4f27ec506ed03.exe)
+2026-12-20T21:57:22.2885299Z 
+2026-12-20T21:57:22.2885638Z running 0 tests
+2026-12-20T21:57:22.2885967Z 
+2026-12-20T21:57:22.2887743Z test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+2026-12-20T21:57:22.2888400Z 
+2026-12-20T21:57:22.2899928Z [1m[92m     Running[0m unittests src\main.rs (target\debug\build\arborclone-app/93a96ee47fb16a44\out\Arborclone-93a96ee47fb16a44.exe)
+2026-12-20T21:57:22.2997653Z 
+2026-12-20T21:57:22.2997973Z running 2 tests
+2026-12-20T21:57:22.3006264Z test gui::tests::start_at_sign_in_is_on_for_new_installs_and_off_stays_off ... ok
+2026-12-20T21:57:22.3007369Z test gui::tests::start_at_sign_in_after_installing_again_is_as_it_was ... ok
+2026-12-20T21:57:22.3007661Z 
+2026-12-20T21:57:22.3007900Z test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+2026-12-20T21:57:22.3008185Z 
+2026-12-20T21:57:22.3014837Z [1m[92m     Running[0m tests\app_icon.rs (target\debug\build\arborclone-app/d3452663d2e83048\out\app_icon-d3452663d2e83048.exe)
+2026-12-20T21:57:22.3118678Z 
+2026-12-20T21:57:22.3118871Z running 4 tests
+2026-12-20T21:57:22.3128147Z test the_settings_name_the_drawn_ico_for_the_exe_the_installer_and_the_uninstaller ... ok
+2026-12-20T21:57:22.3222522Z test every_size_in_the_exe_is_the_drawn_png ... ok
+2026-12-20T21:57:22.3222880Z test every_size_in_the_ico_is_the_drawn_png ... ok
+2026-12-20T21:57:22.3237078Z test each_window_gets_the_drawn_icon_of_its_size ... ok
+2026-12-20T21:57:22.3237367Z 
+2026-12-20T21:57:22.3237966Z test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+2026-12-20T21:57:22.3238315Z 
+2026-12-20T21:57:22.3261860Z [1m[92m     Running[0m tests\free_space.rs (target\debug\build\arborclone-app/4a190d7e93f80aee\out\free_space-4a190d7e93f80aee.exe)
+2026-12-20T21:57:22.3339036Z 
+2026-12-20T21:57:22.3339292Z running 1 test
+2026-12-20T21:57:22.3347778Z test free_space_is_read_from_the_nearest_folder_that_exists ... ok
+2026-12-20T21:57:22.3348207Z 
+2026-12-20T21:57:22.3348713Z test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+2026-12-20T21:57:22.3349291Z 
+2026-12-20T21:57:22.3361357Z [1m[92m     Running[0m tests\no_console.rs (target\debug\build\arborclone-app/6336263865581861\out\no_console-6336263865581861.exe)
+2026-12-20T21:57:22.3457574Z 
+2026-12-20T21:57:22.3457894Z running 1 test
+2026-12-20T21:57:32.3296070Z test the_service_and_rclone_have_no_console_window ... ok
+2026-12-20T21:57:32.3296378Z 
+2026-12-20T21:57:32.3296628Z test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.98s
+2026-12-20T21:57:32.3297214Z 
+2026-12-20T21:57:32.3313254Z [1m[92m     Running[0m tests\notify_choices.rs (target\debug\build\arborclone-app/b62a0eddb51223b1\out\notify_choices-b62a0eddb51223b1.exe)
+2026-12-20T21:57:32.3396256Z 
+2026-12-20T21:57:32.3396560Z running 2 tests
+2026-12-20T21:57:32.3400171Z test windows_sound_unless_the_person_chose_none ... ok
+2026-12-20T21:57:32.3400763Z test a_new_attention_item_is_told_once_and_not_at_start ... ok
+2026-12-20T21:57:32.3401409Z 
+2026-12-20T21:57:32.3401754Z test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+2026-12-20T21:57:32.3402254Z 
+2026-12-20T21:57:32.3414141Z [1m[92m     Running[0m tests\one_name.rs (target\debug\build\arborclone-app/9a7860425c1dbd9e\out\one_name-9a7860425c1dbd9e.exe)
+2026-12-20T21:57:32.3488293Z 
+2026-12-20T21:57:32.3488537Z running 3 tests
+2026-12-20T21:57:32.3494978Z test the_tauri_settings_name_the_product_as_the_code_does ... ok
+2026-12-20T21:57:32.3504303Z test the_windows_take_the_name_from_the_app ... ok
+2026-12-20T21:57:32.3506769Z test the_installer_takes_the_name_from_the_build ... ok
+2026-12-20T21:57:32.3507076Z 
+2026-12-20T21:57:32.3507299Z test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+2026-12-20T21:57:32.3507605Z 
+2026-12-20T21:57:32.3520090Z [1m[92m     Running[0m tests\panel_assets.rs (target\debug\build\arborclone-app/291bf34dff4a7ef4\out\panel_assets-291bf34dff4a7ef4.exe)
+2026-12-20T21:57:32.3595271Z 
+2026-12-20T21:57:32.3595533Z running 8 tests
+2026-12-20T21:57:32.3601943Z test about_shows_the_app_icon ... ok
+2026-12-20T21:57:32.3602991Z test the_first_run_card_uses_the_logos_own_leaf ... ok
+2026-12-20T21:57:32.3607934Z test the_notices_say_the_logos_are_their_owners_trademarks ... ok
+2026-12-20T21:57:32.3610764Z test every_bundled_logo_is_in_the_manifest_with_its_source_and_hash ... ok
+2026-12-20T21:57:32.3612863Z test the_panel_picks_logos_as_the_manifest_says ... ok
+2026-12-20T21:57:32.3613491Z test figtree_and_besley_are_bundled_with_their_licences ... ok
+2026-12-20T21:57:32.3619109Z test the_tokens_are_the_designs_less_the_mockup_only_ones ... ok
+2026-12-20T21:57:32.3619773Z test the_licenses_the_app_shows_are_the_repositorys ... ok
+2026-12-20T21:57:32.3620145Z 
+2026-12-20T21:57:32.3620476Z test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+2026-12-20T21:57:32.3621152Z 
+2026-12-20T21:57:32.3632920Z [1m[92m     Running[0m tests\panel_model.rs (target\debug\build\arborclone-app/1c6124c0d33c9f4d\out\panel_model-1c6124c0d33c9f4d.exe)
+2026-12-20T21:57:32.3707367Z 
+2026-12-20T21:57:32.3707645Z running 30 tests
+2026-12-20T21:57:32.3717354Z test a_drive_with_nothing_in_the_activity_list_has_no_rows ... ok
+2026-12-20T21:57:32.3718000Z test a_drive_with_steps_waiting_says_syncing ... ok
+2026-12-20T21:57:32.3718854Z test a_problem_dismissed_but_still_going_on_never_reads_up_to_date ... ok
+2026-12-20T21:57:32.3719581Z test a_drive_says_needs_attention_whenever_it_has_an_open_item ... ok
+2026-12-20T21:57:32.3723147Z test a_retry_still_to_come_is_not_a_problem_mark ... ok
+2026-12-20T21:57:32.3723824Z test a_service_that_refuses_for_now_is_named_in_the_footer ... ok
+2026-12-20T21:57:32.3724385Z test a_sign_in_to_make_again_marks_every_drive_on_that_sign_in ... ok
+2026-12-20T21:57:32.3724991Z test activity_wins_the_footer_while_anything_syncs_even_with_items_open ... ok
+2026-12-20T21:57:32.3729322Z test an_open_conflict_marks_its_drive_until_marked_done_or_dismissed ... ok
+2026-12-20T21:57:32.3730157Z test all_activity_filters_by_drive_and_by_type ... ok
+2026-12-20T21:57:32.3730752Z test all_activity_groups_in_progress_today_yesterday_and_older ... ok
+2026-12-20T21:57:32.3734041Z test an_open_drive_shows_its_three_latest_files_moving_first ... ok
+2026-12-20T21:57:32.3735263Z test an_unbranded_drive_waits_by_its_own_name_with_its_services_letter ... ok
+2026-12-20T21:57:32.3736250Z test before_setup_the_panel_says_not_set_up_yet_with_no_pause_and_no_bell ... ok
+2026-12-20T21:57:32.3737126Z test days_follow_the_local_time_zone ... ok
+2026-12-20T21:57:32.3738968Z test drives_carry_their_logo_or_a_letter ... ok
+2026-12-20T21:57:32.3739991Z test every_logo_type_has_a_logo ... ok
+2026-12-20T21:57:32.3740562Z test file_types_and_sizes ... ok
+2026-12-20T21:57:32.3742499Z test each_drive_says_what_it_is_doing ... ok
+2026-12-20T21:57:32.3743399Z test needs_attention_shows_one_row_per_item_and_one_per_conflict ... ok
+2026-12-20T21:57:32.3744576Z test services_the_service_cannot_name_yet_are_named_by_the_panel ... ok
+2026-12-20T21:57:32.3745688Z test the_bell_counts_conflict_rows_only_while_they_show ... ok
+2026-12-20T21:57:32.3746747Z test the_footer_counts_waiting_steps_and_moving_files_as_the_service_does ... ok
+2026-12-20T21:57:32.3747431Z test the_footer_shows_files_moving_with_their_progress ... ok
+2026-12-20T21:57:32.3749601Z test the_quit_question_counts_uploads_moving_now ... ok
+2026-12-20T21:57:32.3751037Z test the_other_kinds_of_activity_say_what_happened ... ok
+2026-12-20T21:57:32.3752108Z test the_trash_count_comes_from_the_service ... ok
+2026-12-20T21:57:32.3752689Z test the_trash_tab_lists_what_waits_with_when_size_and_drive ... ok
+2026-12-20T21:57:32.3753223Z test up_to_date_and_paused ... ok
+2026-12-20T21:57:32.3754133Z test with_nothing_syncing_and_items_open_the_footer_says_needs_attention_never_up_to_date ... ok
+2026-12-20T21:57:32.3754540Z 
+2026-12-20T21:57:32.3754750Z test result: ok. 30 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+2026-12-20T21:57:32.3755046Z 
+2026-12-20T21:57:32.3768068Z [1m[92m     Running[0m tests\panel_webdriver.rs (target\debug\build\arborclone-app/09d5cdc6fc8e13f3\out\panel_webdriver-09d5cdc6fc8e13f3.exe)
+2026-12-20T21:57:32.3857019Z 
+2026-12-20T21:57:32.3857699Z running 1 test
+2026-12-20T21:57:32.3867946Z SKIPPED: set ARBORCLONE_WEBDRIVER=1 and ARBORCLONE_WEBDRIVER_PANEL=1 to drive the tray panel
+2026-12-20T21:57:32.3870230Z test the_tray_panel_in_every_state_and_both_themes ... ok
+2026-12-20T21:57:32.3870607Z 
+2026-12-20T21:57:32.3870948Z test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+2026-12-20T21:57:32.3871446Z 
+2026-12-20T21:57:32.3886603Z [1m[92m     Running[0m tests\panel_window.rs (target\debug\build\arborclone-app/577146efbd6fbabb\out\panel_window-577146efbd6fbabb.exe)
+2026-12-20T21:57:32.3965181Z 
+2026-12-20T21:57:32.3965557Z running 14 tests
+2026-12-20T21:57:32.3970203Z test a_click_opens_the_panel_and_a_second_click_closes_it ... ok
+2026-12-20T21:57:32.3971269Z test a_panel_taller_than_the_screen_starts_at_the_top_gap ... ok
+2026-12-20T21:57:32.3972818Z test a_moved_taskbar_moves_the_panel ... ok
+2026-12-20T21:57:32.3975019Z test an_unknown_work_area_gives_the_full_height ... ok
+2026-12-20T21:57:32.3975936Z test help_and_feedback_goes_to_the_projects_issues ... ok
+2026-12-20T21:57:32.3976501Z test on_a_second_screen_the_panel_stays_on_that_screen ... ok
+2026-12-20T21:57:32.3977214Z test on_a_short_work_area_the_panel_is_as_tall_as_fits ... ok
+2026-12-20T21:57:32.3979510Z test the_click_that_took_the_focus_away_does_not_open_it_again ... ok
+2026-12-20T21:57:32.3980839Z test the_guard_counts_once ... ok
+2026-12-20T21:57:32.3981395Z test the_logo_mark_uses_the_drawing_nearest_its_size ... ok
+2026-12-20T21:57:32.3981875Z test the_panel_is_400_by_640_in_every_state ... ok
+2026-12-20T21:57:32.3982327Z test the_mark_goes_to_the_page_as_a_png_data_uri ... ok
+2026-12-20T21:57:32.4012086Z test the_right_click_menu_is_the_owners_list ... ok
+2026-12-20T21:57:32.4012947Z test with_the_taskbar_at_the_bottom_the_panel_sits_above_it_by_the_clock ... ok
+2026-12-20T21:57:32.4013398Z 
+2026-12-20T21:57:32.4013729Z test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+2026-12-20T21:57:32.4014217Z 
+2026-12-20T21:57:32.4014991Z [1m[92m     Running[0m tests\reinstall.rs (target\debug\build\arborclone-app/4158bc0c47276a16\out\reinstall-4158bc0c47276a16.exe)
+2026-12-20T21:57:32.4155019Z 
+2026-12-20T21:57:32.4155410Z running 3 tests
+2026-12-20T21:57:35.8937563Z test the_uninstall_records_whether_the_program_started_at_sign_in ... ok
+2026-12-20T21:57:36.1974865Z test a_dismissed_item_stays_dismissed_after_uninstalling_and_installing_again ... ok
+2026-12-20T21:57:36.6872254Z test the_start_at_sign_in_choice_is_kept_for_the_next_install_and_read_once ... ok
+2026-12-20T21:57:36.6886753Z 
+2026-12-20T21:57:36.6888690Z test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.27s
+2026-12-20T21:57:36.6889353Z 
+2026-12-20T21:57:36.6910744Z [1m[92m     Running[0m tests\tray_icons.rs (target\debug\build\arborclone-app/451a0723744716ab\out\tray_icons-451a0723744716ab.exe)
+2026-12-20T21:57:36.7022372Z 
+2026-12-20T21:57:36.7022689Z running 9 tests
+2026-12-20T21:57:36.7026575Z test each_status_line_has_its_picture ... ok
+2026-12-20T21:57:36.7027055Z test several_states_at_once_follow_one_order ... ok
+2026-12-20T21:57:36.7029321Z test the_size_shown_at_each_scaling ... ok
+2026-12-20T21:57:36.7030563Z test the_tooltip_says_the_status_in_words ... ok
+2026-12-20T21:57:36.7032845Z test up_to_date_never_shows_before_setup_is_finished ... ok
+2026-12-20T21:57:36.7049166Z test every_picture_is_the_drawn_file_at_its_own_size ... ok
+2026-12-20T21:57:36.7051875Z test the_tray_gets_each_picture_unscaled ... ok
+2026-12-20T21:57:36.7103407Z test every_size_in_each_ico_is_the_drawn_png ... ok
+2026-12-20T21:57:36.7108427Z test windows_reports_the_same_tray_sizes ... ok
+2026-12-20T21:57:36.7108727Z 
+2026-12-20T21:57:36.7108968Z test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+2026-12-20T21:57:36.7109453Z 
+2026-12-20T21:57:36.7126619Z [1m[92m     Running[0m tests\ui_layer.rs (target\debug\build\arborclone-app/a97c540115febfd7\out\ui_layer-a97c540115febfd7.exe)
+2026-12-20T21:57:36.7267249Z 
+2026-12-20T21:57:36.7267529Z running 19 tests
+2026-12-20T21:57:37.5035161Z test connect_again_keeps_the_drives_folder ... ok
+2026-12-20T21:57:37.5290839Z test amazon_s3_is_offered_with_amazon_chosen ... ok
+2026-12-20T21:57:37.6088814Z test a_sign_in_that_is_gone_is_one_item_in_what_needs_attention ... ok
+2026-12-20T21:57:37.6393588Z test attention_needed_explains_itself ... ok
+2026-12-20T21:57:38.3653133Z test services_that_cannot_hold_a_synced_folder_are_not_offered ... ok
+2026-12-20T21:57:38.8259076Z test deleting_selected_trash_items_leaves_the_others ... ok
+2026-12-20T21:57:38.9437953Z test emptying_the_trash_is_done_when_it_answers ... ok
+2026-12-20T21:57:38.9848098Z test settings_round_trip ... ok
+2026-12-20T21:57:39.0313673Z test recent_activity_lines_name_their_cloud_drive ... ok
+2026-12-20T21:57:39.4816643Z test the_app_starts_its_service_and_quit_stops_it ... ok
+2026-12-20T21:57:39.5841637Z test the_apps_own_settings_are_kept_in_the_service ... ok
+2026-12-20T21:57:40.0078248Z test the_panel_reads_its_view_from_the_service ... ok
+2026-12-20T21:57:40.0847465Z test uninstall_stops_what_runs_from_the_install_folder_and_leaves_no_empty_data_folder ... ok
+2026-12-20T21:57:40.6645362Z test the_arborclone_folder_is_chosen_on_first_run_only ... ok
+2026-12-20T21:57:40.7007379Z test windows_cannot_call_methods_outside_the_allowlist ... ok
+2026-12-20T21:57:41.3317274Z test trash_restore_and_empty_from_the_ui_layer ... ok
+2026-12-20T21:57:41.3527990Z test wizard_connects_one_folder_and_reuses_the_account ... ok
+2026-12-20T21:57:41.6066767Z test wizard_flow_adds_a_drive_from_a_generated_form ... ok
+2026-12-20T21:57:41.8731330Z test uninstall_mode_stops_the_service_and_keeps_files_and_sign_ins ... ok
+2026-12-20T21:57:41.8731788Z 
+2026-12-20T21:57:41.8732049Z test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.15s
+2026-12-20T21:57:41.8732333Z 
+2026-12-20T21:57:41.8767875Z [1m[92m     Running[0m tests\ui_text.rs (target\debug\build\arborclone-app/964e0fcc200b0e60\out\ui_text-964e0fcc200b0e60.exe)
+2026-12-20T21:57:41.8847493Z 
+2026-12-20T21:57:41.8847710Z running 10 tests
+2026-12-20T21:57:41.8853975Z test bundle_name_matches_app_name ... ok
+2026-12-20T21:57:41.8854659Z test every_page_uses_the_new_look ... ok
+2026-12-20T21:57:41.8860966Z test the_add_steps_buttons_stay_below_the_part_that_scrolls ... ok
+2026-12-20T21:57:41.8861944Z test every_window_page_exists ... ok
+2026-12-20T21:57:41.8863491Z test every_request_a_window_makes_is_allowed ... ok
+2026-12-20T21:57:41.8864206Z test every_command_a_window_invokes_exists ... ok
+2026-12-20T21:57:41.8864911Z test the_checker_catches_what_it_should ... ok
+2026-12-20T21:57:41.8865822Z test the_open_drime_button_goes_to_drimes_app ... ok
+2026-12-20T21:57:41.8867917Z test the_wizard_puts_technical_text_under_details ... ok
+2026-12-20T21:57:41.8901296Z test windows_use_plain_language ... ok
+2026-12-20T21:57:41.8901618Z 
+2026-12-20T21:57:41.8901892Z test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+2026-12-20T21:57:41.8902215Z 
+2026-12-20T21:57:41.8915407Z [1m[92m     Running[0m tests\uninstall.rs (target\debug\build\arborclone-app/6c9e226ec361360d\out\uninstall-6c9e226ec361360d.exe)
+2026-12-20T21:57:41.9088929Z 
+2026-12-20T21:57:41.9089236Z running 4 tests
+2026-12-20T21:57:41.9093355Z test the_uninstallers_arguments_are_read ... ok
+2026-12-20T21:57:41.9190614Z test a_folder_that_is_not_registered_is_never_touched ... ok
+2026-12-20T21:57:41.9207789Z test uninstalling_keeps_arborclones_data_unless_asked_to_delete_it ... ok
+2026-12-20T21:57:41.9229642Z test the_previous_names_kept_data_goes_only_with_the_box_ticked ... ok
+2026-12-20T21:57:41.9230090Z 
+2026-12-20T21:57:41.9230442Z test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+2026-12-20T21:57:41.9230724Z 
+2026-12-20T21:57:41.9250362Z [1m[92m     Running[0m tests\webdriver.rs (target\debug\build\arborclone-app/f1b3c6eeb75467be\out\webdriver-f1b3c6eeb75467be.exe)
+2026-12-20T21:57:41.9390867Z 
+2026-12-20T21:57:41.9391225Z running 4 tests
+2026-12-20T21:57:41.9401222Z SKIPPED: set ARBORCLONE_WEBDRIVER=1 to run the WebDriver tests
+2026-12-20T21:57:41.9402054Z SKIPPED: set ARBORCLONE_WEBDRIVER=1 to run the WebDriver tests
+2026-12-20T21:57:41.9402671Z SKIPPED: set ARBORCLONE_WEBDRIVER=1 to run the WebDriver tests
+2026-12-20T21:57:41.9403550Z SKIPPED: set ARBORCLONE_WEBDRIVER=1 to run the WebDriver tests
+2026-12-20T21:57:41.9413243Z test screens_for_the_sheet ... ok
+2026-12-20T21:57:41.9413741Z test first_run_window_then_adding_inside_settings ... ok
+2026-12-20T21:57:41.9414260Z test panel_trash_and_quit_against_the_service ... ok
+2026-12-20T21:57:41.9414752Z test settings_window_through_webdriver ... ok
+2026-12-20T21:57:41.9415031Z 
+2026-12-20T21:57:41.9415376Z test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+2026-12-20T21:57:41.9415846Z 
+2026-12-20T21:57:41.9433673Z [1m[92m     Running[0m tests\windows.rs (target\debug\build\arborclone-app/5138a9ce231f8dcc\out\windows-5138a9ce231f8dcc.exe)
+2026-12-20T21:57:41.9507091Z 
+2026-12-20T21:57:41.9507382Z running 5 tests
+2026-12-20T21:57:41.9513100Z test needs_attention_opens_the_tray_panel_on_its_page ... ok
+2026-12-20T21:57:41.9513874Z test settings_opens_at_its_size_or_the_one_the_person_gave_it ... ok
+2026-12-20T21:57:41.9514544Z test adding_a_cloud_is_the_wizard_on_first_run_and_settings_after ... ok
+2026-12-20T21:57:41.9515212Z test a_drive_and_its_questions_open_on_the_drives_page_in_settings ... ok
+2026-12-20T21:57:41.9515762Z test the_old_windows_are_gone ... ok
+2026-12-20T21:57:41.9516040Z 
+2026-12-20T21:57:41.9516363Z test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+2026-12-20T21:57:41.9516781Z 
+2026-12-20T21:57:41.9526704Z [1m[92m     Running[0m unittests src\main.rs (target\debug\build\arborclone-cli/f68de233ce88952f\out\arborclonectl-f68de233ce88952f.exe)
+2026-12-20T21:57:41.9599199Z 
+2026-12-20T21:57:41.9599425Z running 0 tests
+2026-12-20T21:57:41.9599905Z 
+2026-12-20T21:57:41.9600305Z test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+2026-12-20T21:57:41.9600765Z 
+2026-12-20T21:57:41.9612015Z [1m[92m     Running[0m tests\cli.rs (target\debug\build\arborclone-cli/ee057598bf3b2c9b\out\cli-ee057598bf3b2c9b.exe)
+2026-12-20T21:57:41.9684192Z 
+2026-12-20T21:57:41.9684539Z running 8 tests
+2026-12-20T21:57:44.4532892Z test existing_rclone_remotes_appear_as_drives ... ok
+2026-12-20T21:57:44.5730680Z test attention_lists_and_dismisses ... ok
+2026-12-20T21:57:44.7168480Z test drive_list_add_remove_on_local_and_memory_backends ... ok
+2026-12-20T21:57:46.8855340Z test first_run_without_an_rclone_config_or_arborclone_data ... ok
+2026-12-20T21:57:46.8970390Z test version_flag ... ok
+2026-12-20T21:57:48.5792975Z test every_user_action_through_the_cli ... ok
+2026-12-20T21:57:49.1982515Z test kill_and_restart_resumes_in_flight_operations_windows ... ok
+2026-12-20T21:57:49.4027430Z test one_folder_of_a_cloud_against_the_local_backend ... ok
+2026-12-20T21:57:49.4027892Z 
+2026-12-20T21:57:49.4028273Z test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.43s
+2026-12-20T21:57:49.4028746Z 
+2026-12-20T21:57:49.4046475Z [1m[92m     Running[0m tests\kit_check12_explorer.rs (target\debug\build\arborclone-cli/ecca9f137a3214fb\out\kit_check12_explorer-ecca9f137a3214fb.exe)
+2026-12-20T21:57:49.4130189Z 
+2026-12-20T21:57:49.4130468Z running 10 tests
+2026-12-20T21:57:50.1291724Z test no_progress_shown_fails ... ok
+2026-12-20T21:57:50.1292255Z test progress_past_100_fails ... ok
+2026-12-20T21:57:50.1292864Z test a_copy_long_after_the_download_fails ... ok
+2026-12-20T21:57:50.1316445Z test a_download_end_not_seen_fails ... ok
+2026-12-20T21:57:50.7205621Z test progress_that_goes_back_fails ... ok
+2026-12-20T21:57:50.7239415Z test progress_that_does_not_rise_fails ... ok
+2026-12-20T21:57:50.7241337Z test progress_that_stops_short_of_100_fails ... ok
+2026-12-20T21:57:50.7279340Z test progress_to_100_then_a_prompt_copy_passes ... ok
+2026-12-20T21:57:51.1099070Z test the_12_dec_round_passes ... ok
+2026-12-20T21:57:51.1220511Z test the_items_remaining_line_is_read_as_a_count_and_a_size ... ok
+2026-12-20T21:57:51.1221020Z 
+2026-12-20T21:57:51.1221269Z test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.71s
+2026-12-20T21:57:51.1221579Z 
+2026-12-20T21:57:51.1237499Z [1m[92m     Running[0m tests\kit_trash_guard.rs (target\debug\build\arborclone-cli/7a5131c31d164162\out\kit_trash_guard-7a5131c31d164162.exe)
+2026-12-20T21:57:51.1319962Z 
+2026-12-20T21:57:51.1320225Z running 7 tests
+2026-12-20T21:57:51.9364667Z test a_snapshot_not_recorded_as_test_accounts_only_is_refused ... ok
+2026-12-20T21:57:51.9652007Z test another_signed_in_account_is_refused_even_with_the_mark ... ok
+2026-12-20T21:57:52.3254884Z test each_services_answer_gives_its_email_and_a_display_name_is_not_enough ... ok
+2026-12-20T21:57:52.3512811Z test the_record_is_made_from_nothing_and_never_changed_to_another_account ... ok
+2026-12-20T21:57:52.5295143Z test a_record_file_is_read_and_a_broken_one_counts_as_none ... ok
+2026-12-20T21:57:53.0122102Z test the_test_account_on_a_recorded_snapshot_is_allowed ... ok
+2026-12-20T21:57:53.0389426Z test no_record_no_mark_no_email_or_an_unknown_service_is_refused ... ok
+2026-12-20T21:57:53.0389722Z 
+2026-12-20T21:57:53.0389969Z test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.91s
+2026-12-20T21:57:53.0390276Z 
+2026-12-20T21:57:53.0406588Z [1m[92m     Running[0m unittests src\lib.rs (target\debug\build\arborclone-core/602da3b640e7ebf2\out\arborclone_core-602da3b640e7ebf2.exe)
+2026-12-20T21:57:53.0491484Z 
+2026-12-20T21:57:53.0491775Z running 39 tests
+2026-12-20T21:57:53.0496504Z test compare::tests::on_drime_a_new_time_on_the_same_id_is_neither_same_nor_changed ... ok
+2026-12-20T21:57:53.0497408Z test compare::tests::hash_beats_time_and_size_comes_first ... ok
+2026-12-20T21:57:53.0498309Z test compare::tests::with_no_hash_and_no_kept_times_a_new_time_is_a_question_for_the_content ... ok
+2026-12-20T21:57:53.0500154Z test compare::tests::the_method_follows_what_the_service_reports ... ok
+2026-12-20T21:57:53.0507070Z test conflict::tests::names_conflict_copies ... ok
+2026-12-20T21:57:53.0544508Z test db::tests::items_children_and_subtree_moves ... ok
+2026-12-20T21:57:55.2058514Z test db::tests::migration_2_keeps_everything_and_allows_one_remote_twice ... ok
+2026-12-20T21:57:55.3892322Z test db::tests::migrations_are_idempotent ... ok
+2026-12-20T21:57:55.3916182Z test db::tests::ops_dedupe_and_crash_reset ... ok
+2026-12-20T21:57:55.3935621Z test db::tests::trash_covering_lookup ... ok
+2026-12-20T21:57:55.3938469Z test engine::progress::tests::a_failed_or_cancelled_transfer_is_cleared ... ok
+2026-12-20T21:57:55.3940838Z test engine::progress::tests::a_size_learned_on_the_way_is_used_and_never_shrinks ... ok
+2026-12-20T21:57:55.3942818Z test engine::progress::tests::progress_never_goes_backwards_nor_past_100_and_reaches_100_on_success ... ok
+2026-12-20T21:57:55.3944992Z test engine::progress::tests::sizes_as_file_explorer_shows_them ... ok
+2026-12-20T21:57:55.3947141Z test engine::progress::tests::the_tray_line ... ok
+2026-12-20T21:57:55.3949261Z test engine::progress::tests::updates_are_throttled_but_the_last_one_counts ... ok
+2026-12-20T21:57:55.3961093Z test ignore::tests::default_list ... ok
+2026-12-20T21:57:55.3962964Z test ignore::tests::upload_in_progress_names ... ok
+2026-12-20T21:57:55.3965063Z test names::tests::a_name_here_is_the_cloud_item_shown_under_it ... ok
+2026-12-20T21:57:55.3967380Z test names::tests::finds_case_collisions ... ok
+2026-12-20T21:57:55.3969055Z test names::tests::knows_drimes_temporary_names ... ok
+2026-12-20T21:57:55.3970976Z test names::tests::look_alikes_as_rclone_shows_them_on_windows ... ok
+2026-12-20T21:57:55.3972661Z test names::tests::names_that_would_be_one_name_here ... ok
+2026-12-20T21:57:55.3974570Z test names::tests::rclone_reads_names_on_disk_through_its_encoding ... ok
+2026-12-20T21:57:55.3976996Z test names::tests::windows_rules ... ok
+2026-12-20T21:57:55.3978344Z test oauth::tests::debug_output_and_redaction_hide_the_secret ... ok
+2026-12-20T21:57:55.3980443Z test oauth::tests::fills_in_drive_only_and_respects_the_users_own_client ... ok
+2026-12-20T21:57:55.3983242Z test scope::tests::names_and_locations ... ok
+2026-12-20T21:57:55.3985203Z test scope::tests::overlap_is_one_folder_inside_the_other ... ok
+2026-12-20T21:57:55.3987972Z test scope::tests::roots_are_normalised ... ok
+2026-12-20T21:57:55.3990093Z test scope::tests::the_guard_refuses_paths_outside_the_folder ... ok
+2026-12-20T21:57:55.3991726Z test scope::tests::within_root_is_by_whole_segments ... ok
+2026-12-20T21:57:55.3993313Z test text_tests::activity_lines_name_their_drive_once ... ok
+2026-12-20T21:57:55.3995147Z test text_tests::sizes_are_written_for_people_and_exactly ... ok
+2026-12-20T21:57:55.3997369Z test text_tests::the_build_commit_is_absent_or_twelve_hex_characters ... ok
+2026-12-20T21:57:55.3999173Z test types::tests::relpath_normalises ... ok
+2026-12-20T21:57:55.9079899Z test db::tests::migration_6_gives_synced_versions_their_own_id ... ok
+2026-12-20T21:57:56.0682570Z test db::tests::migration_7_adds_the_synced_contents_digest ... ok
+2026-12-20T21:57:56.3041740Z test db::tests::migration_9_drops_alpha2_steps_for_names_with_look_alikes ... ok
+2026-12-20T21:57:56.3042444Z 
+2026-12-20T21:57:56.3042819Z test result: ok. 39 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.26s
+2026-12-20T21:57:56.3043287Z 
+2026-12-20T21:57:56.3065387Z [1m[92m     Running[0m tests\index_scale.rs (target\debug\build\arborclone-core/375d271ff700b203\out\index_scale-375d271ff700b203.exe)
+2026-12-20T21:57:56.3150062Z 
+2026-12-20T21:57:56.3150322Z running 1 test
+2026-12-20T21:57:56.3666583Z built 10k tree in 50.8817ms
+2026-12-20T21:58:12.8989091Z index 10k: peak +143 KiB in 852.4041ms; 100k: peak +358 KiB in 15.1092913s
+2026-12-20T21:58:29.0656721Z re-poll 100k: peak +442 KiB in 16.1669591s
+2026-12-20T21:58:45.3431559Z children(""): 100 items in 12.0376ms
+2026-12-20T21:58:45.3552793Z children("top042"): 10 items in 12.1128ms
+2026-12-20T21:58:45.3673252Z children("top042/dir00542"): 100 items in 12.0322ms
+2026-12-20T21:58:45.9708135Z test index_100k_items_with_bounded_memory_and_fast_listing ... ok
+2026-12-20T21:58:45.9708421Z 
+2026-12-20T21:58:45.9708902Z test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 49.66s
+2026-12-20T21:58:45.9709210Z 
+2026-12-20T21:58:45.9732079Z [1m[92m     Running[0m tests\oauth_client.rs (target\debug\build\arborclone-core/1be7f1c4aa97b7b4\out\oauth_client-1be7f1c4aa97b7b4.exe)
+2026-12-20T21:58:45.9815002Z 
+2026-12-20T21:58:45.9815238Z running 2 tests
+2026-12-20T21:58:45.9817440Z SKIPPED: no Google client in this build or environment
+2026-12-20T21:58:45.9818941Z test the_build_uses_the_environments_client ... ok
+2026-12-20T21:58:45.9819622Z test no_tracked_file_contains_the_client ... ok
+2026-12-20T21:58:45.9819927Z 
+2026-12-20T21:58:45.9820182Z test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+2026-12-20T21:58:45.9820485Z 
+2026-12-20T21:58:45.9832307Z [1m[92m     Running[0m tests\take_over_data.rs (target\debug\build\arborclone-core/bfb4f4252e1f77c1\out\take_over_data-bfb4f4252e1f77c1.exe)
+2026-12-20T21:58:45.9908484Z 
+2026-12-20T21:58:45.9908886Z running 9 tests
+2026-12-20T21:58:46.2795256Z test a_kept_folder_from_before_is_never_overwritten ... ok
+2026-12-20T21:58:46.2815518Z test a_second_start_changes_nothing ... ok
+2026-12-20T21:58:46.3049157Z test a_move_cut_short_halfway_leaves_the_old_data_as_it_was_and_is_done_again ... ok
+2026-12-20T21:58:46.3440312Z test a_move_cut_short_before_the_old_folder_was_set_aside_is_finished ... ok
+2026-12-20T21:58:46.5393450Z test log_lines_written_before_the_move_are_kept_inside_the_moved_folder ... ok
+2026-12-20T21:58:46.5437451Z test with_no_old_data_nothing_is_made ... ok
+2026-12-20T21:58:46.5914320Z test program_files_an_early_install_kept_in_the_data_folder_are_not_copied ... ok
+2026-12-20T21:58:46.6384329Z test this_products_own_data_is_never_replaced ... ok
+2026-12-20T21:58:46.6530638Z test the_old_data_is_moved_whole_and_the_old_folder_kept ... ok
+2026-12-20T21:58:46.6530920Z 
+2026-12-20T21:58:46.6531587Z test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.66s
+2026-12-20T21:58:46.6532073Z 
+2026-12-20T21:58:46.6550483Z [1m[92m     Running[0m unittests src\lib.rs (target\debug\build\arborclone-daemon/ea9bb066fb5da9e4\out\arborclone_daemon-ea9bb066fb5da9e4.exe)
+2026-12-20T21:58:46.6633830Z 
+2026-12-20T21:58:46.6634072Z running 7 tests
+2026-12-20T21:58:46.6638775Z test attention::tests::a_problem_that_ended_and_came_again_is_new ... ok
+2026-12-20T21:58:46.6639607Z test attention::tests::an_ongoing_problem_comes_back_once_after_a_day ... ok
+2026-12-20T21:58:46.6640400Z test attention::tests::an_ongoing_problem_comes_back_once_at_the_next_start ... ok
+2026-12-20T21:58:46.6642541Z test attention::tests::a_newer_conflict_shows_again_and_an_old_one_never_comes_back ... ok
+2026-12-20T21:58:46.6643147Z test headline_tests::a_service_that_refuses_for_now_is_named_and_is_not_attention ... ok
+2026-12-20T21:58:46.6644052Z test headline_tests::nothing_set_up_is_never_up_to_date ... ok
+2026-12-20T21:58:46.6644420Z test headline_tests::the_other_headlines_are_as_before ... ok
+2026-12-20T21:58:46.6644626Z 
+2026-12-20T21:58:46.6644861Z test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+2026-12-20T21:58:46.6645151Z 
+2026-12-20T21:58:46.6656197Z [1m[92m     Running[0m unittests src\bin\arborclone-daemon.rs (target\debug\build\arborclone-daemon/cd58e8ed188d79cc\out\arborclone_daemon-cd58e8ed188d79cc.exe)
+2026-12-20T21:58:46.6730689Z 
+2026-12-20T21:58:46.6731179Z running 0 tests
+2026-12-20T21:58:46.6731568Z 
+2026-12-20T21:58:46.6731862Z test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+2026-12-20T21:58:46.6732893Z 
+2026-12-20T21:58:46.6743670Z [1m[92m     Running[0m tests\dec8_retest.rs (target\debug\build\arborclone-daemon/fc2eced500b8ddbc\out\dec8_retest-fc2eced500b8ddbc.exe)
+2026-12-20T21:58:46.6888297Z 
+2026-12-20T21:58:46.6888582Z running 1 test
+2026-12-20T21:58:52.9105074Z test refresh_answers_and_so_does_everything_else_while_a_step_cannot_finish ... ok
+2026-12-20T21:58:52.9105896Z 
+2026-12-20T21:58:52.9106438Z test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.22s
+2026-12-20T21:58:52.9107020Z 
+2026-12-20T21:58:52.9144254Z [1m[92m     Running[0m tests\dismiss_attention.rs (target\debug\build\arborclone-daemon/f9e687eb0b18d183\out\dismiss_attention-f9e687eb0b18d183.exe)
+2026-12-20T21:58:52.9295697Z 
+2026-12-20T21:58:52.9296007Z running 1 test
+2026-12-20T21:58:56.1305151Z test dismissed_items_stay_dismissed_change_nothing_and_ongoing_ones_come_back_once ... ok
+2026-12-20T21:58:56.1309351Z 
+2026-12-20T21:58:56.1316531Z test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.20s
+2026-12-20T21:58:56.1317441Z 
+2026-12-20T21:58:56.1336828Z [1m[92m     Running[0m tests\first_run.rs (target\debug\build\arborclone-daemon/4372788b9007d1cc\out\first_run-4372788b9007d1cc.exe)
+2026-12-20T21:58:56.1485263Z 
+2026-12-20T21:58:56.1485696Z running 3 tests
+2026-12-20T21:58:58.2095984Z test nothing_is_connected_before_the_folder_is_chosen ... ok
+2026-12-20T21:58:59.2200601Z test an_install_in_use_without_a_written_folder_is_not_a_first_run ... ok
+2026-12-20T21:59:00.1771170Z test the_service_listens_again_while_a_program_is_still_connected ... ok
+2026-12-20T21:59:00.1771916Z 
+2026-12-20T21:59:00.1772261Z test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.03s
+2026-12-20T21:59:00.1772670Z 
+2026-12-20T21:59:00.1812967Z [1m[92m     Running[0m tests\large_file_answers.rs (target\debug\build\arborclone-daemon/76815b4d2b582bb5\out\large_file_answers-76815b4d2b582bb5.exe)
+2026-12-20T21:59:00.1961229Z 
+2026-12-20T21:59:00.1961493Z running 1 test
+2026-12-20T21:59:08.2193239Z slowest answer 83.1569ms of 108 asked, 0 not reached
+2026-12-20T21:59:08.9756631Z test the_service_answers_while_a_large_file_is_read_for_its_digest ... ok
+2026-12-20T21:59:08.9756939Z 
+2026-12-20T21:59:08.9757187Z test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 8.78s
+2026-12-20T21:59:08.9757501Z 
+2026-12-20T21:59:08.9796093Z [1m[92m     Running[0m tests\not_set_up.rs (target\debug\build\arborclone-daemon/99874f6c029b2c92\out\not_set_up-99874f6c029b2c92.exe)
+2026-12-20T21:59:08.9946229Z 
+2026-12-20T21:59:08.9946532Z running 2 tests
+2026-12-20T21:59:10.0242372Z test a_first_run_is_not_set_up_yet ... ok
+2026-12-20T21:59:10.0801346Z test a_wizard_left_partway_and_the_last_drive_removed_are_not_set_up_yet ... ok
+2026-12-20T21:59:10.0802067Z 
+2026-12-20T21:59:10.0802727Z test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.09s
+2026-12-20T21:59:10.0803309Z 
+2026-12-20T21:59:10.0839087Z [1m[92m     Running[0m tests\polling.rs (target\debug\build\arborclone-daemon/15c6aec7c75a25b8\out\polling-15c6aec7c75a25b8.exe)
+2026-12-20T21:59:10.0924002Z 
+2026-12-20T21:59:10.0924484Z running 1 test
+2026-12-20T21:59:12.2737531Z test open_folders_are_checked_while_a_long_full_poll_runs ... ok
+2026-12-20T21:59:12.2737847Z 
+2026-12-20T21:59:12.2738086Z test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.18s
+2026-12-20T21:59:12.2738360Z 
+2026-12-20T21:59:12.2760577Z [1m[92m     Running[0m tests\progress.rs (target\debug\build\arborclone-daemon/8d8b127b142789bf\out\progress-8d8b127b142789bf.exe)
+2026-12-20T21:59:12.2906843Z 
+2026-12-20T21:59:12.2907122Z running 1 test
+2026-12-20T21:59:12.8344041Z test status_has_the_trays_line_while_a_file_moves ... ok
+2026-12-20T21:59:12.8344852Z 
+2026-12-20T21:59:12.8345198Z test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.54s
+2026-12-20T21:59:12.8346840Z 
+2026-12-20T21:59:12.8384866Z [1m[92m     Running[0m tests\remove_drive.rs (target\debug\build\arborclone-daemon/3d686670900a18d6\out\remove_drive-3d686670900a18d6.exe)
+2026-12-20T21:59:12.8534561Z 
+2026-12-20T21:59:12.8534974Z running 1 test
+2026-12-20T21:59:13.4844439Z test a_cloud_that_shows_nothing_any_more_is_said_and_the_drive_can_be_removed_and_not_imported_again ... ok
+2026-12-20T21:59:13.4845866Z 
+2026-12-20T21:59:13.4846200Z test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.63s
+2026-12-20T21:59:13.4846669Z 
+2026-12-20T21:59:13.4886479Z [1m[92m     Running[0m tests\take_over.rs (target\debug\build\arborclone-daemon/df5beedf1e76e124\out\take_over-df5beedf1e76e124.exe)
+2026-12-20T21:59:13.4986711Z 
+2026-12-20T21:59:13.4986999Z running 6 tests
+2026-12-20T21:59:13.5189465Z test the_previous_service_is_asked_to_stop_first ... ok
+2026-12-20T21:59:13.5321985Z test with_nothing_of_the_previous_version_nothing_is_touched ... ok
+2026-12-20T21:59:15.7309067Z test a_folder_that_is_not_plainly_its_install_is_left_alone ... ok
+2026-12-20T21:59:16.7761328Z test without_a_startup_entry_none_is_made ... ok
+2026-12-20T21:59:16.7794072Z test a_startup_entry_turned_off_in_task_manager_stays_off ... ok
+2026-12-20T21:59:16.9324828Z 2026/12/20 21:59:16 NOTICE: Serving remote control on http://127.0.0.1:65317/
+2026-12-20T21:59:17.8674110Z [
+2026-12-20T21:59:17.8674896Z     "stopped C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\.tmpg0rKGS\\Programs\\Synclone\\Synclone.exe (process 3980)",
+2026-12-20T21:59:17.8675412Z     "its startup entry (HKCU) is now this app's, on",
+2026-12-20T21:59:17.8676260Z     "moved its settings and sync history (2 files, 77835 bytes) from C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\.tmpg0rKGS\\AppData\\Synclone to C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\.tmpg0rKGS\\AppData\\Arborclone",
+2026-12-20T21:59:17.8677139Z     "the original is kept as C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\.tmpg0rKGS\\AppData\\Synclone (kept after the move to Arborclone)",
+2026-12-20T21:59:17.8677763Z     "removed C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\.tmpg0rKGS\\Programs\\Synclone",
+2026-12-20T21:59:17.8678260Z     "removed C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\.tmpg0rKGS\\Start Menu\\Synclone.lnk",
+2026-12-20T21:59:17.8678734Z     "removed C:\\Users\\RUNNER~1\\AppData\\Local\\Temp\\.tmpg0rKGS\\Desktop\\Synclone.lnk",
+2026-12-20T21:59:17.8679229Z     "removed HKCU\\Software\\ArborcloneTest-6640-3\\Uninstall\\Synclone",
+2026-12-20T21:59:17.8679726Z     "removed HKCU\\Software\\ArborcloneTest-6640-3\\Synclone contributors\\Synclone",
+2026-12-20T21:59:17.8680110Z ]
+2026-12-20T21:59:17.9004679Z test a_running_previous_version_is_stopped_first_and_nothing_of_it_is_left_to_start ... ok
+2026-12-20T21:59:17.9004984Z 
+2026-12-20T21:59:17.9005175Z test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.40s
+2026-12-20T21:59:17.9005450Z 
+2026-12-20T21:59:17.9024557Z [1m[92m     Running[0m tests\windows_service.rs (target\debug\build\arborclone-daemon/6d09d6717615af62\out\windows_service-6d09d6717615af62.exe)
+2026-12-20T21:59:17.9167548Z 
+2026-12-20T21:59:17.9167908Z running 4 tests
+2026-12-20T21:59:24.5608694Z test a_first_run_with_existing_sign_ins_asks_for_the_folder_first ... ok
+2026-12-20T21:59:27.6342836Z test a_stale_registration_is_released_on_a_first_run ... ok
+2026-12-20T21:59:32.1690297Z test choosing_the_folder_on_first_run_moves_the_running_service ... ok
+2026-12-20T21:59:44.3357142Z test a_paused_drive_holds_every_change_and_resumes_by_the_usual_rules ... ok
+2026-12-20T21:59:44.3357623Z 
+2026-12-20T21:59:44.3357957Z test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 26.42s
+2026-12-20T21:59:44.3358882Z 
+2026-12-20T21:59:44.3421247Z [1m[92m     Running[0m unittests src\lib.rs (target\debug\build\arborclone-name/d7e6c31bdfedbd26\out\arborclone_name-d7e6c31bdfedbd26.exe)
+2026-12-20T21:59:44.3537007Z 
+2026-12-20T21:59:44.3537724Z running 3 tests
+2026-12-20T21:59:44.3546839Z test tests::the_sync_root_id_never_follows_a_rename ... ok
+2026-12-20T21:59:44.3547289Z test tests::the_identifier_is_the_name_in_lower_case ... ok
+2026-12-20T21:59:44.3547782Z test tests::the_name_is_left_out_and_rclone_is_not ... ok
+2026-12-20T21:59:44.3548027Z 
+2026-12-20T21:59:44.3548266Z test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+2026-12-20T21:59:44.3548797Z 
+2026-12-20T21:59:44.3561358Z [1m[92m     Running[0m unittests src\lib.rs (target\debug\build\arborclone-provider-macos/11ee90c2544c8123\out\arborclone_provider_macos-11ee90c2544c8123.exe)
+2026-12-20T21:59:44.3673673Z 
+2026-12-20T21:59:44.3673958Z running 0 tests
+2026-12-20T21:59:44.3674156Z 
+2026-12-20T21:59:44.3675830Z test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+2026-12-20T21:59:44.3676336Z 
+2026-12-20T21:59:44.3689309Z [1m[92m     Running[0m unittests src\lib.rs (target\debug\build\arborclone-provider-stub/950c5eea6150ff1e\out\arborclone_provider_stub-950c5eea6150ff1e.exe)
+2026-12-20T21:59:44.3767328Z 
+2026-12-20T21:59:44.3767658Z running 0 tests
+2026-12-20T21:59:44.3767859Z 
+2026-12-20T21:59:44.3768197Z test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+2026-12-20T21:59:44.3768665Z 
+2026-12-20T21:59:44.3780900Z [1m[92m     Running[0m tests\account_lookup.rs (target\debug\build\arborclone-provider-stub/17bbd1164fc3147e\out\account_lookup-17bbd1164fc3147e.exe)
+2026-12-20T21:59:44.3860191Z 
+2026-12-20T21:59:44.3860495Z running 3 tests
+2026-12-20T21:59:44.4929877Z test the_gaps_between_questions_grow_while_the_service_does_not_answer ... ok
+2026-12-20T21:59:44.5223766Z test a_failed_question_never_shows_another_sign_ins_account ... ok
+2026-12-20T21:59:44.5388890Z test a_failed_account_question_is_asked_again_later_and_never_holds_up_syncing ... ok
+2026-12-20T21:59:44.5389423Z 
+2026-12-20T21:59:44.5389846Z test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.15s
+2026-12-20T21:59:44.5390286Z 
+2026-12-20T21:59:44.5412153Z [1m[92m     Running[0m tests\conflict_rules.rs (target\debug\build\arborclone-provider-stub/1494004804632afa\out\conflict_rules-1494004804632afa.exe)
+2026-12-20T21:59:44.5499835Z 
+2026-12-20T21:59:44.5500122Z running 16 tests
+2026-12-20T21:59:44.6981135Z test rule_01_remote_changed_placeholder_updates_metadata_only ... ok
+2026-12-20T21:59:44.7794570Z test a_conflict_whose_file_is_gone_clears_by_itself ... ok
+2026-12-20T21:59:44.8319717Z test rule_02_remote_changed_local_clean_is_replaced ... ok
+2026-12-20T21:59:44.8879323Z test deleting_either_file_of_a_conflict_resolves_it ... ok
+2026-12-20T21:59:45.0148020Z test rule_03_remote_changed_local_open_is_deferred_until_closed ... ok
+2026-12-20T21:59:45.1103214Z test rule_04_both_changed_keeps_both ... ok
+2026-12-20T21:59:45.1254593Z test rule_03_then_04_open_file_edited_before_close_keeps_both ... ok
+2026-12-20T21:59:45.1878802Z test rule_05_local_edit_remote_unchanged_uploads ... ok
+2026-12-20T21:59:45.3441402Z test rule_06_remote_deleted_local_clean_goes_to_os_trash ... ok
+2026-12-20T21:59:45.3628457Z test rule_07_remote_deleted_local_dirty_is_uploaded_again ... ok
+2026-12-20T21:59:45.3908931Z test rule_08_trashed_then_remote_changed_cancels_trash ... ok
+2026-12-20T21:59:45.4575112Z test rule_09_same_new_name_both_sides_keeps_both ... ok
+2026-12-20T21:59:45.6067611Z test rule_09_same_new_name_same_content_is_not_a_conflict ... ok
+2026-12-20T21:59:45.6594480Z test rule_10_local_rename_remote_content_changed ... ok
+2026-12-20T21:59:45.6876311Z test rule_11_both_renamed_remote_name_wins ... ok
+2026-12-20T21:59:45.6967082Z test rule_11_poll_first_also_keeps_remote_name ... ok
+2026-12-20T21:59:45.6967474Z 
+2026-12-20T21:59:45.6967900Z test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.15s
+2026-12-20T21:59:45.6968348Z 
+2026-12-20T21:59:45.6997961Z [1m[92m     Running[0m tests\dec10_retest.rs (target\debug\build\arborclone-provider-stub/0c1e8436a524d77d\out\dec10_retest-0c1e8436a524d77d.exe)
+2026-12-20T21:59:45.7083406Z 
+2026-12-20T21:59:45.7083688Z running 8 tests
+2026-12-20T21:59:46.2051632Z test a_drive_whose_sign_in_is_not_accepted_for_hours_waits_and_carries_on_by_itself ... ok
+2026-12-20T21:59:46.2918272Z test a_drive_whose_service_answers_access_denied_for_hours_waits_and_carries_on_by_itself ... ok
+2026-12-20T21:59:46.4052144Z test access_denied_for_one_folder_does_not_hold_the_drive ... ok
+2026-12-20T21:59:46.4281292Z test a_plain_not_found_for_a_new_folder_does_not_need_attention ... ok
+2026-12-20T21:59:46.9279331Z test google_drive_not_knowing_a_new_parent_folder_yet_does_not_need_attention ... ok
+2026-12-20T21:59:47.0202398Z test onedrive_not_knowing_a_new_parent_folder_yet_does_not_need_attention ... ok
+2026-12-20T21:59:47.0578630Z test onedrive_not_knowing_a_new_parent_folder_twice_running_does_not_need_attention ... ok
+2026-12-20T21:59:47.9186415Z test a_new_folder_the_cloud_keeps_refusing_is_tried_again_and_not_given_up_at_once ... ok
+2026-12-20T21:59:47.9186871Z 
+2026-12-20T21:59:47.9187126Z test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.21s
+2026-12-20T21:59:47.9187428Z 
+2026-12-20T21:59:47.9210953Z [1m[92m     Running[0m tests\dec10_round2.rs (target\debug\build\arborclone-provider-stub/997ce231685f31be\out\dec10_round2-997ce231685f31be.exe)
+2026-12-20T21:59:47.9299155Z 
+2026-12-20T21:59:47.9299540Z running 16 tests
+2026-12-20T21:59:48.1626041Z test a_hold_is_counted_from_its_start_across_a_restart ... ok
+2026-12-20T21:59:48.1781426Z test a_sign_in_the_service_calls_invalid_asks_the_user_to_sign_in_again_at_once ... ok
+2026-12-20T21:59:48.2099282Z test a_deleted_drive_folder_disconnects_the_drive_while_other_steps_keep_waiting ... ok
+2026-12-20T21:59:48.3601075Z test a_hold_longer_than_a_day_asks_the_user_to_sign_in_again ... ok
+2026-12-20T21:59:48.4979026Z test signing_in_again_to_the_same_account_carries_on_where_it_stopped ... ok
+2026-12-20T21:59:48.5215971Z test signing_in_again_to_another_account_is_refused_and_changes_nothing ... ok
+2026-12-20T21:59:48.6101058Z test three_quick_renames_when_another_step_waits_on_the_first_new_name_leave_one_copy ... ok
+2026-12-20T21:59:48.6943881Z test three_quick_renames_when_the_first_has_to_be_tried_again_leave_one_copy ... ok
+2026-12-20T21:59:49.3992787Z test three_quick_renames_of_a_synced_file_leave_one_copy ... ok
+2026-12-20T21:59:49.4938493Z test two_alike_files_swapped_between_drives_at_once_both_stay_in_both_clouds ... ok
+2026-12-20T21:59:49.5724066Z test two_alike_files_swapped_between_drives_four_seconds_apart_both_stay_in_both_clouds ... ok
+2026-12-20T21:59:49.8979887Z test three_quick_renames_while_the_first_is_slow_and_two_runners_look_leave_one_copy ... ok
+2026-12-20T21:59:50.0478284Z test two_alike_files_swapped_between_drives_two_seconds_apart_both_stay_in_both_clouds ... ok
+2026-12-20T21:59:50.1569151Z test two_alike_files_swapped_between_drives_the_second_leaving_just_before_the_first_is_looked_at ... ok
+2026-12-20T21:59:53.7644002Z test three_quick_renames_with_a_look_at_the_cloud_between_a_rename_and_its_answer_leave_one_copy ... ok
+2026-12-20T21:59:55.7538199Z test three_quick_renames_with_a_look_at_the_cloud_at_any_moment_leave_one_copy ... ok
+2026-12-20T21:59:55.7538600Z 
+2026-12-20T21:59:55.7538875Z test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.82s
+2026-12-20T21:59:55.7539255Z 
+2026-12-20T21:59:55.7563459Z [1m[92m     Running[0m tests\dec5_retest.rs (target\debug\build\arborclone-provider-stub/9b8a090ffcfa1cfe\out\dec5_retest-9b8a090ffcfa1cfe.exe)
+2026-12-20T21:59:55.7649183Z 
+2026-12-20T21:59:55.7649468Z running 8 tests
+2026-12-20T21:59:56.0258800Z test a_file_touched_without_new_content_is_not_uploaded_again ... ok
+2026-12-20T21:59:56.1093112Z test a_file_renamed_before_its_first_upload_is_not_a_failure ... ok
+2026-12-20T21:59:56.1166530Z test a_freed_file_that_reappears_unchanged_is_not_uploaded ... ok
+2026-12-20T21:59:56.1869975Z test a_file_deleted_before_its_first_upload_is_not_a_failure ... ok
+2026-12-20T21:59:56.1905484Z test a_file_renamed_twice_before_its_first_upload_is_not_a_failure ... ok
+2026-12-20T21:59:56.3150333Z test a_real_upload_failure_is_reported_in_plain_words ... ok
+2026-12-20T21:59:56.4090906Z test emptying_the_trash_is_in_recent_activity ... ok
+2026-12-20T21:59:56.4874984Z test a_freed_file_that_reappears_with_other_bytes_is_fetched_not_uploaded ... ok
+2026-12-20T21:59:56.4875382Z 
+2026-12-20T21:59:56.4875631Z test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.72s
+2026-12-20T21:59:56.4875965Z 
+2026-12-20T21:59:56.4899390Z [1m[92m     Running[0m tests\dec6_retest.rs (target\debug\build\arborclone-provider-stub/64aaacb9d6f3d2bd\out\dec6_retest-64aaacb9d6f3d2bd.exe)
+2026-12-20T21:59:56.4985572Z 
+2026-12-20T21:59:56.4985912Z running 9 tests
+2026-12-20T21:59:56.7134274Z test a_file_replaced_in_the_cloud_with_the_same_size_is_still_downloaded ... ok
+2026-12-20T21:59:56.8038534Z test a_delete_next_to_a_new_file_is_still_a_delete ... ok
+2026-12-20T21:59:57.1971707Z test an_edit_after_a_restamp_uploads_without_a_conflict ... ok
+2026-12-20T21:59:57.2519827Z test a_rename_reported_only_as_two_changes_is_still_a_rename ... ok
+2026-12-20T21:59:57.3447740Z test an_uploaded_file_is_not_downloaded_when_drime_restamps_it ... ok
+2026-12-20T21:59:57.4035621Z test a_renamed_file_is_not_downloaded_though_drime_stamps_the_rename ... ok
+2026-12-20T21:59:57.4633250Z test services_with_hashes_are_compared_as_before ... ok
+2026-12-20T21:59:57.5318244Z test the_next_cloud_checks_report_no_change_after_a_restamp ... ok
+2026-12-20T21:59:57.5470972Z test sizes_are_in_the_details_of_an_activity_entry_not_in_its_line ... ok
+2026-12-20T21:59:57.5471306Z 
+2026-12-20T21:59:57.5471522Z test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.05s
+2026-12-20T21:59:57.5471853Z 
+2026-12-20T21:59:57.5494722Z [1m[92m     Running[0m tests\dec7_retest.rs (target\debug\build\arborclone-provider-stub/d7328e41c9725ef8\out\dec7_retest-d7328e41c9725ef8.exe)
+2026-12-20T21:59:57.5579721Z 
+2026-12-20T21:59:57.5580105Z running 10 tests
+2026-12-20T21:59:57.6976829Z test an_edit_here_after_a_restamp_is_checked_then_uploaded ... ok
+2026-12-20T21:59:57.7687343Z test a_restamp_is_checked_once_and_changes_nothing_here ... ok
+2026-12-20T21:59:57.7838100Z test a_same_size_edit_in_drimes_editor_is_downloaded ... ok
+2026-12-20T21:59:57.8329551Z test a_cloud_only_file_edited_in_place_opens_with_the_new_content ... ok
+2026-12-20T21:59:58.0552337Z test each_trash_is_called_by_one_name ... ok
+2026-12-20T21:59:58.1517646Z test deleting_selected_entries_from_the_cloud_leaves_the_rest ... ok
+2026-12-20T21:59:58.3128612Z test an_edit_here_on_top_of_an_in_place_edit_there_makes_a_conflict_copy ... ok
+2026-12-20T21:59:58.3717000Z test emptying_the_trash_never_deletes_a_file_edited_in_place_meanwhile ... ok
+2026-12-20T21:59:58.4367767Z test the_open_folders_check_notices_a_same_size_edit_too ... ok
+2026-12-20T21:59:58.5980274Z test files_synced_by_an_older_version_are_verified_or_kept_twice ... ok
+2026-12-20T21:59:58.5980814Z 
+2026-12-20T21:59:58.5981109Z test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.04s
+2026-12-20T21:59:58.5981595Z 
+2026-12-20T21:59:58.6004634Z [1m[92m     Running[0m tests\dec8_retest.rs (target\debug\build\arborclone-provider-stub/590d35b10c47d63b\out\dec8_retest-590d35b10c47d63b.exe)
+2026-12-20T21:59:58.6090865Z 
+2026-12-20T21:59:58.6091172Z running 24 tests
+2026-12-20T22:00:03.6425977Z test a_conflict_copy_is_never_itself_a_conflict_with_a_content_hash ... ok
+2026-12-20T22:00:03.6427007Z test a_conflict_copy_is_never_itself_a_conflict_without_a_content_hash ... ok
+2026-12-20T22:00:03.6943615Z test a_conflict_copy_is_never_itself_a_conflict_on_drime ... ok
+2026-12-20T22:00:03.6944319Z test a_conflict_copy_is_never_itself_a_conflict_where_the_content_decides ... ok
+2026-12-20T22:00:03.8553782Z test a_conflict_copy_left_half_uploaded_is_sent_again ... ok
+2026-12-20T22:00:03.9464158Z test a_deleted_folder_tree_is_removed_whatever_order_its_folders_are_looked_at_in ... ok
+2026-12-20T22:00:03.9861850Z test a_failed_step_clears_itself_once_its_file_is_gone_from_both_sides ... ok
+2026-12-20T22:00:04.0819241Z test a_failed_step_stays_while_the_cloud_still_has_the_file ... ok
+2026-12-20T22:00:04.1782160Z test a_file_wrongly_recorded_as_in_the_cloud_does_not_keep_its_deleted_folder ... ok
+2026-12-20T22:00:04.3723681Z test a_folder_deleted_in_the_cloud_is_not_reported_as_one_the_cloud_will_not_let_us_read ... ok
+2026-12-20T22:00:04.4839075Z test a_folder_deleted_in_the_cloud_is_removed_here_when_the_service_answers_with_an_error ... ok
+2026-12-20T22:00:04.5596361Z test a_folder_tree_deleted_in_the_cloud_is_removed_here ... ok
+2026-12-20T22:00:05.2841239Z test a_folder_tree_from_the_cloud_deleted_there_is_removed_here ... ok
+2026-12-20T22:00:05.8048626Z test a_folder_tree_from_the_cloud_deleted_there_is_removed_here_when_the_service_answers_with_an_error ... ok
+2026-12-20T22:00:06.0113516Z test a_removed_folder_that_is_still_listed_does_not_keep_the_folder_above_it ... ok
+2026-12-20T22:00:06.1452830Z test a_new_file_never_uploaded_in_a_folder_deleted_in_the_cloud_is_kept_and_uploaded ... ok
+2026-12-20T22:00:06.2061892Z test an_edited_file_in_a_folder_deleted_in_the_cloud_is_kept_and_uploaded_again ... ok
+2026-12-20T22:00:06.2858406Z test an_error_about_a_file_whose_folder_exists_removes_nothing ... ok
+2026-12-20T22:00:06.4286577Z test refresh_answers_while_a_step_cannot_finish ... ok
+2026-12-20T22:00:06.5120377Z test cloud_only_entries_in_a_folder_deleted_in_the_cloud_are_removed ... ok
+2026-12-20T22:00:06.5829131Z test refresh_does_not_use_up_a_failing_steps_tries ... ok
+2026-12-20T22:00:06.6575440Z test the_state_left_by_the_8_dec_build_clears_up ... ok
+2026-12-20T22:00:08.9235626Z test a_conflict_copy_is_uploaded_once_with_a_content_hash ... ok
+2026-12-20T22:00:08.9390617Z test a_conflict_copy_is_uploaded_once_without_a_content_hash ... ok
+2026-12-20T22:00:08.9390916Z 
+2026-12-20T22:00:08.9391133Z test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.33s
+2026-12-20T22:00:08.9391445Z 
+2026-12-20T22:00:08.9412749Z [1m[92m     Running[0m tests\drime_content_signal.rs (target\debug\build\arborclone-provider-stub/43cd659c3c57b5de\out\drime_content_signal-43cd659c3c57b5de.exe)
+2026-12-20T22:00:08.9497070Z 
+2026-12-20T22:00:08.9497329Z running 13 tests
+2026-12-20T22:00:09.1436735Z test a_restamp_with_no_name_on_record_is_read_once_then_never_again ... ok
+2026-12-20T22:00:09.2431302Z test a_same_size_edit_in_drimes_editor_is_still_downloaded ... ok
+2026-12-20T22:00:09.2431938Z test a_drive_without_the_answer_behaves_as_in_pr_19 ... ok
+2026-12-20T22:00:09.3068268Z test a_file_opened_from_the_cloud_is_followed_without_reads ... ok
+2026-12-20T22:00:09.4738527Z test an_edit_here_after_a_restamp_uploads_with_nothing_read_back ... ok
+2026-12-20T22:00:09.4806261Z test a_save_of_the_same_bytes_is_taken_as_a_change_and_harms_nothing ... ok
+2026-12-20T22:00:09.4828003Z test asking_is_never_a_write ... ok
+2026-12-20T22:00:09.9562718Z test nothing_is_read_back_after_an_upload_that_drime_restamps ... ok
+2026-12-20T22:00:10.0021777Z test names_are_learned_for_files_already_in_sync_without_reading_them ... ok
+2026-12-20T22:00:10.1479370Z test an_edit_here_against_an_in_place_edit_there_still_makes_a_conflict_copy ... ok
+2026-12-20T22:00:10.2416235Z test nothing_is_read_back_after_a_rename ... ok
+2026-12-20T22:00:12.9125019Z test when_drime_does_not_answer_the_content_is_compared_as_before ... ok
+2026-12-20T22:00:16.6949562Z test the_trash_asks_the_same_question_before_it_deletes ... ok
+2026-12-20T22:00:16.6949977Z 
+2026-12-20T22:00:16.6950310Z test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.75s
+2026-12-20T22:00:16.6950756Z 
+2026-12-20T22:00:16.6979714Z [1m[92m     Running[0m tests\drime_like.rs (target\debug\build\arborclone-provider-stub/4df67cd08e65b2dd\out\drime_like-4df67cd08e65b2dd.exe)
+2026-12-20T22:00:16.7080622Z 
+2026-12-20T22:00:16.7080974Z running 4 tests
+2026-12-20T22:00:18.5332750Z test uploaded_files_stay_in_sync_over_many_polls ... ok
+2026-12-20T22:00:18.5333190Z test the_drime_drive_has_no_hash_and_no_kept_times ... ok
+2026-12-20T22:00:18.5581185Z test an_upload_whose_answer_was_lost_is_not_a_conflict ... ok
+2026-12-20T22:00:18.7981193Z test the_same_file_on_both_sides_is_one_file ... ok
+2026-12-20T22:00:18.7981781Z 
+2026-12-20T22:00:18.7982298Z test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.09s
+2026-12-20T22:00:18.7982879Z 
+2026-12-20T22:00:18.8011635Z [1m[92m     Running[0m tests\drime_midway_rename.rs (target\debug\build\arborclone-provider-stub/ae518240bc52fe3d\out\drime_midway_rename-ae518240bc52fe3d.exe)
+2026-12-20T22:00:18.8110490Z 
+2026-12-20T22:00:18.8111101Z running 3 tests
+2026-12-20T22:00:29.9464278Z test a_look_during_drimes_folder_rename_steps_leaves_the_folder_here ... ok
+2026-12-20T22:00:30.2321352Z test emptying_the_trash_after_a_look_during_drimes_rename_steps_keeps_the_renamed_file_in_the_cloud ... ok
+2026-12-20T22:00:30.7201612Z test a_look_during_drimes_rename_steps_leaves_the_file_here_and_nothing_in_the_trash_or_recycle_bin ... ok
+2026-12-20T22:00:30.7202342Z 
+2026-12-20T22:00:30.7202736Z test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 11.91s
+2026-12-20T22:00:30.7203254Z 
+2026-12-20T22:00:30.7233812Z [1m[92m     Running[0m tests\drive_setup.rs (target\debug\build\arborclone-provider-stub/03e6c9663c8ea863\out\drive_setup-03e6c9663c8ea863.exe)
+2026-12-20T22:00:30.7337564Z 
+2026-12-20T22:00:30.7338320Z running 7 tests
+2026-12-20T22:00:33.2358371Z test new_google_drive_remotes_use_arborclones_client ... ok
+2026-12-20T22:00:35.0666034Z test only_listed_remotes_are_imported ... ok
+2026-12-20T22:00:36.8266918Z test without_a_built_in_client_nothing_is_added ... ok
+2026-12-20T22:00:40.6532773Z test a_onedrive_that_cannot_be_opened_is_said_plainly_with_the_details_kept ... ok
+2026-12-20T22:00:40.6667590Z test a_failed_setup_does_not_show_the_secret ... ok
+2026-12-20T22:00:40.9755511Z test without_a_google_client_a_distribution_build_refuses_google_drive_plainly ... ok
+2026-12-20T22:00:41.4311573Z test any_other_failed_sign_in_is_said_plainly_too ... ok
+2026-12-20T22:00:41.4311815Z 
+2026-12-20T22:00:41.4312029Z test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 10.70s
+2026-12-20T22:00:41.4312304Z 
+2026-12-20T22:00:41.4395810Z [1m[92m     Running[0m tests\engine_behaviour.rs (target\debug\build\arborclone-provider-stub/7cfe16a26dc3cab6\out\engine_behaviour-7cfe16a26dc3cab6.exe)
+2026-12-20T22:00:41.4507584Z 
+2026-12-20T22:00:41.4508289Z running 31 tests
+2026-12-20T22:00:41.8343407Z test a_scan_during_a_drive_rename_does_not_disconnect_it ... ok
+2026-12-20T22:00:41.8599419Z test a_folder_that_arrives_whole_uploads_its_contents ... ok
+2026-12-20T22:00:41.8771207Z test child_deletes_reported_with_the_drive_folder_gone_are_a_disconnect ... ok
+2026-12-20T22:00:42.1401010Z test a_step_that_read_the_drive_before_the_pause_sends_nothing ... ok
+2026-12-20T22:00:42.3108019Z test deleting_drive_folder_is_disconnect_not_delete ... ok
+2026-12-20T22:00:42.5393455Z test disconnect_issues_zero_remote_calls_and_keeps_local_files ... ok
+2026-12-20T22:00:42.5394054Z test deleting_never_uploaded_file_is_plain_local_delete ... ok
+2026-12-20T22:00:42.7764866Z test downloads_stay_until_freed ... ok
+2026-12-20T22:00:42.9383196Z test failed_listing_deletes_nothing ... ok
+2026-12-20T22:00:42.9809249Z test empty_trash_keeps_file_changed_after_delete ... ok
+2026-12-20T22:00:43.0427918Z test empty_trash_deletes_from_cloud ... ok
+2026-12-20T22:00:43.1727398Z test edits_made_offline_sync_by_the_same_rules_when_back ... ok
+2026-12-20T22:00:43.4381355Z test failed_upload_is_retried_with_backoff_not_dropped ... ok
+2026-12-20T22:00:43.4565605Z test folder_trash_keeps_new_and_changed_files ... ok
+2026-12-20T22:00:43.5490807Z test folder_trash_purges_when_unchanged ... ok
+2026-12-20T22:00:43.6909326Z test ignored_files_are_never_uploaded ... ok
+2026-12-20T22:00:43.7680636Z test free_folder_recursively_keeps_dirty_files ... ok
+2026-12-20T22:00:43.7758524Z test import_existing_remotes_and_dedupe_names ... ok
+2026-12-20T22:00:43.8045388Z test local_changes_are_debounced ... ok
+2026-12-20T22:00:44.1769978Z test local_delete_goes_to_trash_and_nothing_is_sent ... ok
+2026-12-20T22:00:44.1865660Z test new_local_files_and_folders_upload ... ok
+2026-12-20T22:00:44.2512650Z test local_move_whose_source_was_replaced_by_a_cloud_rename_keeps_both ... ok
+2026-12-20T22:00:44.4059967Z test open_file_is_not_uploaded_until_closed ... ok
+2026-12-20T22:00:44.6276354Z test os_hydration_is_recorded_as_a_download ... ok
+2026-12-20T22:00:44.6532241Z test os_hydration_with_a_different_file_is_reconciled_normally ... ok
+2026-12-20T22:00:44.7293927Z test pin_folder_downloads_recursively_and_new_children_follow ... ok
+2026-12-20T22:00:44.8963586Z test remote_rename_detected_by_id_keeps_downloaded_copy ... ok
+2026-12-20T22:00:44.9038855Z test trash_restore_brings_back_placeholder ... ok
+2026-12-20T22:00:44.9608758Z test reconnecting_resumes_with_the_three_way_rules ... ok
+2026-12-20T22:00:44.9989209Z test unsyncable_names_are_listed_not_synced ... ok
+2026-12-20T22:00:45.0910304Z test rename_reported_together_with_a_change_at_the_old_name_is_not_a_delete ... ok
+2026-12-20T22:00:45.0910791Z 
+2026-12-20T22:00:45.0911119Z test result: ok. 31 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.64s
+2026-12-20T22:00:45.0911570Z 
+2026-12-20T22:00:45.0935271Z [1m[92m     Running[0m tests\folder_drives.rs (target\debug\build\arborclone-provider-stub/c082bd08b7982fb4\out\folder_drives-c082bd08b7982fb4.exe)
+2026-12-20T22:00:45.1090467Z 
+2026-12-20T22:00:45.1090900Z running 9 tests
+2026-12-20T22:00:45.2503128Z test disconnecting_a_held_drive_keeps_downloaded_files_in_place ... ok
+2026-12-20T22:00:45.2572063Z test a_reconcile_that_finds_nothing_checks_the_folder_first ... ok
+2026-12-20T22:00:45.4548077Z test a_folder_drive_never_addresses_anything_outside_its_folder ... ok
+2026-12-20T22:00:45.4991740Z test folders_are_checked_and_named_before_connecting ... ok
+2026-12-20T22:00:45.5679135Z test import_skips_test_aliases_and_remotes_that_overlap_a_drive ... ok
+2026-12-20T22:00:45.7356725Z test signing_in_alone_connects_nothing_and_the_account_can_be_reused ... ok
+2026-12-20T22:00:45.7512107Z test a_folder_gone_from_the_cloud_holds_the_drive_and_keeps_local_files ... ok
+2026-12-20T22:00:45.7784148Z test the_guard_refuses_paths_outside_the_folder_before_rclone_sees_them ... ok
+2026-12-20T22:00:45.8663666Z test one_account_backs_several_folders_that_never_overlap ... ok
+2026-12-20T22:00:45.8664066Z 
+2026-12-20T22:00:45.8664357Z test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.76s
+2026-12-20T22:00:45.8664826Z 
+2026-12-20T22:00:45.8689636Z [1m[92m     Running[0m tests\hot_and_restore.rs (target\debug\build\arborclone-provider-stub/9e7658f4990dd0fd\out\hot_and_restore-9e7658f4990dd0fd.exe)
+2026-12-20T22:00:45.8782413Z 
+2026-12-20T22:00:45.8782745Z running 19 tests
+2026-12-20T22:00:46.0972093Z test a_change_in_a_browsed_folder_shows_up_without_a_full_poll ... ok
+2026-12-20T22:00:46.1051625Z test a_download_does_not_bring_back_a_placeholder_deleted_meanwhile ... ok
+2026-12-20T22:00:46.1777388Z test a_download_restored_before_the_full_poll_in_a_kept_folder_stays_downloaded ... ok
+2026-12-20T22:00:46.3270770Z test a_download_restored_before_the_full_poll_comes_back_as_a_placeholder ... ok
+2026-12-20T22:00:46.3765654Z test a_downloaded_file_moved_out_of_a_hot_folder_is_not_treated_as_deleted ... ok
+2026-12-20T22:00:47.0031386Z test a_file_restored_in_the_cloud_in_a_kept_folder_comes_back_downloaded ... ok
+2026-12-20T22:00:47.0032671Z test a_restored_download_comes_back_from_the_recycle_bin ... ok
+2026-12-20T22:00:47.0720692Z test a_restored_download_deleted_for_good_is_downloaded_again ... ok
+2026-12-20T22:00:47.2042434Z test a_restored_download_is_downloaded_again_if_the_cloud_changed ... ok
+2026-12-20T22:00:47.2809618Z test a_restored_folder_brings_back_its_downloads ... ok
+2026-12-20T22:00:47.3322870Z test a_restored_placeholder_stays_a_placeholder ... ok
+2026-12-20T22:00:47.3635141Z test a_restored_download_is_downloaded_again_if_the_recycled_copy_differs ... ok
+2026-12-20T22:00:47.4993276Z test an_automatic_restore_brings_back_a_placeholder ... ok
+2026-12-20T22:00:47.5660632Z test deleting_again_before_the_restore_finishes_is_a_delete ... ok
+2026-12-20T22:00:47.6333177Z test files_deleted_and_restored_in_the_cloud_come_back_every_time ... ok
+2026-12-20T22:00:47.6634442Z test hot_folders_are_capped_per_drive ... ok
+2026-12-20T22:00:47.8062291Z test hot_polling_can_be_turned_off ... ok
+2026-12-20T22:00:47.8209806Z test open_folders_stay_hot_and_others_cool_down ... ok
+2026-12-20T22:00:47.8635404Z test rate_limits_back_the_hot_interval_off_and_it_recovers ... ok
+2026-12-20T22:00:47.8635708Z 
+2026-12-20T22:00:47.8659743Z [1m[92m     Running[0m tests\issue31.rs (target\debug\build\arborclone-provider-stub/bb0b61ac7514fc08\out\issue31-bb0b61ac7514fc08.exe)
+2026-12-20T22:00:47.8660366Z test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.99s
+2026-12-20T22:00:47.8660622Z 
+2026-12-20T22:00:47.8742547Z 
+2026-12-20T22:00:47.8742759Z running 8 tests
+2026-12-20T22:00:48.0381484Z test a_folder_renamed_onto_a_trashed_folders_name_survives_empty_trash ... ok
+2026-12-20T22:00:48.0384909Z test a_new_file_renamed_onto_a_deleted_new_files_name_then_on_is_uploaded ... ok
+2026-12-20T22:00:48.0984226Z test a_new_file_saved_at_a_trashed_name_keeps_both ... ok
+2026-12-20T22:00:48.1037624Z test a_folder_renamed_onto_a_trashed_folders_name_and_on_then_trash_emptied ... ok
+2026-12-20T22:00:48.2581169Z test a_synced_file_renamed_onto_a_just_deleted_synced_name_then_on ... ok
+2026-12-20T22:00:48.2822628Z test renamed_onto_a_trashed_name_and_left_there_keeps_both_and_empty_trash_deletes_nothing ... ok
+2026-12-20T22:00:48.3435351Z test renamed_onto_a_trashed_name_and_on_then_trash_emptied ... ok
+2026-12-20T22:00:48.3615571Z test renamed_onto_a_trashed_name_and_on_then_restored ... ok
+2026-12-20T22:00:48.3615917Z 
+2026-12-20T22:00:48.3616197Z test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.49s
+2026-12-20T22:00:48.3616617Z 
+2026-12-20T22:00:48.3639961Z [1m[92m     Running[0m tests\live.rs (target\debug\build\arborclone-provider-stub/909861108b493d73\out\live-909861108b493d73.exe)
+2026-12-20T22:00:48.3749831Z 
+2026-12-20T22:00:48.3750067Z running 3 tests
+2026-12-20T22:00:48.3759634Z SKIPPED: set ARBORCLONE_LIVE_TEST_REMOTES (and ARBORCLONE_LIVE_TEST_CONFIG)
+2026-12-20T22:00:48.3761244Z SKIPPED: set ARBORCLONE_LIVE_TEST_REMOTES (and ARBORCLONE_LIVE_TEST_CONFIG) to run the live cloud tests
+2026-12-20T22:00:48.3766291Z test live_metadata_after_upload ... ok
+2026-12-20T22:00:48.3766854Z test live_cloud_round_trip ... ok
+2026-12-20T22:00:49.4346155Z fake-test: ok (upload 0.1s, cloud change and list 0.0s, download 0.0s, modify 0.1s, conflict 0.1s, trash 0.0s, empty trash 0.0s)
+2026-12-20T22:00:54.1488215Z test local_alias_round_trip ... ok
+2026-12-20T22:00:54.1488440Z 
+2026-12-20T22:00:54.1488656Z test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.77s
+2026-12-20T22:00:54.1488929Z 
+2026-12-20T22:00:54.1512786Z [1m[92m     Running[0m tests\moved_out_after_scan.rs (target\debug\build\arborclone-provider-stub/18ab9ddeb21144db\out\moved_out_after_scan-18ab9ddeb21144db.exe)
+2026-12-20T22:00:54.1601142Z 
+2026-12-20T22:00:54.1601329Z running 4 tests
+2026-12-20T22:00:54.6189683Z test a_move_to_another_drive_seen_as_a_delete_first_is_a_move_out_and_nothing_stays_in_the_trash ... ok
+2026-12-20T22:00:54.7023831Z test a_file_deleted_here_still_goes_into_the_trash_and_empty_trash_deletes_it ... ok
+2026-12-20T22:00:54.7088501Z test emptying_the_trash_after_a_move_to_another_drive_seen_as_a_delete_first_keeps_the_file_in_the_first_cloud ... ok
+2026-12-20T22:00:54.7548030Z test a_folder_moved_to_another_drive_seen_as_a_delete_first_stays_in_the_first_cloud ... ok
+2026-12-20T22:00:54.7548347Z 
+2026-12-20T22:00:54.7548549Z test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.59s
+2026-12-20T22:00:54.7548819Z 
+2026-12-20T22:00:54.7571875Z [1m[92m     Running[0m tests\other_clouds.rs (target\debug\build\arborclone-provider-stub/d56e0660ac268ab8\out\other_clouds-d56e0660ac268ab8.exe)
+2026-12-20T22:00:54.7658076Z 
+2026-12-20T22:00:54.7658265Z running 12 tests
+2026-12-20T22:00:55.0228939Z test a_restamp_on_a_service_that_sets_its_own_times_changes_nothing_here ... ok
+2026-12-20T22:00:55.1530577Z test a_change_of_another_size_is_downloaded_and_a_cloud_only_file_opens_new ... ok
+2026-12-20T22:00:55.2202488Z test a_same_size_edit_here_is_uploaded_once ... ok
+2026-12-20T22:00:55.2843769Z test a_same_size_change_in_the_cloud_is_downloaded ... ok
+2026-12-20T22:00:55.3881346Z test an_edit_here_after_a_restamp_there_is_just_an_upload ... ok
+2026-12-20T22:00:55.8000396Z test an_upload_still_being_written_in_the_cloud_is_not_shown_as_a_file ... ok
+2026-12-20T22:00:55.8082184Z test an_upload_settles_and_is_not_fetched_back ... ok
+2026-12-20T22:00:56.1604894Z test the_same_size_and_the_same_time_is_the_limit_of_size_and_time ... ok
+2026-12-20T22:00:56.2579827Z test the_method_is_chosen_from_what_the_service_reports ... ok
+2026-12-20T22:00:56.3208168Z test an_edit_here_and_a_same_size_change_there_make_a_conflict_copy ... ok
+2026-12-20T22:00:56.5043998Z test the_trash_keeps_restores_and_deletes ... ok
+2026-12-20T22:00:56.5169302Z test the_trash_does_not_delete_a_version_changed_since ... ok
+2026-12-20T22:00:56.5169655Z 
+2026-12-20T22:00:56.5169957Z test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.75s
+2026-12-20T22:00:56.5170405Z 
+2026-12-20T22:00:56.5197847Z [1m[92m     Running[0m tests\personal_vault_once.rs (target\debug\build\arborclone-provider-stub/bbc5d5fb1876adee\out\personal_vault_once-bbc5d5fb1876adee.exe)
+2026-12-20T22:00:56.5293319Z 
+2026-12-20T22:00:56.5293624Z running 3 tests
+2026-12-20T22:00:56.7096161Z test a_locked_vault_with_files_is_said_once ... ok
+2026-12-20T22:00:56.7243245Z test the_vault_is_tried_again_when_it_changes_or_after_a_day ... ok
+2026-12-20T22:00:56.7429048Z test an_empty_locked_vault_is_listed_once_and_not_shown ... ok
+2026-12-20T22:00:56.7429335Z 
+2026-12-20T22:00:56.7429537Z test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.21s
+2026-12-20T22:00:56.7429806Z 
+2026-12-20T22:00:56.7451082Z [1m[92m     Running[0m tests\progress.rs (target\debug\build\arborclone-provider-stub/b605600e94192ebb\out\progress-b605600e94192ebb.exe)
+2026-12-20T22:00:56.7535317Z 
+2026-12-20T22:00:56.7535529Z running 2 tests
+2026-12-20T22:00:56.8317579Z test a_failed_upload_is_cleared ... ok
+2026-12-20T22:00:58.4854475Z test an_upload_and_a_download_show_their_bytes_and_end_at_100 ... ok
+2026-12-20T22:00:58.4854747Z 
+2026-12-20T22:00:58.4854946Z test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.73s
+2026-12-20T22:00:58.4855216Z 
+2026-12-20T22:00:58.4877460Z [1m[92m     Running[0m tests\property.rs (target\debug\build\arborclone-provider-stub/1d6722ec10467900\out\property-1d6722ec10467900.exe)
+2026-12-20T22:00:58.4962094Z 
+2026-12-20T22:00:58.4962327Z running 3 tests
+2026-12-20T22:00:58.4965140Z replaying: rename, delete the new name, write the old name: not an editor's save unless the cloud changed (D-039)
+2026-12-20T22:00:58.4966310Z property test: seed 1589710337, 2500 cases
+2026-12-20T22:00:58.4972719Z proptest: FileFailurePersistence::SourceParallel set, but failed to find lib.rs or main.rs
+2026-12-20T22:00:58.5243594Z test issue_31_a_new_file_renamed_onto_a_deleted_name_then_away_is_uploaded ... ok
+2026-12-20T22:00:58.5284040Z replaying: model: Open must not snapshot the cloud (Windows CI)
+2026-12-20T22:00:58.5413593Z replaying: model: a poll between a placeholder rename and an overwrite of the new name (Windows CI)
+2026-12-20T22:00:58.5602983Z replaying: a rename onto a deleted name while the source moved in the cloud (macOS CI)
+2026-12-20T22:00:58.5896262Z replaying: #31: a new file renamed onto the name of a deleted new file, then renamed away, is uploaded at its last name
+2026-12-20T22:00:58.6053579Z test saved_regression_cases ... ok
+2026-12-20T22:01:41.1968720Z property test: seed 1589710338, 2500 cases
+2026-12-20T22:01:41.1970447Z proptest: FileFailurePersistence::SourceParallel set, but failed to find lib.rs or main.rs
+2026-12-20T22:01:58.4974487Z test no_content_is_ever_lost has been running for over 60 seconds
+2026-12-20T22:02:23.6101280Z property test: seed 1589710339, 2500 cases
+2026-12-20T22:02:23.6102768Z proptest: FileFailurePersistence::SourceParallel set, but failed to find lib.rs or main.rs
+2026-12-20T22:03:05.1890882Z property test: seed 1589710340, 2500 cases
+2026-12-20T22:03:05.1892514Z proptest: FileFailurePersistence::SourceParallel set, but failed to find lib.rs or main.rs
+2026-12-20T22:03:46.9043986Z test no_content_is_ever_lost ... ok
+2026-12-20T22:03:46.9044235Z 
+2026-12-20T22:03:46.9044494Z test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 168.41s
+2026-12-20T22:03:46.9044820Z 
+2026-12-20T22:03:46.9069207Z [1m[92m     Running[0m tests\remove_drive.rs (target\debug\build\arborclone-provider-stub/3d9241afe428b346\out\remove_drive-3d9241afe428b346.exe)
+2026-12-20T22:03:46.9154488Z 
+2026-12-20T22:03:46.9154822Z running 6 tests
+2026-12-20T22:03:47.1119768Z test each_drive_shows_the_account_it_is_signed_in_to ... ok
+2026-12-20T22:03:47.1683467Z test a_drive_whose_cloud_suddenly_shows_nothing_says_so_until_there_is_something ... ok
+2026-12-20T22:03:47.1687201Z test a_sign_in_made_outside_arborclone_is_kept_and_does_not_come_back_as_a_drive ... ok
+2026-12-20T22:03:47.2596300Z test a_disconnected_drive_can_be_removed_and_its_kept_files_go_to_the_recycle_bin ... ok
+2026-12-20T22:03:47.3285852Z test unsynced_files_block_removal_until_kept_in_recovered ... ok
+2026-12-20T22:03:47.3860701Z test removing_a_drive_touches_nothing_in_the_cloud_and_frees_its_name ... ok
+2026-12-20T22:03:47.3861334Z 
+2026-12-20T22:03:47.3863900Z test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.47s
+2026-12-20T22:03:47.3864379Z 
+2026-12-20T22:03:47.3883069Z [1m[92m     Running[0m tests\rename_races.rs (target\debug\build\arborclone-provider-stub/6faf5b4ca63e0a8f\out\rename_races-6faf5b4ca63e0a8f.exe)
+2026-12-20T22:03:47.3969652Z 
+2026-12-20T22:03:47.3969929Z running 8 tests
+2026-12-20T22:03:47.5366486Z test a_file_renamed_to_a_never_synced_name_is_not_renamed_in_the_cloud ... ok
+2026-12-20T22:03:47.6161168Z test a_file_written_just_before_its_folder_is_renamed_is_uploaded ... ok
+2026-12-20T22:03:47.6703335Z test a_rename_queued_before_the_previous_one_ran_still_moves ... ok
+2026-12-20T22:03:47.7861586Z test a_save_that_replaces_the_file_leaves_no_temporary_file_in_the_cloud ... ok
+2026-12-20T22:03:47.8271039Z test a_save_the_way_word_does_it_leaves_no_temporary_file_in_the_cloud ... ok
+2026-12-20T22:03:48.0626205Z test renaming_twice_in_a_row_leaves_one_file_in_the_cloud ... ok
+2026-12-20T22:03:48.4684151Z test a_rename_during_the_first_upload_leaves_one_file_in_the_cloud ... ok
+2026-12-20T22:03:48.8685573Z test two_renames_during_the_first_upload_leave_one_file_in_the_cloud ... ok
+2026-12-20T22:03:48.8686059Z 
+2026-12-20T22:03:48.8686404Z test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.47s
+2026-12-20T22:03:48.8686829Z 
+2026-12-20T22:03:48.8710324Z [1m[92m     Running[0m tests\uninstall_resume.rs (target\debug\build\arborclone-provider-stub/b5b4c7bc3b3eab62\out\uninstall_resume-b5b4c7bc3b3eab62.exe)
+2026-12-20T22:03:48.8808289Z 
+2026-12-20T22:03:48.8808638Z running 1 test
+2026-12-20T22:03:48.9400748Z test a_reinstall_carries_on_where_the_uninstall_left_off ... ok
+2026-12-20T22:03:48.9401046Z 
+2026-12-20T22:03:48.9401300Z test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.06s
+2026-12-20T22:03:48.9401593Z 
+2026-12-20T22:03:48.9420436Z [1m[92m     Running[0m tests\unlistable_folder.rs (target\debug\build\arborclone-provider-stub/b2abb536d94208d9\out\unlistable_folder-b2abb536d94208d9.exe)
+2026-12-20T22:03:48.9504350Z 
+2026-12-20T22:03:48.9504648Z running 1 test
+2026-12-20T22:03:49.0279399Z test a_folder_that_cannot_be_listed_does_not_stop_the_check ... ok
+2026-12-20T22:03:49.0279668Z 
+2026-12-20T22:03:49.0279914Z test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+2026-12-20T22:03:49.0280218Z 
+2026-12-20T22:03:49.0300111Z [1m[92m     Running[0m tests\unlistable_whole_drive.rs (target\debug\build\arborclone-provider-stub/7d4867dfa1f84cd1\out\unlistable_whole_drive-7d4867dfa1f84cd1.exe)
+2026-12-20T22:03:49.0386746Z 
+2026-12-20T22:03:49.0387074Z running 1 test
+2026-12-20T22:03:49.1409191Z test the_personal_vault_is_passed_over_quietly_and_the_rest_keeps_syncing ... ok
+2026-12-20T22:03:49.1409532Z 
+2026-12-20T22:03:49.1409751Z test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+2026-12-20T22:03:49.1410057Z 
+2026-12-20T22:03:49.1429814Z [1m[92m     Running[0m tests\upload_while_written.rs (target\debug\build\arborclone-provider-stub/8f0bb82ab22fdec9\out\upload_while_written-8f0bb82ab22fdec9.exe)
+2026-12-20T22:03:49.1514350Z 
+2026-12-20T22:03:49.1514771Z running 2 tests
+2026-12-20T22:03:49.2426440Z test a_file_finished_during_the_look_is_uploaded_once_where_the_content_decides ... ok
+2026-12-20T22:03:49.2643013Z test a_file_finished_during_the_look_is_uploaded_once ... ok
+2026-12-20T22:03:49.2643289Z 
+2026-12-20T22:03:49.2643531Z test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+2026-12-20T22:03:49.2664391Z [1m[92m     Running[0m tests\windows_names.rs (target\debug\build\arborclone-provider-stub/89fb028534445e21\out\windows_names-89fb028534445e21.exe)
+2026-12-20T22:03:49.2664868Z 
+2026-12-20T22:03:49.2747047Z 
+2026-12-20T22:03:49.2747281Z running 4 tests
+2026-12-20T22:03:49.4198133Z test when_the_clashing_name_goes_the_one_left_is_shown ... ok
+2026-12-20T22:03:49.4380478Z test a_name_listed_as_not_synced_by_an_older_rule_comes_into_the_folder ... ok
+2026-12-20T22:03:49.4399030Z test a_cloud_only_file_the_last_version_never_put_in_the_folder_is_put_there ... ok
+2026-12-20T22:03:49.4777908Z test shown_with_look_alikes_and_the_cloud_name_kept ... ok
+2026-12-20T22:03:49.4778249Z 
+2026-12-20T22:03:49.4778914Z test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.20s
+2026-12-20T22:03:49.4779228Z 
+2026-12-20T22:03:49.4800276Z [1m[92m     Running[0m unittests src\lib.rs (target\debug\build\arborclone-provider-windows/120ccf731f9dd086\out\arborclone_provider_windows-120ccf731f9dd086.exe)
+2026-12-20T22:03:49.4924941Z 
+2026-12-20T22:03:49.4925191Z running 20 tests
+2026-12-20T22:03:49.4932639Z test location::tests::each_refusal_has_a_plain_reason ... ok
+2026-12-20T22:03:49.4933930Z test explorer::tests::decodes_file_urls ... ok
+2026-12-20T22:03:49.4938184Z test paths::tests::places ... ok
+2026-12-20T22:03:49.4943740Z test paths::tests::times_round_trip_at_ntfs_precision ... ok
+2026-12-20T22:03:49.4948731Z test recycle_bin::tests::finds_the_current_users_bin ... ok
+2026-12-20T22:03:49.4952967Z C:: Some(["SCSI\\DISK&VEN_NVME&PROD_MSFT_NVME_ACCELE\\6&CA10229&0&000000", "PCI\\VEN_1414&DEV_00A9&SUBSYS_00001414&REV_00\\5&2B9FD912&0&0", "VMBUS\\{44C4F61D-4444-4400-9D52-802E27EDE19F}\\{7AD35D50-C05B-47AB-B3A0-56A9A845852B}", "ACPI\\MSFT1000\\0", "ACPI\\ACPI0004\\0", "ACPI_HAL\\PNP0C08\\0", "ROOT\\ACPI_HAL\\0000", "HTREE\\ROOT\\0"]) (USB or card: false)
+2026-12-20T22:03:49.4957156Z test recycle_bin::tests::parses_both_record_versions ... ok
+2026-12-20T22:03:49.4959939Z test recycle_bin::tests::paths_compare_like_windows ... ok
+2026-12-20T22:03:49.4962341Z test requester::tests::a_refusal_reads_plainly ... ok
+2026-12-20T22:03:49.4966498Z test requester::tests::a_requester_is_described_by_its_program ... ok
+2026-12-20T22:03:49.4972552Z test requester::tests::background_readers_are_refused_and_people_s_programs_are_not ... ok
+2026-12-20T22:03:49.4974704Z D:: Some(["SCSI\\DISK&VEN_NVME&PROD_MICROSOFT_NVME_D\\6&2ED48963&0&000000", "PCI\\VEN_1414&DEV_B111&SUBSYS_FFFF1414&REV_01\\5&458FB8A&0&0", "VMBUS\\{44C4F61D-4444-4400-9D52-802E27EDE19F}\\{493B6103-5898-47FD-B763-46580ACF8D9B}", "ACPI\\MSFT1000\\0", "ACPI\\ACPI0004\\0", "ACPI_HAL\\PNP0C08\\0", "ROOT\\ACPI_HAL\\0000", "HTREE\\ROOT\\0"]) (USB or card: false)
+2026-12-20T22:03:49.4981437Z test requester::tests::explorer_downloads_only_when_it_asks_for_the_whole_file ... ok
+2026-12-20T22:03:49.4983262Z C:: ["SCSI\\DISK&VEN_NVME&PROD_MSFT_NVME_ACCELE\\6&CA10229&0&000000", "PCI\\VEN_1414&DEV_00A9&SUBSYS_00001414&REV_00\\5&2B9FD912&0&0", "VMBUS\\{44C4F61D-4444-4400-9D52-802E27EDE19F}\\{7AD35D50-C05B-47AB-B3A0-56A9A845852B}", "ACPI\\MSFT1000\\0", "ACPI\\ACPI0004\\0", "ACPI_HAL\\PNP0C08\\0", "ROOT\\ACPI_HAL\\0000", "HTREE\\ROOT\\0"]
+2026-12-20T22:03:49.4989019Z 0 cloud folders registered here
+2026-12-20T22:03:49.4992110Z test location::tests::the_system_drive_is_found_in_the_device_tree ... ok
+2026-12-20T22:03:49.4994147Z test requester::tests::explorer_gets_a_file_the_person_has_selected ... ok
+2026-12-20T22:03:49.4997775Z test testing::tests::only_test_accounts_without_a_live_process_are_stale ... ok
+2026-12-20T22:03:49.4998931Z test uninstall::tests::environment_names_in_profile_paths_are_expanded ... ok
+2026-12-20T22:03:49.5004301Z test uninstall::tests::this_users_registrations_are_listed_with_their_folders ... ok
+2026-12-20T22:03:49.5008176Z test verify::tests::the_common_hashes ... ok
+2026-12-20T22:03:49.5046666Z test location::tests::facts_of_this_computer ... ok
+2026-12-20T22:03:49.5116614Z test explorer::tests::listing_windows_never_fails ... ok
+2026-12-20T22:03:49.5658867Z test verify::tests::quickxor_matches_rclone ... ok
+2026-12-20T22:03:49.5659211Z 
+2026-12-20T22:03:49.5659592Z test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+2026-12-20T22:03:49.5660237Z 
+2026-12-20T22:03:49.5680156Z [1m[92m     Running[0m tests\alpha1_retest.rs (target\debug\build\arborclone-provider-windows/8651f40a6f85fb3f\out\alpha1_retest-8651f40a6f85fb3f.exe)
+2026-12-20T22:03:49.5827228Z 
+2026-12-20T22:03:49.5827500Z running 7 tests
+2026-12-20T22:03:52.0557970Z with Arborclone stopped: 8007016A
+2026-12-20T22:03:52.0683626Z test downloads_stay_without_being_pinned ... ok
+2026-12-20T22:03:52.8143739Z test a_folder_moved_in_from_the_same_disk_uploads_at_once ... ok
+2026-12-20T22:03:54.7027956Z test folders_show_their_icon_after_uploading_and_freeing ... ok
+2026-12-20T22:03:55.5082306Z test starting_on_a_newly_chosen_folder_moves_the_registration ... ok
+2026-12-20T22:03:56.0979995Z test items_outside_any_drive_show_no_sync_status ... ok
+2026-12-20T22:03:58.2608861Z test opening_or_adding_a_file_leaves_an_ordinary_download ... ok
+2026-12-20T22:04:04.2324649Z test a_conflict_on_a_drime_like_drive_ends_in_sync ... ok
+2026-12-20T22:04:04.2325110Z 
+2026-12-20T22:04:04.2325539Z test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 14.65s
+2026-12-20T22:04:04.2340823Z 
+2026-12-20T22:04:04.2398198Z [1m[92m     Running[0m tests\alpha1_trial.rs (target\debug\build\arborclone-provider-windows/d7f2307e931d7ca8\out\alpha1_trial-d7f2307e931d7ca8.exe)
+2026-12-20T22:04:04.2570784Z 
+2026-12-20T22:04:04.2571193Z running 9 tests
+2026-12-20T22:04:09.4089915Z test dropping_onto_an_unopened_cloud_folder_works ... ok
+2026-12-20T22:04:10.6591135Z test freeing_works_when_windows_lost_the_in_sync_mark ... ok
+2026-12-20T22:04:12.4177852Z test freeing_one_file_in_a_kept_folder_sticks ... ok
+2026-12-20T22:04:13.1196733Z test disconnect_keeps_files_in_place_and_reconnecting_resumes ... ok
+2026-12-20T22:04:23.1442332Z test moving_out_to_an_ordinary_folder_keeps_the_cloud_original ... ok
+2026-12-20T22:04:24.4991867Z test renamed_and_moved_files_stay_in_sync_and_can_be_freed ... ok
+2026-12-20T22:04:33.3432321Z test uploaded_files_and_their_folders_show_in_sync ... ok
+2026-12-20T22:04:33.3570098Z test a_deleted_conflict_copy_does_not_come_back ... ok
+2026-12-20T22:04:35.5896548Z test moving_between_two_cloud_drives_copies ... ok
+2026-12-20T22:04:35.5899033Z 
+2026-12-20T22:04:35.5905369Z test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 31.33s
+2026-12-20T22:04:35.5905968Z 
+2026-12-20T22:04:35.5958467Z [1m[92m     Running[0m tests\cloud_files.rs (target\debug\build\arborclone-provider-windows/8398b65f9fb76d23\out\cloud_files-8398b65f9fb76d23.exe)
+2026-12-20T22:04:35.6109709Z 
+2026-12-20T22:04:35.6109987Z running 13 tests
+2026-12-20T22:04:37.5483234Z test browsing_shows_placeholders_that_take_no_space ... ok
+2026-12-20T22:04:38.6395651Z test files_open_for_writing_are_detected ... ok
+2026-12-20T22:04:38.6398067Z SKIPPED: set ARBORCLONE_BIG_FILE_TEST=1 to run the 5 GB test (needs about 20 GB free)
+2026-12-20T22:04:38.6404300Z test five_gigabyte_file_hydrates_and_uploads ... ok
+2026-12-20T22:04:38.6407822Z SKIPPED: set ARBORCLONE_EXPLORER_WINDOW_TEST=1 to open an Explorer window for this test
+2026-12-20T22:04:38.6413525Z test folders_open_in_explorer_are_checked_often ... ok
+2026-12-20T22:04:38.7112887Z test cloud_changes_update_placeholders_and_downloads ... ok
+2026-12-20T22:04:39.6747899Z test deletes_go_to_the_trash_queue_not_the_cloud ... ok
+2026-12-20T22:04:40.1930594Z test opening_a_placeholder_downloads_it_and_it_stays ... ok
+2026-12-20T22:04:41.4231672Z test pin_and_unpin_attributes_save_and_free_folders ... ok
+2026-12-20T22:04:42.1758440Z test deleting_the_drive_folder_disconnects_without_touching_the_cloud ... ok
+2026-12-20T22:04:42.8130308Z test renames_and_moves_apply_in_the_cloud ... ok
+2026-12-20T22:04:43.3757126Z test new_and_edited_files_upload ... ok
+2026-12-20T22:04:43.6913271Z test renaming_the_drive_folder_renames_the_drive ... ok
+2026-12-20T22:04:43.7943646Z unregistering the test sync root: unregistering the Arborclone folder: Element not found. (0x80070490)
+2026-12-20T22:04:43.7967451Z test uninstalling_keeps_files_with_content_and_removes_the_registration ... ok
+2026-12-20T22:04:43.7971471Z 
+2026-12-20T22:04:43.7999211Z test result: ok. 13 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 8.19s
+2026-12-20T22:04:43.8000848Z 
+2026-12-20T22:04:43.8048795Z [1m[92m     Running[0m tests\dec10_round2.rs (target\debug\build\arborclone-provider-windows/a5b39b9a4f684ae9\out\dec10_round2-a5b39b9a4f684ae9.exe)
+2026-12-20T22:04:43.8213299Z 
+2026-12-20T22:04:43.8213636Z running 1 test
+2026-12-20T22:05:25.3390868Z test two_alike_files_swapped_between_two_drives_stay_in_both_clouds ... ok
+2026-12-20T22:05:25.3397076Z 
+2026-12-20T22:05:25.3397857Z test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 41.52s
+2026-12-20T22:05:25.3398424Z 
+2026-12-20T22:05:25.3445584Z [1m[92m     Running[0m tests\dec4_retest.rs (target\debug\build\arborclone-provider-windows/e81bf8e303261e7c\out\dec4_retest-e81bf8e303261e7c.exe)
+2026-12-20T22:05:25.3600525Z 
+2026-12-20T22:05:25.3600867Z running 6 tests
+2026-12-20T22:05:26.2915952Z test a_leftover_probe_registration_is_swept ... ok
+2026-12-20T22:05:26.3565299Z test a_deleted_folder_leaves_an_orphan_record_and_registering_again_works ... ok
+2026-12-20T22:05:27.5711698Z unregistering the test sync root: unregistering the Arborclone folder: Element not found. (0x80070490)
+2026-12-20T22:05:27.5751496Z test an_administrator_release_leaves_a_usable_folder_and_no_registration ... ok
+2026-12-20T22:05:27.7113517Z test registering_over_a_stale_registration_updates_the_icon_and_tells_explorer ... ok
+2026-12-20T22:05:27.8995054Z test background_readers_do_not_download_and_downloads_name_who_asked ... ok
+2026-12-20T22:05:30.3348363Z test a_folder_made_in_the_arborclone_folder_shows_no_status_icon ... ok
+2026-12-20T22:05:30.3349331Z 
+2026-12-20T22:05:30.3349716Z test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.97s
+2026-12-20T22:05:30.3350354Z 
+2026-12-20T22:05:30.3408351Z [1m[92m     Running[0m tests\dec5_retest.rs (target\debug\build\arborclone-provider-windows/1e601888f4a6c95b\out\dec5_retest-1e601888f4a6c95b.exe)
+2026-12-20T22:05:30.3560473Z 
+2026-12-20T22:05:30.3560965Z running 6 tests
+2026-12-20T22:05:34.0765510Z test a_folder_made_in_the_arborclone_folder_loses_its_arrows_at_once ... ok
+2026-12-20T22:05:42.2703328Z test a_rename_or_delete_before_the_first_upload_is_not_an_error ... ok
+2026-12-20T22:05:42.2707906Z SKIPPED: set ARBORCLONE_EXPLORER_WINDOW_TEST=1 to open an Explorer window for this test
+2026-12-20T22:05:42.2714409Z test an_explorer_window_with_thumbnails_downloads_nothing ... ok
+2026-12-20T22:05:46.8514942Z test a_small_file_made_here_and_freed_comes_back_with_its_bytes ... ok
+2026-12-20T22:05:48.2941127Z test a_large_file_made_here_and_freed_comes_back_with_its_bytes ... ok
+2026-12-20T22:05:49.3171760Z test an_empty_file_made_here_and_freed_is_not_uploaded_again ... ok
+2026-12-20T22:05:49.3172169Z 
+2026-12-20T22:05:49.3172510Z test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 18.96s
+2026-12-20T22:05:49.3172957Z 
+2026-12-20T22:05:49.3233382Z [1m[92m     Running[0m tests\dec6_retest.rs (target\debug\build\arborclone-provider-windows/3d54c1228bde85ce\out\dec6_retest-3d54c1228bde85ce.exe)
+2026-12-20T22:05:49.3382786Z 
+2026-12-20T22:05:49.3383111Z running 6 tests
+2026-12-20T22:05:49.3426972Z SKIPPED: set ARBORCLONE_EXPLORER_WINDOW_TEST=1 to open Explorer windows for this test
+2026-12-20T22:05:49.3429285Z test explorer_copying_or_moving_a_file_out_still_downloads_it ... ok
+2026-12-20T22:05:50.8876078Z test explorer_reading_a_file_by_itself_downloads_nothing ... ok
+2026-12-20T22:05:51.2186084Z test programs_running_from_the_install_folder_are_stopped_before_it_is_deleted ... ok
+2026-12-20T22:05:53.1091886Z test a_rename_seen_as_gone_and_new_is_one_cloud_file_with_a_tick ... ok
+2026-12-20T22:05:54.1986366Z test a_download_into_a_renamed_empty_file_tells_explorer ... ok
+2026-12-20T22:05:54.5021452Z test on_a_drime_like_drive_upload_and_rename_download_nothing ... ok
+2026-12-20T22:05:54.5028591Z 
+2026-12-20T22:05:54.5029576Z test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.16s
+2026-12-20T22:05:54.5030347Z 
+2026-12-20T22:05:54.5077427Z [1m[92m     Running[0m tests\dec7_retest.rs (target\debug\build\arborclone-provider-windows/65931541b3c1741a\out\dec7_retest-65931541b3c1741a.exe)
+2026-12-20T22:05:54.5272714Z 
+2026-12-20T22:05:54.5273009Z running 7 tests
+2026-12-20T22:05:54.5358469Z SKIPPED: set ARBORCLONE_EXPLORER_WINDOW_TEST=1 to open Explorer windows for this test
+2026-12-20T22:05:54.5383250Z test a_file_restored_in_the_cloud_appears_in_the_open_window ... ok
+2026-12-20T22:05:54.5390550Z SKIPPED: set ARBORCLONE_EXPLORER_WINDOW_TEST=1 to open Explorer windows for this test
+2026-12-20T22:05:54.5391865Z test explorer_reading_the_file_a_person_selected_downloads_it ... ok
+2026-12-20T22:05:54.5398070Z test every_test_that_registers_its_own_account_unregisters_it_whatever_happens ... ok
+2026-12-20T22:05:54.5403824Z SKIPPED: set ARBORCLONE_EXPLORER_WINDOW_TEST=1 to open Explorer windows for this test
+2026-12-20T22:05:54.5407284Z test the_send_to_zip_target_zips_a_cloud_only_file ... ok
+2026-12-20T22:05:55.3806376Z 
+2026-12-20T22:05:55.3808446Z thread '<unnamed>' (5024) panicked at crates\arborclone-provider-windows\tests\dec7_retest.rs:449:9:
+2026-12-20T22:05:55.3810087Z the test stops here, on purpose
+2026-12-20T22:05:55.3811322Z stack backtrace:
+2026-12-20T22:05:55.4932674Z    0: std::panicking::panic_handler
+2026-12-20T22:05:55.4933565Z              at /rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/std\src\panicking.rs:676
+2026-12-20T22:05:55.4941366Z    1: core::panicking::panic_fmt
+2026-12-20T22:05:55.4942048Z              at /rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/core\src\panicking.rs:80
+2026-12-20T22:05:55.4957724Z    2: dec7_retest::a_test_that_stops_halfway_leaves_no_registration::async_block$0::closure$1
+2026-12-20T22:05:55.4958340Z              at .\tests\dec7_retest.rs:449
+2026-12-20T22:05:55.4961707Z    3: core::hint::black_box
+2026-12-20T22:05:55.4962292Z              at /rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/core\src\hint.rs:491
+2026-12-20T22:05:55.5109549Z note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace.
+2026-12-20T22:05:55.5340910Z test a_test_that_stops_halfway_leaves_no_registration ... ok
+2026-12-20T22:05:55.8567750Z test explorer_is_told_about_a_new_cloud_file ... ok
+2026-12-20T22:05:59.8619903Z test on_a_drime_like_drive_a_same_size_cloud_edit_arrives_and_conflicts ... ok
+2026-12-20T22:05:59.8620885Z 
+2026-12-20T22:05:59.8623499Z test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 5.34s
+2026-12-20T22:05:59.8626623Z 
+2026-12-20T22:05:59.8734737Z [1m[92m     Running[0m tests\dec8_retest.rs (target\debug\build\arborclone-provider-windows/38a06407b80617e8\out\dec8_retest-38a06407b80617e8.exe)
+2026-12-20T22:05:59.8888547Z 
+2026-12-20T22:05:59.8888933Z running 3 tests
+2026-12-20T22:06:02.8745451Z [2m2026-12-20T22:06:02.874136Z[0m [33m WARN[0m [2marborclone_core::engine::account[0m[2m:[0m Cloud: the cloud shows nothing at all, where it held 1 file(s)
+2026-12-20T22:06:03.4021108Z test a_folder_tree_deleted_in_the_cloud_goes_from_the_arborclone_folder ... ok
+2026-12-20T22:06:03.6182540Z test files_of_a_deleted_folder_are_in_the_recycle_bin_and_cloud_only_entries_are_just_removed ... ok
+2026-12-20T22:06:03.9113890Z test a_new_file_in_a_folder_deleted_in_the_cloud_stays_and_is_uploaded ... ok
+2026-12-20T22:06:03.9115680Z 
+2026-12-20T22:06:03.9116044Z test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.02s
+2026-12-20T22:06:03.9116517Z 
+2026-12-20T22:06:03.9188435Z [1m[92m     Running[0m tests\drime_times.rs (target\debug\build\arborclone-provider-windows/870564c23a3c9309\out\drime_times-870564c23a3c9309.exe)
+2026-12-20T22:06:03.9343384Z 
+2026-12-20T22:06:03.9343923Z running 2 tests
+2026-12-20T22:06:06.7008453Z test new_content_from_drime_still_takes_drimes_time ... ok
+2026-12-20T22:06:12.0326854Z test a_renamed_or_moved_file_keeps_its_own_time_on_drime ... ok
+2026-12-20T22:06:12.0327380Z 
+2026-12-20T22:06:12.0328691Z test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 8.10s
+2026-12-20T22:06:12.0329401Z 
+2026-12-20T22:06:12.0379875Z [1m[92m     Running[0m tests\issue31.rs (target\debug\build\arborclone-provider-windows/66ac378dc8b4904a\out\issue31-66ac378dc8b4904a.exe)
+2026-12-20T22:06:12.0526503Z 
+2026-12-20T22:06:12.0526789Z running 6 tests
+2026-12-20T22:06:14.4923825Z test a_new_file_renamed_onto_a_deleted_new_files_name_then_on_is_uploaded ... ok
+2026-12-20T22:06:15.7344929Z test a_file_deleted_right_after_its_folder_is_opened_stays_deleted ... ok
+2026-12-20T22:06:17.8349863Z test a_synced_file_renamed_onto_a_just_deleted_synced_name_then_on ... ok
+2026-12-20T22:06:17.9300676Z test a_folder_renamed_onto_a_trashed_folders_name_and_on_then_trash_emptied ... ok
+2026-12-20T22:06:20.3788910Z test a_synced_new_folder_written_into_then_renamed_onto_a_trashed_name_and_on ... ok
+2026-12-20T22:06:21.1385371Z test renamed_onto_a_trashed_name_and_on_then_trash_emptied ... ok
+2026-12-20T22:06:21.1385815Z 
+2026-12-20T22:06:21.1386399Z test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.09s
+2026-12-20T22:06:21.1391086Z 
+2026-12-20T22:06:21.1440377Z [1m[92m     Running[0m tests\measure_explorer.rs (target\debug\build\arborclone-provider-windows/20fb7357ad1b6d37\out\measure_explorer-20fb7357ad1b6d37.exe)
+2026-12-20T22:06:21.1603316Z 
+2026-12-20T22:06:21.1603737Z running 1 test
+2026-12-20T22:06:21.1609726Z SKIPPED: set ARBORCLONE_MEASURE_SCRIPT to a PowerShell script to run this bench
+2026-12-20T22:06:21.1613418Z test measure ... ok
+2026-12-20T22:06:21.1613808Z 
+2026-12-20T22:06:21.1614557Z test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+2026-12-20T22:06:21.1615119Z 
+2026-12-20T22:06:21.1634737Z [1m[92m     Running[0m tests\panel_explorer.rs (target\debug\build\arborclone-provider-windows/afb2c4601c4f76d8\out\panel_explorer-afb2c4601c4f76d8.exe)
+2026-12-20T22:06:21.1791429Z 
+2026-12-20T22:06:21.1791792Z running 3 tests
+2026-12-20T22:06:21.1831549Z SKIPPED: set ARBORCLONE_EXPLORER_WINDOW_TEST=1 to open Explorer windows for this test
+2026-12-20T22:06:21.1832820Z SKIPPED: set ARBORCLONE_EXPLORER_WINDOW_TEST=1 to open Explorer windows for this test
+2026-12-20T22:06:21.1833856Z SKIPPED: set ARBORCLONE_EXPLORER_WINDOW_TEST=1 to open Explorer windows for this test
+2026-12-20T22:06:21.1835115Z test show_in_folder_selects_a_cloud_only_file_and_leaves_it_in_the_cloud ... ok
+2026-12-20T22:06:21.1835781Z test show_in_folder_selects_a_conflict_copy ... ok
+2026-12-20T22:06:21.1836220Z test open_folder_shows_the_drives_folder_in_explorer ... ok
+2026-12-20T22:06:21.1836819Z 
+2026-12-20T22:06:21.1837172Z test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+2026-12-20T22:06:21.1837579Z 
+2026-12-20T22:06:21.1856322Z [1m[92m     Running[0m tests\pr9_retest.rs (target\debug\build\arborclone-provider-windows/1882c6d2a0cdbf38\out\pr9_retest-1882c6d2a0cdbf38.exe)
+2026-12-20T22:06:21.2001528Z 
+2026-12-20T22:06:21.2001811Z running 3 tests
+2026-12-20T22:06:23.9617027Z test a_new_folder_is_taken_over_once_the_old_service_lets_go ... ok
+2026-12-20T22:06:24.5466011Z test explorer_is_told_about_every_status_change ... ok
+2026-12-20T22:06:24.5967860Z event FreeRequested { drive: 1, path: RelPath("Docs/freed.txt"), recursive: false }: Docs/freed.txt was not found
+2026-12-20T22:06:30.2666783Z test files_added_from_a_kept_or_freed_folder_are_ordinary_downloads ... ok
+2026-12-20T22:06:30.2668002Z 
+2026-12-20T22:06:30.2676446Z test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 9.07s
+2026-12-20T22:06:30.2677001Z 
+2026-12-20T22:06:30.2728698Z [1m[92m     Running[0m tests\previous_name.rs (target\debug\build\arborclone-provider-windows/5535590c54bb48a2\out\previous_name-5535590c54bb48a2.exe)
+2026-12-20T22:06:30.2929333Z 
+2026-12-20T22:06:30.2929856Z running 1 test
+2026-12-20T22:06:37.6384962Z test a_folder_the_previous_name_registered_keeps_its_id_and_shows_the_new_name ... ok
+2026-12-20T22:06:37.6387086Z 
+2026-12-20T22:06:37.6392223Z test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.35s
+2026-12-20T22:06:37.6392820Z 
+2026-12-20T22:06:37.6433638Z [1m[92m     Running[0m tests\progress.rs (target\debug\build\arborclone-provider-windows/6272e85ae73efa1a\out\progress-6272e85ae73efa1a.exe)
+2026-12-20T22:06:37.6580077Z 
+2026-12-20T22:06:37.6580356Z running 1 test
+2026-12-20T22:06:45.0072555Z percent seen on the way: [20, 37, 54, 70, 87]; 96 reports to Windows
+2026-12-20T22:06:45.0271232Z test a_large_download_reports_its_progress_to_windows_and_the_tray ... ok
+2026-12-20T22:06:45.0272710Z 
+2026-12-20T22:06:45.0273459Z test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 7.37s
+2026-12-20T22:06:45.0274260Z 
+2026-12-20T22:06:45.0323357Z [1m[92m     Running[0m tests\progressive.rs (target\debug\build\arborclone-provider-windows/0d1520d82d2188db\out\progressive-0d1520d82d2188db.exe)
+2026-12-20T22:06:45.0474553Z 
+2026-12-20T22:06:45.0474889Z running 7 tests
+2026-12-20T22:06:48.8721541Z left by the stop: 10485760 bytes
+2026-12-20T22:06:48.8913645Z [2m2026-12-20T22:06:48.891047Z[0m [33m WARN[0m [2marborclone_provider_windows::filter[0m[2m:[0m could not download D:\a\Arborclone\Arborclone\target\tmp\w5480-3\Arborclone\Cloud\large.bin: handing data to Windows: The parameter is incorrect. (0x80070057)
+2026-12-20T22:06:48.9180372Z test a_download_a_crash_ended_partway_is_dropped_at_the_next_start ... ok
+2026-12-20T22:06:51.7979167Z test a_full_registration_a_release_made_stays_full_and_untouched ... ok
+2026-12-20T22:06:51.8294880Z test a_progressive_registration_is_put_back_to_full_in_place ... ok
+2026-12-20T22:06:51.9179527Z [2m2026-12-20T22:06:51.917036Z[0m [33m WARN[0m [2marborclone_provider_windows::filter[0m[2m:[0m could not download D:\a\Arborclone\Arborclone\target\tmp\w5480-4\Arborclone\Cloud\large.bin: cancelled
+2026-12-20T22:06:51.9269614Z after the reader went away: 0 bytes on this PC
+2026-12-20T22:06:54.6617966Z 
+2026-12-20T22:06:54.6619023Z thread 'a_reader_gets_nothing_until_the_whole_file_is_here_and_checked' (5384) panicked at crates\arborclone-provider-windows\tests\progressive.rs:201:5:
+2026-12-20T22:06:54.6620021Z the copy got bytes 199 ms before the download was complete
+2026-12-20T22:06:54.6620481Z stack backtrace:
+2026-12-20T22:06:54.6621341Z download 4458 ms; the copy's first bytes 4259 ms after it began
+2026-12-20T22:06:54.7637242Z    0: std::panicking::panic_handler
+2026-12-20T22:06:54.7637976Z              at /rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/std\src\panicking.rs:676
+2026-12-20T22:06:54.7644307Z    1: core::panicking::panic_fmt
+2026-12-20T22:06:54.7644967Z              at /rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/core\src\panicking.rs:80
+2026-12-20T22:06:54.7656773Z    2: progressive::a_reader_gets_nothing_until_the_whole_file_is_here_and_checked::async_block$0
+2026-12-20T22:06:54.7657454Z              at .\tests\progressive.rs:201
+2026-12-20T22:06:54.7663486Z    3: core::future::future::impl$1::poll<ref_mut$<dyn$<core::future::future::Future<assoc$<Output,tuple$<> > > > > >
+2026-12-20T22:06:54.7664770Z              at /rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/core\src\future\future.rs:133
+2026-12-20T22:06:54.7674588Z    4: tokio::runtime::park::impl$4::block_on::closure$0<core::pin::Pin<ref_mut$<dyn$<core::future::future::Future<assoc$<Output,tuple$<> > > > > > >
+2026-12-20T22:06:54.7676030Z              at C:\Users\runneradmin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\tokio-1.54.1\src\runtime\park.rs:376
+2026-12-20T22:06:54.7696151Z    5: tokio::task::coop::with_budget
+2026-12-20T22:06:54.7697267Z              at C:\Users\runneradmin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\tokio-1.54.1\src\task\coop\mod.rs:167
+2026-12-20T22:06:54.7698120Z    6: tokio::task::coop::budget
+2026-12-20T22:06:54.7699208Z              at C:\Users\runneradmin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\tokio-1.54.1\src\task\coop\mod.rs:133
+2026-12-20T22:06:54.7700441Z    7: tokio::runtime::park::CachedParkThread::block_on<core::pin::Pin<ref_mut$<dyn$<core::future::future::Future<assoc$<Output,tuple$<> > > > > > >
+2026-12-20T22:06:54.7701301Z              at C:\Users\runneradmin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\tokio-1.54.1\src\runtime\park.rs:376
+2026-12-20T22:06:54.7709876Z    8: tokio::runtime::context::blocking::BlockingRegionGuard::block_on
+2026-12-20T22:06:54.7710534Z              at C:\Users\runneradmin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\tokio-1.54.1\src\runtime\context\blocking.rs:66
+2026-12-20T22:06:54.7711358Z    9: tokio::runtime::scheduler::multi_thread::impl$0::block_on::closure$0<core::pin::Pin<ref_mut$<dyn$<core::future::future::Future<assoc$<Output,tuple$<> > > > > > >
+2026-12-20T22:06:54.7712150Z              at C:\Users\runneradmin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\tokio-1.54.1\src\runtime\scheduler\multi_thread\mod.rs:90
+2026-12-20T22:06:54.7715726Z   10: tokio::runtime::context::runtime::enter_runtime<tokio::runtime::scheduler::multi_thread::impl$0::block_on::closure_env$0<core::pin::Pin<ref_mut$<dyn$<core::future::future::Future<assoc$<Output,tuple$<> > > > > > >,tuple$<> >
+2026-12-20T22:06:54.7716752Z              at C:\Users\runneradmin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\tokio-1.54.1\src\runtime\context\runtime.rs:65
+2026-12-20T22:06:54.7727143Z   11: tokio::runtime::scheduler::multi_thread::MultiThread::block_on
+2026-12-20T22:06:54.7727860Z              at C:\Users\runneradmin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\tokio-1.54.1\src\runtime\scheduler\multi_thread\mod.rs:89
+2026-12-20T22:06:54.7728832Z   12: tokio::runtime::runtime::Runtime::block_on_inner<core::pin::Pin<ref_mut$<dyn$<core::future::future::Future<assoc$<Output,tuple$<> > > > > > >
+2026-12-20T22:06:54.7729534Z              at C:\Users\runneradmin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\tokio-1.54.1\src\runtime\runtime.rs:381
+2026-12-20T22:06:54.7730685Z   13: tokio::runtime::runtime::Runtime::block_on<core::pin::Pin<ref_mut$<dyn$<core::future::future::Future<assoc$<Output,tuple$<> > > > > > >
+2026-12-20T22:06:54.7731889Z              at C:\Users\runneradmin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\tokio-1.54.1\src\runtime\runtime.rs:348
+2026-12-20T22:06:54.7732800Z   14: progressive::a_reader_gets_nothing_until_the_whole_file_is_here_and_checked
+2026-12-20T22:06:54.7733388Z              at .\tests\progressive.rs:217
+2026-12-20T22:06:54.7741799Z   15: progressive::a_reader_gets_nothing_until_the_whole_file_is_here_and_checked::closure$0
+2026-12-20T22:06:54.7742277Z              at .\tests\progressive.rs:174
+2026-12-20T22:06:54.7752369Z   16: core::ops::function::FnOnce::call_once<progressive::a_reader_gets_nothing_until_the_whole_file_is_here_and_checked::closure_env$0,tuple$<> >
+2026-12-20T22:06:54.7753081Z              at /rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/core\src\ops\function.rs:250
+2026-12-20T22:06:54.7777259Z   17: core::ops::function::FnOnce::call_once
+2026-12-20T22:06:54.7777886Z              at /rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/core\src\ops\function.rs:250
+2026-12-20T22:06:54.7827821Z note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace.
+2026-12-20T22:06:55.5648929Z test a_reader_gets_nothing_until_the_whole_file_is_here_and_checked ... FAILED
+2026-12-20T22:06:55.8630304Z test always_keep_and_free_up_space_work_as_before ... ok
+2026-12-20T22:06:56.6402501Z test a_reader_that_goes_away_partway_leaves_no_half_file ... ok
+2026-12-20T22:07:00.9088832Z [2m2026-12-20T22:07:00.908446Z[0m [33m WARN[0m [2marborclone_provider_windows::filter[0m[2m:[0m could not download D:\a\Arborclone\Arborclone\target\tmp\w5480-6\Arborclone\Cloud\large.bin: large.bin changed in the cloud while downloading (100663296 bytes, time Some(1797804419313206300) now; 100663296 bytes, time Some(1797804415972803500) recorded)
+2026-12-20T22:07:00.9307351Z copy succeeded: false; on this PC afterwards: 0 bytes
+2026-12-20T22:07:01.3280654Z [2m2026-12-20T22:07:01.327690Z[0m [33m WARN[0m [2marborclone_provider_windows::filter[0m[2m:[0m could not download D:\a\Arborclone\Arborclone\target\tmp\w5480-6\Arborclone\Cloud\large.bin: large.bin changed in the cloud while downloading (100663296 bytes, time Some(1797804419313206300) now; 100663296 bytes, time Some(1797804415972803500) recorded)
+2026-12-20T22:07:01.3316129Z read again: refused for now (The file is not in sync with the cloud. (os error 377))
+2026-12-20T22:07:05.3197336Z test content_that_does_not_match_the_cloud_is_never_handed_over_whole ... ok
+2026-12-20T22:07:05.3203566Z 
+2026-12-20T22:07:05.3203863Z failures:
+2026-12-20T22:07:05.3204495Z 
+2026-12-20T22:07:05.3204977Z failures:
+2026-12-20T22:07:05.3205448Z     a_reader_gets_nothing_until_the_whole_file_is_here_and_checked
+2026-12-20T22:07:05.3206112Z 
+2026-12-20T22:07:05.3206526Z test result: FAILED. 6 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 20.27s
+2026-12-20T22:07:05.3207041Z 
+2026-12-20T22:07:05.3367876Z [1m[91merror[0m: test failed, to rerun pass `-p arborclone-provider-windows --test progressive`
+2026-12-20T22:07:05.4881953Z ##[error]Process completed with exit code 1.
+2026-12-20T22:07:05.5298654Z ##[group]Run actions/upload-artifact@v7
+2026-12-20T22:07:05.5299196Z with:
+2026-12-20T22:07:05.5299379Z   name: retest-kit-local-report
+2026-12-20T22:07:05.5299607Z   path: target/retest-reports/
+2026-12-20T22:07:05.5299812Z   if-no-files-found: ignore
+2026-12-20T22:07:05.5300003Z   compression-level: 6
+2026-12-20T22:07:05.5300178Z   overwrite: false
+2026-12-20T22:07:05.5300358Z   include-hidden-files: false
+2026-12-20T22:07:05.5300551Z   archive: true
+2026-12-20T22:07:05.5300703Z env:
+2026-12-20T22:07:05.5300853Z   CARGO_TERM_COLOR: always
+2026-12-20T22:07:05.5301034Z   CARGO_BUILD_JOBS: default
+2026-12-20T22:07:05.5301218Z   RUST_BACKTRACE: 1
+2026-12-20T22:07:05.5301400Z   CARGO_HOME: C:\Users\runneradmin\.cargo
+2026-12-20T22:07:05.5301619Z   CARGO_INCREMENTAL: 0
+2026-12-20T22:07:05.5301806Z   CACHE_ON_FAILURE: false
+2026-12-20T22:07:05.5301993Z ##[endgroup]
+2026-12-20T22:07:05.9879385Z No files were found with the provided path: target/retest-reports/. No artifacts will be uploaded.
+2026-12-20T22:07:06.0181862Z Post job cleanup.
+2026-12-20T22:07:06.1582368Z [command]"C:\Program Files\Git\bin\git.exe" version
+2026-12-20T22:07:06.2297575Z git version 2.56.1.windows.2
+2026-12-20T22:07:06.2361447Z Temporarily overriding HOME='D:\a\_temp\a8588b53-f2e0-4746-9c56-8350aa041a5c' before making global git config changes
+2026-12-20T22:07:06.2362044Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-20T22:07:06.2369989Z [command]"C:\Program Files\Git\bin\git.exe" config --global --add safe.directory D:\a\Arborclone\Arborclone
+2026-12-20T22:07:06.2690696Z Removing SSH command configuration
+2026-12-20T22:07:06.2698975Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp core\.sshCommand
+2026-12-20T22:07:06.2991952Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :\""
+2026-12-20T22:07:06.7969858Z Removing HTTP extra header
+2026-12-20T22:07:06.7978624Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-20T22:07:06.8268510Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "sh -c \"git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :\""
+2026-12-20T22:07:07.2877455Z Removing includeIf entries pointing to credentials config files
+2026-12-20T22:07:07.2886730Z [command]"C:\Program Files\Git\bin\git.exe" config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-20T22:07:07.3154479Z includeif.gitdir:D:/a/Arborclone/Arborclone/.git.path
+2026-12-20T22:07:07.3155351Z includeif.gitdir:D:/a/Arborclone/Arborclone/.git/worktrees/*.path
+2026-12-20T22:07:07.3155678Z includeif.gitdir:/github/workspace/.git.path
+2026-12-20T22:07:07.3155981Z includeif.gitdir:/github/workspace/.git/worktrees/*.path
+2026-12-20T22:07:07.3190963Z [command]"C:\Program Files\Git\bin\git.exe" config --local --get-all includeif.gitdir:D:/a/Arborclone/Arborclone/.git.path
+2026-12-20T22:07:07.3458317Z D:\a\_temp\git-credentials-982c60d8-759e-45ed-aafb-5dd066a8549c.config
+2026-12-20T22:07:07.3501831Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset includeif.gitdir:D:/a/Arborclone/Arborclone/.git.path D\:\\a\\_temp\\git\-credentials\-982c60d8\-759e\-45ed\-aafb\-5dd066a8549c\.config
+2026-12-20T22:07:07.3812475Z [command]"C:\Program Files\Git\bin\git.exe" config --local --get-all includeif.gitdir:D:/a/Arborclone/Arborclone/.git/worktrees/*.path
+2026-12-20T22:07:07.4074916Z D:\a\_temp\git-credentials-982c60d8-759e-45ed-aafb-5dd066a8549c.config
+2026-12-20T22:07:07.4109105Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset includeif.gitdir:D:/a/Arborclone/Arborclone/.git/worktrees/*.path D\:\\a\\_temp\\git\-credentials\-982c60d8\-759e\-45ed\-aafb\-5dd066a8549c\.config
+2026-12-20T22:07:07.4408004Z [command]"C:\Program Files\Git\bin\git.exe" config --local --get-all includeif.gitdir:/github/workspace/.git.path
+2026-12-20T22:07:07.4673012Z /github/runner_temp/git-credentials-982c60d8-759e-45ed-aafb-5dd066a8549c.config
+2026-12-20T22:07:07.4712231Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset includeif.gitdir:/github/workspace/.git.path \/github\/runner_temp\/git\-credentials\-982c60d8\-759e\-45ed\-aafb\-5dd066a8549c\.config
+2026-12-20T22:07:07.5010419Z [command]"C:\Program Files\Git\bin\git.exe" config --local --get-all includeif.gitdir:/github/workspace/.git/worktrees/*.path
+2026-12-20T22:07:07.5263954Z /github/runner_temp/git-credentials-982c60d8-759e-45ed-aafb-5dd066a8549c.config
+2026-12-20T22:07:07.5296579Z [command]"C:\Program Files\Git\bin\git.exe" config --local --unset includeif.gitdir:/github/workspace/.git/worktrees/*.path \/github\/runner_temp\/git\-credentials\-982c60d8\-759e\-45ed\-aafb\-5dd066a8549c\.config
+2026-12-20T22:07:07.5594166Z [command]"C:\Program Files\Git\bin\git.exe" submodule foreach --recursive "git config --local --show-origin --name-only --get-regexp remote.origin.url"
+2026-12-20T22:07:08.0186073Z Removing credentials config 'D:\a\_temp\git-credentials-982c60d8-759e-45ed-aafb-5dd066a8549c.config'
+2026-12-20T22:07:08.0383002Z Cleaning up orphan processes
+2026-12-20T22:07:08.0574459Z Terminate orphan process: pid (8112) (vctip)

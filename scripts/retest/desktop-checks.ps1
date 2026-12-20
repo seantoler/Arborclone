@@ -920,7 +920,7 @@ function Invoke-NotificationCheck($D) {
         [IO.File]::WriteAllText($tmp, 'a name Windows cannot hold')
         $base = "$($D.remote):$(if ("$($D.cloud_folder)".Trim('/')) { "$("$($D.cloud_folder)".Trim('/'))/" })$($script:Folder)"
         $names = $null
-        foreach ($pair in @(@('nul2.txt', 'aux2.txt'), @('note?.txt', "note$([char]0xFF1F).txt"))) {
+        foreach ($pair in @(@('con.txt', 'prn.txt'), @('note?.txt', "note$([char]0xFF1F).txt"))) {
             $made = 0
             foreach ($n in $pair) { if ((Invoke-Cloud @('copyto', $tmp, "$base/$n")) -eq 0) { $made++ } }
             if ($made -eq 2) { $names = $pair; break }

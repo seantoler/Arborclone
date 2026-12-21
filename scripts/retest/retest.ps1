@@ -171,7 +171,7 @@ $script:AllowedMethods = @(
     'status', 'drive.list', 'settings.get', 'activity', 'ops', 'attention', 'trash.list', 'conflicts.list',
     'sync', 'drive.pause', 'drive.resume', 'drive.remove', 'drive.connect', 'trash.restore', 'trash.empty',
     'conflicts.resolve', 'cloud.calls', 'drive.remove_preview', 'drive.remove_for_good', 'drive.emptied_ok', 'transfers',
-    'unsyncable', 'update.check'
+    'unsyncable', 'update.check', 'report.save', 'drive.web_url', 'settings.set'
 )
 
 function Say([string]$text) {
@@ -185,6 +185,12 @@ function Invoke-Rpc {
     param([string]$Method, $Params = @{}, [int]$TimeoutSec = 180, [switch]$Setup)
     if (-not $Setup) {
         if ($script:AllowedMethods -notcontains $Method) { throw "the kit does not call '$Method'" }
+        # Of the settings, only Keep this computer awake (check 16), put
+        # back as it was afterwards.
+        if ($Method -eq 'settings.set') {
+            $keys = @($Params.Keys)
+            if ($keys.Count -ne 1 -or $keys[0] -ne 'keep_awake') { throw "the kit sets no setting but keep_awake (asked: $($keys -join ', '))" }
+        }
         if ($Method -eq 'trash.empty') {
             # Never the whole Trash: only entries of this run, by ID.
             $ids = @($Params['ids'])

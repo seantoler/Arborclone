@@ -185,6 +185,25 @@ try {
         Need (-not $r.Ok) 'it said yes with 6 GB free for 13 needed'
         Need ($said[-1] -like '*6.0 GB free*' -and $said[-1] -like '*13.0 GB*') "the last line does not say free and needed: $($said[-1])"
     }
+
+    # Every service call retest.ps1 makes is in its own list of calls, which
+    # refuses anything else (the first round of service batch PR 2, 21 Dec:
+    # checks 14 and 15 were refused there, as 'the kit does not call ...').
+    Check 'kit: every call retest.ps1 makes is in its list of allowed calls' {
+        $errs = $null
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot 'retest.ps1'), [ref]$null, [ref]$errs)
+        Need ($errs.Count -eq 0) "retest.ps1 does not parse: $($errs[0])"
+        $list = $ast.Find({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and "$($n.Left)" -eq '$script:AllowedMethods' }, $true)
+        Need ([bool]$list) 'retest.ps1 has no $script:AllowedMethods'
+        $allowed = @($list.Right.FindAll({ param($n) $n -is [System.Management.Automation.Language.StringConstantExpressionAst] }, $true) | ForEach-Object Value)
+        # A call marked -Setup (making the kit's own local drives) is not
+        # checked against the list, by design.
+        $calls = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Invoke-Rpc' -and -not @($n.CommandElements | Where-Object { $_ -is [System.Management.Automation.Language.CommandParameterAst] -and $_.ParameterName -eq 'Setup' }).Count }, $true) |
+                ForEach-Object { $_.CommandElements[1] } | Where-Object { $_ -is [System.Management.Automation.Language.StringConstantExpressionAst] } | ForEach-Object Value | Sort-Object -Unique)
+        Need ($calls.Count -gt 10) "found only $($calls.Count) calls: the search is wrong"
+        $missing = @($calls | Where-Object { $allowed -notcontains $_ })
+        Need ($missing.Count -eq 0) "called but not allowed: $($missing -join ', ')"
+    }
 } finally {
     foreach ($p in $started) { try { if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue } } catch { } }
     Start-Sleep -Seconds 1

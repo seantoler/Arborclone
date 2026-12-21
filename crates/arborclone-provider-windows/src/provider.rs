@@ -141,6 +141,11 @@ pub(crate) struct Inner {
     /// Progress reports handed to Windows (CfReportProviderProgress), for
     /// the layer 3 test of Explorer's progress.
     pub progress_reports: std::sync::atomic::AtomicU64,
+    /// When a download last passed its content check, just before its last
+    /// bytes went to Windows (microseconds since 1970, from Windows' precise
+    /// clock; 0: none yet). One store per download; read only by the layer 3
+    /// test that a reader gets nothing before the check.
+    pub check_passed_us: std::sync::atomic::AtomicU64,
 }
 
 impl Drop for Inner {
@@ -602,6 +607,7 @@ impl WindowsProvider {
             refused: Default::default(),
             transfers: Default::default(),
             progress_reports: Default::default(),
+            check_passed_us: Default::default(),
         });
         let conn = Session::new()
             .connect(&root, Filter { inner: inner.clone() })
@@ -790,6 +796,12 @@ impl WindowsProvider {
     /// Progress reports handed to Windows so far.
     pub fn progress_reports(&self) -> u64 {
         self.inner.progress_reports.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// When a download last passed its content check, just before its last
+    /// bytes were handed to Windows: microseconds since 1970 (0: none yet).
+    pub fn last_check_passed_us(&self) -> u64 {
+        self.inner.check_passed_us.load(std::sync::atomic::Ordering::Relaxed)
     }
 }
 

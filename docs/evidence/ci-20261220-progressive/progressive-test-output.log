@@ -1,0 +1,71 @@
+2026-12-20T22:06:45.0323357Z      Running tests\progressive.rs (target\debug\build\arborclone-provider-windows/0d1520d82d2188db\out\progressive-0d1520d82d2188db.exe)
+2026-12-20T22:06:45.0474553Z 
+2026-12-20T22:06:45.0474889Z running 7 tests
+2026-12-20T22:06:48.8721541Z left by the stop: 10485760 bytes
+2026-12-20T22:06:48.8913645Z 2026-12-20T22:06:48.891047Z  WARN arborclone_provider_windows::filter: could not download D:\a\Arborclone\Arborclone\target\tmp\w5480-3\Arborclone\Cloud\large.bin: handing data to Windows: The parameter is incorrect. (0x80070057)
+2026-12-20T22:06:48.9180372Z test a_download_a_crash_ended_partway_is_dropped_at_the_next_start ... ok
+2026-12-20T22:06:51.7979167Z test a_full_registration_a_release_made_stays_full_and_untouched ... ok
+2026-12-20T22:06:51.8294880Z test a_progressive_registration_is_put_back_to_full_in_place ... ok
+2026-12-20T22:06:51.9179527Z 2026-12-20T22:06:51.917036Z  WARN arborclone_provider_windows::filter: could not download D:\a\Arborclone\Arborclone\target\tmp\w5480-4\Arborclone\Cloud\large.bin: cancelled
+2026-12-20T22:06:51.9269614Z after the reader went away: 0 bytes on this PC
+2026-12-20T22:06:54.6617966Z 
+2026-12-20T22:06:54.6619023Z thread 'a_reader_gets_nothing_until_the_whole_file_is_here_and_checked' (5384) panicked at crates\arborclone-provider-windows\tests\progressive.rs:201:5:
+2026-12-20T22:06:54.6620021Z the copy got bytes 199 ms before the download was complete
+2026-12-20T22:06:54.6620481Z stack backtrace:
+2026-12-20T22:06:54.6621341Z download 4458 ms; the copy's first bytes 4259 ms after it began
+2026-12-20T22:06:54.7637242Z    0: std::panicking::panic_handler
+2026-12-20T22:06:54.7637976Z              at /rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/std\src\panicking.rs:676
+2026-12-20T22:06:54.7644307Z    1: core::panicking::panic_fmt
+2026-12-20T22:06:54.7644967Z              at /rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/core\src\panicking.rs:80
+2026-12-20T22:06:54.7656773Z    2: progressive::a_reader_gets_nothing_until_the_whole_file_is_here_and_checked::async_block$0
+2026-12-20T22:06:54.7657454Z              at .\tests\progressive.rs:201
+2026-12-20T22:06:54.7663486Z    3: core::future::future::impl$1::poll<ref_mut$<dyn$<core::future::future::Future<assoc$<Output,tuple$<> > > > > >
+2026-12-20T22:06:54.7664770Z              at /rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/core\src\future\future.rs:133
+2026-12-20T22:06:54.7674588Z    4: tokio::runtime::park::impl$4::block_on::closure$0<core::pin::Pin<ref_mut$<dyn$<core::future::future::Future<assoc$<Output,tuple$<> > > > > > >
+2026-12-20T22:06:54.7676030Z              at C:\Users\runneradmin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\tokio-1.54.1\src\runtime\park.rs:376
+2026-12-20T22:06:54.7696151Z    5: tokio::task::coop::with_budget
+2026-12-20T22:06:54.7697267Z              at C:\Users\runneradmin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\tokio-1.54.1\src\task\coop\mod.rs:167
+2026-12-20T22:06:54.7698120Z    6: tokio::task::coop::budget
+2026-12-20T22:06:54.7699208Z              at C:\Users\runneradmin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\tokio-1.54.1\src\task\coop\mod.rs:133
+2026-12-20T22:06:54.7700441Z    7: tokio::runtime::park::CachedParkThread::block_on<core::pin::Pin<ref_mut$<dyn$<core::future::future::Future<assoc$<Output,tuple$<> > > > > > >
+2026-12-20T22:06:54.7701301Z              at C:\Users\runneradmin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\tokio-1.54.1\src\runtime\park.rs:376
+2026-12-20T22:06:54.7709876Z    8: tokio::runtime::context::blocking::BlockingRegionGuard::block_on
+2026-12-20T22:06:54.7710534Z              at C:\Users\runneradmin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\tokio-1.54.1\src\runtime\context\blocking.rs:66
+2026-12-20T22:06:54.7711358Z    9: tokio::runtime::scheduler::multi_thread::impl$0::block_on::closure$0<core::pin::Pin<ref_mut$<dyn$<core::future::future::Future<assoc$<Output,tuple$<> > > > > > >
+2026-12-20T22:06:54.7712150Z              at C:\Users\runneradmin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\tokio-1.54.1\src\runtime\scheduler\multi_thread\mod.rs:90
+2026-12-20T22:06:54.7715726Z   10: tokio::runtime::context::runtime::enter_runtime<tokio::runtime::scheduler::multi_thread::impl$0::block_on::closure_env$0<core::pin::Pin<ref_mut$<dyn$<core::future::future::Future<assoc$<Output,tuple$<> > > > > > >,tuple$<> >
+2026-12-20T22:06:54.7716752Z              at C:\Users\runneradmin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\tokio-1.54.1\src\runtime\context\runtime.rs:65
+2026-12-20T22:06:54.7727143Z   11: tokio::runtime::scheduler::multi_thread::MultiThread::block_on
+2026-12-20T22:06:54.7727860Z              at C:\Users\runneradmin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\tokio-1.54.1\src\runtime\scheduler\multi_thread\mod.rs:89
+2026-12-20T22:06:54.7728832Z   12: tokio::runtime::runtime::Runtime::block_on_inner<core::pin::Pin<ref_mut$<dyn$<core::future::future::Future<assoc$<Output,tuple$<> > > > > > >
+2026-12-20T22:06:54.7729534Z              at C:\Users\runneradmin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\tokio-1.54.1\src\runtime\runtime.rs:381
+2026-12-20T22:06:54.7730685Z   13: tokio::runtime::runtime::Runtime::block_on<core::pin::Pin<ref_mut$<dyn$<core::future::future::Future<assoc$<Output,tuple$<> > > > > > >
+2026-12-20T22:06:54.7731889Z              at C:\Users\runneradmin\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\tokio-1.54.1\src\runtime\runtime.rs:348
+2026-12-20T22:06:54.7732800Z   14: progressive::a_reader_gets_nothing_until_the_whole_file_is_here_and_checked
+2026-12-20T22:06:54.7733388Z              at .\tests\progressive.rs:217
+2026-12-20T22:06:54.7741799Z   15: progressive::a_reader_gets_nothing_until_the_whole_file_is_here_and_checked::closure$0
+2026-12-20T22:06:54.7742277Z              at .\tests\progressive.rs:174
+2026-12-20T22:06:54.7752369Z   16: core::ops::function::FnOnce::call_once<progressive::a_reader_gets_nothing_until_the_whole_file_is_here_and_checked::closure_env$0,tuple$<> >
+2026-12-20T22:06:54.7753081Z              at /rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/core\src\ops\function.rs:250
+2026-12-20T22:06:54.7777259Z   17: core::ops::function::FnOnce::call_once
+2026-12-20T22:06:54.7777886Z              at /rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/core\src\ops\function.rs:250
+2026-12-20T22:06:54.7827821Z note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace.
+2026-12-20T22:06:55.5648929Z test a_reader_gets_nothing_until_the_whole_file_is_here_and_checked ... FAILED
+2026-12-20T22:06:55.8630304Z test always_keep_and_free_up_space_work_as_before ... ok
+2026-12-20T22:06:56.6402501Z test a_reader_that_goes_away_partway_leaves_no_half_file ... ok
+2026-12-20T22:07:00.9088832Z 2026-12-20T22:07:00.908446Z  WARN arborclone_provider_windows::filter: could not download D:\a\Arborclone\Arborclone\target\tmp\w5480-6\Arborclone\Cloud\large.bin: large.bin changed in the cloud while downloading (100663296 bytes, time Some(1797804419313206300) now; 100663296 bytes, time Some(1797804415972803500) recorded)
+2026-12-20T22:07:00.9307351Z copy succeeded: false; on this PC afterwards: 0 bytes
+2026-12-20T22:07:01.3280654Z 2026-12-20T22:07:01.327690Z  WARN arborclone_provider_windows::filter: could not download D:\a\Arborclone\Arborclone\target\tmp\w5480-6\Arborclone\Cloud\large.bin: large.bin changed in the cloud while downloading (100663296 bytes, time Some(1797804419313206300) now; 100663296 bytes, time Some(1797804415972803500) recorded)
+2026-12-20T22:07:01.3316129Z read again: refused for now (The file is not in sync with the cloud. (os error 377))
+2026-12-20T22:07:05.3197336Z test content_that_does_not_match_the_cloud_is_never_handed_over_whole ... ok
+2026-12-20T22:07:05.3203566Z 
+2026-12-20T22:07:05.3203863Z failures:
+2026-12-20T22:07:05.3204495Z 
+2026-12-20T22:07:05.3204977Z failures:
+2026-12-20T22:07:05.3205448Z     a_reader_gets_nothing_until_the_whole_file_is_here_and_checked
+2026-12-20T22:07:05.3206112Z 
+2026-12-20T22:07:05.3206526Z test result: FAILED. 6 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 20.27s
+2026-12-20T22:07:05.3207041Z 
+2026-12-20T22:07:05.3367876Z error: test failed, to rerun pass `-p arborclone-provider-windows --test progressive`
+2026-12-20T22:07:05.4881953Z ##[error]Process completed with exit code 1.
+2026-12-20T22:07:05.5298654Z ##[group]Run actions/upload-artifact@v7

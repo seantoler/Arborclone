@@ -113,19 +113,24 @@ fn watch_download(h: &H) -> (Arc<AtomicBool>, std::thread::JoinHandle<Span>) {
 
 /// Copy `from` to `to` with CopyFileEx, which reads a file 1 MiB at a time
 /// (not File Explorer's copy, D-069), from another process. Returns whether it succeeded
-/// and every progress call: (ms since 1970, bytes copied).
+/// and every progress call: (microseconds since 1970, bytes copied), the
+/// time from Windows' precise clock (GetSystemTimePreciseAsFileTime), as
+/// the provider's own stamps are.
 fn copy_engine(from: &Path, to: &Path) -> (bool, Vec<(u64, u64)>) {
     let (_, out) = ps_may_fail(&format!(
         r#"Add-Type @"
 using System; using System.Runtime.InteropServices; using System.Collections.Generic;
 public static class ArborcloneCopy {{
   public delegate uint Progress(long total, long done, long sTotal, long sDone, uint n, uint reason, IntPtr a, IntPtr b, IntPtr d);
+  [DllImport("kernel32.dll")]
+  static extern void GetSystemTimePreciseAsFileTime(out long ft);
+  static long NowUs() {{ long ft; GetSystemTimePreciseAsFileTime(out ft); return (ft - 116444736000000000L) / 10; }}
   [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
   static extern bool CopyFileEx(string from, string to, Progress p, IntPtr d, IntPtr cancel, uint flags);
   public static List<string> Seen = new List<string>();
   public static bool Run(string from, string to) {{
     Progress p = (t, done, st, sd, n, r, a, b, d) => {{
-      Seen.Add(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + " " + done);
+      Seen.Add(NowUs() + " " + done);
       return 0u;
     }};
     bool ok = CopyFileEx(from, to, p, IntPtr.Zero, IntPtr.Zero, 0); GC.KeepAlive(p); return ok;
@@ -169,7 +174,11 @@ async fn settles_whole_or_cloud_only(p: &Path, secs: u64) -> i64 {
 /// Full hydration: the copy engine (CopyFileEx, which reads 1 MiB at a
 /// time) gets no bytes until the whole file is here and has passed the
 /// check; then all of it, the cloud's content. One download, however many
-/// reads the copy makes.
+/// reads the copy makes. The copy's first bytes are timed against the
+/// moment the provider's check passed (both from Windows' precise clock),
+/// with no slack. (Until 20 Dec they were timed against the tray's record
+/// of the download, which is updated after the last bytes have gone, so a
+/// slow machine could fail a correct download: main's CI, run 50684879333.)
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_reader_gets_nothing_until_the_whole_file_is_here_and_checked() {
     require_cloud_files!();
@@ -188,20 +197,22 @@ async fn a_reader_gets_nothing_until_the_whole_file_is_here_and_checked() {
     );
     let span = complete.saturating_sub(started);
     assert!(span >= 2_000, "the download was too quick to tell ({span} ms)");
-    let first = seen
+    let first_us = seen
         .iter()
         .find(|(_, d)| *d > 0)
         .map(|(t, _)| *t)
         .expect("bytes copied");
+    let checked_us = h.prov.last_check_passed_us();
+    assert!(checked_us > 0, "the download's check passed and was stamped");
     println!(
-        "download {span} ms; the copy's first bytes {} ms after it began",
-        first.saturating_sub(started)
+        "download {span} ms; the check passed {} ms after it began; the copy's first bytes {} us after the check",
+        (checked_us / 1000).saturating_sub(started),
+        first_us as i64 - checked_us as i64
     );
-    // The watcher samples every 10 ms: a little slack for that.
     assert!(
-        first + 100 >= complete,
-        "the copy got bytes {} ms before the download was complete",
-        complete.saturating_sub(first)
+        first_us >= checked_us,
+        "the copy got bytes {} us before the download's check passed",
+        checked_us - first_us
     );
     assert_eq!(std::fs::read(&dest).unwrap(), body(0), "the copy's content");
     assert_eq!(
@@ -215,6 +226,53 @@ async fn a_reader_gets_nothing_until_the_whole_file_is_here_and_checked() {
         "one download, not one per read: {:?}",
         h.eng.transfers.list()
     );
+}
+
+/// A download whose content does not match the cloud's hash as recorded:
+/// the reader gets an error and none of its bytes, and the file is left
+/// cloud-only, nothing of it on this PC. Made certain, with no timing: the
+/// drive is given md5 and the file's record the md5 of other content, size
+/// and time unchanged (what Google Drive's or OneDrive's hash check sees
+/// when a download goes wrong). The test after this one covers the size and
+/// time look of drives without a hash.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_download_that_fails_its_content_check_gives_the_reader_nothing() {
+    require_cloud_files!();
+    let h = slow_large(|_| {}).await;
+    let p = h.local("large.bin");
+    let rel = arborclone_core::types::RelPath::new("large.bin").unwrap();
+    let mut d = h.eng.db.drive(h.d.id).unwrap().expect("the drive");
+    d.hash_type = Some("md5".into());
+    h.eng.db.update_drive(&d).unwrap();
+    let mut it = h.eng.db.item(h.d.id, &rel).unwrap().expect("the file's record");
+    let mut remote = it.remote.clone().expect("the cloud's details");
+    remote.hash = Some(md5_hex(&body(1)));
+    it.remote = Some(remote);
+    h.eng.db.upsert_item(&it).unwrap();
+    let dest = h.base.join("copied.bin");
+    let (ok, seen) = copy_engine(&p, &dest);
+    h.eng.api.bwlimit("off").await.unwrap();
+    println!("copy succeeded: {ok}; progress calls: {}", seen.len());
+    assert!(!ok, "the copy succeeded although the content failed its check");
+    assert!(
+        seen.iter().all(|(_, n)| *n == 0),
+        "the copy got bytes of a download that failed its check: {seen:?}"
+    );
+    let copied = std::fs::metadata(&dest).map(|m| m.len()).unwrap_or(0);
+    assert_eq!(copied, 0, "the copy's file holds {copied} bytes");
+    assert_eq!(h.prov.last_check_passed_us(), 0, "no check passed");
+    // Nothing of it left here: cloud-only once things settle, never whole.
+    assert_eq!(
+        settles_whole_or_cloud_only(&p, 30).await,
+        0,
+        "the file is cloud-only afterwards"
+    );
+    assert!(is_dehydrated(&p), "the file is cloud-only afterwards");
+}
+
+fn md5_hex(b: &[u8]) -> String {
+    use md5::Digest as _;
+    md5::Md5::digest(b).iter().map(|x| format!("{x:02x}")).collect()
 }
 
 /// The cloud's file is saved again while it downloads: what arrives is

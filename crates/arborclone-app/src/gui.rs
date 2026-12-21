@@ -25,6 +25,9 @@ pub(crate) struct AppState {
     trash_seen: std::sync::Mutex<Option<i64>>,
     /// Attention items already told in a notification (UI batch 2).
     attention_seen: std::sync::Mutex<arborclone_app::notify::AttentionWatch>,
+    /// The last finished transfer asked about (None: not asked yet), for
+    /// the transfer notifications (SERVICE-BATCH 1.2).
+    finished_seen: std::sync::Mutex<Option<u64>>,
     /// The tray picture shown: its state and drawn size (D-083).
     #[cfg_attr(not(windows), allow(dead_code))]
     tray_shown: std::sync::Mutex<Option<(TrayState, u32)>>,
@@ -47,6 +50,7 @@ pub fn run() {
         menu_key: Default::default(),
         trash_seen: Default::default(),
         attention_seen: Default::default(),
+        finished_seen: Default::default(),
         tray_shown: Default::default(),
         panel_toggle: Default::default(),
         tray_rect: Default::default(),
@@ -395,6 +399,15 @@ async fn refresh_menu(app: &AppHandle, st: &AppState) {
             let told = st.attention_seen.lock().unwrap().new_items(&a, &ui);
             for title in told {
                 notify(app, &ui, &title, "attention");
+            }
+        }
+        // Uploads and downloads that finished since the last look, asked
+        // by number so a quick one between two looks is not missed.
+        let after = *st.finished_seen.lock().unwrap();
+        if let Ok(f) = st.client.call("transfers.finished", json!({ "after": after })).await {
+            *st.finished_seen.lock().unwrap() = f["last"].as_u64();
+            for body in arborclone_app::notify::transfer_notices(&f["items"], &ui) {
+                notify(app, &ui, &body, "panel");
             }
         }
     }

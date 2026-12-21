@@ -96,3 +96,35 @@ async fn rclone_version_detailed_logging_and_daily_log_files() {
     d.rclone.shutdown().await;
     drop(tmp);
 }
+
+/// Two of the app's settings changed at once (a list and a switch on the
+/// Notifications page, 21 Dec) both stay: each change is merged into what
+/// is stored without another change in between.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn app_settings_changed_at_once_all_stay() {
+    let base = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("ui-at-once-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(&base).unwrap();
+    let _tmp = Tmp(base.clone());
+    std::fs::write(base.join("rclone.conf"), "").unwrap();
+    let d = Daemon::start(config(&base)).await.unwrap();
+    for round in 0..5 {
+        let calls: Vec<_> = (0..16)
+            .map(|i| {
+                let d = d.clone();
+                tokio::spawn(async move {
+                    call(&d, "settings.set", json!({"ui": {format!("k{round}_{i}"): i}}))
+                        .await
+                        .unwrap()
+                })
+            })
+            .collect();
+        for c in calls {
+            c.await.unwrap();
+        }
+        let ui = call(&d, "settings.get", json!({})).await.unwrap()["ui"].clone();
+        for i in 0..16 {
+            assert_eq!(ui[format!("k{round}_{i}")], json!(i), "round {round}: {ui}");
+        }
+    }
+}

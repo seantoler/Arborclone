@@ -769,7 +769,24 @@ async fn settings_window_through_webdriver() {
     )
     .await;
     assert_eq!(sounds, json!(["Windows sound", "None"]));
+    // Transfers finishing (SERVICE-BATCH 1.2): large ones on, bigger than
+    // 1 GB; every one off.
+    let state = js(
+        &c,
+        "return ['notify-large', 'notify-every'].map((id) => document.getElementById(id).checked).concat([document.getElementById('large-bytes').value, [...document.querySelectorAll('#large-bytes option')].map((o) => o.textContent)]);",
+    )
+    .await;
+    assert_eq!(
+        state,
+        json!([true, false, "1073741824", ["100 MB", "500 MB", "1 GB", "5 GB", "10 GB"]])
+    );
     shot(&c, "settings-notifications").await;
+    js(&c, "const s = document.getElementById('large-bytes'); s.value = String(500 * 1024 * 1024); s.dispatchEvent(new Event('change')); document.getElementById('notify-every').click(); return true;").await;
+    wait_for("transfer notices kept", 10, || async {
+        let ui = d.client.ui_call("settings.get", json!({})).await.unwrap()["ui"].clone();
+        ui["large_bytes"] == json!(524288000) && ui["notify_every"] == json!(true)
+    })
+    .await;
     js(&c, "const s = document.getElementById('sound'); s.value = 'none'; s.dispatchEvent(new Event('change')); return true;").await;
     wait_for("sound kept", 10, || async {
         d.client.ui_call("settings.get", json!({})).await.unwrap()["ui"]["sound"] == json!("none")

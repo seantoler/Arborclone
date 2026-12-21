@@ -78,3 +78,46 @@ async fn status_has_the_trays_line_while_a_file_moves() {
     assert_ne!(s["state"], "Syncing");
     let _ = std::fs::remove_dir_all(&base);
 }
+
+/// SERVICE-BATCH 1.2: what finished since the app last asked, each once,
+/// even when it came and went between two looks.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn finished_transfers_are_given_once_after_the_number_asked() {
+    let base = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("finished-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(&base).unwrap();
+    let cloud = base.join("cloud");
+    std::fs::create_dir_all(&cloud).unwrap();
+    std::fs::write(
+        base.join("rclone.conf"),
+        format!("[drime]\ntype = alias\nremote = {}\n", cloud.display()),
+    )
+    .unwrap();
+    let d = Daemon::start(config(&base)).await.unwrap();
+    let created = call(&d, "drive.connect", json!({"remote": "drime", "root_path": ""}))
+        .await
+        .unwrap();
+    let id = created["id"].as_i64().unwrap();
+    // The app starting: nothing to tell, and the number to ask after.
+    let first = call(&d, "transfers.finished", json!({})).await.unwrap();
+    assert_eq!(first["items"], json!([]));
+    let after = first["last"].as_u64().unwrap();
+    let path = RelPath::new("Books/Audiobook.m4b").unwrap();
+    d.engine
+        .transfers
+        .start(id, "Drime", &path, Direction::Download, 2_000_000_000, None)
+        .finished();
+    let got = call(&d, "transfers.finished", json!({"after": after})).await.unwrap();
+    let items = got["items"].as_array().unwrap();
+    assert_eq!(items.len(), 1, "{got}");
+    assert_eq!(items[0]["name"], "Audiobook.m4b");
+    assert_eq!(items[0]["drive"], "Drime");
+    assert_eq!(items[0]["direction"], "download");
+    assert_eq!(items[0]["size"], 2_000_000_000u64);
+    assert_eq!(items[0]["ok"], true);
+    let again = call(&d, "transfers.finished", json!({"after": got["last"]}))
+        .await
+        .unwrap();
+    assert_eq!(again["items"], json!([]), "once");
+    let _ = std::fs::remove_dir_all(&base);
+}

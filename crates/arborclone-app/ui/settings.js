@@ -480,13 +480,26 @@ function network() {
 }
 
 // ---------------------------------------------------------- Notifications
+// The sizes "Large means bigger than" offers (service batch 1.2).
+const MB = 1024 * 1024;
+const GB = 1024 * MB;
+const LARGE_SIZES = [[100 * MB, '100 MB'], [500 * MB, '500 MB'], [GB, '1 GB'], [5 * GB, '5 GB'], [10 * GB, '10 GB']];
+
 function notifications() {
   const test = button('secondary', 'Send a test', () => invoke('notify_test').catch(fail));
   test.id = 'notify-test';
   return [
     section('Notifications'),
-    rows(row('Something needs attention', 'A conflict, a file that could not upload, or a cloud that needs you to sign in again.',
-      toggle('notify-attention', ui().notify_attention !== false, (on) => setUi({ notify_attention: on })))),
+    rows(
+      row('Something needs attention', 'A conflict, a file that could not upload, or a cloud that needs you to sign in again.',
+        toggle('notify-attention', ui().notify_attention !== false, (on) => setUi({ notify_attention: on }))),
+      row('A large upload or download finishes', 'Handy for audiobooks and videos. Small files stay quiet.',
+        toggle('notify-large', ui().notify_large !== false, (on) => setUi({ notify_large: on }))),
+      row('Large means bigger than', 'Counts for uploads and downloads alike.',
+        select('large-bytes', LARGE_SIZES.map(([b, t]) => [String(b), t]), String(ui().large_bytes || GB), (v) => setUi({ large_bytes: Number(v) }), 'Large means bigger than')),
+      row('Every upload or download finishes', 'Off for most people. It can be a lot.',
+        toggle('notify-every', ui().notify_every === true, (on) => setUi({ notify_every: on }))),
+    ),
     rows(row('Sound', 'The Windows sound, or none.',
       select('sound', [['windows', 'Windows sound'], ['none', 'None']], ui().sound === 'none' ? 'none' : 'windows', (v) => setUi({ sound: v }), 'Sound'))),
     rows(row('Try it', 'Sends one sample notification so you can see and hear it.', test)),

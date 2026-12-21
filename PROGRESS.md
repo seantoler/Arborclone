@@ -17,7 +17,7 @@ Decisions: D-091.
 - [x] Settings: an older refresh answered after a newer one no longer puts back old data (found as a 1-in-3 failure of the Disconnect title; WebDriver forces the order).
 - [x] 1.7 Save a report: redacted zip of 3 days of logs and a summary; never the rclone file (report unit tests, `report.rs` service test, WebDriver; kit check 14).
 - [x] 1.1 Open on the web; VERIFY done in the test machine by API reads (D-091): OneDrive from Graph's webUrl form, Drime's drive page (`web_url.rs`, web unit test, WebDriver; kit check 15).
-- [ ] 1.2 Transfer notifications and the large-transfer size.
+- [x] 1.2 Transfer notifications: `transfers.finished {after}` numbers finished transfers (kept 10 minutes), the app tells large ones (on, bigger than 1 GB) or every one (off); more than three at once are one notice (progress unit tests, `progress.rs` service test, notify unit tests, WebDriver). Found on the way: two app-settings changes at once lost one; now one at a time (`advanced.rs` test).
 - [ ] 1.3 Keep this computer awake.
 - [ ] 2.1 to 2.4: status words, one attention item per conflict, attention fields, the activity filter and sizes.
 - [ ] 3.1 Search; 3.2 Empty the Trash by itself; 3.3 notification-centre clicks; 3.4 new-version check.

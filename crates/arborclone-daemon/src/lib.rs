@@ -335,6 +335,9 @@ pub struct Daemon {
     started_ms: i64,
     /// One change to the dismissed items at a time.
     dismissals: std::sync::Mutex<()>,
+    /// One change to the app's own settings at a time: each is read,
+    /// merged and written whole, and two at once lost one (21 Dec).
+    ui_changes: std::sync::Mutex<()>,
     /// The person's own rclone settings file, read for "Cloud drives from
     /// your own rclone setup" (D-090); never written.
     person_rclone: Option<PathBuf>,
@@ -532,6 +535,7 @@ impl Daemon {
             conns: Default::default(),
             started_ms: arborclone_core::db::now_ms(),
             dismissals: Default::default(),
+            ui_changes: Default::default(),
             person_rclone: person,
             logs,
         }))
@@ -1677,6 +1681,7 @@ impl Daemon {
                     e.db.set_setting("extra_ignore", &serde_json::to_string(&pats)?)?;
                 }
                 if let Some(changes) = p.get("ui") {
+                    let _one = self.ui_changes.lock().unwrap();
                     let mut ui = ui_settings(e.db.setting(UI_SETTINGS)?.as_deref());
                     merge_ui_settings(&mut ui, changes)?;
                     e.db.set_setting(UI_SETTINGS, &serde_json::to_string(&ui)?)?;
@@ -1768,6 +1773,12 @@ impl Daemon {
             // for the test kit's account of a round (D-055).
             "cloud.calls" => serde_json::to_value(e.api.calls_by_remote())?,
             "transfers" => serde_json::to_value(e.transfers.list())?,
+            // What finished after number `after` (none when not given:
+            // the app starting), for its notifications (SERVICE-BATCH 1.2).
+            "transfers.finished" => {
+                let (items, last) = e.transfers.finished_after(p.get("after").and_then(Value::as_u64));
+                json!({ "items": items, "last": last })
+            }
             "activity" => {
                 let n = p.get("limit").and_then(Value::as_u64).unwrap_or(200) as usize;
                 // Each line names its cloud drive: two drives can both have

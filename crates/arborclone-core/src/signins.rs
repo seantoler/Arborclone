@@ -144,6 +144,29 @@ fn done(db: &Db) -> Result<()> {
     )
 }
 
+/// Without the person's file the move ends only when it has nothing left to
+/// do: every drive's sign-in is in Arborclone's file already (or there are
+/// no drives). Otherwise it stays open, and a start that finds the file
+/// finishes it.
+fn done_if_nothing_left(db: &Db, ours: &Path, why: &str) -> Result<()> {
+    let have = fs::read(ours).ok().and_then(|b| RcloneFile::parse(&b).ok());
+    let missing: Vec<String> = db
+        .drives()?
+        .into_iter()
+        .map(|d| d.remote_name)
+        .filter(|r| !have.as_ref().is_some_and(|h| h.section(r).is_some()))
+        .collect();
+    if missing.is_empty() {
+        return done(db);
+    }
+    tracing::warn!(
+        "the sign-ins move waits: {why}, and these drives' sign-ins are not in {} yet: {}; tried again at the next start",
+        ours.display(),
+        missing.join(", ")
+    );
+    Ok(())
+}
+
 /// Whether the move is over (rclone runs on Arborclone's file).
 pub fn is_done(db: &Db) -> bool {
     load(db).state == "done"
@@ -194,7 +217,7 @@ pub fn move_signins(db: &Db, person: Option<&Path>, ours: &Path, crash: &dyn Fn(
     remove_if_there(&new_of(ours));
     let Some(person) = person else {
         ensure_exists(ours)?;
-        done(db)?;
+        done_if_nothing_left(db, ours, "no person's rclone file is known")?;
         return Ok((Use::Ours, Outcome::default()));
     };
     if same_file(person, ours) {
@@ -231,7 +254,7 @@ fn copy(db: &Db, person: &Path, ours: &Path, crash: &dyn Fn(Step)) -> Result<Out
         Ok(b) => b,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             ensure_exists(ours)?;
-            done(db)?;
+            done_if_nothing_left(db, ours, &format!("{} is not there", person.display()))?;
             return Ok(Outcome::default());
         }
         Err(e) => return Err(e).with_context(|| format!("reading {}", person.display())),

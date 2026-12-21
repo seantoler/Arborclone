@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use arborclone_core::db::Db;
 use arborclone_core::rclone_file::RcloneFile;
-use arborclone_core::signins::{move_signins, not_copied, Step, Use};
+use arborclone_core::signins::{is_done, move_signins, not_copied, Step, Use};
 use arborclone_core::types::{Drive, DriveState};
 
 /// The person's file. CRLF line endings, a comment and odd spacing, so that
@@ -310,6 +310,33 @@ fn an_encrypted_file_moves_nothing() {
         nc.iter().any(|n| n.remote == "made" && n.reason == "encrypted"),
         "{nc:?}"
     );
+}
+
+#[test]
+fn a_start_that_finds_no_persons_file_does_not_end_the_move_while_drives_need_it() {
+    // A start that could not find the person's file (no RCLONE_CONFIG in a
+    // developer build, `rclone config file` failing, the file gone for a
+    // while) must not mark the move done while drives' sign-ins are not in
+    // Arborclone's file: a later start that finds the file finishes it
+    // (the round of 20 Dec found a move marked done with nothing copied).
+    let w = W::new();
+    assert_eq!(move_signins(&w.db(), None, &w.ours, &|_| {}).unwrap().0, Use::Ours);
+    assert!(!is_done(&w.db()), "not done without the person's file");
+    let hidden = w.dir.join("away.conf");
+    std::fs::rename(&w.person, &hidden).unwrap();
+    assert_eq!(w.run(), Use::Ours);
+    assert!(!is_done(&w.db()), "not done while the file is missing");
+    std::fs::rename(&hidden, &w.person).unwrap();
+    assert_eq!(w.run(), Use::Ours);
+    assert!(is_done(&w.db()));
+    w.assert_finished();
+
+    // Every drive's sign-in already in Arborclone's file: done.
+    let w = W::new();
+    let all = RcloneFile::parse(PERSON.as_bytes()).unwrap();
+    std::fs::write(&w.ours, all.render()).unwrap();
+    move_signins(&w.db(), None, &w.ours, &|_| {}).unwrap();
+    assert!(is_done(&w.db()), "nothing left to copy");
 }
 
 #[test]

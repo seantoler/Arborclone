@@ -2481,6 +2481,43 @@ function Invoke-Check14 {
     }
 }
 
+# Check 15 (SERVICE-BATCH 1.1): Open on the web. The address Arborclone
+# gives for each drive has the form checked on 21 Dec (D-091), and for a
+# one-folder drive it names the folder's own ID, read here through the
+# kit's rclone. No browser is opened.
+function Invoke-Check15 {
+    if (-not (Test-Wanted '15')) { return }
+    $title = 'Open on the web: the address names the drive''s own folder (or the service''s page)'
+    foreach ($d in $script:AllDrives) {
+        $t = Get-Now
+        try {
+            $url = "$((Invoke-Rpc 'drive.web_url' @{ drive_id = $d.Id }).url)"
+            $pages = @{ drive = 'https://drive.google.com/drive/my-drive'; onedrive = 'https://onedrive.live.com/'; drime = 'https://app.drime.cloud/drive' }
+            if (-not $d.CloudFolder -or $d.Type -eq 'drime') {
+                $want = $pages[$d.Type]
+                $how = if ($d.CloudFolder) { 'Drime gives no folder address: its drive page' } else { 'the whole cloud: the service''s page' }
+            } else {
+                $parent = if ($d.CloudFolder.Contains('/')) { $d.CloudFolder.Substring(0, $d.CloudFolder.LastIndexOf('/')) } else { '' }
+                $leaf = Split-Path $d.CloudFolder -Leaf
+                $r = Invoke-Rclone @('lsjson', '--dirs-only', '--max-depth', '1', "$($d.Remote):$parent") 120
+                Assert ($r.Code -eq 0) "could not list the folder around $($d.CloudFolder): $(Get-LastLine $r.Err)"
+                $id = "$((@($r.Out | ConvertFrom-Json) | Where-Object { $_.Name -eq $leaf } | Select-Object -First 1).ID)"
+                Assert ([bool]$id) "no ID for $($d.CloudFolder) in the listing"
+                $want = switch ($d.Type) {
+                    'drive' { "https://drive.google.com/drive/folders/$id" }
+                    'onedrive' { $dr, $it = $id -split '#', 2; "https://onedrive.live.com?cid=$($dr.ToLowerInvariant())&id=$it" }
+                    default { $null }
+                }
+                $how = "the folder's ID $id"
+            }
+            Assert ($url -ceq "$want") "it gave '$url', expected '$want'"
+            Add-Result '15' $d.Name 'PASS' ((Get-Now) - $t).TotalSeconds $title "$url ($how)"
+        } catch {
+            Add-Result '15' $d.Name 'FAIL' ((Get-Now) - $t).TotalSeconds $title (Get-ErrorText $_)
+        }
+    }
+}
+
 function Invoke-FinalStatus {
     $t = Get-Now
     $title = 'At the end: "Up to date", nothing needing attention'
@@ -2731,6 +2768,7 @@ try {
     Invoke-Check11
     # With the run's files still there to look for.
     Invoke-Check14
+    Invoke-Check15
 } catch {
     Add-Result '-' '(the kit)' 'FAIL' 0 'The run stopped early' (Get-ErrorText $_)
 } finally {

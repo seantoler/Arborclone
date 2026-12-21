@@ -747,6 +747,9 @@ fn open_url(app: AppHandle, url: String) -> Result<(), String> {
     if !url.starts_with("https://") {
         return Err("only https links open from here".into());
     }
+    if arborclone_core::dev_env_os("ARBORCLONE_NO_OPEN").is_some() {
+        return Ok(());
+    }
     app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
 }
 

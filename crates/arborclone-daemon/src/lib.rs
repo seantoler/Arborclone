@@ -1281,6 +1281,9 @@ impl Daemon {
                         // Its own check interval in minutes, or null for
                         // "Same as General" (SERVICE-BATCH 1.5).
                         "interval_minutes": e.drive_interval(d.id)?,
+                        // Its page on the web when known without asking the
+                        // cloud; drive.web_url finds it (SERVICE-BATCH 1.1).
+                        "web_url": e.web_url_known(d.id)?,
                     }));
                 }
                 Value::Array(out)
@@ -1304,6 +1307,11 @@ impl Daemon {
                     .filter(|s| !s.trim().is_empty())
                     .ok_or_else(|| anyhow!("where should the report go?"))?;
                 self.save_report(Path::new(to)).await?
+            }
+            // A drive's page on its service's website, or null (1.1).
+            "drive.web_url" => {
+                let d = self.drive_arg(&p)?;
+                json!({ "url": e.web_url(d.id).await? })
             }
             "drive.about" => {
                 let d = self.drive_arg(&p)?;

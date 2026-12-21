@@ -209,6 +209,7 @@ function drivePage(id, ask) {
   const actions = el('div', { class: 'actions-line' });
   if (connected) {
     actions.append(button('secondary', 'Open folder', () => invoke('open_path', { path: d.folder }).catch(fail)));
+    actions.append(webButton(d));
     const pause = button('secondary', d.paused ? 'Resume syncing' : 'Pause syncing', () => rpc(d.paused ? 'drive.resume' : 'drive.pause', { drive_id: d.id }).then(refresh, fail));
     pause.id = 'drive-pause';
     actions.append(pause);
@@ -256,6 +257,23 @@ function drivePage(id, ask) {
   if (ask === 'remove') setTimeout(() => askRemove(d));
   if (ask === 'rename') setTimeout(() => askRename(d));
   return out;
+}
+
+// Open on the web (service batch 1.1): shown only where the drive has a
+// page on its service's website. Known from the drive list, or asked once
+// (the service lists the folder around it for its ID, then keeps it).
+function webButton(d) {
+  const b = button('secondary', 'Open on the web', () => invoke('open_url', { url: b.dataset.url }).catch(fail));
+  b.id = 'drive-web';
+  const show = (url) => {
+    if (!url) return;
+    b.dataset.url = url;
+    b.classList.remove('hidden');
+  };
+  b.classList.add('hidden');
+  if (d.web_url) show(d.web_url);
+  else rpc('drive.web_url', { drive_id: d.id }).then((r) => show(r && r.url), () => {});
+  return b;
 }
 
 // A drive's own check interval, "Same as General" first (service batch 1.5).

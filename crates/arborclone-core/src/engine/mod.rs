@@ -21,6 +21,7 @@ pub mod remove;
 pub mod storage;
 pub mod sync;
 pub mod trash;
+pub mod web;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicI64, Ordering};

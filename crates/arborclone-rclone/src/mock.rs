@@ -352,6 +352,19 @@ impl MockRclone {
         self.inner.lock().unwrap().config.insert(name.to_string(), settings);
     }
 
+    /// Add a remote of the type in `settings` that stores files itself
+    /// (a stand-in for a cloud service: `{"type": "drive"}`).
+    pub fn add_remote_typed(&self, name: &str, settings: Map<String, Value>) {
+        let mut g = self.inner.lock().unwrap();
+        g.config.insert(name.to_string(), settings);
+        g.stores.entry(format!("{name}:")).or_default();
+    }
+
+    /// The ID of a folder in a remote's store.
+    pub fn dir_id_of(&self, fs: &str, path: &str) -> Option<String> {
+        self.store(fs).dirs.get(path.trim_matches('/')).cloned()
+    }
+
     // ---- direct access to remote contents (the "other device") ----
 
     fn new_id(g: &mut Inner) -> String {

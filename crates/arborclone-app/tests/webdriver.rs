@@ -966,6 +966,10 @@ async fn settings_window_through_webdriver() {
     };
     let (used, total) = figure.split_once(" of ").unwrap_or(("", ""));
     assert!(size_like(used) && size_like(total), "{figure}");
+    // Open on the web (SERVICE-BATCH 1.1): a folder on this computer has
+    // no page, so no button.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(!visible(&c, "#drive-web").await, "no page, no button");
     shot(&c, "settings-drive-page").await;
     // Check for changes, per drive (service batch 1.5): Same as General
     // first; a drive's own value; and back.
@@ -1093,6 +1097,32 @@ async fn settings_window_through_webdriver() {
     assert_eq!(order, json!(["Remove", "Cancel"]));
     shot(&c, "remove-a-drive").await;
     click(&c, "#dialog .dialog-buttons .button.secondary").await;
+
+    // A drive whose page is known (as the service keeps it once found):
+    // the button, with that page.
+    d.daemon
+        .engine
+        .db
+        .set_setting(
+            &format!("web_url:{}", ids[0]),
+            "https://drive.google.com/drive/my-drive",
+        )
+        .unwrap();
+    js(&c, "refresh(); return true;").await;
+    click(&c, ".nav-item[data-section='cloud']").await;
+    click(&c, &format!("#drive-rows .open-drive[data-drive='{}']", ids[0])).await;
+    wait_visible(&c, "#drive-web", 10).await;
+    assert_eq!(
+        js(&c, "return document.getElementById('drive-web').dataset.url;").await,
+        json!("https://drive.google.com/drive/my-drive")
+    );
+    let order = js(
+        &c,
+        "return [...document.querySelectorAll('.actions-line .button')].map((b) => b.textContent);",
+    )
+    .await;
+    assert_eq!(order[1], json!("Open on the web"), "{order}");
+    shot(&c, "settings-drive-page-open-on-the-web").await;
 
     // ---- Disconnect: busy while it works, then says it is done.
     click(&c, ".nav-item[data-section='cloud']").await;

@@ -287,6 +287,7 @@ impl Engine {
         // kept under this one may carry over to it.
         self.db.set_setting(&super::account::emptied_key(id), "")?;
         self.forget_storage(id)?;
+        self.forget_web_url(id)?;
         self.hold_is_over(id);
         self.forget_account_of(&d)?;
         if deleted_sign_in {

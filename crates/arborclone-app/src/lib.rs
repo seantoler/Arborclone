@@ -48,6 +48,7 @@ pub const UI_METHODS: &[&str] = &[
     "drive.about",
     "drive.set_interval",
     "report.save",
+    "drive.web_url",
     "pause_all",
     "resume_all",
     "sync",

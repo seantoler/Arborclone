@@ -476,14 +476,9 @@ pub fn model(i: &Inputs, clock: &Clock, filter: &Filter) -> Model {
     }
 }
 
-/// A service's name for the panel: the service's own, and the two it has
-/// no name for yet (service batch) as their logos name them.
+/// A service's name for the panel: the service's own.
 fn service_title(kind: &str) -> String {
-    match kind {
-        "koofr" => "Koofr".to_string(),
-        "b2" => "Backblaze B2".to_string(),
-        _ => arborclone_core::engine::drives::service_name(kind).to_string(),
-    }
+    arborclone_core::engine::drives::service_name(kind).to_string()
 }
 
 fn count(n: usize, what: &str) -> String {

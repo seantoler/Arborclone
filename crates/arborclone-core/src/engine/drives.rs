@@ -80,6 +80,8 @@ pub fn service_name(kind: &str) -> &str {
         "pcloud" => "pCloud",
         "mega" => "MEGA",
         "protondrive" => "Proton Drive",
+        "koofr" => "Koofr",
+        "b2" => "Backblaze B2",
         "s3" => "S3",
         "sftp" => "SFTP",
         "webdav" => "WebDAV",

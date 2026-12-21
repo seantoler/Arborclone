@@ -152,8 +152,16 @@ fn busy(now: i64) -> Value {
         "done": 263_108_690u64, "total": 641_728_512u64, "percent": 41, "state": "running",
     });
     let act = |id: i64, ago: i64, drive: i64, path: &str, kind: &str, message: &str, err: bool| {
+        // Sizes as the service logs them (SERVICE-BATCH 2.4); none for
+        // a row from before they were kept.
+        let size = match id {
+            10 => json!(2_516_582),
+            9 => json!(1_153_434),
+            8 => json!(4_404_019),
+            _ => Value::Null,
+        };
         json!({ "id": id, "at": now - ago, "drive_id": drive, "path": path, "kind": kind,
-                "message": message, "is_error": err, "details": null })
+                "message": message, "is_error": err, "details": null, "size": size, "is_dir": false })
     };
     json!({
         "status": {
@@ -571,8 +579,8 @@ async fn the_tray_panel_in_every_state_and_both_themes() {
             texts(&c, ".drive.open .file-row .meta").await,
             [
                 "Uploading · 41% of 612 MB",
-                "Uploaded · 9 min ago",
-                "Downloaded · 1 hr ago"
+                "Uploaded · 9 min ago · 2.4 MB",
+                "Downloaded · 1 hr ago · 1.1 MB"
             ]
         );
         assert_eq!(text(&c, ".drive.open .link").await, "Show all OneDrive activity");
@@ -981,6 +989,39 @@ async fn the_tray_panel_in_every_state_and_both_themes() {
     assert_eq!(called(&calls, "conflicts.resolve"), [json!({ "id": 5 })]);
     assert_eq!(called(&calls, "attention.dismiss"), [json!({ "key": "failed:12" })]);
     assert_eq!(called(&calls, "attention.retry"), [json!({ "id": 12 })]);
+    // A conflict's own X dismisses that conflict only (SERVICE-BATCH 2.2).
+    js(
+        &c,
+        "document.querySelector('.notice:nth-child(2) .dismiss').click(); return true;",
+    )
+    .await;
+    wait_until("the conflict's dismiss", 10, async || {
+        called(&calls, "attention.dismiss").len() == 2
+    })
+    .await;
+    assert_eq!(called(&calls, "attention.dismiss")[1], json!({ "key": "conflict:5" }));
+    // All activity's drive filter asks the service for that drive's rows
+    // (SERVICE-BATCH 2.4), and each drive's card its own newest files.
+    calls.lock().unwrap().clear();
+    show_state(
+        &c,
+        &state,
+        busy(now),
+        &format!("{HOME}; setTab('activity'); filter.drive_id = 2"),
+    )
+    .await;
+    wait_until("activity for drive 2", 10, async || {
+        called(&calls, "activity").iter().any(|p| p["drive_id"] == json!(2))
+    })
+    .await;
+    assert!(
+        called(&calls, "activity")
+            .iter()
+            .any(|p| p["per_drive"].is_number() && p["files_only"] == json!(true)),
+        "{:?}",
+        called(&calls, "activity")
+    );
+    js(&c, "filter.drive_id = null; return true;").await;
     show_state(&c, &state, busy(now), HOME).await;
     js(&c, "document.getElementById('pause').click(); return true;").await;
     wait_until("pause_all", 10, async || !called(&calls, "pause_all").is_empty()).await;

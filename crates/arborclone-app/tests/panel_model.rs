@@ -51,6 +51,7 @@ fn inputs(state: &str, drives: Vec<Value>) -> Inputs {
         drives: Value::Array(drives),
         attention: json!({"items": [], "dismissed_still_going_on": 0}),
         activity: json!([]),
+        latest: json!([]),
         trash: json!([]),
     }
 }
@@ -283,7 +284,8 @@ fn an_open_drive_shows_its_three_latest_files_moving_first() {
         263_108_690,
         612 * 1024 * 1024
     )]);
-    i.activity = json!([
+    // Each drive's newest files, as the service gives them (2.4).
+    i.latest = json!([
         act(9, NOW - 2 * MIN, 2, "other.txt", "upload", "Uploaded other.txt", false),
         act(
             8,
@@ -326,6 +328,66 @@ fn an_open_drive_shows_its_three_latest_files_moving_first() {
     assert_eq!(d.recent[2].kind, "image");
     let drime = m.drives.iter().find(|d| d.id == 2).unwrap();
     assert_eq!(drime.recent.len(), 1);
+}
+
+#[test]
+fn a_quiet_drive_keeps_its_own_rows_whatever_all_activity_holds() {
+    let mut i = inputs(
+        "Up to date",
+        vec![drive(1, "OneDrive", "onedrive"), drive(2, "Drime", "drime")],
+    );
+    // All activity's newest rows are all OneDrive's; Drime's own come in
+    // the service's per-drive answer.
+    i.activity = json!([act(9, NOW - MIN, 1, "a.txt", "upload", "Uploaded a.txt", false)]);
+    i.latest = json!([
+        act(9, NOW - MIN, 1, "a.txt", "upload", "Uploaded a.txt", false),
+        act(
+            2,
+            NOW - 3 * HOUR,
+            2,
+            "Scores/old.pdf",
+            "download",
+            "Downloaded Scores/old.pdf",
+            false
+        ),
+    ]);
+    let m = model(&i);
+    let drime = m.drives.iter().find(|d| d.id == 2).unwrap();
+    assert_eq!(drime.recent.len(), 1);
+    assert_eq!(drime.recent[0].name, "old.pdf");
+}
+
+#[test]
+fn rows_show_the_size_the_service_logged_and_none_for_a_folder() {
+    let mut i = inputs("Up to date", vec![drive(1, "OneDrive", "onedrive")]);
+    let mut file = act(
+        9,
+        NOW - 9 * MIN,
+        1,
+        "Lesson notes.docx",
+        "upload",
+        "Uploaded Lesson notes.docx",
+        false,
+    );
+    file["size"] = json!(2_516_582);
+    let mut folder = act(8, NOW - 10 * MIN, 1, "Photos", "rename", "Renamed Photos", false);
+    folder["is_dir"] = json!(true);
+    folder["size"] = json!(4096);
+    let old = act(7, NOW - 11 * MIN, 1, "old.txt", "upload", "Uploaded old.txt", false);
+    i.activity = json!([file, folder, old]);
+    i.latest = i.activity.clone();
+    let m = model(&i);
+    let metas: Vec<&str> = m.groups[0].rows.iter().map(|r| r.meta.as_str()).collect();
+    assert_eq!(
+        metas,
+        [
+            "Uploaded · 9 min ago · 2.4 MB · OneDrive",
+            "Renamed · 10 min ago · OneDrive",
+            "Uploaded · 11 min ago · OneDrive",
+        ],
+        "a folder has no size; a row from before sizes were kept has none"
+    );
+    assert_eq!(m.drives[0].recent[0].meta, "Uploaded · 9 min ago · 2.4 MB");
 }
 
 #[test]

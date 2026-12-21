@@ -16,7 +16,11 @@ pub struct Inputs {
     pub status: Value,
     pub drives: Value,
     pub attention: Value,
+    /// All activity: the newest rows, of the drive chosen in its filter.
     pub activity: Value,
+    /// Each drive's newest files, for its open card (SERVICE-BATCH 2.4):
+    /// asked of the service by drive, so a quiet drive still has its own.
+    pub latest: Value,
     /// `trash.list` (UI batch 2: the Trash tab).
     pub trash: Value,
 }
@@ -162,15 +166,28 @@ pub const RECENT_PER_DRIVE: usize = 3;
 /// How many activity rows the panel reads: All activity shows them by day.
 pub const ACTIVITY_LIMIT: u64 = 200;
 
-/// Ask the service everything the panel shows, in one go (read-only calls).
-pub async fn gather(client: &crate::Client) -> anyhow::Result<Inputs> {
+/// Rows asked for each drive's card: more than it shows, as some rows
+/// (checks, connections) are not about a file.
+pub const LATEST_ASKED: u64 = 10;
+
+/// Ask the service everything the panel shows, in one go (read-only
+/// calls). All activity is asked for the drive chosen in its filter.
+pub async fn gather(client: &crate::Client, drive_id: Option<i64>) -> anyhow::Result<Inputs> {
     use serde_json::json;
     // The status says whether the service is there at all.
     let status = client.call("status", json!({})).await?;
-    let (drives, attention, activity, trash) = tokio::join!(
+    let mut ask = json!({ "limit": ACTIVITY_LIMIT });
+    if let Some(d) = drive_id {
+        ask["drive_id"] = json!(d);
+    }
+    let (drives, attention, activity, latest, trash) = tokio::join!(
         client.call("drive.list", json!({})),
         client.call("attention", json!({})),
-        client.call("activity", json!({ "limit": ACTIVITY_LIMIT })),
+        client.call("activity", ask),
+        client.call(
+            "activity",
+            json!({ "per_drive": LATEST_ASKED, "files_only": true, "limit": 1000 })
+        ),
         client.call("trash.list", json!({})),
     );
     let or_empty = |r: anyhow::Result<Value>, empty: Value| r.unwrap_or(empty);
@@ -179,6 +196,7 @@ pub async fn gather(client: &crate::Client) -> anyhow::Result<Inputs> {
         drives: or_empty(drives, json!([])),
         attention: or_empty(attention, json!({ "items": [] })),
         activity: or_empty(activity, json!([])),
+        latest: or_empty(latest, json!([])),
         trash: or_empty(trash, json!([])),
     })
 }
@@ -228,7 +246,7 @@ pub fn model(i: &Inputs, clock: &Clock, filter: &Filter) -> Model {
             tone: tone_for(d["status"].as_str().unwrap_or("")),
         };
         let mut recent: Vec<FileRow> = mine.iter().map(|t| moving_row(t, None)).collect();
-        for a in activity_rows(i) {
+        for a in activity_rows(&i.latest, &i.drives) {
             if recent.len() >= RECENT_PER_DRIVE {
                 break;
             }
@@ -265,7 +283,7 @@ pub fn model(i: &Inputs, clock: &Clock, filter: &Filter) -> Model {
         .map(|t| moving_row(t, t["drive"].as_str()))
         .collect();
     let mut groups: Vec<Group> = Vec::new();
-    for a in activity_rows(i) {
+    for a in activity_rows(&i.activity, &i.drives) {
         if !keep(a.drive_id, &a.name) {
             continue;
         }
@@ -440,12 +458,14 @@ struct Done {
     name: String,
     verb: String,
     mark: &'static str,
+    /// The file's size, as the service logged it (none for a folder).
+    size: Option<u64>,
 }
 
 /// The activity rows about files, newest first, each with what happened.
-fn activity_rows(i: &Inputs) -> Vec<Done> {
+fn activity_rows(list: &Value, drives: &Value) -> Vec<Done> {
     let mut out: Vec<Done> = Vec::new();
-    for a in i.activity.as_array().into_iter().flatten() {
+    for a in list.as_array().into_iter().flatten() {
         let path = a["path"].as_str().unwrap_or("");
         if path.is_empty() {
             continue;
@@ -475,7 +495,7 @@ fn activity_rows(i: &Inputs) -> Vec<Done> {
                 "free" => "Removed from this device".to_string(),
                 "remove" => "Deleted in the cloud".to_string(),
                 "move" => match a["drive_id"].as_i64().and_then(|id| {
-                    i.drives
+                    drives
                         .as_array()
                         .and_then(|d| d.iter().find(|d| d["id"].as_i64() == Some(id)))
                         .and_then(|d| d["name"].as_str())
@@ -498,6 +518,11 @@ fn activity_rows(i: &Inputs) -> Vec<Done> {
             name: last_segment(path).to_string(),
             verb,
             mark,
+            size: if a["is_dir"].as_bool().unwrap_or(false) {
+                None
+            } else {
+                a["size"].as_u64()
+            },
         });
     }
     // Newest first by time (the service lists by entry, which is nearly so).
@@ -507,6 +532,10 @@ fn activity_rows(i: &Inputs) -> Vec<Done> {
 
 fn finished_row(a: &Done, clock: &Clock, drive: Option<&str>) -> FileRow {
     let mut meta = format!("{} · {}", a.verb, when(a.at, clock));
+    // Its size, where the service gave one (SERVICE-BATCH 2.4).
+    if let Some(n) = a.size {
+        meta.push_str(&format!(" · {}", size_text(n)));
+    }
     if let Some(d) = drive.filter(|d| !d.is_empty()) {
         meta.push_str(&format!(" · {d}"));
     }

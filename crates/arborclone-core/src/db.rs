@@ -200,7 +200,33 @@ const MIGRATIONS: &[&str] = &[
     r#"
     ALTER TABLE drives ADD COLUMN own_poll_secs INTEGER;
     "#,
+    // 11: All activity's sizes and folders, and each drive's rows kept on
+    // their own (SERVICE-BATCH 2.4). Rows from before have no size.
+    r#"
+    ALTER TABLE activity ADD COLUMN size INTEGER;
+    ALTER TABLE activity ADD COLUMN is_dir INTEGER NOT NULL DEFAULT 0;
+    CREATE INDEX activity_drive ON activity (drive_id, id);
+    "#,
 ];
+
+/// Rows of All activity kept for each drive (and for those of no drive).
+pub const ACTIVITY_KEPT_PER_DRIVE: i64 = 1000;
+
+/// What [`Db::activity_query`] gives.
+#[derive(Debug, Clone, Default)]
+pub struct ActivityQuery {
+    /// One drive's rows only.
+    pub drive_id: Option<DriveId>,
+    /// Only rows of these kinds (`upload`, `download`, `trash`, …).
+    pub kinds: Option<Vec<String>>,
+    /// Files only, no folders.
+    pub files_only: bool,
+    /// At most this many of each drive's newest (the home page's latest
+    /// files).
+    pub per_drive: Option<usize>,
+    /// At most this many rows in all, newest first.
+    pub limit: usize,
+}
 
 pub fn now_ms() -> i64 {
     chrono::Utc::now().timestamp_millis()
@@ -323,6 +349,10 @@ pub struct Activity {
     pub is_error: bool,
     /// More about it (which program asked for a download, for example).
     pub details: Option<String>,
+    /// The file's size when it was logged; none for a folder, or a row
+    /// from before sizes were kept.
+    pub size: Option<i64>,
+    pub is_dir: bool,
 }
 
 pub struct Db {
@@ -1274,8 +1304,20 @@ impl Db {
         is_error: bool,
     ) {
         let c = self.lock();
+        // The size and kind of what it is about, as the database knows it
+        // now (SERVICE-BATCH 2.4).
+        let (is_dir, size): (bool, Option<i64>) = match (drive, path) {
+            (Some(d), Some(p)) => c
+                .query_row(
+                    "SELECT is_dir, COALESCE(local_size, synced_size, remote_size) FROM items WHERE drive_id = ?1 AND path = ?2",
+                    params![d, p.as_str()],
+                    |r| Ok((r.get::<_, bool>(0)?, r.get::<_, Option<i64>>(1)?)),
+                )
+                .unwrap_or((false, None)),
+            _ => (false, None),
+        };
         let _ = c.execute(
-            "INSERT INTO activity (at, drive_id, path, kind, message, details, is_error) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            "INSERT INTO activity (at, drive_id, path, kind, message, details, is_error, size, is_dir) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
             params![
                 now_ms(),
                 drive,
@@ -1283,22 +1325,74 @@ impl Db {
                 kind,
                 message,
                 details,
-                is_error
+                is_error,
+                if is_dir { None } else { size },
+                is_dir
             ],
         );
-        // Keep the last 1000 rows; the UI shows 200.
+        // Keep each drive's last rows, so a quiet drive's do not drop out
+        // of a busy week elsewhere; the panel shows 200 in all.
         let _ = c.execute(
-            "DELETE FROM activity WHERE id <= (SELECT max(id) FROM activity) - 1000",
-            [],
+            "DELETE FROM activity WHERE drive_id IS ?1 AND id <= (SELECT id FROM activity WHERE drive_id IS ?1 ORDER BY id DESC LIMIT 1 OFFSET ?2)",
+            params![drive, ACTIVITY_KEPT_PER_DRIVE],
         );
     }
 
     pub fn activity(&self, limit: usize) -> DbResult<Vec<Activity>> {
+        self.activity_query(&ActivityQuery {
+            limit,
+            ..Default::default()
+        })
+    }
+
+    /// All activity, newest first, filtered (SERVICE-BATCH 2.4).
+    pub fn activity_query(&self, q: &ActivityQuery) -> DbResult<Vec<Activity>> {
         let c = self.lock();
-        let mut st = c.prepare(
-            "SELECT id, at, drive_id, path, kind, message, is_error, details FROM activity ORDER BY id DESC LIMIT ?1",
-        )?;
-        let rows = st.query_map([limit as i64], |r| {
+        let mut wh: Vec<String> = Vec::new();
+        let mut args: Vec<rusqlite::types::Value> = Vec::new();
+        if let Some(d) = q.drive_id {
+            args.push(d.into());
+            wh.push(format!("drive_id = ?{}", args.len()));
+        }
+        if let Some(kinds) = &q.kinds {
+            let mut marks = Vec::new();
+            for k in kinds {
+                args.push(k.clone().into());
+                marks.push(format!("?{}", args.len()));
+            }
+            wh.push(if marks.is_empty() {
+                "0".into()
+            } else {
+                format!("kind IN ({})", marks.join(", "))
+            });
+        }
+        if q.files_only {
+            wh.push("is_dir = 0".into());
+        }
+        let wh = if wh.is_empty() {
+            String::new()
+        } else {
+            format!("WHERE {}", wh.join(" AND "))
+        };
+        const COLS: &str = "id, at, drive_id, path, kind, message, is_error, details, size, is_dir";
+        let sql = match q.per_drive {
+            Some(n) => {
+                args.push((n as i64).into());
+                let per = args.len();
+                format!(
+                    "SELECT {COLS} FROM (SELECT {COLS}, ROW_NUMBER() OVER (PARTITION BY drive_id ORDER BY id DESC) AS nth FROM activity {wh}) \
+                     WHERE nth <= ?{per} ORDER BY id DESC LIMIT ?{}",
+                    per + 1
+                )
+            }
+            None => format!(
+                "SELECT {COLS} FROM activity {wh} ORDER BY id DESC LIMIT ?{}",
+                args.len() + 1
+            ),
+        };
+        args.push((q.limit as i64).into());
+        let mut st = c.prepare(&sql)?;
+        let rows = st.query_map(rusqlite::params_from_iter(args), |r| {
             Ok(Activity {
                 id: r.get(0)?,
                 at: r.get(1)?,
@@ -1308,6 +1402,8 @@ impl Db {
                 message: r.get(5)?,
                 is_error: r.get(6)?,
                 details: r.get(7)?,
+                size: r.get(8)?,
+                is_dir: r.get(9)?,
             })
         })?;
         rows.collect()
@@ -1348,6 +1444,54 @@ mod tests {
     /// look-alike stays, and so does everything else.
     /// alpha.3's database (9 migrations) upgraded: each drive follows
     /// General, its interval in force unchanged (SERVICE-BATCH 1.5).
+    #[test]
+    fn migration_11_keeps_activity_rows_and_gives_them_no_size() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("s.db");
+        {
+            let c = Connection::open(&p).unwrap();
+            for m in &MIGRATIONS[..10] {
+                c.execute_batch(m).unwrap();
+            }
+            c.pragma_update(None, "user_version", 10).unwrap();
+            c.execute(
+                "INSERT INTO activity (at, drive_id, path, kind, message, is_error) VALUES (5, 1, 'a.txt', 'upload', 'Uploaded a.txt', 0)",
+                [],
+            )
+            .unwrap();
+        }
+        let db = Db::open(&p).unwrap();
+        let rows = db.activity(10).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!((rows[0].size, rows[0].is_dir), (None, false));
+        assert_eq!(rows[0].message, "Uploaded a.txt");
+    }
+
+    #[test]
+    fn activity_keeps_the_last_1000_rows_of_each_drive() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Db::open(&dir.path().join("s.db")).unwrap();
+        for i in 0..5 {
+            db.log_activity(Some(2), None, "upload", &format!("quiet {i}"), false);
+        }
+        for i in 0..1_100 {
+            db.log_activity(Some(1), None, "upload", &format!("busy {i}"), false);
+        }
+        let q = |d: i64| {
+            db.activity_query(&ActivityQuery {
+                drive_id: Some(d),
+                limit: 5_000,
+                ..Default::default()
+            })
+            .unwrap()
+        };
+        assert_eq!(q(2).len(), 5, "a quiet drive's rows stay through a busy week");
+        let busy = q(1);
+        assert_eq!(busy.len(), 1_000);
+        assert_eq!(busy[0].message, "busy 1099", "newest first");
+        assert_eq!(busy[999].message, "busy 100");
+    }
+
     #[test]
     fn migration_10_gives_every_drive_same_as_general() {
         let dir = tempfile::tempdir().unwrap();

@@ -241,7 +241,7 @@ pub(crate) async fn panel_state(
     kind: Option<String>,
     scale: f64,
 ) -> Result<Value, String> {
-    let inputs = panel::gather(&state.client)
+    let inputs = panel::gather(&state.client, drive_id)
         .await
         .map_err(|e| arborclone_app::window_error(&e))?;
     let model = panel::model(&inputs, &panel_clock(utc_offset_min), &Filter { drive_id, kind });

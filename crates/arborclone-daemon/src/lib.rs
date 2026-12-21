@@ -1891,12 +1891,23 @@ impl Daemon {
                 json!({ "items": items, "last": last })
             }
             "activity" => {
-                let n = p.get("limit").and_then(Value::as_u64).unwrap_or(200) as usize;
+                // Filtered by the service (SERVICE-BATCH 2.4): one drive,
+                // some kinds, files only, or each drive's newest few.
+                let q = arborclone_core::db::ActivityQuery {
+                    drive_id: p.get("drive_id").and_then(Value::as_i64),
+                    kinds: p
+                        .get("kinds")
+                        .and_then(Value::as_array)
+                        .map(|k| k.iter().filter_map(Value::as_str).map(str::to_string).collect()),
+                    files_only: p.get("files_only").and_then(Value::as_bool).unwrap_or(false),
+                    per_drive: p.get("per_drive").and_then(Value::as_u64).map(|n| n.min(100) as usize),
+                    limit: p.get("limit").and_then(Value::as_u64).unwrap_or(200).min(5_000) as usize,
+                };
                 // Each line names its cloud drive: two drives can both have
                 // a "Deck Photos" folder (N7 of the 6 Dec retest).
                 let names = self.drive_names()?;
                 let mut list = Vec::new();
-                for a in e.db.activity(n)? {
+                for a in e.db.activity_query(&q)? {
                     let drive = a.drive_id.and_then(|id| names.get(&id).cloned());
                     let line = arborclone_core::activity_line(drive.as_deref(), &a.message);
                     let mut v = serde_json::to_value(&a)?;

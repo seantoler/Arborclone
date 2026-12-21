@@ -91,6 +91,12 @@ h3.group-title { font-family: var(--font-display); font-weight: 600; font-size: 
 .add-line .field { flex: 1; }
 .dialog.wide { max-width: 520px; }
 
+/* Cloud drives from your own rclone setup. */
+.choose-list { display: flex; flex-direction: column; gap: var(--spacing-2); max-height: 40vh; overflow: auto; margin-bottom: var(--spacing-3); }
+.choose-row { display: flex; align-items: center; gap: var(--spacing-3); min-height: 44px; padding: var(--spacing-2) var(--spacing-3); border: 1px solid var(--color-line); border-radius: var(--radius-md); }
+.choose-row .name { font-weight: 600; }
+.choose-row.muted { color: var(--color-ink-muted); }
+
 /* ------------------------------------------------------- the add steps */
 .flow { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
 .flow-head { flex: none; padding: 40px 36px 0; }

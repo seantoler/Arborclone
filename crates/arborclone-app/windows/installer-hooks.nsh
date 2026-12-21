@@ -4,8 +4,8 @@
 ; service and releases the Arborclone folder: files with content on this
 ; computer stay as ordinary files, cloud-only placeholders go, and the
 ; folder's registration with Windows is removed. It never starts rclone, so
-; nothing in any cloud is written or deleted. The rclone config file is
-; left alone.
+; nothing in any cloud is written or deleted. The person's own rclone file
+; is left alone; Arborclone's sign-ins are in its data (D-090).
 ;
 ; Not when updating: an update keeps the folder and its registration. An
 ; install over an existing copy always uninstalls it with /UPDATE (see

@@ -2634,7 +2634,6 @@ try {
 } catch {
     Add-Result '-' '(the kit)' 'FAIL' 0 'The run stopped early' (Get-ErrorText $_)
 } finally {
-    if ($script:KitConfig) { Remove-Item -LiteralPath $script:KitConfig -Force -ErrorAction SilentlyContinue }
     try {
         if ($script:AllDrives) {
             Restore-Drives
@@ -2661,6 +2660,8 @@ try {
         }
     } finally {
         if ($script:LocalMode) { Stop-LocalService }
+        # Last: the cleanup and the final checks above still use it.
+        if ($script:KitConfig) { Remove-Item -LiteralPath $script:KitConfig -Force -ErrorAction SilentlyContinue }
     }
 }
 exit $exit

@@ -168,3 +168,57 @@ async fn windows_holds_the_request_only_while_an_upload_runs_with_the_switch_on(
     serving.await.unwrap().unwrap();
     eprintln!("another program held the same request throughout: {others}");
 }
+
+/// Quitting with an upload still running lets go of the request (the
+/// owner's review of 21 Dec): Windows' record for the service's thread
+/// goes back to nothing asked as the service stops.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_request_is_let_go_when_the_service_stops_mid_upload() {
+    let base = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("awake-quit-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(base.join("cloud")).unwrap();
+    let _tmp = Tmp(base.clone());
+    std::fs::write(
+        base.join("rclone.conf"),
+        format!("[drime]\ntype = alias\nremote = {}\n", base.join("cloud").display()),
+    )
+    .unwrap();
+    let others = system_state() & ES_SYSTEM_REQUIRED.0 != 0;
+    let d = Daemon::start(config(&base)).await.unwrap();
+    let id = call(&d, "drive.connect", json!({"remote": "drime", "root_path": ""}))
+        .await
+        .unwrap()["id"]
+        .as_i64()
+        .unwrap();
+    let run = d.clone();
+    let serving = tokio::spawn(async move { run.run().await });
+    call(&d, "settings.set", json!({"keep_awake": true})).await.unwrap();
+    let up = d.engine.transfers.start(
+        id,
+        "Drime",
+        &RelPath::new("big.bin").unwrap(),
+        Direction::Upload,
+        1 << 30,
+        None,
+    );
+    record_becomes(
+        &d,
+        ES_CONTINUOUS.0 | ES_SYSTEM_REQUIRED.0,
+        Duration::from_secs(5),
+        "switch on, upload running",
+    )
+    .await;
+
+    // Quit: the upload has not finished.
+    d.shutdown();
+    serving.await.unwrap().unwrap();
+    assert_eq!(
+        d.keep_awake_record().0,
+        ES_CONTINUOUS.0,
+        "Windows' record once the service has stopped"
+    );
+    if !others {
+        assert_eq!(system_state() & ES_SYSTEM_REQUIRED.0, 0, "system state after quitting");
+    }
+    drop(up);
+}

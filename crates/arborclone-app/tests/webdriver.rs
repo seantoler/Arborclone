@@ -407,6 +407,46 @@ async fn first_run_window_then_adding_inside_settings() {
         visible(&c, "#popular-title").await,
         "the Popular heading over the tiles"
     );
+    // The list is for what the field says now (the owner's sheet review of
+    // 21 Dec: "drive" listed Drime, Dropbox and Pixeldrain). The services
+    // are asked for on the first letters typed; an answer that comes late
+    // must not put back the list for "dr" over the one for "drive".
+    js(
+        &c,
+        "const w = window.chrome.webview; const inner = w.postMessage.bind(w); window.__heldBack = 0;
+         const slow = (m) => {
+           if (String(m).includes('drive.services') && window.__heldBack++ === 0) { setTimeout(() => inner(m), 1000); return; }
+           inner(m);
+         };
+         w.postMessage = slow;
+         window.__restoreSend = () => { try { w.postMessage = inner; } catch (e) {} };
+         const s = document.getElementById('service-search');
+         s.value = 'dr'; s.dispatchEvent(new Event('input'));
+         s.value = 'drive'; s.dispatchEvent(new Event('input'));
+         return window.__heldBack;",
+    )
+    .await;
+    wait_visible(&c, "#service-list", 10).await;
+    tokio::time::sleep(std::time::Duration::from_millis(2000)).await;
+    let names = js(
+        &c,
+        "window.__restoreSend(); return [...document.querySelectorAll('#service-list .service-option')].map((o) => o.lastElementChild.textContent);",
+    )
+    .await;
+    let held = js(&c, "return window.__heldBack;").await;
+    assert!(
+        held.as_u64().unwrap_or(0) >= 1,
+        "the first answer could not be held back: {held}"
+    );
+    let names: Vec<String> = serde_json::from_value(names).unwrap();
+    assert!(names.len() > 3, "{names:?}");
+    for n in &names {
+        assert!(
+            n.to_lowercase().contains("drive"),
+            "\u{201c}drive\u{201d} lists {n}: {names:?}"
+        );
+    }
+    type_into(&c, "#service-search", "").await;
     type_into(&c, "#service-search", "drive").await;
     wait_visible(&c, "#service-list", 10).await;
     // The owner's follow-up of 20 Dec: no Popular heading just under the
@@ -438,6 +478,16 @@ async fn first_run_window_then_adding_inside_settings() {
         )
         .await,
         json!(true)
+    );
+    let names = js(
+        &c,
+        "return [...document.querySelectorAll('#service-list .service-option')].map((o) => o.lastElementChild.textContent);",
+    )
+    .await;
+    let names: Vec<String> = serde_json::from_value(names).unwrap();
+    assert!(
+        names.iter().all(|n| n.to_lowercase().contains("drive")),
+        "in the picture: {names:?}"
     );
     shot(&c, "wizard-2-cloud-search").await;
     // Found by the name shown only: not by rclone's type or description.
@@ -686,6 +736,141 @@ async fn first_run_window_then_adding_inside_settings() {
     .await;
     assert_eq!(names, json!(["Projects", "Other", "Test Local"]));
     let _ = c.close().await;
+}
+
+/// A stand-in for Backblaze B2 on this computer: it answers the sign-in
+/// and lists one empty bucket, so a B2 drive can be made with no account.
+async fn b2_standin() -> String {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", l.local_addr().unwrap());
+    let url = base.clone();
+    tokio::spawn(async move {
+        while let Ok((mut c, _)) = l.accept().await {
+            let base = base.clone();
+            tokio::spawn(async move {
+                let mut buf = Vec::new();
+                let mut b = [0u8; 4096];
+                loop {
+                    // One request: its head, then as much body as it says.
+                    let head = loop {
+                        if let Some(i) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                            break Some(i + 4);
+                        }
+                        match c.read(&mut b).await {
+                            Ok(0) | Err(_) => break None,
+                            Ok(n) => buf.extend_from_slice(&b[..n]),
+                        }
+                    };
+                    let Some(head) = head else { return };
+                    let text = String::from_utf8_lossy(&buf[..head]).to_string();
+                    let len: usize = text
+                        .lines()
+                        .find_map(|l| {
+                            l.to_ascii_lowercase()
+                                .strip_prefix("content-length:")
+                                .map(|v| v.trim().parse().unwrap_or(0))
+                        })
+                        .unwrap_or(0);
+                    while buf.len() < head + len {
+                        match c.read(&mut b).await {
+                            Ok(0) | Err(_) => return,
+                            Ok(n) => buf.extend_from_slice(&b[..n]),
+                        }
+                    }
+                    buf.drain(..head + len);
+                    let path = text.split_whitespace().nth(1).unwrap_or("").to_string();
+                    let caps = json!(["listBuckets", "listFiles", "readFiles", "writeFiles", "deleteFiles"]);
+                    let body = if path.ends_with("b2_authorize_account") {
+                        Some(json!({
+                            "accountId": "acc", "authorizationToken": "tok",
+                            "apiInfo": {"storageApi": {
+                                "apiUrl": base, "downloadUrl": base, "s3ApiUrl": base, "infoType": "storageApi",
+                                "absoluteMinimumPartSize": 5000000, "recommendedPartSize": 100000000,
+                                "capabilities": caps, "namePrefix": null, "bucketId": null, "bucketName": null,
+                                "allowed": {"buckets": null, "capabilities": caps, "namePrefix": null},
+                            }},
+                        }))
+                    } else if path.ends_with("b2_list_buckets") {
+                        Some(
+                            json!({"buckets": [{"accountId": "acc", "bucketId": "b1", "bucketName": "photos", "bucketType": "allPrivate"}]}),
+                        )
+                    } else if path.contains("b2_list_file") {
+                        Some(json!({"files": [], "nextFileName": null, "nextFileId": null}))
+                    } else {
+                        None
+                    };
+                    let (status, body) = match body {
+                        Some(b) => ("200 OK", b.to_string()),
+                        None => (
+                            "404 Not Found",
+                            json!({"status": 404, "code": "not_found", "message": "not in the stand-in"}).to_string(),
+                        ),
+                    };
+                    let r = format!(
+                        "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+                        body.len()
+                    );
+                    if c.write_all(r.as_bytes()).await.is_err() {
+                        return;
+                    }
+                }
+            });
+        }
+    });
+    url
+}
+
+/// Backblaze B2 by its own name and logo in Settings (SERVICE-BATCH 2.6;
+/// the owner's sheet review of 21 Dec), with a stand-in on this computer
+/// for B2 itself: no account, nothing sent anywhere else.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_backblaze_b2_drive_is_named_in_cloud_storage() {
+    if !enabled() {
+        return;
+    }
+    let b2 = b2_standin().await;
+    let d = daemon().await;
+    d.client
+        .add_drive(
+            json!({"type": "b2", "params": {"account": "test", "key": "test", "endpoint": b2}}),
+            &mut |_| {},
+        )
+        .await
+        .unwrap();
+    d.client.ui_call("sync", json!({})).await.unwrap();
+    let listed = d.client.ui_call("drive.list", json!({})).await.unwrap();
+    assert_eq!(listed[0]["service"], json!("Backblaze B2"), "{listed}");
+    let driver = start_driver(&d);
+    let c = session(&driver, "settings").await;
+    wait_visible(&c, "#drive-rows", 15).await;
+    assert_eq!(text(&c, "#drive-rows .drive-row .title").await, "Backblaze B2");
+    wait_js(
+        &c,
+        "B2's own logo",
+        "const i = document.querySelector('#drive-rows .drive-row img.logo-tile'); return !!i && i.getAttribute('src') === 'logos/backblaze.svg' && i.naturalWidth > 0;",
+        15,
+    )
+    .await;
+    wait_js(
+        &c,
+        "up to date",
+        "return document.querySelector('#drive-rows .status-line').textContent.startsWith('Up to date');",
+        30,
+    )
+    .await;
+    shot(&c, "settings-cloud-storage-b2").await;
+    // Its page says the name too, never rclone's "b2".
+    click(&c, "#drive-rows .open-drive").await;
+    wait_visible(&c, ".crumbs", 15).await;
+    let page = page_text(&c).await;
+    assert!(page.contains("Backblaze B2"), "{page}");
+    assert!(
+        !page.replace("Backblaze B2", "").to_lowercase().contains("b2"),
+        "rclone's own word for it shows: {page}"
+    );
+    shot(&c, "settings-drive-page-b2").await;
+    c.close().await.unwrap();
 }
 
 /// Settings (UI batch 2): opens at 780 x 640 and never resizes itself; the

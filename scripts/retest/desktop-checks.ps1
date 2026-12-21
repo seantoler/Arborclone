@@ -1051,12 +1051,15 @@ function Remove-AttentionNames($D, $made) {
 # 20261221-130705: still there after 90 s), so the mouse moves a little
 # meanwhile, as a hand on it would; nothing is clicked. Moved as input
 # (mouse_event): a pointer only put elsewhere (SetCursorPos) is not use of
-# the computer to Windows (round 20261221-144158). Two items need attention,
-# so two notifications come one after the other: gone means none of
-# Arborclone's on the screen for 8 s.
+# the computer to Windows (round 20261221-144158). Windows still kept it
+# on the test machine's screen for 120 s (round 20261221-150408), so one
+# shown for 20 s is closed with its own x, as a person does with a
+# notification that stays; Windows then keeps it in the notification
+# centre. Two items need attention, so two notifications come one after
+# the other: gone means none of Arborclone's on the screen for 8 s.
 function Wait-ToastGone([string]$Tag) {
-    $A = [System.Windows.Automation.AutomationElement]; $T = [System.Windows.Automation.TreeScope]
-    $seen = $false; $until = (Get-Now).AddSeconds(120); $nudge = 0; $offSince = $null
+    $A = [System.Windows.Automation.AutomationElement]; $T = [System.Windows.Automation.TreeScope]; $C = [System.Windows.Automation.ControlType]
+    $seen = $false; $until = (Get-Now).AddSeconds(120); $nudge = 0; $offSince = $null; $onSince = $null
     while ((Get-Now) -lt $until) {
         $nudge++
         $dx = if ($nudge % 2) { [uint32]4 } else { [uint32]::MaxValue - 3 }   # +4, then -4
@@ -1068,7 +1071,22 @@ function Wait-ToastGone([string]$Tag) {
                 if ($h -eq [IntPtr]::Zero) { break }
                 if (-not [ArborcloneDesk.Win]::IsWindowVisible($h)) { continue }
                 $w = $A::FromHandle($h)
-                if (@($w.FindAll($T::Descendants, [System.Windows.Automation.Condition]::TrueCondition) | Where-Object { "$($_.Current.Name)" -like '*Arborclone*' }).Count) { $on = $true }
+                if (@($w.FindAll($T::Descendants, [System.Windows.Automation.Condition]::TrueCondition) | Where-Object { "$($_.Current.Name)" -like '*Arborclone*' }).Count) {
+                    $on = $true
+                    if (-not $onSince) { $onSince = Get-Now }
+                    if (((Get-Now) - $onSince).TotalSeconds -ge 20) {
+                        # Its x: the button named Dismiss or Close.
+                        $x = @($w.FindAll($T::Descendants, (New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty, $C::Button))) | Where-Object { "$($_.Current.Name)" -match '^(Dismiss|Close)' -and $_.Current.BoundingRectangle.Width -gt 0 }) | Select-Object -First 1
+                        if ($x) {
+                            Say "  $Tag`: the notification stayed 20 s; closed with its x"
+                            $q = $x.Current.BoundingRectangle
+                            [ArborcloneDesk.Win]::SetCursorPos([int]($q.X + $q.Width / 2), [int]($q.Y + $q.Height / 2)); Start-Sleep -Milliseconds 100
+                            [ArborcloneDesk.Win]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [ArborcloneDesk.Win]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+                            [ArborcloneDesk.Win]::SetCursorPos(300, 400)
+                            $onSince = $null; Start-Sleep -Seconds 1
+                        }
+                    }
+                }
             }
         } catch { }
         if ($on -and -not $seen) { $seen = $true; Save-Screen "$Tag notification" }

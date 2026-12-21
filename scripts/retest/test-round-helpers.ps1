@@ -186,6 +186,19 @@ try {
         Need ($said[-1] -like '*6.0 GB free*' -and $said[-1] -like '*13.0 GB*') "the last line does not say free and needed: $($said[-1])"
     }
 
+    # Check 15's folder ID from rclone's listing: the one entry named, not
+    # every entry's (round 20261221-144158).
+    Check 'kit: a folder''s ID is read from a listing of several' {
+        . (Join-Path $PSScriptRoot 'kit-helpers.ps1')
+        $lines = @('[', '{"Path":"other","Name":"other","IsDir":true,"ID":"id-other"},', '{"Path":"_synclone-test","Name":"_synclone-test","IsDir":true,"ID":"id-wanted"},', '{"Path":"_Synclone-test","Name":"_Synclone-test","IsDir":true,"ID":"id-case"}', ']')
+        $id = Get-ListedId $lines '_synclone-test'
+        Need ($id -ceq 'id-wanted') "it read '$id'"
+        $one = Get-ListedId '[{"Path":"a","Name":"a","IsDir":true,"ID":"id-a"}]' 'a'
+        Need ($one -ceq 'id-a') "one entry: it read '$one'"
+        $none = Get-ListedId '[]' 'a'
+        Need ($none -eq '') "nothing listed: it read '$none'"
+    }
+
     # Every service call retest.ps1 makes is in its own list of calls, which
     # refuses anything else (the first round of service batch PR 2, 21 Dec:
     # checks 14 and 15 were refused there, as 'the kit does not call ...').

@@ -163,6 +163,7 @@ $script:LocalMode = [bool]$Local
 $script:RcloneConfigArgs = @()
 $script:LocalService = $null
 . (Join-Path $PSScriptRoot 'test-accounts.ps1')
+. (Join-Path $PSScriptRoot 'kit-helpers.ps1')
 $script:TestAccountRecord = Read-TestAccountRecord $TestAccounts
 
 # The service's calls this kit makes: reading, and what the tray and its
@@ -2614,7 +2615,7 @@ function Invoke-Check15 {
                 $leaf = Split-Path $d.CloudFolder -Leaf
                 $r = Invoke-Rclone @('lsjson', '--dirs-only', '--max-depth', '1', "$($d.Remote):$parent") 120
                 Assert ($r.Code -eq 0) "could not list the folder around $($d.CloudFolder): $(Get-LastLine $r.Err)"
-                $id = "$((@($r.Out | ConvertFrom-Json) | Where-Object { $_.Name -eq $leaf } | Select-Object -First 1).ID)"
+                $id = Get-ListedId $r.Out $leaf
                 Assert ([bool]$id) "no ID for $($d.CloudFolder) in the listing"
                 $want = switch ($d.Type) {
                     'drive' { "https://drive.google.com/drive/folders/$id" }

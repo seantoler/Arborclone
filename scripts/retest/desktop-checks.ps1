@@ -1048,13 +1048,19 @@ function Remove-AttentionNames($D, $made) {
 # Arborclone's notification on the screen: found, then waited out until
 # Windows has moved it to the notification centre. Windows keeps a
 # notification on the screen while nobody uses the computer (round
-# 20261221-130705: still there after 90 s), so the pointer moves a little
-# meanwhile, as a hand on the mouse would; nothing is clicked.
+# 20261221-130705: still there after 90 s), so the mouse moves a little
+# meanwhile, as a hand on it would; nothing is clicked. Moved as input
+# (mouse_event): a pointer only put elsewhere (SetCursorPos) is not use of
+# the computer to Windows (round 20261221-144158). Two items need attention,
+# so two notifications come one after the other: gone means none of
+# Arborclone's on the screen for 8 s.
 function Wait-ToastGone([string]$Tag) {
     $A = [System.Windows.Automation.AutomationElement]; $T = [System.Windows.Automation.TreeScope]
-    $seen = $false; $until = (Get-Now).AddSeconds(90); $nudge = 0
+    $seen = $false; $until = (Get-Now).AddSeconds(120); $nudge = 0; $offSince = $null
     while ((Get-Now) -lt $until) {
-        $nudge++; [void][ArborcloneDesk.Win]::SetCursorPos(300 + ($nudge % 2) * 3, 400)
+        $nudge++
+        $dx = if ($nudge % 2) { [uint32]4 } else { [uint32]::MaxValue - 3 }   # +4, then -4
+        [ArborcloneDesk.Win]::mouse_event(1, $dx, 0, 0, [UIntPtr]::Zero)
         $on = $false; $h = [IntPtr]::Zero
         try {
             while ($true) {
@@ -1066,13 +1072,15 @@ function Wait-ToastGone([string]$Tag) {
             }
         } catch { }
         if ($on -and -not $seen) { $seen = $true; Save-Screen "$Tag notification" }
-        if ($seen -and -not $on) { Start-Sleep -Seconds 2; return }
+        if ($on) { $offSince = $null } elseif ($seen -and -not $offSince) { $offSince = Get-Now }
+        if ($offSince -and ((Get-Now) - $offSince).TotalSeconds -ge 8) { return }
         Start-Sleep -Milliseconds 500
     }
     # Not seen: it may have come and gone while the sync was asked for;
     # the notification centre then holds it, or says it is not there.
     if (-not $seen) { Save-Screen "$Tag no notification seen"; return }
-    throw "INCONCLUSIVE: Arborclone's notification was still on the screen after 90 s"
+    Save-Screen "$Tag notification still shown"
+    throw "INCONCLUSIVE: Arborclone's notification was still on the screen after 120 s, the mouse moved every half second"
 }
 
 # Open the notification centre (Windows key + N) and click Arborclone's

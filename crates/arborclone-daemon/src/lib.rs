@@ -3,6 +3,7 @@
 //! CLI and, later, the tray app (PLAN.md §2.1).
 
 pub mod attention;
+pub mod awake;
 pub mod logfiles;
 pub mod loops;
 pub mod report;
@@ -338,6 +339,10 @@ pub struct Daemon {
     /// One change to the app's own settings at a time: each is read,
     /// merged and written whole, and two at once lost one (21 Dec).
     ui_changes: std::sync::Mutex<()>,
+    /// Keep this computer awake while syncing (SERVICE-BATCH 1.3), and a
+    /// nudge to decide again at once (a pause, the switch).
+    awake: awake::KeepAwake,
+    awake_now: Arc<Notify>,
     /// The person's own rclone settings file, read for "Cloud drives from
     /// your own rclone setup" (D-090); never written.
     person_rclone: Option<PathBuf>,
@@ -536,6 +541,8 @@ impl Daemon {
             started_ms: arborclone_core::db::now_ms(),
             dismissals: Default::default(),
             ui_changes: Default::default(),
+            awake: awake::KeepAwake::new(),
+            awake_now: Arc::new(Notify::new()),
             person_rclone: person,
             logs,
         }))
@@ -687,6 +694,27 @@ impl Daemon {
         }
     }
 
+    /// Keep this computer awake while there is work (SERVICE-BATCH 1.3):
+    /// decided every 2 s, and at once after a pause or the switch.
+    async fn awake_loop(self: Arc<Self>) {
+        let mut timer = arborclone_core::engine::awake::AwakeTimer::default();
+        loop {
+            let on = self.engine.keep_awake_on().unwrap_or(false);
+            let busy = self.engine.busy().unwrap_or(arborclone_core::engine::awake::Busy::Idle);
+            self.awake.set(timer.want(on, busy, self.engine.now()));
+            tokio::select! {
+                _ = tokio::time::sleep(Duration::from_secs(2)) => {}
+                _ = self.awake_now.notified() => {}
+            }
+        }
+    }
+
+    /// Windows' record of the service's stay-awake request, and how many
+    /// changes have been handled (the layer 3 test).
+    pub fn keep_awake_record(&self) -> (u32, u32) {
+        (self.awake.record(), self.awake.handled())
+    }
+
     /// Run until `shutdown`: background loops plus the RPC server.
     pub async fn run(self: Arc<Self>) -> Result<()> {
         // Clouds already signed in become drives once the folder is chosen.
@@ -731,6 +759,8 @@ impl Daemon {
         tasks.push(tokio::spawn(async move { me.scan_loop().await }));
         let me = self.clone();
         tasks.push(tokio::spawn(async move { me.housekeeping_loop().await }));
+        let me = self.clone();
+        tasks.push(tokio::spawn(async move { me.awake_loop().await }));
         if let Some(rx) = self.engine.provider.take_events() {
             let me = self.clone();
             tasks.push(tokio::spawn(async move { me.event_loop(rx).await }));
@@ -746,6 +776,7 @@ impl Daemon {
             t.abort();
         }
         self.hang_up().await;
+        self.awake.stop();
         // Let go of the Arborclone folder first: a service started next (or
         // this one, on a newly chosen folder) can take it over at once.
         self.release();
@@ -963,6 +994,8 @@ impl Daemon {
             // Detailed logging (SERVICE-BATCH 1.6), off by itself at
             // `detailed_logging_until` (ms).
             "detailed_logging": self.engine.detailed_logging_until()?.is_some(),
+            // Network: keep this computer awake while syncing (1.3).
+            "keep_awake": self.engine.keep_awake_on()?,
             "detailed_logging_until": self.engine.detailed_logging_until()?,
             "ignore": ignore,
             "builtin_ignore": arborclone_core::ignore::DEFAULT_PATTERNS,
@@ -1243,6 +1276,9 @@ impl Daemon {
                     // For Advanced's rclone line (SERVICE-BATCH 1.6): as
                     // rclone gave it when it started, without the "v".
                     "rclone_version": self.rclone_version(),
+                    // Windows holds the service's request to stay awake
+                    // (SERVICE-BATCH 1.3; read by the kit's check 16).
+                    "keep_awake_held": self.awake.record() & 1 != 0,
                     "sync_root": self.config.sync_root,
                 })
             }
@@ -1524,12 +1560,14 @@ impl Daemon {
             "drive.pause" | "drive.resume" => {
                 let d = self.drive_arg(&p)?;
                 e.set_paused(d.id, method == "drive.pause")?;
+                self.awake_now.notify_one();
                 json!({"name": d.display_name, "paused": method == "drive.pause"})
             }
             "pause_all" | "resume_all" => {
                 for d in e.drives()? {
                     e.set_paused(d.id, method == "pause_all")?;
                 }
+                self.awake_now.notify_one();
                 json!({"paused": method == "pause_all"})
             }
             "ls" => {
@@ -1662,6 +1700,10 @@ impl Daemon {
                     let rate = if rate.trim().is_empty() { "off" } else { rate.trim() };
                     e.api.bwlimit(rate).await?;
                     e.db.set_setting("bandwidth_limit", rate)?;
+                }
+                if let Some(on) = p.get("keep_awake").and_then(Value::as_bool) {
+                    e.set_keep_awake(on)?;
+                    self.awake_now.notify_one();
                 }
                 if let Some(on) = p.get("detailed_logging").and_then(Value::as_bool) {
                     e.set_detailed_logging(on).await?;

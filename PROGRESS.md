@@ -18,7 +18,7 @@ Decisions: D-091.
 - [x] 1.7 Save a report: redacted zip of 3 days of logs and a summary; never the rclone file (report unit tests, `report.rs` service test, WebDriver; kit check 14).
 - [x] 1.1 Open on the web; VERIFY done in the test machine by API reads (D-091): OneDrive from Graph's webUrl form, Drime's drive page (`web_url.rs`, web unit test, WebDriver; kit check 15).
 - [x] 1.2 Transfer notifications: `transfers.finished {after}` numbers finished transfers (kept 10 minutes), the app tells large ones (on, bigger than 1 GB) or every one (off); more than three at once are one notice (progress unit tests, `progress.rs` service test, notify unit tests, WebDriver). Found on the way: two app-settings changes at once lost one; now one at a time (`advanced.rs` test).
-- [ ] 1.3 Keep this computer awake.
+- [x] 1.3 Keep this computer awake: one service thread holds `ES_CONTINUOUS | ES_SYSTEM_REQUIRED` while a transfer runs or a step waits on a drive not paused; let go 30 s after the last work, at once on pause, the switch or quit (`keep_awake.rs` layer 2; daemon `keep_awake.rs` layer 3 reads Windows' record; WebDriver; kit check 16 in check 12's upload).
 - [ ] 2.1 to 2.4: status words, one attention item per conflict, attention fields, the activity filter and sizes.
 - [ ] 3.1 Search; 3.2 Empty the Trash by itself; 3.3 notification-centre clicks; 3.4 new-version check.
 - [ ] 4: the Popular heading while the search list is open; a fixed clock for the panel tests.

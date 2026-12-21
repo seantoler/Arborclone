@@ -743,7 +743,6 @@ async fn settings_window_through_webdriver() {
     // ---- Network: both limits make one rate for rclone.
     click(&c, ".nav-item[data-section='network']").await;
     wait_visible(&c, "#upload-speed", 10).await;
-    shot(&c, "settings-network").await;
     js(&c, "const s = document.getElementById('upload-speed'); s.value = '1M'; s.dispatchEvent(new Event('change')); return true;").await;
     wait_for("upload limit", 10, || async {
         d.client.ui_call("settings.get", json!({})).await.unwrap()["bandwidth_limit"] == json!("1M:off")
@@ -757,6 +756,27 @@ async fn settings_window_through_webdriver() {
     js(&c, "for (const id of ['upload-speed', 'download-speed']) { const s = document.getElementById(id); s.value = 'off'; s.dispatchEvent(new Event('change')); } return true;").await;
     wait_for("no limits", 10, || async {
         d.client.ui_call("settings.get", json!({})).await.unwrap()["bandwidth_limit"] == json!("off")
+    })
+    .await;
+    // Keep this computer awake while syncing (SERVICE-BATCH 1.3): off, in a
+    // group of its own; turned on, the service keeps it.
+    assert_eq!(
+        js(&c, "return document.getElementById('keep-awake').checked;").await,
+        json!(false)
+    );
+    let page = text(&c, "#page").await;
+    assert!(
+        page.contains("Keep this computer awake while syncing\nStops the computer from sleeping until uploads and downloads finish."),
+        "{page}"
+    );
+    assert_eq!(
+        js(&c, "return document.getElementById('keep-awake').closest('.rows') !== document.getElementById('upload-speed').closest('.rows');").await,
+        json!(true)
+    );
+    shot(&c, "settings-network").await;
+    click(&c, "#keep-awake").await;
+    wait_for("keep awake kept", 10, || async {
+        d.client.ui_call("settings.get", json!({})).await.unwrap()["keep_awake"] == json!(true)
     })
     .await;
 

@@ -475,6 +475,10 @@ function network() {
       row('Upload speed', 'Limit how fast files go to the cloud.', select('upload-speed', opts(now.up), val(now.up), set, 'Upload speed')),
       row('Download speed', 'Limit how fast files come to this computer.', select('download-speed', opts(now.down), val(now.down), set, 'Download speed')),
     ),
+    // Service batch 1.3: the service asks Windows not to sleep while
+    // there is work, and lets go when it is done or paused.
+    rows(row('Keep this computer awake while syncing', 'Stops the computer from sleeping until uploads and downloads finish.',
+      toggle('keep-awake', !!settings.keep_awake, async (on) => { settings = await rpc('settings.set', { keep_awake: on }); }))),
     el('p', { class: 'note', text: 'Limits apply to all cloud drives together.' }),
   ];
 }

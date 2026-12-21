@@ -1658,6 +1658,67 @@ function Get-TransferPercent($D, [string]$Name, [string]$Direction) {
     return $null
 }
 
+# Check 16 (SERVICE-BATCH 1.3): Keep this computer awake, during check 12's
+# large upload. Two readings, neither needing an administrator: the
+# service's own (`keep_awake_held` in status, Windows' record of its
+# thread's request) and the system's state from CallNtPowerInformation,
+# which shows it unless another program already holds the same request.
+function Get-SystemAwake {
+    if (-not ('ArborcloneKit.Power' -as [type])) {
+        Add-Type -Namespace ArborcloneKit -Name Power -MemberDefinition '[DllImport("powrprof.dll")] public static extern uint CallNtPowerInformation(int level, System.IntPtr inBuf, uint inLen, out uint outBuf, uint outLen);'
+    }
+    $v = [uint32]0
+    [void][ArborcloneKit.Power]::CallNtPowerInformation(16, [IntPtr]::Zero, 0, [ref]$v, 4)
+    return (($v -band 1) -ne 0)
+}
+
+function Start-AwakeWatch {
+    $w = @{ Prev = $false; Others = (Get-SystemAwake); Held = $false; System = $false; Readings = 0; Started = $false }
+    try {
+        $w.Prev = [bool](Invoke-Rpc 'settings.get').keep_awake
+        [void](Invoke-Rpc 'settings.set' @{ keep_awake = $true })
+        $w.Started = $true
+    } catch { $w.Error = "could not turn the switch on: $($_.Exception.Message)" }
+    return $w
+}
+
+function Update-AwakeWatch($W) {
+    if (-not $W.Started) { return }
+    try {
+        $W.Readings++
+        if ([bool](Invoke-Rpc 'status').keep_awake_held) { $W.Held = $true }
+        if (Get-SystemAwake) { $W.System = $true }
+    } catch { }
+}
+
+function Complete-AwakeWatch($D, $W, [double]$UploadSecs) {
+    if (-not (Test-Wanted '16')) { Stop-AwakeWatch $W; return }
+    $title = 'Keep this computer awake: held while the large upload runs, let go within a minute after'
+    $t = Get-Now
+    try {
+        if ($W.Error) { throw $W.Error }
+        Assert $W.Held "the service did not hold the request during the upload ($($W.Readings) readings over $([int]$UploadSecs) s)"
+        Assert $W.System "Windows' system state did not show the request during the upload"
+        $at = Get-Now
+        Wait-Until { -not [bool](Invoke-Rpc 'status').keep_awake_held } -TimeoutSec 60 -What 'the service to let go of the request after the upload'
+        $let = [int]((Get-Now) - $at).TotalSeconds
+        $sys = if ($W.Others) { 'another program held the same request before the check, so the system state cannot show it going' } else {
+            Wait-Until { -not (Get-SystemAwake) } -TimeoutSec 10 -What "Windows' system state to show the request gone"
+            'the system state too'
+        }
+        Add-Result '16' $D.Name 'PASS' ((Get-Now) - $t).TotalSeconds $title "held in $($W.Readings) readings; let go $let s after the upload; $sys"
+    } catch {
+        Add-Result '16' $D.Name 'FAIL' ((Get-Now) - $t).TotalSeconds $title (Get-ErrorText $_)
+    } finally { Stop-AwakeWatch $W }
+}
+
+function Stop-AwakeWatch($W) {
+    if ($W.Started) {
+        try { [void](Invoke-Rpc 'settings.set' @{ keep_awake = $W.Prev }) } catch { }
+        $W.Started = $false
+    }
+}
+
 function Invoke-Check12 {
     if (-not $LargeFile -and $LargeFileMB -le 0) { return }
     if (-not (Test-Wanted '12')) { return }
@@ -1673,6 +1734,7 @@ function Invoke-Check12 {
         $back = Join-Path $script:OutDir "large copied back $($d.Id).bin"
         # This drive's own: never the readings of the drive before.
         $readings = $null
+        $awake = $null
         try {
             # Free space first: here, the file, its copy back and room to spare.
             $vol = New-Object IO.DriveInfo ([IO.Path]::GetPathRoot($d.Folder))
@@ -1703,15 +1765,18 @@ function Invoke-Check12 {
             $savedAt = Get-Now
             # Uploaded: timed, with what the service says on the way.
             $upSeen = New-Object System.Collections.ArrayList
+            $awake = Start-AwakeWatch
             $until = (Get-Now).AddSeconds([Math]::Max(900, $mb * 3) * $script:Scale)
             while (@(Get-Act $d $rel 'upload' $mark).Count -lt 1) {
                 if ((Get-Now) -gt $until) { throw "no ""Uploaded"" entry for $rel after $([int]((Get-Now) - $savedAt).TotalSeconds) s" }
                 $pc = Get-TransferPercent $d 'large.bin' 'upload'
                 if ($null -ne $pc -and ($upSeen.Count -eq 0 -or $upSeen[$upSeen.Count - 1] -ne $pc)) { [void]$upSeen.Add($pc) }
+                Update-AwakeWatch $awake
                 Start-Sleep -Seconds 2
             }
             $up = @(Get-Act $d $rel 'upload' $mark)[0]
             $upSecs = [Math]::Max(0.1, ([DateTimeOffset]::FromUnixTimeMilliseconds([int64]$up.at).LocalDateTime - $savedAt).TotalSeconds)
+            Complete-AwakeWatch $d $awake $upSecs
             Wait-Until { (Get-CloudFiles $d 'c12')['large.bin'] -eq $size } -TimeoutSec 120 -What "$rel in the cloud with $size bytes" -Detail { Show-Cloud $d 'c12' } -EveryMs 2000
             for ($i = 1; $i -lt $upSeen.Count; $i++) { Assert ($upSeen[$i] -ge $upSeen[$i - 1]) "the upload's progress went backwards: $($upSeen -join ', ')" }
             Assert (@($upSeen | Where-Object { $_ -gt 100 }).Count -eq 0) "the upload's progress passed 100: $($upSeen -join ', ')"
@@ -1817,6 +1882,8 @@ function Invoke-Check12 {
             Add-Result '12' $d.Name 'FAIL' ((Get-Now) - $t0).TotalSeconds $title "$($_.Exception.Message)$seenText" (Get-FailureContext $d $mark $logFrom 'c12')
         } finally {
             Remove-Item -LiteralPath $back -Force -ErrorAction SilentlyContinue
+            # The switch back as it was, whatever happened.
+            if ($awake) { Stop-AwakeWatch $awake }
         }
     }
 }

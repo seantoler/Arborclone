@@ -1097,9 +1097,19 @@ impl Daemon {
                         // names it, or null (D-061).
                         "account": e.account_of(&d).map(|a| a.name),
                         "account_kind": e.account_of(&d).map(|a| a.kind),
+                        // When the drive was last looked at in full, or
+                        // null (SERVICE-BATCH 1.4).
+                        "last_checked_at": e.last_checked(d.id)?,
                     }));
                 }
                 Value::Array(out)
+            }
+            // Storage used (SERVICE-BATCH 1.4): asked at most once every
+            // 10 minutes per drive; what the service does not report is null.
+            "drive.about" => {
+                let d = self.drive_arg(&p)?;
+                let a = e.drive_about(d.id).await?;
+                json!({"total": a.total, "used": a.used, "free": a.free})
             }
             "drive.services" => {
                 let provs = e.api.config_providers().await?;

@@ -82,7 +82,14 @@ async fn a_drive_on_a_wrapping_sign_in_names_the_service_underneath() {
     .unwrap();
     {
         let db = Db::open(&base.join("state").join("state.db")).unwrap();
-        for (r, k) in [("g", "drive"), ("a", "alias"), ("b", "alias"), ("c", "alias"), ("x", "alias"), ("enc", "crypt")] {
+        for (r, k) in [
+            ("g", "drive"),
+            ("a", "alias"),
+            ("b", "alias"),
+            ("c", "alias"),
+            ("x", "alias"),
+            ("enc", "crypt"),
+        ] {
             db.insert_drive(&drive(r, k, "")).unwrap();
         }
     }

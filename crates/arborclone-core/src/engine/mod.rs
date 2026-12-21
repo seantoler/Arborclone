@@ -16,6 +16,7 @@ pub mod moves;
 pub mod ops;
 pub mod progress;
 pub mod remove;
+pub mod storage;
 pub mod sync;
 pub mod trash;
 
@@ -174,6 +175,9 @@ pub struct Engine {
     /// their old path: the cloud may show the item at neither name, or,
     /// on Drime, at a temporary one (D-080).
     pub(crate) renaming: std::sync::Mutex<std::collections::HashSet<(crate::types::DriveId, String)>>,
+    /// Each drive's storage figures and when they were asked (1.4).
+    pub(crate) about:
+        std::sync::Mutex<std::collections::HashMap<crate::types::DriveId, (i64, arborclone_rclone::About)>>,
     /// Folders the cloud would not list (OneDrive's locked Personal
     /// Vault): what the cloud reported of the folder then (size, time),
     /// and when. Not listed again while that holds, for a day at most
@@ -216,6 +220,7 @@ impl Engine {
             refused: Default::default(),
             came_in: Default::default(),
             renaming: Default::default(),
+            about: Default::default(),
             closed: Default::default(),
             transfers,
         })

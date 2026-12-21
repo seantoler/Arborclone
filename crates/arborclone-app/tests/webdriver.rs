@@ -838,6 +838,33 @@ async fn settings_window_through_webdriver() {
         person_text,
         "the person's file is only read"
     );
+    // Remove on a brought-in drive: Arborclone's copy of the sign-in goes,
+    // the person's stays (service batch PR 2).
+    let theirs_id = d
+        .client
+        .ui_call("drive.list", json!({}))
+        .await
+        .unwrap()
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|x| x["name"] == "theirs")
+        .unwrap()["id"]
+        .as_i64()
+        .unwrap();
+    js(
+        &c,
+        &format!("window.goTo('drive={theirs_id}&ask=remove'); return true;"),
+    )
+    .await;
+    wait_visible(&c, "#dialog", 10).await;
+    let said = text(&c, "#dialog").await;
+    assert!(
+        said.contains("also deletes its copy of the sign-in to the cloud, which no other drive uses. The sign-in in your own rclone settings stays."),
+        "{said}"
+    );
+    shot(&c, "remove-a-brought-in-drive").await;
+    click(&c, "#dialog .dialog-buttons .button.secondary").await;
     click(&c, ".nav-item[data-section='about']").await;
     wait_visible(&c, "#view-licenses", 10).await;
     assert_eq!(
@@ -874,6 +901,23 @@ async fn settings_window_through_webdriver() {
         js(&c, "return document.getElementById('page-crumbs').textContent;").await,
         json!("Cloud storage/Cloud")
     );
+    // "checked … ago" and Cloud storage used (service batch 1.4): the
+    // drive is a folder on this disk, whose size rclone reports.
+    assert!(
+        text(&c, "#drive-checked")
+            .await
+            .trim_start()
+            .starts_with("\u{b7} checked "),
+        "the time of the last full look"
+    );
+    wait_visible(&c, "#storage-row", 15).await;
+    let figure = text(&c, "#storage-figure").await;
+    let size_like = |t: &str| {
+        let (n, u) = t.split_once(' ').unwrap_or(("", ""));
+        n.parse::<f64>().is_ok() && ["bytes", "KB", "MB", "GB", "TB", "PB"].contains(&u)
+    };
+    let (used, total) = figure.split_once(" of ").unwrap_or(("", ""));
+    assert!(size_like(used) && size_like(total), "{figure}");
     shot(&c, "settings-drive-page").await;
     click(&c, "#drive-rename").await;
     wait_visible(&c, "#dialog input", 5).await;

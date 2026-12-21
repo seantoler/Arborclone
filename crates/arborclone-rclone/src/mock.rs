@@ -142,6 +142,8 @@ pub struct MockRclone {
     /// others; D-050). Drime mode implies it. Unlike Drime, nothing else
     /// moves a file's time and writing over a file keeps its ID.
     pub own_times: bool,
+    /// The service reports no total size for the account (`about`).
+    pub no_total: bool,
 }
 
 impl Default for MockRclone {
@@ -246,12 +248,19 @@ impl MockRclone {
             like_drime: false,
             no_hashes: false,
             own_times: false,
+            no_total: false,
         }
     }
 
     /// See [`MockRclone::no_hashes`].
     pub fn without_hashes(mut self) -> Self {
         self.no_hashes = true;
+        self
+    }
+
+    /// See [`MockRclone::no_total`].
+    pub fn with_no_total(mut self) -> Self {
+        self.no_total = true;
         self
     }
 
@@ -1493,6 +1502,12 @@ impl RcloneApi for MockRclone {
         self.note("operations/about", fs, "");
         self.enter("operations/about")?;
         let used: i64 = self.store(fs).files.values().map(|o| o.data.len() as i64).sum();
+        if self.no_total {
+            return Ok(About {
+                used: Some(used),
+                ..Default::default()
+            });
+        }
         Ok(About {
             total: Some(1 << 40),
             used: Some(used),

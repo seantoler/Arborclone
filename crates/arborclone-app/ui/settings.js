@@ -230,7 +230,8 @@ function drivePage(id, ask) {
     crumbs(['Cloud storage', 'cloud'], [d.name]),
     el('div', { class: 'drive-head' }, el('span', { class: 'big-tile' }, tileOf(d)),
       el('div', {}, el('h2', { id: 'drive-title', text: d.name }),
-        el('div', { class: 'status-line' }, el('span', { class: `dot tone-${s.tone}` }), el('span', { class: `tone-${s.tone === 'warn' ? 'warn' : 'muted'}`, id: 'drive-status', text: s.text })))),
+        el('div', { class: 'status-line' }, el('span', { class: `dot tone-${s.tone}` }), el('span', { class: `tone-${s.tone === 'warn' ? 'warn' : 'muted'}`, id: 'drive-status', text: s.text }),
+          ...(d.last_checked_at ? [el('span', { class: 'tone-muted', id: 'drive-checked', text: ` \u00b7 checked ${agoText(d.last_checked_at)}` })] : [])))),
     actions,
     el('h3', { class: 'group-title', text: 'What it syncs' }),
     rows(
@@ -238,6 +239,7 @@ function drivePage(id, ask) {
       row('On this computer', d.folder, rename),
       // A sign-in by token or form has no account to name.
       ...(d.account || BROWSER_SIGN_IN.includes(d.type) ? [row('Account', accountText(d, owner), ...(connected && BROWSER_SIGN_IN.includes(d.type) ? [signIn] : []))] : []),
+      ...(connected ? [storageRow(d)] : []),
     ),
     el('h3', { class: 'group-title', text: 'Changes' }),
     rows(row('How changes are found', d.compared_by_text || '')),
@@ -251,6 +253,42 @@ function drivePage(id, ask) {
   if (ask === 'remove') setTimeout(() => askRemove(d));
   if (ask === 'rename') setTimeout(() => askRename(d));
   return out;
+}
+
+// "Cloud storage used" with its bar (service batch 1.4). The figures come
+// from the service, which asks the cloud at most once every 10 minutes; a
+// service that reports no total leaves the row out.
+function storageRow(d) {
+  const figure = el('span', { class: 'tone-muted', id: 'storage-figure' });
+  const fill = el('span', { class: 'storage-fill' });
+  const r = el('div', { class: 'row storage-row hidden', id: 'storage-row' },
+    el('div', { class: 'storage-top' }, el('span', { class: 'title', text: 'Cloud storage used' }), figure),
+    el('div', { class: 'storage-bar', role: 'presentation' }, fill));
+  rpc('drive.about', { drive_id: d.id }).then((a) => {
+    if (!a || !a.total || a.used === null || a.used === undefined) return;
+    figure.textContent = `${storageSize(a.used)} of ${storageSize(a.total)}`;
+    fill.style.width = `${Math.max(1, Math.min(100, (a.used / a.total) * 100)).toFixed(1)}%`;
+    r.classList.remove('hidden');
+  }, () => {});
+  return r;
+}
+// "38.2 GB", "1 TB": one decimal below 100, none for a whole number.
+function storageSize(n) {
+  const u = ['bytes', 'KB', 'MB', 'GB', 'TB', 'PB'];
+  let i = 0;
+  let x = n;
+  while (x >= 1024 && i < u.length - 1) { x /= 1024; i++; }
+  const t = i === 0 || x >= 100 || Math.abs(x - Math.round(x)) < 0.05 ? String(Math.round(x)) : x.toFixed(1);
+  return `${t} ${u[i]}`;
+}
+// "2 minutes ago", "1 hour ago", "3 days ago".
+function agoText(at) {
+  const s = Math.max(0, (Date.now() - at) / 1000);
+  const n = (v, one, many) => `${v} ${v === 1 ? one : many} ago`;
+  if (s < 60) return 'just now';
+  if (s < 3600) return n(Math.floor(s / 60), 'minute', 'minutes');
+  if (s < 86400) return n(Math.floor(s / 3600), 'hour', 'hours');
+  return n(Math.floor(s / 86400), 'day', 'days');
 }
 
 // The service's name as people know it. The service sends rclone's type

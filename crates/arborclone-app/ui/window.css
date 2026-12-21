@@ -253,3 +253,8 @@ details.more-settings summary { color: var(--color-ink-muted); font-size: var(--
 .big-tile .logo-tile.letter, .tile-logo .logo-tile.letter, .badge-card .tile .logo-tile.letter { border: none; background: none; font-size: var(--text-lg); }
 /* The search list scrolls like the panel's lists: thin scrollbar, fades. */
 .service-list.scroll { flex: none; padding: var(--spacing-1); scrollbar-gutter: auto; }
+/* Cloud storage used, with its bar (service batch 1.4). */
+.row.storage-row { flex-direction: column; align-items: stretch; gap: var(--spacing-3); }
+.storage-top { display: flex; justify-content: space-between; align-items: baseline; gap: var(--spacing-4); }
+.storage-bar { display: block; height: 6px; border-radius: 3px; background: var(--color-line); overflow: hidden; }
+.storage-fill { display: block; height: 100%; border-radius: 3px; background: var(--color-accent); }

@@ -286,6 +286,7 @@ impl Engine {
         // Drive numbers are used again by the next drive added: nothing
         // kept under this one may carry over to it.
         self.db.set_setting(&super::account::emptied_key(id), "")?;
+        self.forget_storage(id)?;
         self.hold_is_over(id);
         self.forget_account_of(&d)?;
         if deleted_sign_in {

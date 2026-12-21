@@ -45,6 +45,7 @@ pub const UI_METHODS: &[&str] = &[
     "drive.rename",
     "drive.bring_in_candidates",
     "drive.bring_in",
+    "drive.about",
     "pause_all",
     "resume_all",
     "sync",

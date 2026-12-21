@@ -896,6 +896,10 @@ fn a_drive_on_a_wrapping_sign_in_carries_the_logo_of_the_service_underneath() {
     over_local["service"] = json!("A folder on this computer");
     let m = model(&inputs("Up to date", vec![over_google, over_local]));
     let d = |id: i64| m.drives.iter().find(|d| d.id == id).unwrap();
-    assert_eq!(d(1).logo.as_deref(), Some("google-drive.svg"), "the service's logo, not a letter");
+    assert_eq!(
+        d(1).logo.as_deref(),
+        Some("google-drive.svg"),
+        "the service's logo, not a letter"
+    );
     assert_eq!((d(2).logo.as_deref(), d(2).letter.as_str()), (None, "A"));
 }

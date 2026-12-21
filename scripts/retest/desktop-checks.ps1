@@ -1046,11 +1046,15 @@ function Remove-AttentionNames($D, $made) {
 }
 
 # Arborclone's notification on the screen: found, then waited out until
-# Windows has moved it to the notification centre.
+# Windows has moved it to the notification centre. Windows keeps a
+# notification on the screen while nobody uses the computer (round
+# 20261221-130705: still there after 90 s), so the pointer moves a little
+# meanwhile, as a hand on the mouse would; nothing is clicked.
 function Wait-ToastGone([string]$Tag) {
     $A = [System.Windows.Automation.AutomationElement]; $T = [System.Windows.Automation.TreeScope]
-    $seen = $false; $until = (Get-Now).AddSeconds(90)
+    $seen = $false; $until = (Get-Now).AddSeconds(90); $nudge = 0
     while ((Get-Now) -lt $until) {
+        $nudge++; [void][ArborcloneDesk.Win]::SetCursorPos(300 + ($nudge % 2) * 3, 400)
         $on = $false; $h = [IntPtr]::Zero
         try {
             while ($true) {
@@ -1082,7 +1086,8 @@ function Invoke-FromNotificationCentre([string]$Tag) {
         try {
             $h = [IntPtr]::Zero
             while (-not $hit) {
-                $h = [ArborcloneDesk.Win]::FindWindowEx([IntPtr]::Zero, $h, 'Windows.UI.Core.CoreWindow', $null)
+                # Any title: PowerShell would pass $null as an empty title.
+                $h = [ArborcloneDesk.Win]::FindWindowEx([IntPtr]::Zero, $h, 'Windows.UI.Core.CoreWindow', [NullString]::Value)
                 if ($h -eq [IntPtr]::Zero) { break }
                 if (-not [ArborcloneDesk.Win]::IsWindowVisible($h)) { continue }
                 $w = $A::FromHandle($h)

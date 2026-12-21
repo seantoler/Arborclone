@@ -19,6 +19,7 @@ pub mod moves;
 pub mod ops;
 pub mod progress;
 pub mod remove;
+pub mod status;
 pub mod storage;
 pub mod sync;
 pub mod trash;

@@ -806,10 +806,9 @@ async fn attention_needed_explains_itself() {
     let a = c.ui_call("attention", json!({})).await.unwrap();
     let items = a["items"].as_array().unwrap();
     assert_eq!(items.len(), 1, "{a}");
-    assert_eq!(
-        items[0]["title"],
-        "Could not download \u{201c}notes.txt\u{201d} in Cloud"
-    );
+    // The drive is in its own field, for the meta line (SERVICE-BATCH 2.3).
+    assert_eq!(items[0]["title"], "Could not download \u{201c}notes.txt\u{201d}");
+    assert_eq!(items[0]["drive"], "Cloud");
     assert!(items[0]["details"].as_str().unwrap().contains("503"));
     // Dismissed from the window (D-072): hidden, and the step that keeps
     // failing still makes the tray say so.

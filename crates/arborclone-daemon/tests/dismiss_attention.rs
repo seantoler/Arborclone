@@ -148,7 +148,7 @@ async fn dismissed_items_stay_dismissed_change_nothing_and_ongoing_ones_come_bac
         )
         .unwrap();
     let all = items(&d).await;
-    assert_eq!(kinds(&all), vec!["conflicts", "drive"]);
+    assert_eq!(kinds(&all), vec!["conflict", "drive"]);
     assert!(all.iter().all(|i| i["key"].is_string()), "each item has a key: {all:?}");
     assert_eq!(headline(&d).await, "Attention needed");
     let here = snapshot(&tmp.0.join("home"));
@@ -158,7 +158,7 @@ async fn dismissed_items_stay_dismissed_change_nothing_and_ongoing_ones_come_bac
     // Dismiss one.
     let held = all.iter().find(|i| i["kind"] == "drive").unwrap()["key"].clone();
     call(&d, "attention.dismiss", json!({ "key": held })).await.unwrap();
-    assert_eq!(kinds(&items(&d).await), vec!["conflicts"]);
+    assert_eq!(kinds(&items(&d).await), vec!["conflict"]);
     // Dismiss all.
     let r = call(&d, "attention.dismiss_all", json!({})).await.unwrap();
     assert_eq!(r["dismissed"], 1, "{r}");
@@ -183,7 +183,7 @@ async fn dismissed_items_stay_dismissed_change_nothing_and_ongoing_ones_come_bac
             &RelPath::new("b (conflict).txt").unwrap(),
         )
         .unwrap();
-    assert_eq!(kinds(&items(&d).await), vec!["conflicts"]);
+    assert_eq!(kinds(&items(&d).await), vec!["conflict"]);
     call(&d, "attention.dismiss_all", json!({})).await.unwrap();
     assert!(first > 0);
 

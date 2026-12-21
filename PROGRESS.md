@@ -19,9 +19,11 @@ Decisions: D-091.
 - [x] 1.1 Open on the web; VERIFY done in the test machine by API reads (D-091): OneDrive from Graph's webUrl form, Drime's drive page (`web_url.rs`, web unit test, WebDriver; kit check 15).
 - [x] 1.2 Transfer notifications: `transfers.finished {after}` numbers finished transfers (kept 10 minutes), the app tells large ones (on, bigger than 1 GB) or every one (off); more than three at once are one notice (progress unit tests, `progress.rs` service test, notify unit tests, WebDriver). Found on the way: two app-settings changes at once lost one; now one at a time (`advanced.rs` test).
 - [x] 1.3 Keep this computer awake: one service thread holds `ES_CONTINUOUS | ES_SYSTEM_REQUIRED` while a transfer runs or a step waits on a drive not paused; let go 30 s after the last work, at once on pause, the switch or quit (`keep_awake.rs` layer 2; daemon `keep_awake.rs` layer 3 reads Windows' record; WebDriver; kit check 16 in check 12's upload).
-- [ ] 2.1 to 2.4: status words, one attention item per conflict, attention fields, the activity filter and sizes.
+- [x] 2.1 to 2.3: `drive.list` gives `status`/`status_text` (engine `status.rs`; layer 2 `drive_status.rs`, the panel's cases moved there; `attention::marks_drive` unit test for a sign-in marking every drive on it); one attention item per conflict (`conflict:<id>`, dismissed on its own); every item with `at` (first seen, kept across restarts; a conflict's own time), `drive_id`, `drive`, `service`, titles without the drive, the frame's wording, `local_path` for conflicts and names that cannot sync (daemon `attention_items.rs`, `failed_upload_words.rs`); the panel shows them, conflicts dismissable one by one (panel model and WebDriver tests).
+- [ ] 2.4 the activity filter and sizes.
 - [ ] 3.1 Search; 3.2 Empty the Trash by itself; 3.3 notification-centre clicks; 3.4 new-version check.
-- [ ] 4: the Popular heading while the search list is open; a fixed clock for the panel tests.
+- [x] 4b: a fixed clock for the panel tests: `ARBORCLONE_PANEL_CLOCK` (development builds only) fixes the panel's now and time zone; `panel_webdriver.rs` runs at 17 Dec 2026, 8:15 PM UTC, so it no longer fails between midnight and 2 AM.
+- [ ] 4a: the Popular heading while the search list is open.
 - [ ] Full local run, installer, one round, sheet, the owner's OK, push, CI.
 
 ## Done: service batch PR 1, the sign-ins move (asked 20 Dec), D-090; merged 21 Dec as #68 (2fc76de); CI on main for 2fc76de passed (run 50752817934, all three jobs on the first attempt)

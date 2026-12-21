@@ -39,6 +39,8 @@ fn drive(id: i64, name: &str, kind: &str) -> Value {
         "paused": false,
         "attention": null,
         "waiting": null,
+        "status": "up_to_date",
+        "status_text": "Up to date",
         "folder": format!("C:\\Users\\Sean\\Arborclone\\{name}"),
     })
 }
@@ -48,9 +50,7 @@ fn inputs(state: &str, drives: Vec<Value>) -> Inputs {
         status: status(state),
         drives: Value::Array(drives),
         attention: json!({"items": [], "dismissed_still_going_on": 0}),
-        conflicts: json!([]),
         activity: json!([]),
-        ops: json!([]),
         trash: json!([]),
     }
 }
@@ -179,140 +179,42 @@ fn a_service_that_refuses_for_now_is_named_in_the_footer() {
 
 // ------------------------------------------------------------ drive lines
 
+// The status words are the service's (SERVICE-BATCH 2.1): their rules are
+// tested there (provider-stub `drive_status.rs`, the daemon's
+// `attention_items.rs`). The panel shows them, in their colours.
 #[test]
-fn each_drive_says_what_it_is_doing() {
-    let mut paused = drive(3, "Dropbox", "dropbox");
-    paused["paused"] = json!(true);
-    let mut gone = drive(4, "pCloud", "pcloud");
-    gone["state"] = json!("disconnected");
-    let mut waiting = drive(5, "OneDrive · Studio", "onedrive");
-    waiting["waiting"] = json!("OneDrive asks to wait");
-    let mut i = inputs(
-        "Syncing",
-        vec![
-            drive(1, "OneDrive", "onedrive"),
-            drive(2, "Drime", "drime"),
-            paused,
-            gone,
-            waiting,
-            drive(6, "Google Drive", "drive"),
-            drive(7, "Box", "box"),
-        ],
-    );
-    i.status["transfers"] = json!([
-        transfer(1, "OneDrive", "a.m4b", "upload", 1, 10),
-        transfer(6, "Google Drive", "b.pdf", "download", 1, 10),
-        transfer(6, "Google Drive", "c.pdf", "download", 1, 10),
-        transfer(7, "Box", "d.pdf", "download", 1, 10),
-        transfer(7, "Box", "e.pdf", "upload", 1, 10),
-    ]);
-    let m = model(&i);
-    assert_eq!(drive_status(&m, 1), ("Uploading 1 file".into(), "info"));
-    assert_eq!(drive_status(&m, 2), ("Up to date".into(), "ok"));
-    assert_eq!(drive_status(&m, 3), ("Paused".into(), "muted"));
-    assert_eq!(drive_status(&m, 4), ("Disconnected".into(), "hollow"));
-    assert_eq!(drive_status(&m, 5), ("Waiting for OneDrive".into(), "muted"));
-    assert_eq!(drive_status(&m, 6), ("Downloading 2 files".into(), "info"));
-    assert_eq!(drive_status(&m, 7), ("Syncing 2 files".into(), "info"));
+fn each_drive_shows_the_words_the_service_gives_in_their_colours() {
+    let cases = [
+        ("up_to_date", "Up to date", "ok"),
+        ("uploading", "Uploading 1 file", "info"),
+        ("downloading", "Downloading 2 files", "info"),
+        ("syncing", "Syncing 2 items", "info"),
+        ("paused", "Paused", "muted"),
+        ("waiting", "Waiting for Home NAS", "muted"),
+        ("attention", "Needs attention", "warn"),
+        ("disconnected", "Disconnected", "hollow"),
+    ];
+    let drives: Vec<Value> = cases
+        .iter()
+        .enumerate()
+        .map(|(n, (key, text, _))| {
+            let mut d = drive(n as i64 + 1, &format!("Drive {n}"), "drime");
+            d["status"] = json!(key);
+            d["status_text"] = json!(text);
+            d
+        })
+        .collect();
+    let m = model(&inputs("Syncing", drives));
+    for (n, (_, text, tone)) in cases.iter().enumerate() {
+        assert_eq!(drive_status(&m, n as i64 + 1), (text.to_string(), *tone));
+    }
 }
 
 #[test]
-fn a_drive_with_steps_waiting_says_syncing() {
-    let mut i = inputs(
-        "Syncing",
-        vec![drive(1, "Drime", "drime"), drive(2, "OneDrive", "onedrive")],
-    );
-    i.ops = json!([
-        {"id": 10, "kind": "upload", "drive_id": 1, "path": "a.txt", "state": "pending"},
-        {"id": 11, "kind": "upload", "drive_id": 1, "path": "b.txt", "state": "running"},
-        {"id": 12, "kind": "upload", "drive_id": 2, "path": "c.txt", "state": "failed"},
-    ]);
-    let m = model(&i);
-    assert_eq!(drive_status(&m, 1), ("Syncing 2 items".into(), "info"));
-    assert_eq!(
-        drive_status(&m, 2),
-        ("Up to date".into(), "ok"),
-        "a failed step is not syncing"
-    );
-}
-
-#[test]
-fn a_drive_says_needs_attention_whenever_it_has_an_open_item() {
-    let mut paused = drive(2, "Drime", "drime");
-    paused["paused"] = json!(true);
-    let mut i = inputs(
-        "Attention needed",
-        vec![
-            drive(1, "OneDrive", "onedrive"),
-            paused,
-            drive(3, "Box", "box"),
-            drive(4, "pCloud", "pcloud"),
-        ],
-    );
-    // A held drive, a failed step (whose drive only the ops list knows),
-    // and a name that cannot sync; drive 4 has nothing.
-    i.attention = json!({"items": [
-        {"kind": "drive", "drive_id": 1, "key": "drive:1", "title": "t", "text": "x"},
-        {"kind": "failed", "id": 12, "key": "failed:12", "title": "Could not upload", "text": "x", "details": "boom"},
-        {"kind": "unsyncable", "drive_id": 3, "path": "a?.txt", "key": "unsyncable:3:a?.txt", "title": "t", "text": "x"},
-    ]});
-    i.ops = json!([{"id": 12, "kind": "upload", "drive_id": 2, "path": "x.docx", "state": "failed"}]);
-    i.status["transfers"] = json!([transfer(1, "OneDrive", "a.m4b", "upload", 1, 10)]);
-    let m = model(&i);
-    assert_eq!(
-        drive_status(&m, 1),
-        ("Needs attention".into(), "warn"),
-        "over uploading"
-    );
-    assert_eq!(
-        drive_status(&m, 2),
-        ("Needs attention".into(), "warn"),
-        "over paused, through the step"
-    );
-    assert_eq!(drive_status(&m, 3), ("Needs attention".into(), "warn"));
-    assert_eq!(drive_status(&m, 4), ("Up to date".into(), "ok"));
-}
-
-#[test]
-fn a_sign_in_to_make_again_marks_every_drive_on_that_sign_in() {
-    let mut a = drive(1, "OneDrive", "onedrive");
-    a["remote"] = json!("onedrive");
-    let mut b = drive(2, "OneDrive · Studio", "onedrive");
-    b["remote"] = json!("onedrive");
-    let mut i = inputs("Attention needed", vec![a, b, drive(3, "Drime", "drime")]);
-    i.attention = json!({"items": [{"kind": "sign_in", "drive_id": 1, "remote": "onedrive", "service": "OneDrive",
-        "key": "sign_in:onedrive", "title": "Sign in to OneDrive again", "text": "x"}]});
-    let m = model(&i);
-    assert_eq!(drive_status(&m, 1).0, "Needs attention");
-    assert_eq!(drive_status(&m, 2).0, "Needs attention");
-    assert_eq!(drive_status(&m, 3).0, "Up to date");
-}
-
-fn conflict(id: i64, drive_id: i64, drive: &str, path: &str, at: i64) -> Value {
-    json!({"id": id, "drive_id": drive_id, "path": path,
-           "conflict_copy_path": format!("{path} (conflict)"), "detected_at": at, "resolved": false,
-           "drive": drive, "copy_local_path": format!("C:\\A\\{drive}\\{path} (conflict)")})
-}
-
-#[test]
-fn an_open_conflict_marks_its_drive_until_marked_done_or_dismissed() {
-    let mut i = inputs(
-        "Attention needed",
-        vec![drive(1, "Google Drive", "drive"), drive(2, "Drime", "drime")],
-    );
-    i.conflicts = json!([conflict(7, 1, "Google Drive", "Recital budget.xlsx", NOW - HOUR)]);
-    i.attention = json!({"items": [{"kind": "conflicts", "key": "conflicts", "title": "1 file changed in two places", "text": "x"}]});
-    let m = model(&i);
-    assert_eq!(drive_status(&m, 1).0, "Needs attention");
-    assert_eq!(drive_status(&m, 2).0, "Up to date");
-
-    // Dismissed (Dismiss all): the grouped item is no longer shown.
-    i.attention = json!({"items": [], "dismissed_still_going_on": 0});
-    i.status["state"] = json!("Up to date");
-    let m = model(&i);
-    assert_eq!(drive_status(&m, 1).0, "Up to date");
-    assert!(m.notices.is_empty());
-    assert_eq!(m.attention_count, 0);
+fn an_unbranded_drive_has_its_services_letter() {
+    let m = model(&inputs("Up to date", vec![drive(1, "Home NAS", "webdav")]));
+    assert_eq!(m.drives[0].letter, "W");
+    assert_eq!(m.drives[0].logo, None);
 }
 
 #[test]
@@ -692,30 +594,39 @@ fn needs_attention_shows_one_row_per_item_and_one_per_conflict() {
     let mut i = inputs(
         "Attention needed",
         vec![
-            drive(1, "Google Drive · Audiobooks", "drive"),
+            drive(1, "Audiobooks", "drive"),
             drive(2, "OneDrive · Studio", "onedrive"),
         ],
     );
+    let g = |v: Value| {
+        let mut v = v;
+        v["drive_id"] = json!(1);
+        v["drive"] = json!("Audiobooks");
+        v["service"] = json!("Google Drive");
+        v
+    };
+    let o = |v: Value| {
+        let mut v = v;
+        v["drive_id"] = json!(2);
+        v["drive"] = json!("OneDrive · Studio");
+        v["service"] = json!("OneDrive");
+        v
+    };
     i.attention = json!({"items": [
-        {"kind": "failed", "id": 12, "key": "failed:12", "title": "Could not upload \u{201c}Winter recital order.docx\u{201d} in OneDrive · Studio",
-         "text": "Arborclone tried several times and stopped.", "details": "HTTP 503"},
-        {"kind": "conflicts", "key": "conflicts", "title": "2 files changed in two places", "text": "x"},
-        {"kind": "sign_in", "drive_id": 2, "remote": "r2", "service": "OneDrive", "key": "sign_in:r2",
-         "title": "Sign in to OneDrive again", "text": "Microsoft asked for your sign-in again."},
-        {"kind": "empty", "drive_id": 1, "key": "empty:1", "title": "shows nothing", "text": "x"},
-        {"kind": "unsyncable", "drive_id": 1, "path": "a?.txt", "key": "unsyncable:1:a?.txt", "title": "not synced", "text": "x"},
-        {"kind": "drive", "drive_id": 2, "key": "drive:2", "title": "OneDrive · Studio is not syncing", "text": "x"},
+        o(json!({"kind": "failed", "id": 12, "key": "failed:12", "title": "Could not upload \u{201c}Winter recital order.docx\u{201d}",
+         "text": "Arborclone tried several times and stopped.", "details": "HTTP 503", "at": NOW - 10 * MIN})),
+        g(json!({"kind": "conflict", "conflict_id": 7, "key": "conflict:7", "title": "\u{201c}Recital budget.xlsx\u{201d} changed in two places",
+         "text": "Arborclone kept both versions. Yours is saved next to it as a conflict copy.", "at": NOW - 38 * MIN,
+         "local_path": "C:\\A\\Audiobooks\\Budgets\\Recital budget (conflict).xlsx"})),
+        o(json!({"kind": "conflict", "conflict_id": 8, "key": "conflict:8", "title": "\u{201c}Notes.txt\u{201d} changed in two places",
+         "text": "x", "at": NOW - 2 * HOUR, "local_path": "C:\\A\\OneDrive · Studio\\Notes (conflict).txt"})),
+        o(json!({"kind": "sign_in", "remote": "r2", "key": "sign_in:r2",
+         "title": "Sign in to OneDrive again", "text": "Microsoft asked for your sign-in again.", "at": NOW - 3 * HOUR})),
+        g(json!({"kind": "empty", "key": "empty:1", "title": "Nothing shows in the cloud", "text": "x", "at": NOW - HOUR})),
+        g(json!({"kind": "unsyncable", "path": "a?.txt", "key": "unsyncable:1:a?.txt", "title": "\u{201c}a?.txt\u{201d} is not synced",
+         "text": "x", "at": NOW - HOUR, "local_path": "C:\\A\\Audiobooks\\a？.txt"})),
+        o(json!({"kind": "drive", "key": "drive:2", "title": "Syncing has stopped", "text": "x", "at": NOW - HOUR})),
     ]});
-    i.conflicts = json!([
-        conflict(
-            7,
-            1,
-            "Google Drive · Audiobooks",
-            "Budgets/Recital budget.xlsx",
-            NOW - 38 * MIN
-        ),
-        conflict(8, 2, "OneDrive · Studio", "Notes.txt", NOW - 2 * HOUR),
-    ]);
     let m = model(&i);
     assert_eq!(m.attention_count, 7, "the bell counts the rows");
     let tones: Vec<&str> = m.notices.iter().map(|n| n.tone).collect();
@@ -729,46 +640,51 @@ fn needs_attention_shows_one_row_per_item_and_one_per_conflict() {
     assert_eq!(failed.op_id, Some(12));
     assert_eq!(failed.details.as_deref(), Some("HTTP 503"));
     assert_eq!(ids(failed), vec!["retry", "details"]);
-    assert_eq!(failed.meta, None, "the service gives no time or drive line yet");
+    // The frame's meta line: the drive's name already says OneDrive.
+    assert_eq!(failed.meta.as_deref(), Some("OneDrive · Studio · 8:05 PM"));
 
     let c = &m.notices[1];
     assert_eq!(c.title, "\u{201c}Recital budget.xlsx\u{201d} changed in two places");
-    assert_eq!(
-        c.text,
-        format!(
-            "{} kept both versions. Yours is saved next to it as a conflict copy.",
-            arborclone_core::APP_NAME
-        )
-    );
     assert_eq!(c.meta.as_deref(), Some("Google Drive · Audiobooks · 7:37 PM"));
-    assert_eq!(c.key, None, "no dismiss X on a conflict row");
+    assert_eq!(
+        c.key.as_deref(),
+        Some("conflict:7"),
+        "each conflict dismissed on its own"
+    );
     assert_eq!(c.conflict_id, Some(7));
     assert_eq!(
         c.path.as_deref(),
-        Some("C:\\A\\Google Drive · Audiobooks\\Budgets/Recital budget.xlsx (conflict)")
+        Some("C:\\A\\Audiobooks\\Budgets\\Recital budget (conflict).xlsx")
     );
     assert_eq!(ids(c), vec!["show", "done"]);
+    assert_eq!(m.notices[2].conflict_id, Some(8));
 
     let s = &m.notices[3];
     assert_eq!(s.title, "Sign in to OneDrive again");
     assert_eq!(s.drive_id, Some(2));
     assert_eq!(ids(s), vec!["sign_in"]);
     assert_eq!(ids(&m.notices[4]), vec!["emptied", "remove"]);
-    assert!(m.notices[5].actions.is_empty());
+    assert_eq!(
+        ids(&m.notices[5]),
+        vec!["show"],
+        "a name that cannot sync: Show in folder"
+    );
+    assert_eq!(m.notices[5].path.as_deref(), Some("C:\\A\\Audiobooks\\a？.txt"));
     assert!(m.notices[6].actions.is_empty());
-    assert!(m
-        .notices
-        .iter()
-        .filter(|n| n.tone != "conflict")
-        .all(|n| n.key.is_some()));
+    assert!(m.notices.iter().all(|n| n.key.is_some()));
 }
 
 #[test]
 fn the_bell_counts_conflict_rows_only_while_they_show() {
-    let mut i = inputs("Up to date", vec![drive(1, "Drime", "drime")]);
-    i.conflicts = json!([conflict(7, 1, "Drime", "a.txt", NOW - MIN)]);
+    let mut i = inputs("Attention needed", vec![drive(1, "Drime", "drime")]);
+    i.attention = json!({"items": [{"kind": "conflict", "conflict_id": 7, "key": "conflict:7", "drive_id": 1,
+        "title": "\u{201c}a.txt\u{201d} changed in two places", "text": "x", "at": NOW - MIN}]});
+    assert_eq!(model(&i).attention_count, 1);
+    // Dismissed: the service no longer gives it.
+    i.attention = json!({"items": [], "dismissed_still_going_on": 0});
+    i.status["state"] = json!("Up to date");
     let m = model(&i);
-    assert_eq!(m.attention_count, 0, "the grouped item was dismissed: no conflict rows");
+    assert_eq!(m.attention_count, 0);
     assert!(m.notices.is_empty());
 }
 
@@ -780,19 +696,6 @@ fn ids(n: &panel::Notice) -> Vec<&'static str> {
 fn the_trash_count_comes_from_the_service() {
     let m = model(&inputs("Up to date", vec![drive(1, "Drime", "drime")]));
     assert_eq!(m.trash_count, 4);
-}
-
-/// The service has no names of its own for Koofr and Backblaze B2 yet
-/// (service batch); the panel names them as their logos do.
-#[test]
-fn services_the_service_cannot_name_yet_are_named_by_the_panel() {
-    let mut k = drive(1, "Koofr", "koofr");
-    k["waiting"] = json!("busy");
-    let mut b = drive(2, "Backups", "b2");
-    b["waiting"] = json!("busy");
-    let m = model(&inputs("Up to date", vec![k, b]));
-    assert_eq!(drive_status(&m, 1), ("Waiting for Koofr".into(), "muted"));
-    assert_eq!(drive_status(&m, 2), ("Waiting for Backblaze B2".into(), "muted"));
 }
 
 fn trashed(id: i64, drive_id: i64, drive: &str, path: &str, size: u64, at: i64) -> Value {
@@ -852,19 +755,6 @@ fn the_trash_tab_lists_what_waits_with_when_size_and_drive() {
 /// UI batch 2's "more drive states" frame: a drive of a service with no
 /// brand (WebDAV) gets its service's letter and waits for the drive by
 /// name ("Waiting for Home NAS"); a branded one waits for the service.
-#[test]
-fn an_unbranded_drive_waits_by_its_own_name_with_its_services_letter() {
-    let mut nas = drive(1, "Home NAS", "webdav");
-    nas["waiting"] = json!("busy");
-    let mut od = drive(2, "OneDrive \u{b7} Studio", "onedrive");
-    od["waiting"] = json!("busy");
-    let m = model(&inputs("Up to date", vec![nas, od]));
-    assert_eq!(drive_status(&m, 1), ("Waiting for Home NAS".into(), "muted"));
-    assert_eq!(m.drives[0].letter, "W");
-    assert_eq!(m.drives[0].logo, None);
-    assert_eq!(drive_status(&m, 2), ("Waiting for OneDrive".into(), "muted"));
-}
-
 /// The Quit question counts the uploads moving now (they start again from
 /// the beginning next time), not downloads, and not with the filters.
 #[test]

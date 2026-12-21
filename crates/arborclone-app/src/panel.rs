@@ -1,17 +1,14 @@
 //! The tray panel's view (UI batch 1, D-087): everything the panel shows,
-//! worked out here from the service's existing answers (`status`,
-//! `drive.list`, `attention`, `conflicts.list`, `activity`, `ops`), so the
-//! page only draws it and every rule is tested without a window.
+//! worked out here from the service's answers (`status`, `drive.list`,
+//! `attention`, `activity`, `ops`), so the page only draws it and every
+//! rule is tested without a window.
 //!
-//! Nothing here changes the service or what it does; the service batch
-//! will move some of these rules into the service (search, one Needs
-//! attention item per conflict, the time and drive on every item, per-drive
-//! status words).
+//! The service gives each drive's status words and one Needs attention
+//! item per conflict, with when, which drive and which service on every
+//! item (SERVICE-BATCH 2.1 to 2.3); the panel shows them.
 
 use serde::Serialize;
 use serde_json::Value;
-
-use arborclone_core::APP_NAME;
 
 /// The service's answers the panel is built from, as the service sent them.
 #[derive(Debug, Clone, Default)]
@@ -19,9 +16,7 @@ pub struct Inputs {
     pub status: Value,
     pub drives: Value,
     pub attention: Value,
-    pub conflicts: Value,
     pub activity: Value,
-    pub ops: Value,
     /// `trash.list` (UI batch 2: the Trash tab).
     pub trash: Value,
 }
@@ -108,8 +103,7 @@ pub struct Action {
 /// One item on Needs attention (NoticeRow).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Notice {
-    /// For dismissing (`attention.dismiss`); none for conflict rows, which
-    /// are marked done instead (batch 1 stopgap, D-087).
+    /// For dismissing (`attention.dismiss`), one conflict at a time too.
     pub key: Option<String>,
     /// `problem`, `conflict`, `action` or `info`.
     pub tone: &'static str,
@@ -173,12 +167,10 @@ pub async fn gather(client: &crate::Client) -> anyhow::Result<Inputs> {
     use serde_json::json;
     // The status says whether the service is there at all.
     let status = client.call("status", json!({})).await?;
-    let (drives, attention, conflicts, activity, ops, trash) = tokio::join!(
+    let (drives, attention, activity, trash) = tokio::join!(
         client.call("drive.list", json!({})),
         client.call("attention", json!({})),
-        client.call("conflicts.list", json!({})),
         client.call("activity", json!({ "limit": ACTIVITY_LIMIT })),
-        client.call("ops", json!({})),
         client.call("trash.list", json!({})),
     );
     let or_empty = |r: anyhow::Result<Value>, empty: Value| r.unwrap_or(empty);
@@ -186,9 +178,7 @@ pub async fn gather(client: &crate::Client) -> anyhow::Result<Inputs> {
         status,
         drives: or_empty(drives, json!([])),
         attention: or_empty(attention, json!({ "items": [] })),
-        conflicts: or_empty(conflicts, json!([])),
         activity: or_empty(activity, json!([])),
-        ops: or_empty(ops, json!([])),
         trash: or_empty(trash, json!([])),
     })
 }
@@ -214,33 +204,8 @@ pub fn model(i: &Inputs, clock: &Clock, filter: &Filter) -> Model {
         .as_array()
         .map(|a| a.iter().filter(|t| t["state"] == "running").collect())
         .unwrap_or_default();
-    let ops: Vec<&Value> = i.ops.as_array().map(|a| a.iter().collect()).unwrap_or_default();
 
     let notices = if set_up { notices(i, clock) } else { Vec::new() };
-    let attention_items: Vec<&Value> = i.attention["items"]
-        .as_array()
-        .map(|a| a.iter().collect())
-        .unwrap_or_default();
-    let conflicts_shown = attention_items.iter().any(|a| a["kind"] == "conflicts");
-
-    // Which drives have an open item (DESIGN.md section 12, item 7).
-    let needs = |d: &Value| -> bool {
-        let id = d["id"].as_i64().unwrap_or(-1);
-        let remote = d["remote"].as_str().unwrap_or("");
-        attention_items.iter().any(|a| match a["kind"].as_str().unwrap_or("") {
-            "sign_in" => a["remote"].as_str() == Some(remote) || a["drive_id"].as_i64() == Some(id),
-            "failed" => {
-                let op = a["id"].as_i64();
-                ops.iter()
-                    .any(|o| o["id"].as_i64() == op && o["drive_id"].as_i64() == Some(id))
-            }
-            "conflicts" => false,
-            _ => a["drive_id"].as_i64() == Some(id),
-        }) || (conflicts_shown
-            && i.conflicts
-                .as_array()
-                .is_some_and(|c| c.iter().any(|c| c["drive_id"].as_i64() == Some(id))))
-    };
 
     let mut drives = Vec::new();
     for d in &drives_json {
@@ -256,70 +221,11 @@ pub fn model(i: &Inputs, clock: &Clock, filter: &Filter) -> Model {
             .iter()
             .filter(|t| t["drive_id"].as_i64() == Some(id))
             .collect();
-        let ups = mine.iter().filter(|t| t["direction"] == "upload").count();
-        let downs = mine.len() - ups;
-        let steps = ops
-            .iter()
-            .filter(|o| {
-                o["drive_id"].as_i64() == Some(id) && matches!(o["state"].as_str(), Some("pending" | "running"))
-            })
-            .count();
-        let status = if !connected {
-            Status {
-                text: "Disconnected".into(),
-                tone: "hollow",
-            }
-        } else if needs(d) {
-            Status {
-                text: "Needs attention".into(),
-                tone: "warn",
-            }
-        } else if paused {
-            Status {
-                text: "Paused".into(),
-                tone: "muted",
-            }
-        } else if d["waiting"].is_string() {
-            // A grey dot: nothing is moving (DESIGN.md section 12, the
-            // more drive states frame).
-            Status {
-                // A branded service by its name; an unbranded one (WebDAV,
-                // SFTP) by the drive's own name, "Waiting for Home NAS".
-                text: format!(
-                    "Waiting for {}",
-                    if logo_for(kind).is_some() {
-                        service_title(kind)
-                    } else {
-                        name.clone()
-                    }
-                ),
-                tone: "muted",
-            }
-        } else if ups > 0 && downs == 0 {
-            Status {
-                text: format!("Uploading {}", count(ups, "file")),
-                tone: "info",
-            }
-        } else if downs > 0 && ups == 0 {
-            Status {
-                text: format!("Downloading {}", count(downs, "file")),
-                tone: "info",
-            }
-        } else if ups + downs > 0 {
-            Status {
-                text: format!("Syncing {}", count(ups + downs, "file")),
-                tone: "info",
-            }
-        } else if steps > 0 {
-            Status {
-                text: format!("Syncing {}", count(steps, "item")),
-                tone: "info",
-            }
-        } else {
-            Status {
-                text: "Up to date".into(),
-                tone: "ok",
-            }
+        // The service's words for what the drive is doing (SERVICE-BATCH
+        // 2.1), in the colour DESIGN.md section 10 gives them.
+        let status = Status {
+            text: d["status_text"].as_str().unwrap_or("").to_string(),
+            tone: tone_for(d["status"].as_str().unwrap_or("")),
         };
         let mut recent: Vec<FileRow> = mine.iter().map(|t| moving_row(t, None)).collect();
         for a in activity_rows(i) {
@@ -725,44 +631,41 @@ fn civil(days: i64) -> (i64, i64, i64) {
 /// Needs attention's rows: the service's items as they are, except that the
 /// grouped conflicts item becomes one row per conflict from `conflicts.list`
 /// (batch 1 stopgap, D-087).
+/// The colour of a drive's status word (DESIGN.md section 10).
+pub fn tone_for(status: &str) -> &'static str {
+    match status {
+        "disconnected" => "hollow",
+        "attention" => "warn",
+        "paused" | "waiting" => "muted",
+        "uploading" | "downloading" | "syncing" => "info",
+        "up_to_date" => "ok",
+        _ => "muted",
+    }
+}
+
+/// An item's meta line, "Google Drive · Audiobooks · 7:37 PM": the
+/// service, the drive (once, when its name already starts with the
+/// service's) and when it was first seen.
+fn notice_meta(a: &Value, clock: &Clock) -> Option<String> {
+    let mut parts: Vec<String> = Vec::new();
+    let service = a["service"].as_str().unwrap_or("");
+    let drive = a["drive"].as_str().unwrap_or("");
+    if !service.is_empty() && drive != service && !drive.starts_with(&format!("{service} \u{b7}")) {
+        parts.push(service.to_string());
+    }
+    if !drive.is_empty() {
+        parts.push(drive.to_string());
+    }
+    if let Some(at) = a["at"].as_i64().filter(|t| *t > 0) {
+        parts.push(clock_time(at, clock));
+    }
+    (!parts.is_empty()).then(|| parts.join(" \u{b7} "))
+}
+
 fn notices(i: &Inputs, clock: &Clock) -> Vec<Notice> {
     let mut out = Vec::new();
     for a in i.attention["items"].as_array().into_iter().flatten() {
         let kind = a["kind"].as_str().unwrap_or("");
-        if kind == "conflicts" {
-            for c in i.conflicts.as_array().into_iter().flatten() {
-                let path = c["path"].as_str().unwrap_or("");
-                let drive = c["drive"].as_str().unwrap_or("");
-                let at = c["detected_at"].as_i64().unwrap_or(0);
-                out.push(Notice {
-                    key: None,
-                    tone: "conflict",
-                    title: format!("\u{201c}{}\u{201d} changed in two places", last_segment(path)),
-                    text: format!("{APP_NAME} kept both versions. Yours is saved next to it as a conflict copy."),
-                    meta: Some(if drive.is_empty() {
-                        clock_time(at, clock)
-                    } else {
-                        format!("{drive} · {}", clock_time(at, clock))
-                    }),
-                    details: None,
-                    actions: vec![
-                        Action {
-                            id: "show",
-                            label: "Show in folder",
-                        },
-                        Action {
-                            id: "done",
-                            label: "Mark as done",
-                        },
-                    ],
-                    op_id: None,
-                    conflict_id: c["id"].as_i64(),
-                    drive_id: c["drive_id"].as_i64(),
-                    path: c["copy_local_path"].as_str().map(str::to_string),
-                });
-            }
-            continue;
-        }
         let (tone, actions): (&'static str, Vec<Action>) = match kind {
             "failed" => {
                 let mut v = vec![Action {
@@ -778,6 +681,28 @@ fn notices(i: &Inputs, clock: &Clock) -> Vec<Notice> {
                 ("problem", v)
             }
             "drive" => ("problem", vec![]),
+            // One per conflict (SERVICE-BATCH 2.2): the copy beside it,
+            // and Mark as done.
+            "conflict" => (
+                "conflict",
+                vec![
+                    Action {
+                        id: "show",
+                        label: "Show in folder",
+                    },
+                    Action {
+                        id: "done",
+                        label: "Mark as done",
+                    },
+                ],
+            ),
+            "unsyncable" if a["local_path"].is_string() => (
+                "info",
+                vec![Action {
+                    id: "show",
+                    label: "Show in folder",
+                }],
+            ),
             "sign_in" => (
                 "action",
                 vec![Action {
@@ -805,13 +730,13 @@ fn notices(i: &Inputs, clock: &Clock) -> Vec<Notice> {
             tone,
             title: a["title"].as_str().unwrap_or("").to_string(),
             text: a["text"].as_str().unwrap_or("").to_string(),
-            meta: None,
+            meta: notice_meta(a, clock),
             details: a["details"].as_str().map(str::to_string),
             actions,
             op_id: (kind == "failed").then(|| a["id"].as_i64()).flatten(),
-            conflict_id: None,
+            conflict_id: a["conflict_id"].as_i64(),
             drive_id: a["drive_id"].as_i64(),
-            path: None,
+            path: a["local_path"].as_str().map(str::to_string),
         });
     }
     out

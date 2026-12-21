@@ -903,6 +903,20 @@ impl Engine {
         Ok(PendingWork { unsynced })
     }
 
+    /// Whether a failed step was taking a change from this computer to the
+    /// cloud: a sync of a file here that differs from what was last
+    /// synced (SERVICE-BATCH 2.3, the frame's "Could not upload").
+    pub fn failed_is_upload(&self, op: &crate::db::Op) -> bool {
+        op.kind == "reconcile"
+            && !op.path.is_root()
+            && self
+                .drive(op.drive_id)
+                .ok()
+                .and_then(|d| self.provider.local_status(&d, &op.path).ok())
+                .is_some_and(|s| matches!(s, LocalStatus::File(_)))
+            && self.local_is_dirty(op.drive_id, &op.path).unwrap_or(false)
+    }
+
     fn local_is_dirty(&self, id: DriveId, path: &RelPath) -> Result<bool> {
         let d = self.drive(id)?;
         let st = self.provider.local_status(&d, path)?;

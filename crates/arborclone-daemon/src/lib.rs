@@ -644,7 +644,8 @@ impl Daemon {
             })
             .collect();
         let attention: Vec<Value> = self
-            .attention_items()?
+            .attention_items()
+            .await?
             .into_iter()
             .map(|(_, v)| redact_json(r, v, None))
             .collect();
@@ -1044,20 +1045,32 @@ impl Daemon {
         RelPath::new(s).ok_or_else(|| anyhow!("invalid path {s:?}"))
     }
 
-    /// Every item of "What needs attention", with what dismissing needs to
-    /// know of it (D-072).
-    fn attention_items(&self) -> Result<Vec<(attention::Shown, Value)>> {
+    /// Every item of "What needs attention", with the record dismissals
+    /// keep of it. Each carries `at` (when first seen; a conflict, when it
+    /// was found), `drive_id`, `drive` and `service` (SERVICE-BATCH 2.3);
+    /// titles leave the drive to the meta line.
+    async fn attention_items(&self) -> Result<Vec<(attention::Shown, Value)>> {
         let e = &self.engine;
-        let names = self.drive_names()?;
-        let name = |id: DriveId| names.get(&id).cloned().unwrap_or_else(|| "a cloud drive".into());
+        let drives = e.drives()?;
+        let mut services: std::collections::HashMap<DriveId, String> = Default::default();
+        for d in &drives {
+            services.insert(d.id, service_name(&e.service_type(d).await).to_string());
+        }
+        let name = |id: DriveId| {
+            drives
+                .iter()
+                .find(|d| d.id == id)
+                .map(|d| d.display_name.clone())
+                .unwrap_or_else(|| "a cloud drive".into())
+        };
         let mut items = Vec::new();
-        for d in e.drives()? {
+        for d in &drives {
             if d.state == DriveState::Connected {
                 if let Some(why) = &d.attention {
                     items.push(json!({
                         "kind": "drive",
                         "drive_id": d.id,
-                        "title": format!("{} is not syncing", d.display_name),
+                        "title": "Syncing has stopped",
                         "text": why,
                     }));
                 }
@@ -1065,31 +1078,31 @@ impl Daemon {
         }
         // A sign-in that works and sees nothing at all where the
         // drive held files (D-061).
-        for d in e.drives()? {
-            if let Some(held) = e.shows_nothing(&d).ok().flatten() {
+        for d in &drives {
+            if let Some(held) = e.shows_nothing(d).ok().flatten() {
                 let service = service_name(&d.provider_type);
-                let who = e.account_of(&d).map(|a| format!(" as {}", a.name)).unwrap_or_default();
+                let who = e.account_of(d).map(|a| format!(" as {}", a.name)).unwrap_or_default();
                 let place = if d.root_path.is_empty() {
                     format!("in {service}")
                 } else {
                     format!("in the folder \u{201c}{}\u{201d} of {service}", d.root_path)
                 };
                 items.push(json!({
-                            "kind": "empty",
-                            "drive_id": d.id,
-                            "title": format!("{} shows nothing in the cloud", d.display_name),
-                            "text": format!(
-                                "{APP_NAME} is signed in to {service}{who} and finds nothing at all {place}, where there {}. Nothing was deleted from {service}. If you emptied it yourself, choose \u{201c}I emptied it\u{201d}. If you expected your files here, this may be another account than the one you meant: remove {} and add it again, signing in to the right account.",
-                                if held == 1 { "was 1 file".to_string() } else { format!("were {held} files") },
-                                d.display_name
-                            ),
-                        }));
+                    "kind": "empty",
+                    "drive_id": d.id,
+                    "title": "Nothing shows in the cloud",
+                    "text": format!(
+                        "{APP_NAME} is signed in to {service}{who} and finds nothing at all {place}, where there {}. Nothing was deleted from {service}. If you emptied it yourself, choose \u{201c}I emptied it\u{201d}. If you expected your files here, this may be another account than the one you meant: remove {} and add it again, signing in to the right account.",
+                        if held == 1 { "was 1 file".to_string() } else { format!("were {held} files") },
+                        d.display_name
+                    ),
+                }));
             }
         }
         // A sign-in that has to be made again: one item per
         // sign-in, whatever number of folders is connected on it.
         let mut asked: Vec<String> = Vec::new();
-        for d in e.drives()? {
+        for d in &drives {
             if d.state != DriveState::Connected || asked.contains(&d.remote_name) {
                 continue;
             }
@@ -1101,53 +1114,76 @@ impl Daemon {
                     "kind": "sign_in",
                     "drive_id": d.id,
                     "remote": d.remote_name,
-                    "service": service,
                     "title": format!("Sign in to {service} again"),
                     "text": text,
                 }));
             }
         }
         for op in e.failed_steps()? {
-            let what = arborclone_core::engine::ops::failed_action(&op.kind);
-            let shown = if op.path.is_root() {
-                name(op.drive_id)
+            let upload = e.failed_is_upload(&op);
+            let what = if upload {
+                "upload"
             } else {
-                op.path.to_string()
+                arborclone_core::engine::ops::failed_action(&op.kind)
+            };
+            let title = if op.path.is_root() {
+                format!("Could not {what} this cloud drive")
+            } else {
+                format!("Could not {what} \u{201c}{}\u{201d}", op.path.name())
             };
             items.push(json!({
-                        "kind": "failed",
-                        "id": op.id,
-                        "title": format!("Could not {what} \u{201c}{shown}\u{201d} in {}", name(op.drive_id)),
-                        "text": concat!(app_name!(), " tried several times and stopped. Nothing was deleted. Try again, for example once you are back online."),
-                        "details": op.last_error,
-                    }));
+                "kind": "failed",
+                "id": op.id,
+                "drive_id": op.drive_id,
+                "path": op.path,
+                "title": title,
+                "text": if upload {
+                    concat!(app_name!(), " tried several times and stopped. It is still on this computer; try again once you are back online.")
+                } else {
+                    concat!(app_name!(), " tried several times and stopped. Nothing was deleted. Try again, for example once you are back online.")
+                },
+                "details": op.last_error,
+            }));
         }
-        let conflicts = e.open_conflicts()?.len();
-        if conflicts > 0 {
+        // One item per conflict (SERVICE-BATCH 2.2), with what Show in
+        // folder selects: the copy kept beside the file.
+        for c in e.open_conflicts()? {
+            let copy = drives
+                .iter()
+                .find(|d| d.id == c.drive_id)
+                .map(|d| e.provider.content_path(d, &c.conflict_copy_path));
             items.push(json!({
-                        "kind": "conflicts",
-                        "title": format!("{conflicts} file{} changed in two places", if conflicts == 1 { "" } else { "s" }),
-                        "text": concat!("These files changed on this computer and in the cloud at the same time. ", app_name!(), " kept both versions. Open Conflicts to see them, and mark each one done when you have checked it."),
-                    }));
+                "kind": "conflict",
+                "conflict_id": c.id,
+                "drive_id": c.drive_id,
+                "path": c.path,
+                "local_path": copy,
+                "at": c.detected_at,
+                "title": format!("\u{201c}{}\u{201d} changed in two places", c.path.name()),
+                "text": concat!(app_name!(), " kept both versions. Yours is saved next to it as a conflict copy."),
+            }));
         }
-        for d in e.drives()? {
+        for d in &drives {
             for i in e.db.unsyncable_items(d.id)? {
                 items.push(json!({
                     "kind": "unsyncable",
                     "drive_id": d.id,
                     "path": i.path,
-                    "title": format!("\u{201c}{}\u{201d} in {} is not synced", i.path, d.display_name),
+                    "local_path": e.provider.content_path(d, &i.path),
+                    "title": format!("\u{201c}{}\u{201d} is not synced", i.path.name()),
                     "text": i.unsyncable,
                 }));
             }
         }
-        let newest_conflict = e.open_conflicts()?.iter().map(|c| c.id).max().unwrap_or(0);
-        Ok(items
+        let mut out: Vec<(attention::Shown, Value)> = items
             .into_iter()
             .map(|mut v| {
                 let kind = v["kind"].as_str().unwrap_or("").to_string();
                 let (key, ongoing, upto) = match kind.as_str() {
-                    "conflicts" => ("conflicts".to_string(), false, newest_conflict),
+                    "conflict" => {
+                        let id = v["conflict_id"].as_i64().unwrap_or(0);
+                        (format!("conflict:{id}"), false, id)
+                    }
                     "sign_in" => (format!("sign_in:{}", v["remote"].as_str().unwrap_or("")), true, 0),
                     "failed" => (format!("failed:{}", v["id"]), true, 0),
                     "unsyncable" => (
@@ -1158,14 +1194,38 @@ impl Daemon {
                     other => (format!("{other}:{}", v["drive_id"]), true, 0),
                 };
                 v["key"] = json!(key);
+                if let Some(id) = v["drive_id"].as_i64() {
+                    v["drive"] = json!(name(id));
+                    v["service"] = json!(services.get(&id));
+                }
                 (attention::Shown { key, ongoing, upto }, v)
             })
-            .collect())
+            .collect();
+        // When each was first seen, kept beside the dismissals.
+        let _one = self.dismissals.lock().unwrap();
+        let mut seen: attention::FirstSeen =
+            e.db.setting(attention::FIRST_SEEN)?
+                .and_then(|s| serde_json::from_str(&s).ok())
+                .unwrap_or_default();
+        let keys: Vec<String> = out
+            .iter()
+            .filter(|(_, v)| v["at"].is_null())
+            .map(|(s, _)| s.key.clone())
+            .collect();
+        if attention::note_first_seen(&mut seen, &keys, arborclone_core::db::now_ms()) {
+            e.db.set_setting(attention::FIRST_SEEN, &serde_json::to_string(&seen)?)?;
+        }
+        for (s, v) in &mut out {
+            if v["at"].is_null() {
+                v["at"] = json!(seen.get(&s.key));
+            }
+        }
+        Ok(out)
     }
 
     /// The items to show, and how many dismissed ones are still going on.
-    fn attention_view(&self) -> Result<(Vec<Value>, usize)> {
-        let all = self.attention_items()?;
+    async fn attention_view(&self) -> Result<(Vec<Value>, usize)> {
+        let all = self.attention_items().await?;
         let e = &self.engine;
         let _one = self.dismissals.lock().unwrap();
         let mut d = attention::parse(e.db.setting(attention::SETTING)?.as_deref());
@@ -1245,7 +1305,7 @@ impl Daemon {
                 // Something needs the user: an item shown in "What needs
                 // attention", or a problem still going on, dismissed or not.
                 // Conflicts dismissed stay quiet until a new one (D-072).
-                let (shown, _) = self.attention_view()?;
+                let (shown, _) = self.attention_view().await?;
                 let state = headline_state(
                     self.config.first_run || drives.is_empty(),
                     !shown.is_empty() || failed > 0 || unsyncable > 0 || held > 0 || sign_in > 0 || empty > 0,
@@ -1284,11 +1344,20 @@ impl Daemon {
             }
             "drive.list" => {
                 let mut out = Vec::new();
-                for d in e.drives()? {
+                // Drives with an item shown in What needs attention: by
+                // the item's drive, or for a sign-in, every drive on it.
+                let (shown, _) = self.attention_view().await?;
+                let drives = e.drives()?;
+                let needs = |d: &Drive| shown.iter().any(|a| attention::marks_drive(a, d.id, &d.remote_name));
+                for d in drives.iter().cloned() {
                     // The service the files are really in, through any
                     // alias or other wrapper (SERVICE-BATCH 2.5).
                     let service_type = e.service_type(&d).await;
+                    // What it is doing, in words (SERVICE-BATCH 2.1).
+                    let status = e.drive_status(&d, needs(&d), &service_type);
                     out.push(json!({
+                        "status": status.key,
+                        "status_text": status.text,
                         "id": d.id,
                         "name": d.display_name,
                         "service": arborclone_core::engine::drives::service_name(&service_type),
@@ -1849,7 +1918,7 @@ impl Daemon {
             // What "Attention needed" is about, in plain words (bug 9 of
             // the alpha.1 trial: the tray said so and nothing more).
             "attention" => {
-                let (items, still) = self.attention_view()?;
+                let (items, still) = self.attention_view().await?;
                 json!({ "items": items, "dismissed_still_going_on": still })
             }
             // Hide an item of "What needs attention" (D-072). Nothing else
@@ -1859,7 +1928,7 @@ impl Daemon {
                 if method == "attention.dismiss" && key.is_none() {
                     bail!("which item?");
                 }
-                let all = self.attention_items()?;
+                let all = self.attention_items().await?;
                 let _one = self.dismissals.lock().unwrap();
                 let mut d = attention::parse(e.db.setting(attention::SETTING)?.as_deref());
                 let now = arborclone_core::db::now_ms();

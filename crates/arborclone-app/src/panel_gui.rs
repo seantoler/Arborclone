@@ -212,6 +212,24 @@ fn place(app: &AppHandle, w: &WebviewWindow) {
     let _ = w.set_position(PhysicalPosition::new(x, y));
 }
 
+/// Now and the time zone for the panel's times. Development builds take
+/// a fixed "now in ms,minutes east of UTC" from `ARBORCLONE_PANEL_CLOCK`,
+/// so the panel's tests show the same times on any machine.
+fn panel_clock(utc_offset_min: i32) -> Clock {
+    let fixed = arborclone_core::dev_env_os("ARBORCLONE_PANEL_CLOCK").and_then(|v| {
+        let v = v.to_string_lossy().to_string();
+        let (now, off) = v.split_once(',')?;
+        Some(Clock {
+            now_ms: now.trim().parse().ok()?,
+            utc_offset_min: off.trim().parse().ok()?,
+        })
+    });
+    fixed.unwrap_or(Clock {
+        now_ms: now_ms(),
+        utc_offset_min,
+    })
+}
+
 // ---------------------------------------------------------------- commands
 
 /// Everything the panel shows, worked out from the service's answers.
@@ -226,14 +244,7 @@ pub(crate) async fn panel_state(
     let inputs = panel::gather(&state.client)
         .await
         .map_err(|e| arborclone_app::window_error(&e))?;
-    let model = panel::model(
-        &inputs,
-        &Clock {
-            now_ms: now_ms(),
-            utc_offset_min,
-        },
-        &Filter { drive_id, kind },
-    );
+    let model = panel::model(&inputs, &panel_clock(utc_offset_min), &Filter { drive_id, kind });
     // The logo mark: the tray's own drawing for this scaling (DESIGN.md
     // section 12, item 9).
     let px = pw::mark_px(if scale.is_finite() && scale > 0.0 { scale } else { 1.0 });

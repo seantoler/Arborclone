@@ -225,3 +225,67 @@ mod tests {
         assert!(!hidden(&d, &newer), "a new conflict always shows");
     }
 }
+
+/// Whether a shown item makes a drive say "Needs attention"
+/// (SERVICE-BATCH 2.1): an item of the drive, or a sign-in to make again
+/// on the sign-in the drive uses (one item, every drive on it).
+pub fn marks_drive(item: &serde_json::Value, drive_id: i64, remote: &str) -> bool {
+    item["drive_id"].as_i64() == Some(drive_id)
+        || (item["kind"] == "sign_in" && item["remote"].as_str() == Some(remote))
+}
+
+#[cfg(test)]
+mod marks_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_sign_in_to_make_again_marks_every_drive_on_that_sign_in() {
+        let item = json!({"kind": "sign_in", "drive_id": 1, "remote": "onedrive"});
+        assert!(marks_drive(&item, 1, "onedrive"));
+        assert!(marks_drive(&item, 2, "onedrive"), "another drive on the same sign-in");
+        assert!(!marks_drive(&item, 3, "drime"));
+        let held = json!({"kind": "drive", "drive_id": 1});
+        assert!(marks_drive(&held, 1, "r1"));
+        assert!(!marks_drive(&held, 2, "r1"), "only its own drive");
+    }
+}
+
+/// The settings key for when each item was first seen (SERVICE-BATCH 2.3).
+pub const FIRST_SEEN: &str = "attention_first_seen";
+
+/// When each item was first seen, by key.
+pub type FirstSeen = BTreeMap<String, i64>;
+
+/// Bring the first-seen times up to date with the items there are now
+/// (`keys`): a new item is seen `now`, an item that went is forgotten (if
+/// it comes back, it is new). Returns whether anything changed.
+pub fn note_first_seen(seen: &mut FirstSeen, keys: &[String], now: i64) -> bool {
+    let before = seen.len();
+    seen.retain(|k, _| keys.contains(k));
+    let mut changed = seen.len() != before;
+    for k in keys {
+        if !seen.contains_key(k) {
+            seen.insert(k.clone(), now);
+            changed = true;
+        }
+    }
+    changed
+}
+
+#[cfg(test)]
+mod first_seen_tests {
+    use super::*;
+
+    #[test]
+    fn first_seen_is_kept_while_it_lasts_and_new_when_it_comes_back() {
+        let mut s = FirstSeen::new();
+        let k = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        assert!(note_first_seen(&mut s, &k(&["a", "b"]), 100));
+        assert!(!note_first_seen(&mut s, &k(&["a", "b"]), 200));
+        assert_eq!((s["a"], s["b"]), (100, 100));
+        assert!(note_first_seen(&mut s, &k(&["a"]), 300));
+        assert!(note_first_seen(&mut s, &k(&["a", "b"]), 400));
+        assert_eq!((s["a"], s["b"]), (100, 400));
+    }
+}

@@ -33,13 +33,6 @@ fn enabled() -> bool {
     on
 }
 
-fn now_ms() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_millis() as i64
-}
-
 // ------------------------------------------------------------ the service
 
 type Calls = Arc<Mutex<Vec<(String, Value)>>>;
@@ -101,22 +94,57 @@ fn drive(id: i64, name: &str, kind: &str, remote: &str) -> Value {
     json!({
         "id": id, "name": name, "type": kind, "remote": remote, "state": "connected",
         "paused": false, "folder": format!(r"{ROOT}\{name}"),
+        "status": "up_to_date", "status_text": "Up to date",
     })
 }
+
+/// The service's words for a drive (SERVICE-BATCH 2.1).
+fn said(mut d: Value, status: &str, text: &str) -> Value {
+    d["status"] = json!(status);
+    d["status_text"] = json!(text);
+    d
+}
+
+/// Sets the words of drive `id` in a state.
+fn say(s: &mut Value, id: i64, status: &str, text: &str) {
+    for d in s["drive.list"].as_array_mut().unwrap() {
+        if d["id"] == json!(id) {
+            d["status"] = json!(status);
+            d["status_text"] = json!(text);
+        }
+    }
+}
+
+/// The panel's clock in this test (item 4 of SERVICE-BATCH.md): 17 Dec
+/// 2026, 8:15 PM, shown in UTC, so every time on the page is the same
+/// on any machine and in every picture.
+const FIXED_NOW: i64 = 1_797_538_500_000;
 
 /// The frames' story: six drives, one uploading, three items needing
 /// attention (a failed upload, a conflict, a sign-in).
 fn busy(now: i64) -> Value {
     let min = 60_000;
-    let mut dropbox = drive(4, "Dropbox", "dropbox", "dropbox");
+    let mut dropbox = said(drive(4, "Dropbox", "dropbox", "dropbox"), "paused", "Paused");
     dropbox["paused"] = json!(true);
     let drives = json!([
         drive(1, "Drime", "drime", "drime"),
-        drive(2, "OneDrive", "onedrive", "onedrive"),
-        drive(3, "Google Drive · Audiobooks", "drive", "gdrive"),
+        said(
+            drive(2, "OneDrive", "onedrive", "onedrive"),
+            "uploading",
+            "Uploading 1 file"
+        ),
+        said(
+            drive(3, "Google Drive · Audiobooks", "drive", "gdrive"),
+            "attention",
+            "Needs attention"
+        ),
         dropbox,
         drive(5, "pCloud", "pcloud", "pcloud"),
-        drive(6, "OneDrive · Studio", "onedrive", "studio"),
+        said(
+            drive(6, "OneDrive · Studio", "onedrive", "studio"),
+            "attention",
+            "Needs attention"
+        ),
     ]);
     let up = json!({
         "drive_id": 2, "drive": "OneDrive", "path": "Audiobooks/Project Hail Mary.m4b",
@@ -135,22 +163,23 @@ fn busy(now: i64) -> Value {
         },
         "drive.list": drives,
         "attention": { "items": [
-            { "kind": "failed", "id": 12, "key": "failed:12",
-              "title": "Could not upload \u{201c}Winter recital order.docx\u{201d} in OneDrive · Studio",
-              "text": "Arborclone tried several times and stopped. Nothing was deleted. Try again, for example once you are back online.",
+            { "kind": "failed", "id": 12, "key": "failed:12", "drive_id": 6, "drive": "OneDrive · Studio", "service": "OneDrive",
+              "at": now - 10 * min,
+              "title": "Could not upload \u{201c}Winter recital order.docx\u{201d}",
+              "text": "Arborclone tried several times and stopped. It is still on this computer; try again once you are back online.",
               "details": "HTTP 503 Service Unavailable" },
-            { "kind": "conflicts", "key": "conflicts",
-              "title": "1 file changed in two places", "text": "" },
-            { "kind": "sign_in", "key": "sign_in:studio", "drive_id": 6, "remote": "studio", "service": "OneDrive",
+            // One item per conflict (SERVICE-BATCH 2.2).
+            { "kind": "conflict", "key": "conflict:5", "conflict_id": 5, "drive_id": 3,
+              "drive": "Google Drive · Audiobooks", "service": "Google Drive", "at": now - 38 * min,
+              "path": "Budgets/Recital budget.xlsx",
+              "local_path": format!(r"{ROOT}\Google Drive · Audiobooks\Budgets\Recital budget (conflict 2026-12-17).xlsx"),
+              "title": "\u{201c}Recital budget.xlsx\u{201d} changed in two places",
+              "text": "Arborclone kept both versions. Yours is saved next to it as a conflict copy." },
+            { "kind": "sign_in", "key": "sign_in:studio", "drive_id": 6, "remote": "studio",
+              "drive": "OneDrive · Studio", "service": "OneDrive", "at": now - 123 * min,
               "title": "Sign in to OneDrive again",
               "text": "OneDrive no longer accepts this computer's sign-in. Nothing has been changed or removed, and what you change here is kept. Sign in to OneDrive again and syncing carries on where it stopped." },
         ], "dismissed_still_going_on": 0 },
-        "conflicts.list": [{
-            "id": 5, "drive_id": 3, "path": "Budgets/Recital budget.xlsx",
-            "conflict_copy_path": "Budgets/Recital budget (conflict 2026-12-17).xlsx",
-            "detected_at": now - 38 * min, "resolved": false, "drive": "Google Drive · Audiobooks",
-            "copy_local_path": format!(r"{ROOT}\Google Drive · Audiobooks\Budgets\Recital budget (conflict 2026-12-17).xlsx"),
-        }],
         "activity": [
             act(10, 9 * min, 2, "Lessons/Lesson notes, Dec 8.docx", "upload", "Uploaded Lessons/Lesson notes, Dec 8.docx", false),
             act(9, 60 * min, 2, "Charts/Scale chart, two octaves.png", "download", "Downloaded Charts/Scale chart, two octaves.png", false),
@@ -160,7 +189,6 @@ fn busy(now: i64) -> Value {
             act(5, 26 * 60 * min, 5, "Spring 2027 handouts.zip", "trash", "Spring 2027 handouts.zip moved to Arborclone's Trash (deleted on this computer)", false),
             act(4, 27 * 60 * min, 1, "Recital 2027/Programme.pdf", "rename", "Renamed Recital 2027/Programme.pdf", false),
         ],
-        "ops": [{ "id": 12, "kind": "upload", "drive_id": 6, "path": "Winter recital order.docx", "state": "failed" }],
         // The Trash tab's frame: four items, 1.3 GB.
         "trash.list": [
             { "id": 21, "drive_id": 5, "drive": "pCloud", "path": "Spring 2027 handouts.zip", "is_dir": false,
@@ -206,6 +234,7 @@ fn busy_two(now: i64) -> Value {
         "name": "Bach, Cello Suite No. 1.pdf", "direction": "download",
         "done": 2_923_429u64, "total": 4_299_162u64, "percent": 68, "state": "running",
     }));
+    say(&mut s, 1, "downloading", "Downloading 1 file");
     s
 }
 
@@ -214,6 +243,7 @@ fn waiting_on_you(now: i64) -> Value {
     let mut s = busy(now);
     s["status"]["state"] = json!("Attention needed");
     s["status"]["transfers"] = json!([]);
+    say(&mut s, 2, "up_to_date", "Up to date");
     s
 }
 
@@ -223,8 +253,9 @@ fn up_to_date(now: i64) -> Value {
     s["status"]["transfers"] = json!([]);
     s["status"]["failed"] = json!(0);
     s["attention"] = json!({ "items": [], "dismissed_still_going_on": 0 });
-    s["conflicts.list"] = json!([]);
-    s["ops"] = json!([]);
+    for id in [2, 3, 6] {
+        say(&mut s, id, "up_to_date", "Up to date");
+    }
     s
 }
 
@@ -233,6 +264,8 @@ fn all_paused(now: i64) -> Value {
     s["status"]["state"] = json!("Paused");
     for d in s["drive.list"].as_array_mut().unwrap() {
         d["paused"] = json!(true);
+        d["status"] = json!("paused");
+        d["status_text"] = json!("Paused");
     }
     s
 }
@@ -241,9 +274,9 @@ fn all_paused(now: i64) -> Value {
 /// an open drive with nothing in its activity.
 fn odd_ones(now: i64) -> Value {
     let mut s = up_to_date(now);
-    let mut boxd = drive(7, "Box", "box", "box");
+    let mut boxd = said(drive(7, "Box", "box", "box"), "disconnected", "Disconnected");
     boxd["state"] = json!("disconnected");
-    let mut koofr = drive(8, "Koofr", "koofr", "koofr");
+    let mut koofr = said(drive(8, "Koofr", "koofr", "koofr"), "waiting", "Waiting for Koofr");
     koofr["waiting"] = json!("Koofr is busy; trying again in a minute.");
     s["drive.list"] = json!([
         drive(9, "Music archive", "alias", "music"),
@@ -261,9 +294,9 @@ fn odd_ones(now: i64) -> Value {
 /// disconnected, under the six of the story.
 fn more_states(now: i64) -> Value {
     let mut s = busy(now);
-    let mut nas = drive(7, "Home NAS", "webdav", "nas");
+    let mut nas = said(drive(7, "Home NAS", "webdav", "nas"), "waiting", "Waiting for Home NAS");
     nas["waiting"] = json!("The NAS does not answer; trying again in a minute.");
-    let mut boxd = drive(8, "Box", "box", "box");
+    let mut boxd = said(drive(8, "Box", "box", "box"), "disconnected", "Disconnected");
     boxd["state"] = json!("disconnected");
     s["drive.list"].as_array_mut().unwrap().extend([nas, boxd]);
     s
@@ -275,7 +308,7 @@ fn not_set_up(_now: i64) -> Value {
                     "transfers": [], "sync_root": ROOT, "trash_latest": 0 },
         "drive.list": [],
         "attention": { "items": [], "dismissed_still_going_on": 0 },
-        "conflicts.list": [], "activity": [], "ops": [], "trash.list": [],
+        "activity": [], "trash.list": [],
     })
 }
 
@@ -320,6 +353,7 @@ fn start_driver(pipe: &str, tmp: &Path) -> Driver {
         .env("ARBORCLONE_NO_OPEN", "1")
         .env("ARBORCLONE_NO_BROWSER", "1")
         .env("ARBORCLONE_PANEL_PINNED", "1")
+        .env("ARBORCLONE_PANEL_CLOCK", format!("{FIXED_NOW},0"))
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
@@ -464,7 +498,7 @@ async fn the_tray_panel_in_every_state_and_both_themes() {
     }
     let tmp = tempfile::tempdir().unwrap();
     let pipe = format!(r"\\.\pipe\arborclone-panel-test-{}", std::process::id());
-    let now = now_ms();
+    let now = FIXED_NOW;
     let state = Arc::new(Mutex::new(busy(now)));
     let calls: Calls = Default::default();
     tokio::spawn(serve(pipe.clone(), state.clone(), calls.clone()));
@@ -581,9 +615,19 @@ async fn the_tray_panel_in_every_state_and_both_themes() {
         assert_eq!(
             texts(&c, ".notice-title").await,
             [
-                "Could not upload \u{201c}Winter recital order.docx\u{201d} in OneDrive · Studio",
+                "Could not upload \u{201c}Winter recital order.docx\u{201d}",
                 "\u{201c}Recital budget.xlsx\u{201d} changed in two places",
                 "Sign in to OneDrive again",
+            ]
+        );
+        // The meta lines of the frame, from the items' fields and the
+        // fixed clock (SERVICE-BATCH 2.3).
+        assert_eq!(
+            texts(&c, ".notice .meta").await,
+            [
+                "OneDrive · Studio · 8:05 PM",
+                "Google Drive · Audiobooks · 7:37 PM",
+                "OneDrive · Studio · 6:12 PM",
             ]
         );
         assert_eq!(text(&c, ".reassure").await, "Nothing has been deleted from the cloud.");
@@ -596,8 +640,8 @@ async fn the_tray_panel_in_every_state_and_both_themes() {
                 "return [...document.querySelectorAll('.notice')].map(n => !!n.querySelector('.dismiss'));"
             )
             .await,
-            json!([true, false, true]),
-            "conflict rows have no dismiss X (stopgap, D-087)"
+            json!([true, true, true]),
+            "each conflict is dismissed on its own (SERVICE-BATCH 2.2)"
         );
         assert_eq!(
             texts(&c, ".notice:nth-child(2) .notice-actions .button").await,

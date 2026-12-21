@@ -10,7 +10,9 @@ pub mod names;
 pub mod oauth;
 pub mod previous;
 pub mod provider;
+pub mod rclone_file;
 pub mod scope;
+pub mod signins;
 pub mod types;
 
 pub use engine::{Clock, Engine, EngineSettings, SystemClock, TestClock};

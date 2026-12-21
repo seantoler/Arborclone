@@ -33,9 +33,13 @@ pub struct Config {
     pub sync_root: PathBuf,
     /// `ARBORCLONE_SOCKET`: socket path (Unix) or pipe name (Windows).
     pub socket: String,
-    /// `ARBORCLONE_RCLONE_CONFIG` (or `RCLONE_CONFIG`): rclone config file.
-    /// None: rclone's default, i.e. the user's existing config (§2.5).
+    /// `ARBORCLONE_RCLONE_CONFIG`: Arborclone's own rclone settings file
+    /// (D-090). None: `rclone.conf` in the state folder.
     pub rclone_config: Option<PathBuf>,
+    /// The person's own rclone settings file, read once to move the
+    /// sign-ins Arborclone kept there (D-090) and when the person brings in
+    /// drives from it; never written after the move.
+    pub person_rclone_config: PersonConfig,
     /// `ARBORCLONE_RCLONE`: rclone binary.
     pub rclone: Option<PathBuf>,
     /// `ARBORCLONE_RCLONE_ARGS`: extra rclone flags (space separated), e.g. `--bwlimit 1M`.
@@ -59,6 +63,19 @@ pub struct Config {
     /// first run: [`Daemon::start`] writes the file for it.
     pub first_run: bool,
     pub settings: EngineSettings,
+}
+
+/// Where the person's own rclone settings file is (D-090).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PersonConfig {
+    /// None to read: tests, and any build but a distribution one without
+    /// `RCLONE_CONFIG`, so that no test ever reads the real file.
+    None,
+    /// `RCLONE_CONFIG`, rclone's own setting, honoured in every build.
+    Path(PathBuf),
+    /// Wherever rclone itself looks by default (`rclone config file`):
+    /// distribution builds only.
+    RcloneDefault,
 }
 
 /// The sync root account of the real app (Windows, D-022).
@@ -101,13 +118,14 @@ impl Config {
             (!list.is_empty()).then_some(list)
         });
         Self {
-            // RCLONE_CONFIG is rclone's own setting: honoured in every
-            // build, so Arborclone and the rclone CLI see the same config.
-            rclone_config: env("ARBORCLONE_RCLONE_CONFIG").or_else(|| {
-                std::env::var_os("RCLONE_CONFIG")
-                    .filter(|v| !v.is_empty())
-                    .map(PathBuf::from)
-            }),
+            rclone_config: env("ARBORCLONE_RCLONE_CONFIG"),
+            // RCLONE_CONFIG is rclone's own setting: honoured in every build
+            // as the place of the person's own file.
+            person_rclone_config: match std::env::var_os("RCLONE_CONFIG").filter(|v| !v.is_empty()) {
+                Some(p) => PersonConfig::Path(PathBuf::from(p)),
+                None if arborclone_core::DISTRIBUTION => PersonConfig::RcloneDefault,
+                None => PersonConfig::None,
+            },
             rclone: env("ARBORCLONE_RCLONE"),
             rclone_args: arborclone_core::dev_env("ARBORCLONE_RCLONE_ARGS")
                 .map(|s| s.split_whitespace().map(str::to_string).collect())
@@ -241,10 +259,49 @@ pub fn merge_ui_settings(ui: &mut Value, changes: &Value) -> Result<()> {
 /// either (UI batch 2).
 pub const NOT_A_SYNC_FOLDER: &[&str] = &["archive", "doi", "google photos", "http", "internetarchive"];
 
+/// rclone types never offered from the person's own setup: those above,
+/// by their type names, and the local disk.
+pub const BRING_IN_HIDDEN_TYPES: &[&str] = &["archive", "doi", "googlephotos", "http", "internetarchive", "local"];
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProviderKind {
     Stub,
     Native,
+}
+
+/// The person's own rclone settings file, if there is one to read.
+pub fn person_file(c: &PersonConfig, rclone: &Path) -> Option<PathBuf> {
+    match c {
+        PersonConfig::None => None,
+        PersonConfig::Path(p) => Some(p.clone()),
+        PersonConfig::RcloneDefault => {
+            let mut cmd = std::process::Command::new(rclone);
+            cmd.args(["config", "file", "--ask-password=false"])
+                .env_remove("RCLONE_CONFIG")
+                .stdin(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null());
+            #[cfg(windows)]
+            {
+                use std::os::windows::process::CommandExt;
+                const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+                cmd.creation_flags(CREATE_NO_WINDOW);
+            }
+            let out = match cmd.output() {
+                Ok(o) => o,
+                Err(e) => {
+                    tracing::warn!("could not ask rclone where its settings file is: {e}");
+                    return None;
+                }
+            };
+            // "Configuration file is stored at:" then the path (or "…
+            // doesn't exist, but rclone will use this path:" then it).
+            String::from_utf8_lossy(&out.stdout)
+                .lines()
+                .map(str::trim)
+                .rfind(|l| !l.is_empty())
+                .map(PathBuf::from)
+        }
+    }
 }
 
 pub fn default_socket(state_dir: &Path) -> String {
@@ -276,6 +333,9 @@ pub struct Daemon {
     started_ms: i64,
     /// One change to the dismissed items at a time.
     dismissals: std::sync::Mutex<()>,
+    /// The person's own rclone settings file, read for "Cloud drives from
+    /// your own rclone setup" (D-090); never written.
+    person_rclone: Option<PathBuf>,
 }
 
 impl Daemon {
@@ -294,12 +354,48 @@ impl Daemon {
                 }
             })
             .ok_or_else(|| anyhow!("rclone was not found (set ARBORCLONE_RCLONE or run scripts/fetch-rclone)"))?;
+        let db = Arc::new(Db::open(&config.state_dir.join("state.db")).context("opening the state database")?);
+        // The sign-ins move to Arborclone's own rclone file, once, before
+        // rclone starts (D-090).
+        let ours = config
+            .rclone_config
+            .clone()
+            .unwrap_or_else(|| config.state_dir.join("rclone.conf"));
+        let person = person_file(&config.person_rclone_config, &rclone_bin);
+        let (uses, moved) = arborclone_core::signins::move_signins(&db, person.as_deref(), &ours, &|_| {})?;
+        if !moved.copied.is_empty() || !moved.not_copied.is_empty() || !moved.removed.is_empty() {
+            tracing::info!(
+                "sign-ins moved to {}: copied {:?}, not copied {:?}, taken out of {} {:?} (backup {:?})",
+                ours.display(),
+                moved.copied,
+                moved.not_copied,
+                person.as_deref().map(|p| p.display().to_string()).unwrap_or_default(),
+                moved.removed,
+                moved.backup
+            );
+        }
+        if let Some(b) = &moved.backup {
+            if !moved.removed.is_empty() {
+                db.log_activity(
+                    None,
+                    None,
+                    "drive",
+                    &format!(
+                        "{APP_NAME} keeps its sign-ins in its own settings now. Your rclone settings file was copied to {} first, and the sign-ins {APP_NAME} had made were taken out of it.",
+                        b.display()
+                    ),
+                    false,
+                );
+            }
+        }
         let mut rc = DaemonConfig::new(rclone_bin);
-        rc.config_file = config.rclone_config.clone();
+        rc.config_file = Some(match uses {
+            arborclone_core::signins::Use::Ours => ours.clone(),
+            arborclone_core::signins::Use::Person(p) => p,
+        });
         rc.log_file = Some(config.state_dir.join("logs").join("rclone.log"));
         rc.extra_args = config.rclone_args.clone();
         let rclone = RcloneDaemon::start(rc).await.context("starting rclone")?;
-        let db = Arc::new(Db::open(&config.state_dir.join("state.db")).context("opening the state database")?);
         // Settings saved from the app.
         let mut config = config;
         if let Some(pats) = db
@@ -401,6 +497,7 @@ impl Daemon {
             conns: Default::default(),
             started_ms: arborclone_core::db::now_ms(),
             dismissals: Default::default(),
+            person_rclone: person,
         }))
     }
 
@@ -773,7 +870,8 @@ impl Daemon {
             }
             if let Some(text) = e.sign_in_needed(d.id) {
                 asked.push(d.remote_name.clone());
-                let service = service_name(&d.provider_type);
+                let kind = e.sign_in_type(d.id);
+                let service = service_name(&kind);
                 items.push(json!({
                     "kind": "sign_in",
                     "drive_id": d.id,
@@ -867,7 +965,12 @@ impl Daemon {
         let e = &self.engine;
         // Nothing is connected before the Arborclone folder is chosen
         // (finding 2 of the 4 Dec retest).
-        if self.config.first_run && matches!(method, "drive.add" | "drive.sign_in" | "drive.connect" | "drive.import") {
+        if self.config.first_run
+            && matches!(
+                method,
+                "drive.add" | "drive.sign_in" | "drive.connect" | "drive.import" | "drive.bring_in"
+            )
+        {
             bail!("Choose where your {APP_NAME} folder goes first.");
         }
         Ok(match method {
@@ -1095,6 +1198,37 @@ impl Daemon {
                     .ok_or_else(|| anyhow!("which remote?"))?;
                 let root = p.get("root_path").and_then(Value::as_str).unwrap_or("");
                 serde_json::to_value(e.check_folder(remote, root).await?)?
+            }
+            // Settings > Advanced, "Cloud drives from your own rclone setup"
+            // (D-090): what the person's own file holds, then the chosen ones.
+            "drive.bring_in_candidates" => serde_json::to_value(
+                e.bring_in_candidates(self.person_rclone.as_deref(), BRING_IN_HIDDEN_TYPES)
+                    .await?,
+            )?,
+            "drive.bring_in" => {
+                let names: Vec<String> = p
+                    .get("names")
+                    .and_then(Value::as_array)
+                    .ok_or_else(|| anyhow!("which sign-ins?"))?
+                    .iter()
+                    .filter_map(|v| v.as_str().map(str::to_string))
+                    .collect();
+                let person = self
+                    .person_rclone
+                    .as_deref()
+                    .ok_or_else(|| anyhow!("There is no rclone settings file on this computer."))?;
+                let done = e.bring_in(person, &names).await?;
+                Value::Array(
+                    done.into_iter()
+                        .map(|b| {
+                            json!({
+                                "name": b.name,
+                                "drive": b.drive.map(|d| json!({"id": d.id, "name": d.display_name})),
+                                "error": b.error,
+                            })
+                        })
+                        .collect(),
+                )
             }
             "drive.import" => {
                 let added = e.import_remotes().await?;

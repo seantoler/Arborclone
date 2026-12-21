@@ -193,6 +193,7 @@ pub async fn create_remote(
     }
     let opts = ConfigOpts {
         obscure: true,
+        no_obscure: false,
         non_interactive: true,
         continue_with: None,
     };
@@ -217,6 +218,7 @@ pub async fn create_remote(
                     last_question.clear();
                     let again = ConfigOpts {
                         obscure: true,
+                        no_obscure: false,
                         non_interactive: true,
                         continue_with: Some((step.state.clone(), String::new())),
                     };
@@ -321,6 +323,7 @@ async fn continue_step(
 ) -> Result<ConfigStep> {
     let opts = ConfigOpts {
         obscure: true,
+        no_obscure: false,
         non_interactive: true,
         continue_with: Some((step.state.clone(), answer.clone())),
     };

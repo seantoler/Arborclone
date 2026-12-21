@@ -5,6 +5,7 @@
 pub mod attention;
 pub mod logfiles;
 pub mod loops;
+pub mod report;
 pub mod rpc;
 pub mod take_over;
 
@@ -533,6 +534,123 @@ impl Daemon {
             dismissals: Default::default(),
             person_rclone: person,
             logs,
+        }))
+    }
+
+    /// The report (SERVICE-BATCH 1.7): the last 3 days of logs, a summary
+    /// of the database and the versions, every name coded and every secret
+    /// removed (see `report`). Written beside the target, then renamed over
+    /// it, so a half-written report is never left under the chosen name.
+    async fn save_report(&self, to: &Path) -> Result<Value> {
+        let e = &self.engine;
+        let drives = e.drives()?;
+        let mut known = e.db.known_paths()?;
+        known.extend(drives.iter().map(|d| d.display_name.clone()));
+        let accounts: Vec<String> = drives.iter().filter_map(|d| e.account_of(d)).map(|a| a.name).collect();
+        let remotes: Vec<String> = drives.iter().map(|d| d.remote_name.clone()).collect();
+        // A key for this report only: the codes cannot be looked up from
+        // outside it.
+        let key: [u8; 16] = rand::random();
+        let mut r = report::Redactor::new(
+            dirs::home_dir().as_deref(),
+            &self.config.sync_root,
+            &remotes,
+            &known,
+            &accounts,
+            key,
+        );
+        let summary = self.report_summary(&mut r, &drives).await?;
+        let logs = report::recent_logs(&self.logs, chrono::Local::now().date_naive(), 3);
+        let part = to.with_file_name(format!(
+            "{}.{}-new",
+            to.file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+            APP_ID
+        ));
+        let mut write = || -> Result<()> {
+            let f = std::fs::File::create(&part).with_context(|| format!("writing {}", to.display()))?;
+            let mut z = report::Zip::new(std::io::BufWriter::new(f));
+            z.add("README.txt", |w| w.write_all(report_readme().as_bytes()))?;
+            z.add("summary.json", |w| {
+                w.write_all(serde_json::to_string_pretty(&summary).unwrap_or_default().as_bytes())
+            })?;
+            for l in &logs {
+                let name = l
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                z.add(&format!("logs/{name}"), |w| report::redact_file(&mut r, l, w))?;
+            }
+            let f = z.finish()?.into_inner().map_err(|e| e.into_error())?;
+            f.sync_all()?;
+            drop(f);
+            std::fs::rename(&part, to).with_context(|| format!("writing {}", to.display()))?;
+            Ok(())
+        };
+        if let Err(err) = write() {
+            let _ = std::fs::remove_file(&part);
+            return Err(err);
+        }
+        tracing::info!("saved a report for troubleshooting ({} log file(s))", logs.len());
+        Ok(json!({ "path": to.display().to_string(), "logs": logs.len() }))
+    }
+
+    async fn report_summary(&self, r: &mut report::Redactor, drives: &[Drive]) -> Result<Value> {
+        let e = &self.engine;
+        let ops = e.db.ops(None)?;
+        let mut ds = Vec::new();
+        for d in drives {
+            let service_type = e.service_type(d).await;
+            let mine = |state: &str| ops.iter().filter(|o| o.drive_id == d.id && o.state == state).count();
+            ds.push(json!({
+                "id": d.id,
+                "name": r.path(&d.display_name),
+                "service": service_name(&service_type),
+                "mode": if d.root_path.is_empty() { "whole" } else { "folder" },
+                "state": d.state,
+                "paused": d.paused,
+                "items": e.db.count_items(d.id)?,
+                "steps_waiting": mine("pending"),
+                "steps_failed": mine("failed"),
+                "attention": d.attention.as_deref().map(|a| r.line(a)),
+                "interval_minutes": d.poll_interval_secs / 60,
+            }));
+        }
+        let steps: Vec<Value> = ops
+            .iter()
+            .filter(|o| o.state == "pending" || o.state == "failed")
+            .take(500)
+            .map(|o| {
+                json!({
+                    "kind": o.kind,
+                    "drive_id": o.drive_id,
+                    "path": r.path(o.path.as_str()),
+                    "state": o.state,
+                    "attempts": o.attempts,
+                    "error": o.last_error.as_deref().map(|x| r.line(x)),
+                })
+            })
+            .collect();
+        let attention: Vec<Value> = self
+            .attention_items()?
+            .into_iter()
+            .map(|(_, v)| redact_json(r, v, None))
+            .collect();
+        let mut settings = self.settings_json()?;
+        if let Some(o) = settings.as_object_mut() {
+            let n = o.get("ignore").and_then(Value::as_array).map(|a| a.len()).unwrap_or(0);
+            o.insert("ignore".into(), json!(format!("{n} pattern(s) of the person's own")));
+        }
+        Ok(json!({
+            "made_at": chrono::Local::now().to_rfc3339(),
+            "arborclone": VERSION,
+            "rclone": self.rclone_version(),
+            "windows": report::windows_version(),
+            "drives": ds,
+            "steps": steps,
+            "attention": attention,
+            "settings": redact_json(r, settings, None),
         }))
     }
 
@@ -1177,6 +1295,16 @@ impl Daemon {
                 e.set_drive_interval(d.id, minutes)?;
                 json!({"minutes": e.drive_interval(d.id)?, "poll_minutes": e.drive(d.id)?.poll_interval_secs / 60})
             }
+            // Save a report for troubleshooting (SERVICE-BATCH 1.7): one
+            // zip where the person chose, sent nowhere.
+            "report.save" => {
+                let to = p
+                    .get("path")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.trim().is_empty())
+                    .ok_or_else(|| anyhow!("where should the report go?"))?;
+                self.save_report(Path::new(to)).await?
+            }
             "drive.about" => {
                 let d = self.drive_arg(&p)?;
                 let a = e.drive_about(d.id).await?;
@@ -1768,6 +1896,44 @@ async fn write_line<W: AsyncWrite + Unpin>(w: &tokio::sync::Mutex<W>, v: &Value)
     let mut g = w.lock().await;
     g.write_all(s.as_bytes()).await?;
     g.flush().await
+}
+
+/// What the report's README says.
+fn report_readme() -> String {
+    format!(
+        "A report for troubleshooting {APP_NAME} {VERSION}, saved on this computer.\r\n\r\n\
+         summary.json: the versions, the cloud drives (by number and service), the steps waiting or failed,\r\n\
+         what needs attention and the settings. logs: the last 3 days of {APP_NAME}'s and rclone's logs.\r\n\r\n\
+         Nothing in it was sent anywhere. Names of files and folders are short codes (the same name has the\r\n\
+         same code throughout this report), your folder is %USERPROFILE%, the {APP_NAME} folder is\r\n\
+         <{APP_NAME} folder>, accounts and e-mail addresses are masked, and tokens and passwords are removed.\r\n\
+         The rclone settings file is never included.\r\n"
+    )
+}
+
+/// Every text in `v` through the redactor; paths as paths.
+fn redact_json(r: &mut report::Redactor, v: Value, key: Option<&str>) -> Value {
+    const PATHS: &[&str] = &["path", "local_path", "conflict_copy_path", "cloud_folder", "root_path"];
+    match v {
+        Value::String(s) => {
+            let absolute = s.contains(":\\") || s.starts_with('/') || s.starts_with('\\');
+            Value::String(if key.is_some_and(|k| PATHS.contains(&k)) && !absolute {
+                r.path(&s)
+            } else {
+                r.line(&s)
+            })
+        }
+        Value::Array(a) => Value::Array(a.into_iter().map(|x| redact_json(r, x, key)).collect()),
+        Value::Object(o) => Value::Object(
+            o.into_iter()
+                .map(|(k, x)| {
+                    let x = redact_json(r, x, Some(&k));
+                    (k, x)
+                })
+                .collect(),
+        ),
+        other => other,
+    }
 }
 
 type FilterHandle = tracing_subscriber::reload::Handle<tracing_subscriber::EnvFilter, tracing_subscriber::Registry>;

@@ -480,6 +480,8 @@ function advanced() {
   const logs = button('secondary', 'Open logs folder', () => invoke('open_path', { path: `${settings.state_dir}\\logs` }).catch(fail));
   logs.id = 'open-logs';
   const choose = button('secondary', 'Choose\u2026', () => chooseOwnRclone().catch(fail));
+  const report = button('secondary', 'Save report\u2026', () => saveReport(report).catch(fail));
+  report.id = 'save-report';
   choose.id = 'bring-in';
   const version = status && status.rclone_version ? `, version ${status.rclone_version},` : '';
   const detailed = row('Detailed logging', detailedHint(),
@@ -494,9 +496,30 @@ function advanced() {
       row('rclone', `${APP} uses its own copy of rclone${version} with its sign-ins in a settings file of its own, so an rclone you installed yourself is left alone.`),
       row('Cloud drives from your own rclone setup', 'Sign-ins you already made in rclone on this computer can be added as cloud drives without signing in again.', choose),
       row('Logs', `What ${APP} did, for tracking down a problem. Kept on this computer for 14 days.`, logs),
+      row('Save a report for troubleshooting', 'A zip with logs and settings. No passwords, sign-ins or file contents, and names of files and folders are replaced with codes.', report),
       detailed,
     ),
   ];
+}
+
+// Save a report for troubleshooting (service batch 1.7): Windows' save
+// dialog, the service writes the zip, then it is shown in its folder.
+async function saveReport(b) {
+  const now = new Date();
+  const two = (n) => String(n).padStart(2, '0');
+  const name = `${APP} report ${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())} ${two(now.getHours())}${two(now.getMinutes())}.zip`;
+  const path = await invoke('pick_save_file', { name });
+  if (!path) return;
+  const label = b.textContent;
+  b.disabled = true;
+  b.textContent = 'Saving\u2026';
+  try {
+    const r = await rpc('report.save', { path });
+    await invoke('reveal_path', { path: r.path });
+  } finally {
+    b.disabled = false;
+    b.textContent = label;
+  }
 }
 
 // Detailed logging's hint: when it turns itself off (service batch 1.6).

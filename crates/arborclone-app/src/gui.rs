@@ -78,6 +78,7 @@ pub fn run() {
             close_self,
             quit_app,
             pick_folder,
+            pick_save_file,
             wait_service,
             advanced_mode,
             crate::panel_gui::panel_state,
@@ -735,6 +736,9 @@ fn open_path(app: AppHandle, path: String) -> Result<(), String> {
 
 #[tauri::command]
 fn reveal_path(app: AppHandle, path: String) -> Result<(), String> {
+    if arborclone_core::dev_env_os("ARBORCLONE_NO_OPEN").is_some() {
+        return Ok(());
+    }
     app.opener().reveal_item_in_dir(path).map_err(|e| e.to_string())
 }
 
@@ -788,6 +792,32 @@ async fn pick_folder(app: AppHandle, start: Option<String>) -> Option<String> {
         d = d.set_directory(dir);
     }
     tauri::async_runtime::spawn_blocking(move || d.blocking_pick_folder())
+        .await
+        .ok()
+        .flatten()
+        .and_then(|p| p.into_path().ok())
+        .map(|p| p.display().to_string())
+}
+
+/// Windows' own save dialog, for a report (SERVICE-BATCH 1.7). `None`
+/// when the person cancels it.
+#[tauri::command]
+async fn pick_save_file(app: AppHandle, name: String) -> Option<String> {
+    use tauri_plugin_dialog::DialogExt;
+    // Tests (never in a distributed build): saved to this path.
+    if let Some(f) = arborclone_core::dev_env_os("ARBORCLONE_SAVE_FILE") {
+        return Some(std::path::PathBuf::from(f).display().to_string());
+    }
+    let mut d = app
+        .dialog()
+        .file()
+        .set_title("Save a report for troubleshooting")
+        .set_file_name(name)
+        .add_filter("Zip file", &["zip"]);
+    if let Some(dir) = dirs::download_dir().or_else(dirs::document_dir) {
+        d = d.set_directory(dir);
+    }
+    tauri::async_runtime::spawn_blocking(move || d.blocking_save_file())
         .await
         .ok()
         .flatten()

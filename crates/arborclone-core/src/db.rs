@@ -515,6 +515,21 @@ impl Db {
         Ok(())
     }
 
+    /// Every path the database knows inside the drives (files, steps,
+    /// conflicts, conflict copies, the Trash, Recent activity), and the
+    /// drives' cloud folders: what a troubleshooting report codes
+    /// (SERVICE-BATCH 1.7).
+    pub fn known_paths(&self) -> DbResult<Vec<String>> {
+        let c = self.lock();
+        let mut st = c.prepare(
+            "SELECT path FROM items UNION SELECT path FROM ops UNION SELECT path FROM conflicts \
+             UNION SELECT conflict_copy_path FROM conflicts UNION SELECT path FROM trash \
+             UNION SELECT path FROM activity WHERE path IS NOT NULL UNION SELECT root_path FROM drives",
+        )?;
+        let rows = st.query_map([], |r| r.get::<_, String>(0))?;
+        rows.collect()
+    }
+
     pub fn delete_setting(&self, key: &str) -> DbResult<()> {
         self.lock().execute("DELETE FROM settings WHERE key = ?1", [key])?;
         Ok(())

@@ -659,7 +659,9 @@ async fn settings_window_through_webdriver() {
         ids.push(added["id"].as_i64().unwrap());
     }
     d.client.ui_call("sync", json!({})).await.unwrap();
-    let driver = start_driver(&d);
+    // Where Save report's dialog "saves" (SERVICE-BATCH 1.7).
+    let report = d.tmp.path().join("saved report.zip");
+    let driver = start_driver_with(&d, &[("ARBORCLONE_SAVE_FILE", report.as_os_str())]);
     let c = session(&driver, "settings").await;
     wait_visible(&c, "#drive-rows", 15).await;
     assert_eq!(js(&c, "return [innerWidth, innerHeight];").await, json!([780, 640]));
@@ -794,6 +796,25 @@ async fn settings_window_through_webdriver() {
         json!(false)
     );
     shot(&c, "settings-advanced").await;
+    // Save a report: a zip where the dialog said, nothing private in it
+    // (the service's test reads it through).
+    assert!(page.contains("No passwords, sign-ins or file contents"), "{page}");
+    click(&c, "#save-report").await;
+    wait_for("the report", 30, || async { report.exists() }).await;
+    let zip = std::fs::read(&report).unwrap();
+    assert_eq!(&zip[..2], b"PK", "a zip");
+    let raw = String::from_utf8_lossy(&zip);
+    assert!(
+        !raw.contains("[Cloud]") && !raw.contains("rclone.conf\u{0}"),
+        "no rclone file"
+    );
+    wait_js(
+        &c,
+        "the button back",
+        "return document.getElementById('save-report').textContent === 'Save report\\u2026';",
+        10,
+    )
+    .await;
     click(&c, "#detailed-logging").await;
     wait_for("detailed logging on", 10, || async {
         d.client.ui_call("settings.get", json!({})).await.unwrap()["detailed_logging"] == json!(true)

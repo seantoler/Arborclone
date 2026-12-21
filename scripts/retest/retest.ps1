@@ -2401,6 +2401,86 @@ function Confirm-KitEmptied {
     }
 }
 
+# Check 14 (SERVICE-BATCH 1.7): Save a report, then look through it for
+# what must never be in one: the run folder's names and the names of the
+# files the run made, the tester's names and the clouds' accounts, and every
+# token, key and password in Arborclone's rclone file and the tester's own.
+# The secrets are read only to compare, and none is ever printed: a find is
+# told by where it was found, not what it was.
+function Invoke-Check14 {
+    if (-not (Test-Wanted '14')) { return }
+    $t = Get-Now
+    $title = 'Save a report: the run''s names, the accounts and the tokens are not in it'
+    $tmp = Join-Path $script:OutDir 'tmp'
+    $zip = Join-Path $tmp 'report-check.zip'
+    $open = Join-Path $tmp 'report-check'
+    try {
+        New-Item -ItemType Directory -Force -Path $tmp | Out-Null
+        $r = Invoke-Rpc 'report.save' @{ path = $zip }
+        Assert (Test-Path -LiteralPath $zip) "no report at $zip ($r)"
+        Expand-Archive -LiteralPath $zip -DestinationPath $open -Force
+        $entries = @(Get-ChildItem -LiteralPath $open -Recurse -File)
+        Assert (@($entries | Where-Object { $_.Name -eq 'summary.json' }).Count -eq 1) 'no summary.json in the report'
+        Assert (@($entries | Where-Object { $_.Name -like 'daemon-*.log' }).Count -ge 1) 'no log of the service in the report'
+        Assert (@($entries | Where-Object { $_.Name -like '*.conf' }).Count -eq 0) 'an rclone file is in the report'
+        $texts = @{}
+        foreach ($e in $entries) { $texts[$e.FullName.Substring($open.Length + 1)] = [IO.File]::ReadAllText($e.FullName) }
+        # What to look for: label (printed) and text (never printed).
+        $look = New-Object System.Collections.ArrayList
+        [void]$look.Add(@{ Label = "the run folder's name $($script:RunName)"; Text = $script:RunName })
+        $words = @{}
+        foreach ($d in $script:AllDrives) {
+            if (-not (Test-Path -LiteralPath $d.RunLocal)) { continue }
+            foreach ($i in @(Get-ChildItem -LiteralPath $d.RunLocal -Recurse -Force -ErrorAction SilentlyContinue)) {
+                $stem = [IO.Path]::GetFileNameWithoutExtension($i.Name)
+                # Long enough, and not something a code could be.
+                if ($stem.Length -ge 5 -and $stem -notmatch '^[0-9a-f-]+$') { $words[$stem] = $true }
+            }
+        }
+        foreach ($w in $words.Keys) { [void]$look.Add(@{ Label = "the name ""$w"" made by this run"; Text = $w }) }
+        foreach ($d in @(Invoke-Rpc 'drive.list')) {
+            if ("$($d.account)".Length -ge 3) { [void]$look.Add(@{ Label = "the account of $($d.name)"; Text = "$($d.account)" }) }
+        }
+        [void]$look.Add(@{ Label = 'the tester''s Windows user name'; Text = $env:USERNAME })
+        $files = @((Join-Path $script:StateDir 'rclone.conf'), (Join-Path $env:APPDATA 'rclone\rclone.conf'))
+        $secrets = 0
+        foreach ($f in $files) {
+            if (-not (Test-Path -LiteralPath $f)) { continue }
+            $section = ''
+            foreach ($line in [IO.File]::ReadAllLines($f)) {
+                if ($line -match '^\s*\[(.+)\]\s*$') { $section = $Matches[1]; continue }
+                if ($line -notmatch '^\s*([A-Za-z_]+)\s*=\s*(.+?)\s*$') { continue }
+                $key = $Matches[1]; $value = $Matches[2]
+                if ($key -notmatch '(?i)token|pass|secret|key|client_id') { continue }
+                $parts = @($value)
+                if ($value.StartsWith('{')) {
+                    $parts = @([regex]::Matches($value, '"(access_token|refresh_token|id_token)"\s*:\s*"([^"]+)"') | ForEach-Object { $_.Groups[2].Value })
+                }
+                foreach ($v in $parts) {
+                    if ($v.Length -lt 12) { continue }
+                    $secrets++
+                    [void]$look.Add(@{ Label = "a $key of [$section] in $(Split-Path (Split-Path $f -Parent) -Leaf)\rclone.conf"; Text = $v })
+                    # Its first 16 characters too: a token cut short in a log.
+                    if ($v.Length -gt 24) { [void]$look.Add(@{ Label = "the start of a $key of [$section]"; Text = $v.Substring(0, 16) }) }
+                }
+            }
+        }
+        $found = @()
+        foreach ($l in $look) {
+            foreach ($k in $texts.Keys) {
+                if ($texts[$k].IndexOf($l.Text, [StringComparison]::OrdinalIgnoreCase) -ge 0) { $found += "$($l.Label) is in $k"; break }
+            }
+        }
+        Assert ($found.Count -eq 0) (($found | Select-Object -First 6) -join '; ')
+        Add-Result '14' '(all drives)' 'PASS' ((Get-Now) - $t).TotalSeconds $title "$($entries.Count) file(s); looked for $($look.Count) things, $secrets of them secrets; none found"
+    } catch {
+        Add-Result '14' '(all drives)' 'FAIL' ((Get-Now) - $t).TotalSeconds $title (Get-ErrorText $_)
+    } finally {
+        Remove-Item -LiteralPath $zip -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $open -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
 function Invoke-FinalStatus {
     $t = Get-Now
     $title = 'At the end: "Up to date", nothing needing attention'
@@ -2649,6 +2729,8 @@ try {
     # downloaded files (6a's among them) in the Recycle Bin, and 6a would
     # then read a new placeholder showing Drime's own time (D-073).
     Invoke-Check11
+    # With the run's files still there to look for.
+    Invoke-Check14
 } catch {
     Add-Result '-' '(the kit)' 'FAIL' 0 'The run stopped early' (Get-ErrorText $_)
 } finally {

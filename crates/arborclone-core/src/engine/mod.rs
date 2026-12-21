@@ -12,6 +12,7 @@ mod conflicts;
 pub mod drives;
 pub mod hot;
 pub mod index;
+pub mod interval;
 pub mod moves;
 pub mod ops;
 pub mod progress;

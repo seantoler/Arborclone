@@ -1100,12 +1100,23 @@ impl Daemon {
                         // When the drive was last looked at in full, or
                         // null (SERVICE-BATCH 1.4).
                         "last_checked_at": e.last_checked(d.id)?,
+                        // Its own check interval in minutes, or null for
+                        // "Same as General" (SERVICE-BATCH 1.5).
+                        "interval_minutes": e.drive_interval(d.id)?,
                     }));
                 }
                 Value::Array(out)
             }
             // Storage used (SERVICE-BATCH 1.4): asked at most once every
             // 10 minutes per drive; what the service does not report is null.
+            // A drive's own check interval in minutes, or null for "Same as
+            // General" (SERVICE-BATCH 1.5).
+            "drive.set_interval" => {
+                let d = self.drive_arg(&p)?;
+                let minutes = p.get("minutes").and_then(Value::as_i64);
+                e.set_drive_interval(d.id, minutes)?;
+                json!({"minutes": e.drive_interval(d.id)?, "poll_minutes": e.drive(d.id)?.poll_interval_secs / 60})
+            }
             "drive.about" => {
                 let d = self.drive_arg(&p)?;
                 let a = e.drive_about(d.id).await?;
@@ -1453,12 +1464,8 @@ impl Daemon {
                     e.db.set_setting("bandwidth_limit", rate)?;
                 }
                 if let Some(mins) = p.get("poll_minutes").and_then(Value::as_i64) {
-                    let secs = mins.clamp(1, 24 * 60) * 60;
-                    e.db.set_setting("poll_interval_secs", &secs.to_string())?;
-                    for mut d in e.drives()? {
-                        d.poll_interval_secs = secs;
-                        e.db.update_drive(&d)?;
-                    }
+                    // Only the drives that follow General (SERVICE-BATCH 1.5).
+                    e.set_general_interval(mins)?;
                 }
                 if let Some(list) = p.get("ignore").and_then(Value::as_array) {
                     let pats: Vec<String> = list

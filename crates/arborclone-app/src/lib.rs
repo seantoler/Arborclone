@@ -46,6 +46,7 @@ pub const UI_METHODS: &[&str] = &[
     "drive.bring_in_candidates",
     "drive.bring_in",
     "drive.about",
+    "drive.set_interval",
     "pause_all",
     "resume_all",
     "sync",

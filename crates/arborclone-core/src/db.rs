@@ -194,6 +194,12 @@ const MIGRATIONS: &[&str] = &[
     DELETE FROM ops WHERE path GLOB '*[＜＞：＂｜？＊＼．␁␂␃␄␅␆␇␈␉␊␋␌␍␎␏␐␑␒␓␔␕␖␗␘␙␚␛␜␝␞␟␠]*' OR payload_json GLOB '*[＜＞：＂｜？＊＼．␁␂␃␄␅␆␇␈␉␊␋␌␍␎␏␐␑␒␓␔␕␖␗␘␙␚␛␜␝␞␟␠]*';
     DELETE FROM items WHERE remote_id IS NULL AND path GLOB '*[＜＞：＂｜？＊＼．␁␂␃␄␅␆␇␈␉␊␋␌␍␎␏␐␑␒␓␔␕␖␗␘␙␚␛␜␝␞␟␠]*';
     "#,
+    // 10: a drive's own check interval, in seconds; NULL is "Same as
+    // General" (SERVICE-BATCH 1.5). `poll_interval_secs` stays the value
+    // in force, which the poll loop reads.
+    r#"
+    ALTER TABLE drives ADD COLUMN own_poll_secs INTEGER;
+    "#,
 ];
 
 pub fn now_ms() -> i64 {
@@ -648,6 +654,22 @@ impl Db {
             tx.execute(&format!("DELETE FROM {t} WHERE drive_id = ?1"), [id])?;
         }
         tx.commit()
+    }
+
+    /// A drive's own check interval in seconds, or `None` for "Same as
+    /// General".
+    pub fn own_poll_secs(&self, id: DriveId) -> DbResult<Option<i64>> {
+        Ok(self
+            .lock()
+            .query_row("SELECT own_poll_secs FROM drives WHERE id = ?1", [id], |r| r.get(0))
+            .optional()?
+            .flatten())
+    }
+
+    pub fn set_own_poll_secs(&self, id: DriveId, secs: Option<i64>) -> DbResult<()> {
+        self.lock()
+            .execute("UPDATE drives SET own_poll_secs = ?2 WHERE id = ?1", params![id, secs])?;
+        Ok(())
     }
 
     pub fn set_last_poll(&self, id: DriveId, at: i64) -> DbResult<()> {
@@ -1304,6 +1326,31 @@ mod tests {
     /// second file under the look-alike name, which the upgrade round of
     /// 13 Dec did on retry. They go; a cloud item really named with a
     /// look-alike stays, and so does everything else.
+    /// alpha.3's database (9 migrations) upgraded: each drive follows
+    /// General, its interval in force unchanged (SERVICE-BATCH 1.5).
+    #[test]
+    fn migration_10_gives_every_drive_same_as_general() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("s.db");
+        {
+            let c = Connection::open(&p).unwrap();
+            for m in &MIGRATIONS[..9] {
+                c.execute_batch(m).unwrap();
+            }
+            c.pragma_update(None, "user_version", 9).unwrap();
+            c.execute(
+                "INSERT INTO drives (id, remote_name, display_name, added_at, poll_interval_secs) VALUES (1, 'gd', 'Google Drive', 1, 900)",
+                [],
+            )
+            .unwrap();
+        }
+        let db = Db::open(&p).unwrap();
+        assert_eq!(db.own_poll_secs(1).unwrap(), None);
+        assert_eq!(db.drive(1).unwrap().unwrap().poll_interval_secs, 900);
+        db.set_own_poll_secs(1, Some(120)).unwrap();
+        assert_eq!(db.own_poll_secs(1).unwrap(), Some(120));
+    }
+
     #[test]
     fn migration_9_drops_alpha2_steps_for_names_with_look_alikes() {
         let dir = tempfile::tempdir().unwrap();

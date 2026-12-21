@@ -258,7 +258,8 @@ impl Engine {
             hash_type: None,
             time_tolerance_ns: 1_000_000_000,
             keeps_mod_times: true,
-            poll_interval_secs: self.settings.default_poll_secs,
+            // General's value now, which may have changed since the start.
+            poll_interval_secs: self.general_poll_secs().unwrap_or(self.settings.default_poll_secs),
             attention: None,
         }
     }

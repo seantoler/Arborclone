@@ -242,7 +242,10 @@ function drivePage(id, ask) {
       ...(connected ? [storageRow(d)] : []),
     ),
     el('h3', { class: 'group-title', text: 'Changes' }),
-    rows(row('How changes are found', d.compared_by_text || '')),
+    rows(
+      row('Check for changes', 'Changes you make here upload within seconds.', intervalMenu(d)),
+      row('How changes are found', d.compared_by_text || ''),
+    ),
     el('h3', { class: 'group-title', text: 'Stop syncing' }),
     rows(
       ...(connected ? [row('Disconnect', `Stops syncing. Downloaded files stay in the folder, and you can connect it again later. Nothing is deleted from ${cloudOf(d)}.`, disc)] : []),
@@ -253,6 +256,17 @@ function drivePage(id, ask) {
   if (ask === 'remove') setTimeout(() => askRemove(d));
   if (ask === 'rename') setTimeout(() => askRename(d));
   return out;
+}
+
+// A drive's own check interval, "Same as General" first (service batch 1.5).
+function intervalMenu(d) {
+  const own = d.interval_minutes;
+  const opts = [['general', 'Same as General'], ...POLL.map(([m, t]) => [String(m), t])];
+  if (own && !POLL.some(([m]) => m === own)) opts.push([String(own), `Every ${own} minutes`]);
+  return select('drive-interval', opts, own ? String(own) : 'general', async (v) => {
+    await rpc('drive.set_interval', { drive_id: d.id, minutes: v === 'general' ? null : Number(v) });
+    await refresh();
+  }, 'Check for changes');
 }
 
 // "Cloud storage used" with its bar (service batch 1.4). The figures come

@@ -919,6 +919,34 @@ async fn settings_window_through_webdriver() {
     let (used, total) = figure.split_once(" of ").unwrap_or(("", ""));
     assert!(size_like(used) && size_like(total), "{figure}");
     shot(&c, "settings-drive-page").await;
+    // Check for changes, per drive (service batch 1.5): Same as General
+    // first; a drive's own value; and back.
+    let opts = js(
+        &c,
+        "return [...document.querySelectorAll('#drive-interval option')].map((o) => o.textContent);",
+    )
+    .await;
+    assert_eq!(opts[0], json!("Same as General"), "{opts}");
+    assert_eq!(
+        js(&c, "return document.getElementById('drive-interval').value;").await,
+        json!("general")
+    );
+    let interval = |v: &'static str| {
+        let c = c.clone();
+        async move {
+            js(&c, &format!("const s = document.getElementById('drive-interval'); s.value = '{v}'; s.dispatchEvent(new Event('change')); return true;")).await;
+        }
+    };
+    interval("2").await;
+    wait_for("its own interval", 10, || async {
+        d.client.ui_call("drive.list", json!({})).await.unwrap()[0]["interval_minutes"] == json!(2)
+    })
+    .await;
+    interval("general").await;
+    wait_for("Same as General again", 10, || async {
+        d.client.ui_call("drive.list", json!({})).await.unwrap()[0]["interval_minutes"].is_null()
+    })
+    .await;
     click(&c, "#drive-rename").await;
     wait_visible(&c, "#dialog input", 5).await;
     let lines = js(

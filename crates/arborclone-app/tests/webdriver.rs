@@ -363,12 +363,18 @@ async fn first_run_window_then_adding_inside_settings() {
         "Next waits for a choice"
     );
     shot(&c, "wizard-2-cloud").await;
-    assert!(visible(&c, "#popular-title").await, "the Popular heading over the tiles");
+    assert!(
+        visible(&c, "#popular-title").await,
+        "the Popular heading over the tiles"
+    );
     type_into(&c, "#service-search", "drive").await;
     wait_visible(&c, "#service-list", 10).await;
     // The owner's follow-up of 20 Dec: no Popular heading just under the
     // open list.
-    assert!(!visible(&c, "#popular-title").await, "Popular hidden while the list is open");
+    assert!(
+        !visible(&c, "#popular-title").await,
+        "Popular hidden while the list is open"
+    );
     let found = js(
         &c,
         "return [...document.querySelectorAll('#service-list .service-option')].map((o) => o.dataset.type);",
@@ -422,9 +428,16 @@ async fn first_run_window_then_adding_inside_settings() {
     assert!(tall.as_f64().unwrap() <= 300.5, "the search list is {tall} px tall");
     shot(&c, "wizard-2-cloud-search-scrolls").await;
     type_into(&c, "#service-search", "").await;
-    js(&c, "const s = document.getElementById('service-search'); s.dispatchEvent(new Event('input')); return true;").await;
+    js(
+        &c,
+        "const s = document.getElementById('service-search'); s.dispatchEvent(new Event('input')); return true;",
+    )
+    .await;
     wait_visible(&c, "#popular-title", 10).await;
-    assert!(!visible(&c, "#service-list").await, "the list closes with the search empty");
+    assert!(
+        !visible(&c, "#service-list").await,
+        "the list closes with the search empty"
+    );
     click(&c, "#tiles .service-tile[data-provider='AWS']").await;
     assert_eq!(
         js(&c, "return document.querySelector('#tiles .service-tile[data-provider=\"AWS\"]').getAttribute('aria-pressed');").await,
@@ -715,10 +728,43 @@ async fn settings_window_through_webdriver() {
             "Arborclone folder",
             "Check each cloud for changes",
             "Files that never upload",
-            "Ask before emptying the Trash"
+            "Ask before emptying the Trash",
+            "Empty the Trash by itself"
         ])
     );
+    // Empty the Trash by itself (SERVICE-BATCH 3.2): Never first, and the
+    // default; the frame's words.
+    let empty = js(
+        &c,
+        "const s = document.getElementById('auto-empty'); return [s.value, [...s.options].map((o) => o.textContent)];",
+    )
+    .await;
+    assert_eq!(
+        empty,
+        json!(["never", ["Never", "After 7 days", "After 30 days", "After 90 days"]])
+    );
+    let page = text(&c, "#page").await;
+    assert!(
+        page.contains("Off unless you choose a time. Files in Arborclone's Trash are then deleted from the cloud after waiting that long."),
+        "{page}"
+    );
     shot(&c, "settings-general").await;
+    js(
+        &c,
+        "document.getElementById('auto-empty').scrollIntoView({block: 'center'}); return true;",
+    )
+    .await;
+    shot(&c, "settings-general-auto-empty").await;
+    js(&c, "const s = document.getElementById('auto-empty'); s.value = '30'; s.dispatchEvent(new Event('change')); return true;").await;
+    wait_for("30 days kept", 10, || async {
+        d.client.ui_call("settings.get", json!({})).await.unwrap()["trash_auto_empty_days"] == json!(30)
+    })
+    .await;
+    js(&c, "const s = document.getElementById('auto-empty'); s.value = 'never'; s.dispatchEvent(new Event('change')); return true;").await;
+    wait_for("Never kept", 10, || async {
+        d.client.ui_call("settings.get", json!({})).await.unwrap()["trash_auto_empty_days"].is_null()
+    })
+    .await;
     // Ask before emptying: on by default, and kept in the service.
     assert_eq!(
         js(&c, "return document.getElementById('ask-before-empty').checked;").await,

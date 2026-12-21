@@ -128,3 +128,29 @@ async fn app_settings_changed_at_once_all_stay() {
         }
     }
 }
+
+/// SERVICE-BATCH 3.2: the Trash empties itself only when asked: Never by
+/// default, then 7, 30 or 90 days; nothing else is taken.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_trash_empties_itself_only_after_the_chosen_days() {
+    let base = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("auto-empty-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(&base).unwrap();
+    let _tmp = Tmp(base.clone());
+    std::fs::write(base.join("rclone.conf"), "").unwrap();
+    let d = Daemon::start(config(&base)).await.unwrap();
+    let get = || async { call(&d, "settings.get", json!({})).await.unwrap()["trash_auto_empty_days"].clone() };
+    assert_eq!(get().await, Value::Null, "Never by default");
+    call(&d, "settings.set", json!({"trash_auto_empty_days": 30}))
+        .await
+        .unwrap();
+    assert_eq!(get().await, json!(30));
+    assert!(call(&d, "settings.set", json!({"trash_auto_empty_days": 1}))
+        .await
+        .is_err());
+    assert_eq!(get().await, json!(30));
+    call(&d, "settings.set", json!({"trash_auto_empty_days": null}))
+        .await
+        .unwrap();
+    assert_eq!(get().await, Value::Null);
+}

@@ -680,8 +680,17 @@ impl Daemon {
     /// log files older than 14 days removed (SERVICE-BATCH 1.6).
     async fn housekeeping_loop(self: Arc<Self>) {
         let mut pruned = chrono::Local::now().date_naive();
+        let mut emptied_at = std::time::Instant::now();
         loop {
             tokio::time::sleep(Duration::from_secs(60)).await;
+            // Empty the Trash by itself, once an hour (SERVICE-BATCH 3.2);
+            // with Never, the pass returns at once.
+            if emptied_at.elapsed() >= Duration::from_secs(60 * 60) {
+                emptied_at = std::time::Instant::now();
+                if let Err(e) = self.engine.auto_empty_pass().await {
+                    tracing::warn!("emptying the Trash by itself: {e:#}");
+                }
+            }
             if let Err(e) = self.engine.detailed_logging_due().await {
                 tracing::warn!("turning detailed logging off: {e:#}");
             }
@@ -997,6 +1006,9 @@ impl Daemon {
             "detailed_logging": self.engine.detailed_logging_until()?.is_some(),
             // Network: keep this computer awake while syncing (1.3).
             "keep_awake": self.engine.keep_awake_on()?,
+            // General: empty the Trash by itself after 7, 30 or 90 days, or
+            // null for Never (3.2).
+            "trash_auto_empty_days": self.engine.auto_empty_days()?,
             "detailed_logging_until": self.engine.detailed_logging_until()?,
             "ignore": ignore,
             "builtin_ignore": arborclone_core::ignore::DEFAULT_PATTERNS,
@@ -1769,6 +1781,17 @@ impl Daemon {
                     let rate = if rate.trim().is_empty() { "off" } else { rate.trim() };
                     e.api.bwlimit(rate).await?;
                     e.db.set_setting("bandwidth_limit", rate)?;
+                }
+                if let Some(v) = p.get("trash_auto_empty_days") {
+                    let days = match v {
+                        Value::Null => None,
+                        v => Some(
+                            v.as_u64()
+                                .and_then(|d| u32::try_from(d).ok())
+                                .ok_or_else(|| anyhow!("the Trash empties itself after a number of days"))?,
+                        ),
+                    };
+                    e.set_auto_empty_days(days)?;
                 }
                 if let Some(on) = p.get("keep_awake").and_then(Value::as_bool) {
                     e.set_keep_awake(on)?;

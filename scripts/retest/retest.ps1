@@ -2552,6 +2552,24 @@ function Invoke-Check14 {
 # gives for each drive has the form checked on 21 Dec (D-091), and for a
 # one-folder drive it names the folder's own ID, read here through the
 # kit's rclone. No browser is opened.
+# Check 17 (SERVICE-BATCH 3.2): with the default, Never, the Trash never
+# empties itself: the setting is Never and no activity row of the round
+# says it emptied by itself. Deleting is the kit's own Empty Trash, by ID.
+function Invoke-Check17 {
+    if (-not (Test-Wanted '17')) { return }
+    $title = 'Empty the Trash by itself: Never by default, and nothing emptied by itself in the round'
+    $t = Get-Now
+    try {
+        $days = (Invoke-Rpc 'settings.get').trash_auto_empty_days
+        Assert ($null -eq $days) "the Trash empties itself after $days days, not Never"
+        $rows = @(@(Invoke-Rpc 'activity' @{ limit = 5000 }) | Where-Object { $_ -and [int64]$_.id -gt $script:ActivityAtStart -and "$($_.message) $($_.line)" -match 'by itself' })
+        Assert ($rows.Count -eq 0) "the Trash emptied itself: $((@($rows | ForEach-Object { $_.message })) -join ' / ')"
+        Add-Result '17' '(all drives)' 'PASS' ((Get-Now) - $t).TotalSeconds $title 'Never; no row of the round says the Trash emptied itself'
+    } catch {
+        Add-Result '17' '(all drives)' 'FAIL' ((Get-Now) - $t).TotalSeconds $title (Get-ErrorText $_)
+    }
+}
+
 function Invoke-Check15 {
     if (-not (Test-Wanted '15')) { return }
     $title = 'Open on the web: the address names the drive''s own folder (or the service''s page)'
@@ -2817,6 +2835,7 @@ try {
     Say "Run folder: $($script:RunName) in each drive. Report: $($script:OutDir)"
     Invoke-Preflight
     $script:CallsBefore = Get-ServiceCalls
+    $script:ActivityAtStart = Get-ActivityMark
     Start-Check6
     Invoke-Check1
     Invoke-Check2
@@ -2836,6 +2855,7 @@ try {
     # With the run's files still there to look for.
     Invoke-Check14
     Invoke-Check15
+    Invoke-Check17
 } catch {
     Add-Result '-' '(the kit)' 'FAIL' 0 'The run stopped early' (Get-ErrorText $_)
 } finally {

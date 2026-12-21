@@ -93,6 +93,13 @@ async function general() {
       row('Files that never upload', ignoreSummary(builtin, mine), edit),
       row('Ask before emptying the Trash', 'Shows how many items will be removed from their clouds, so you can check first.',
         toggle('ask-before-empty', ui().ask_before_empty !== false, (on) => setUi({ ask_before_empty: on }))),
+      // SERVICE-BATCH 3.2: kept by the service, which empties the Trash
+      // once an hour by the same rules as Empty Trash; Never first.
+      row('Empty the Trash by itself', `Off unless you choose a time. Files in ${APP}'s Trash are then deleted from the cloud after waiting that long.`,
+        select('auto-empty', [['never', 'Never'], ['7', 'After 7 days'], ['30', 'After 30 days'], ['90', 'After 90 days']],
+          settings.trash_auto_empty_days ? String(settings.trash_auto_empty_days) : 'never',
+          async (v) => { settings = await rpc('settings.set', { trash_auto_empty_days: v === 'never' ? null : Number(v) }); },
+          'Empty the Trash by itself')),
     ),
   ];
 }

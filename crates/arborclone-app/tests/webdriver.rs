@@ -363,8 +363,12 @@ async fn first_run_window_then_adding_inside_settings() {
         "Next waits for a choice"
     );
     shot(&c, "wizard-2-cloud").await;
+    assert!(visible(&c, "#popular-title").await, "the Popular heading over the tiles");
     type_into(&c, "#service-search", "drive").await;
     wait_visible(&c, "#service-list", 10).await;
+    // The owner's follow-up of 20 Dec: no Popular heading just under the
+    // open list.
+    assert!(!visible(&c, "#popular-title").await, "Popular hidden while the list is open");
     let found = js(
         &c,
         "return [...document.querySelectorAll('#service-list .service-option')].map((o) => o.dataset.type);",
@@ -418,6 +422,9 @@ async fn first_run_window_then_adding_inside_settings() {
     assert!(tall.as_f64().unwrap() <= 300.5, "the search list is {tall} px tall");
     shot(&c, "wizard-2-cloud-search-scrolls").await;
     type_into(&c, "#service-search", "").await;
+    js(&c, "const s = document.getElementById('service-search'); s.dispatchEvent(new Event('input')); return true;").await;
+    wait_visible(&c, "#popular-title", 10).await;
+    assert!(!visible(&c, "#service-list").await, "the list closes with the search empty");
     click(&c, "#tiles .service-tile[data-provider='AWS']").await;
     assert_eq!(
         js(&c, "return document.querySelector('#tiles .service-tile[data-provider=\"AWS\"]').getAttribute('aria-pressed');").await,

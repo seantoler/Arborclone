@@ -266,6 +266,9 @@ function addFlow(root, opts) {
     const results = el('div', { class: 'service-list scroll hidden', id: 'service-list', role: 'listbox' });
     watchFades(results);
     const tiles = el('div', { class: 'tiles', id: 'tiles' });
+    // Hidden while the search list is open, so no heading sits just under
+    // it (the owner's follow-up of 20 Dec).
+    const popular = el('p', { class: 'popular-title', id: 'popular-title', text: 'Popular' });
     const err = errorLine('cloud-error');
     for (const p of POPULAR) {
       const t = el('button', { class: 'service-tile', 'data-type': p.type, 'data-provider': p.provider || '', 'aria-pressed': String(samePick(st.pick, p)) });
@@ -285,7 +288,7 @@ function addFlow(root, opts) {
     }
     async function render() {
       const q = search.value.trim().toLowerCase();
-      if (!q) { results.classList.add('hidden'); return; }
+      if (!q) { results.classList.add('hidden'); popular.classList.remove('hidden'); return; }
       let all;
       try { all = await loadServices(); } catch (e) { failText(err, e); return; }
       // By the name shown only (the owner's sheet review, 19 Dec).
@@ -300,6 +303,7 @@ function addFlow(root, opts) {
         })
         : [el('p', { class: 'empty', text: 'No service matches.' })]));
       results.classList.remove('hidden');
+      popular.classList.add('hidden');
       results.scrollTop = 0;
       updateFades(results);
     }
@@ -307,7 +311,7 @@ function addFlow(root, opts) {
     search.onkeydown = (e) => { if (e.key === 'Escape' && search.value) { search.value = ''; render(); e.stopPropagation(); } };
     body.replaceChildren(
       ...titled('Which cloud do you want to add?', `Pick a popular one, or search every service ${APP} can connect to.`),
-      searchBox, results, el('p', { class: 'popular-title', text: 'Popular' }), tiles, err,
+      searchBox, results, popular, tiles, err,
     );
     setButtons(st.folderStep ? [back('folder')] : firstLeft(), [next]);
     // Google Drive needs the app's own Google sign-in (D-036).

@@ -23,7 +23,7 @@ Decisions: D-091.
 - [x] 2.4 All activity: migration 11 (size, is_dir, an index by drive); sizes logged from the item; the last 1,000 rows kept per drive; `activity {drive_id, kinds, files_only, per_drive, limit}`; the panel asks by drive, takes each drive's newest files from the service, and shows sizes (db upgrade and per-drive tests, layer 2 `activity_query.rs`, service test, panel model and WebDriver).
 - [ ] 3.1 Search; 3.2 Empty the Trash by itself; 3.3 notification-centre clicks; 3.4 new-version check.
 - [x] 4b: a fixed clock for the panel tests: `ARBORCLONE_PANEL_CLOCK` (development builds only) fixes the panel's now and time zone; `panel_webdriver.rs` runs at 17 Dec 2026, 8:15 PM UTC, so it no longer fails between midnight and 2 AM.
-- [ ] 4a: the Popular heading while the search list is open.
+- [x] 4a: the Popular heading is hidden while the Cloud step's search list is open, shown again when it closes (WebDriver). 4b's "run at 00:30 and 01:30": with the override the panel takes no time from the computer (the page's only clock reading, the time-zone offset, is replaced too), so the result no longer depends on when it runs; this PC's clock was not set back to show it (that needs administrator rights and changes the owner's machine).
 - [ ] Full local run, installer, one round, sheet, the owner's OK, push, CI.
 
 ## Done: service batch PR 1, the sign-ins move (asked 20 Dec), D-090; merged 21 Dec as #68 (2fc76de); CI on main for 2fc76de passed (run 50752817934, all three jobs on the first attempt)

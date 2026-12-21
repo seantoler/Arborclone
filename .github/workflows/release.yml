@@ -251,7 +251,10 @@ jobs:
           while ($true) {
             try { $set = Ask 'settings.get' @{}; if (-not $set.first_run) { break }; $last = "still asking for a folder; $($set.location_error)" } catch { $last = "$_" }
             if ((Get-Date) -gt $until) {
-              Get-Content (Join-Path $env:LOCALAPPDATA 'Arborclone\logs\daemon.log') -Tail 40 -ErrorAction SilentlyContinue
+              # The service's own lines are in a file a day; daemon.log has
+              # what it said before its log files were open.
+              Get-ChildItem (Join-Path $env:LOCALAPPDATA 'Arborclone\logs') -Filter 'daemon*.log' -ErrorAction SilentlyContinue |
+                Sort-Object LastWriteTime | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 40 }
               throw "Arborclone did not start again on its folder in 300 s ($last)"
             }
             Start-Sleep -Milliseconds 500

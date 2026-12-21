@@ -13,6 +13,7 @@ pub mod drives;
 pub mod hot;
 pub mod index;
 pub mod interval;
+pub mod logging;
 pub mod moves;
 pub mod ops;
 pub mod progress;
@@ -177,6 +178,8 @@ pub struct Engine {
     /// on Drime, at a temporary one (D-080).
     pub(crate) renaming: std::sync::Mutex<std::collections::HashSet<(crate::types::DriveId, String)>>,
     /// Each drive's storage figures and when they were asked (1.4).
+    /// The service's own log level, switched with detailed logging.
+    pub(crate) log_hook: std::sync::Mutex<Option<logging::LogHook>>,
     pub(crate) about:
         std::sync::Mutex<std::collections::HashMap<crate::types::DriveId, (i64, arborclone_rclone::About)>>,
     /// Folders the cloud would not list (OneDrive's locked Personal
@@ -222,6 +225,7 @@ impl Engine {
             came_in: Default::default(),
             renaming: Default::default(),
             about: Default::default(),
+            log_hook: Default::default(),
             closed: Default::default(),
             transfers,
         })

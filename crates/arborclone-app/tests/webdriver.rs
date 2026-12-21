@@ -784,7 +784,34 @@ async fn settings_window_through_webdriver() {
         "{page}"
     );
     assert!(!page.contains("shares rclone's settings file"), "{page}");
+    // The rclone version, the 14 days, and Detailed logging, off by itself
+    // after 24 hours (SERVICE-BATCH 1.6).
+    assert!(page.contains("its own copy of rclone, version 1.76.0,"), "{page}");
+    assert!(page.contains("Kept on this computer for 14 days."), "{page}");
+    assert!(page.contains("It turns itself off after 24 hours."), "{page}");
+    assert_eq!(
+        js(&c, "return document.getElementById('detailed-logging').checked;").await,
+        json!(false)
+    );
     shot(&c, "settings-advanced").await;
+    click(&c, "#detailed-logging").await;
+    wait_for("detailed logging on", 10, || async {
+        d.client.ui_call("settings.get", json!({})).await.unwrap()["detailed_logging"] == json!(true)
+    })
+    .await;
+    wait_js(
+        &c,
+        "the time it turns itself off",
+        "return document.getElementById('detailed-logging-hint').textContent.includes('It turns itself off at ');",
+        10,
+    )
+    .await;
+    shot(&c, "settings-advanced-detailed-logging-on").await;
+    click(&c, "#detailed-logging").await;
+    wait_for("detailed logging off", 10, || async {
+        d.client.ui_call("settings.get", json!({})).await.unwrap()["detailed_logging"] == json!(false)
+    })
+    .await;
 
     // Cloud drives from your own rclone setup (D-090): a sign-in to tick,
     // and Box, which is listed without a box and with why.
@@ -971,6 +998,48 @@ async fn settings_window_through_webdriver() {
         d.client.ui_call("drive.list", json!({})).await.unwrap()[0]["name"] == json!("Renamed")
     })
     .await;
+    assert_eq!(text_ending(&c, "#drive-title", "Renamed").await, "Renamed");
+    // An older refresh that finishes after a newer one does not put back
+    // what it read (the 5-second refresh read the name before a rename and
+    // answered after it, so Disconnect asked about the old name).
+    js(
+        &c,
+        "const orig = window.rpc; let slow = true; \
+         window.rpc = (m, p) => { \
+           const r = orig(m, p); \
+           if (m !== 'drive.list' || !slow) return r; \
+           slow = false; \
+           return r.then((v) => new Promise((ok) => setTimeout(() => ok(v), 1500))); \
+         }; \
+         window.__older = refresh(); return true;",
+    )
+    .await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    d.client
+        .ui_call("drive.rename", json!({"drive_id": ids[0], "new_name": "Renamed again"}))
+        .await
+        .unwrap();
+    js(&c, "refresh(); return true;").await;
+    assert_eq!(text_ending(&c, "#drive-title", "Renamed again").await, "Renamed again");
+    // Read the moment the older one is done, before the next timed refresh.
+    let after = c
+        .execute_async(
+            "const done = arguments[arguments.length - 1]; \
+             window.__older.then(() => done(document.getElementById('drive-title').textContent), (e) => done(String(e)));",
+            vec![],
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        after,
+        json!("Renamed again"),
+        "the older refresh, answered last, put the old name back"
+    );
+    d.client
+        .ui_call("drive.rename", json!({"drive_id": ids[0], "new_name": "Renamed"}))
+        .await
+        .unwrap();
+    js(&c, "refresh(); return true;").await;
     assert_eq!(text_ending(&c, "#drive-title", "Renamed").await, "Renamed");
 
     // ---- Remove: what really happens, asked from outside (the panel's

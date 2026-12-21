@@ -481,14 +481,33 @@ function advanced() {
   logs.id = 'open-logs';
   const choose = button('secondary', 'Choose\u2026', () => chooseOwnRclone().catch(fail));
   choose.id = 'bring-in';
+  const version = status && status.rclone_version ? `, version ${status.rclone_version},` : '';
+  const detailed = row('Detailed logging', detailedHint(),
+    toggle('detailed-logging', !!settings.detailed_logging, async (on) => {
+      settings = await rpc('settings.set', { detailed_logging: on });
+      $('detailed-logging-hint').textContent = detailedHint();
+    }));
+  detailed.querySelector('.desc').id = 'detailed-logging-hint';
   return [
     section('Advanced'),
     rows(
-      row('rclone', `${APP} uses its own copy of rclone, with its sign-ins in a settings file of its own, so an rclone you installed yourself is left alone.`),
+      row('rclone', `${APP} uses its own copy of rclone${version} with its sign-ins in a settings file of its own, so an rclone you installed yourself is left alone.`),
       row('Cloud drives from your own rclone setup', 'Sign-ins you already made in rclone on this computer can be added as cloud drives without signing in again.', choose),
-      row('Logs', `What ${APP} did, for tracking down a problem. They stay on this computer.`, logs),
+      row('Logs', `What ${APP} did, for tracking down a problem. Kept on this computer for 14 days.`, logs),
+      detailed,
     ),
   ];
+}
+
+// Detailed logging's hint: when it turns itself off (service batch 1.6).
+function detailedHint() {
+  const first = 'Records more while you track down a problem.';
+  const until = settings.detailed_logging && settings.detailed_logging_until;
+  if (!until) return `${first} It turns itself off after 24 hours.`;
+  const at = new Date(until);
+  const time = at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const day = at.toDateString() === new Date().toDateString() ? '' : ' tomorrow';
+  return `${first} It turns itself off at ${time}${day}.`;
 }
 
 // "Cloud drives from your own rclone setup": the service reads the
@@ -592,7 +611,12 @@ async function showLicense(name, files) {
 // ------------------------------------------------------------- navigation
 const SECTIONS = { general, cloud: cloudStorage, network, notifications, advanced, about, licenses };
 const NAV_OF = { licenses: 'about', add: 'cloud' };
+// Refreshes overlap (the 5-second one and one after a change): only the
+// newest one's answers are kept, so an older one that is answered last
+// cannot put back what it read before the change.
+let refreshes = 0;
 async function refresh() {
+  const mine = ++refreshes;
   try {
     const [s, d, st, p] = await Promise.all([
       rpc('settings.get'),
@@ -600,6 +624,7 @@ async function refresh() {
       rpc('status'),
       invoke('panel_state', { utcOffsetMin: -new Date().getTimezoneOffset(), driveId: null, kind: null, scale: window.devicePixelRatio || 1 }),
     ]);
+    if (mine !== refreshes) return;
     settings = s;
     drives = d;
     status = st;

@@ -60,6 +60,8 @@ struct Inner {
     next_id: u64,
     oauth: Option<(String, OAuthOutcome)>,
     bwlimit: String,
+    /// The last `set_log_level`, "INFO" at first.
+    log_level: String,
     clock_offset_secs: i64,
     latency_ms: u64,
     /// Calls that do their work and then report an error anyway (a
@@ -241,6 +243,7 @@ impl MockRclone {
         Self {
             inner: Arc::new(Mutex::new(Inner {
                 bwlimit: "off".into(),
+                log_level: "INFO".into(),
                 ..Default::default()
             })),
             with_ids: true,
@@ -969,6 +972,10 @@ impl MockRclone {
         }
     }
 
+    pub fn log_level(&self) -> String {
+        self.inner.lock().unwrap().log_level.clone()
+    }
+
     pub fn bwlimit_value(&self) -> String {
         self.inner.lock().unwrap().bwlimit.clone()
     }
@@ -1114,6 +1121,12 @@ impl RcloneApi for MockRclone {
     async fn bwlimit(&self, rate: &str) -> Result<()> {
         self.enter("core/bwlimit")?;
         self.inner.lock().unwrap().bwlimit = rate.to_string();
+        Ok(())
+    }
+
+    async fn set_log_level(&self, level: &str) -> Result<()> {
+        self.enter("options/set")?;
+        self.inner.lock().unwrap().log_level = level.to_string();
         Ok(())
     }
 

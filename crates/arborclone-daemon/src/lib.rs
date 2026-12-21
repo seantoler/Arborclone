@@ -3,6 +3,7 @@
 //! CLI and, later, the tray app (PLAN.md §2.1).
 
 pub mod attention;
+pub mod logfiles;
 pub mod loops;
 pub mod rpc;
 pub mod take_over;
@@ -336,6 +337,8 @@ pub struct Daemon {
     /// The person's own rclone settings file, read for "Cloud drives from
     /// your own rclone setup" (D-090); never written.
     person_rclone: Option<PathBuf>,
+    /// The service's and rclone's daily log files (SERVICE-BATCH 1.6).
+    logs: PathBuf,
 }
 
 impl Daemon {
@@ -405,7 +408,15 @@ impl Daemon {
             arborclone_core::signins::Use::Ours => ours.clone(),
             arborclone_core::signins::Use::Person(p) => p,
         });
-        rc.log_file = Some(config.state_dir.join("logs").join("rclone.log"));
+        // rclone's log goes into its own daily files, kept for 14 days
+        // (SERVICE-BATCH 1.6); older ones go now and once a day.
+        let logs = config.state_dir.join("logs");
+        for gone in logfiles::prune(&logs, chrono::Local::now().date_naive(), std::time::SystemTime::now()) {
+            tracing::info!("removed a log file older than 14 days: {}", gone.display());
+        }
+        let rclone_log = Arc::new(logfiles::DailyLog::new(&logs, "rclone"));
+        rc.log_sink = Some(arborclone_rclone::LogSink::new(move |l: &str| rclone_log.line(l)));
+        let rclone_detailed = rc.detailed.clone();
         rc.extra_args = config.rclone_args.clone();
         let rclone = RcloneDaemon::start(rc).await.context("starting rclone")?;
         // Settings saved from the app.
@@ -494,6 +505,16 @@ impl Daemon {
             config.settings.clone(),
             config.state_dir.clone(),
         );
+        // Detailed logging: the service's own filter and the level rclone
+        // starts at after a crash follow the switch; on at the start if it
+        // was on before (until its 24 hours are up).
+        engine.set_log_hook(move |on| {
+            set_detailed_logging(on);
+            rclone_detailed.store(on, std::sync::atomic::Ordering::SeqCst);
+        });
+        if let Err(e) = engine.start_detailed_logging().await {
+            tracing::warn!("setting the log level: {e:#}");
+        }
         let n = engine.recover()?;
         if n > 0 {
             tracing::info!("resuming {n} operation(s) interrupted by a restart");
@@ -511,7 +532,37 @@ impl Daemon {
             started_ms: arborclone_core::db::now_ms(),
             dismissals: Default::default(),
             person_rclone: person,
+            logs,
         }))
+    }
+
+    /// rclone's version as it gave it at its last start, without the "v".
+    fn rclone_version(&self) -> Option<String> {
+        match self.rclone.state() {
+            arborclone_rclone::DaemonState::Running { version, .. } => {
+                Some(version.trim_start_matches('v').to_string())
+            }
+            _ => None,
+        }
+    }
+
+    /// Once a minute: detailed logging off after its 24 hours; once a day,
+    /// log files older than 14 days removed (SERVICE-BATCH 1.6).
+    async fn housekeeping_loop(self: Arc<Self>) {
+        let mut pruned = chrono::Local::now().date_naive();
+        loop {
+            tokio::time::sleep(Duration::from_secs(60)).await;
+            if let Err(e) = self.engine.detailed_logging_due().await {
+                tracing::warn!("turning detailed logging off: {e:#}");
+            }
+            let today = chrono::Local::now().date_naive();
+            if today != pruned {
+                pruned = today;
+                for gone in logfiles::prune(&self.logs, today, std::time::SystemTime::now()) {
+                    tracing::info!("removed a log file older than 14 days: {}", gone.display());
+                }
+            }
+        }
     }
 
     /// Run until `shutdown`: background loops plus the RPC server.
@@ -556,6 +607,8 @@ impl Daemon {
         )));
         let me = self.clone();
         tasks.push(tokio::spawn(async move { me.scan_loop().await }));
+        let me = self.clone();
+        tasks.push(tokio::spawn(async move { me.housekeeping_loop().await }));
         if let Some(rx) = self.engine.provider.take_events() {
             let me = self.clone();
             tasks.push(tokio::spawn(async move { me.event_loop(rx).await }));
@@ -785,6 +838,10 @@ impl Daemon {
         Ok(json!({
             "bandwidth_limit": db.setting("bandwidth_limit")?.unwrap_or_else(|| "off".into()),
             "poll_minutes": poll / 60,
+            // Detailed logging (SERVICE-BATCH 1.6), off by itself at
+            // `detailed_logging_until` (ms).
+            "detailed_logging": self.engine.detailed_logging_until()?.is_some(),
+            "detailed_logging_until": self.engine.detailed_logging_until()?,
             "ignore": ignore,
             "builtin_ignore": arborclone_core::ignore::DEFAULT_PATTERNS,
             "sync_root": self.config.sync_root,
@@ -1061,6 +1118,9 @@ impl Daemon {
                     "transfers": e.transfers.list(),
                     "transfer_line": e.transfers.summary(),
                     "rclone": format!("{:?}", self.rclone.state()),
+                    // For Advanced's rclone line (SERVICE-BATCH 1.6): as
+                    // rclone gave it when it started, without the "v".
+                    "rclone_version": self.rclone_version(),
                     "sync_root": self.config.sync_root,
                 })
             }
@@ -1463,6 +1523,9 @@ impl Daemon {
                     e.api.bwlimit(rate).await?;
                     e.db.set_setting("bandwidth_limit", rate)?;
                 }
+                if let Some(on) = p.get("detailed_logging").and_then(Value::as_bool) {
+                    e.set_detailed_logging(on).await?;
+                }
                 if let Some(mins) = p.get("poll_minutes").and_then(Value::as_i64) {
                     // Only the drives that follow General (SERVICE-BATCH 1.5).
                     e.set_general_interval(mins)?;
@@ -1707,12 +1770,70 @@ async fn write_line<W: AsyncWrite + Unpin>(w: &tokio::sync::Mutex<W>, v: &Value)
     g.flush().await
 }
 
-/// Log to stderr (RUST_LOG controls the level; default info).
+type FilterHandle = tracing_subscriber::reload::Handle<tracing_subscriber::EnvFilter, tracing_subscriber::Registry>;
+static LOG_FILTER: std::sync::OnceLock<FilterHandle> = std::sync::OnceLock::new();
+static LOG_FILE: std::sync::OnceLock<Arc<logfiles::DailyLog>> = std::sync::OnceLock::new();
+
+/// The service's log filter: RUST_LOG, or info; with detailed logging,
+/// debug for Arborclone's own code (SERVICE-BATCH 1.6).
+fn log_filter(detailed: bool) -> tracing_subscriber::EnvFilter {
+    if detailed {
+        return tracing_subscriber::EnvFilter::new(
+            "info,arborclone_core=debug,arborclone_daemon=debug,arborclone_rclone=debug,\
+             arborclone_provider_windows=debug,arborclone_provider_stub=debug,arborclone_app=debug",
+        );
+    }
+    tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into())
+}
+
+/// Detailed logging for the service's own log, without a restart.
+pub fn set_detailed_logging(on: bool) {
+    if let Some(h) = LOG_FILTER.get() {
+        let _ = h.reload(log_filter(on));
+    }
+}
+
+/// Where a log line goes: the day's file once [`log_to_files`] was
+/// called, stderr before that (and in the command-line tools).
+struct LogWriter;
+
+impl std::io::Write for LogWriter {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        match LOG_FILE.get() {
+            Some(f) => f.write_bytes(buf),
+            None => std::io::stderr().write_all(buf)?,
+        }
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// Log to stderr (RUST_LOG controls the level; default info) until
+/// [`log_to_files`].
 pub fn init_logging() {
-    let _ = tracing_subscriber::fmt()
-        .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
-        .with_writer(std::io::stderr)
-        .try_init();
+    use tracing_subscriber::layer::SubscriberExt;
+    use tracing_subscriber::util::SubscriberInitExt;
+    let (filter, handle) = tracing_subscriber::reload::Layer::new(log_filter(false));
+    if tracing_subscriber::registry()
+        .with(filter)
+        .with(
+            tracing_subscriber::fmt::layer()
+                .with_ansi(false)
+                .with_writer(|| LogWriter),
+        )
+        .try_init()
+        .is_ok()
+    {
+        let _ = LOG_FILTER.set(handle);
+    }
+}
+
+/// From now on the service's log goes into `daemon-YYYY-MM-DD.log` in
+/// `logs`, kept for 14 days (SERVICE-BATCH 1.6).
+pub fn log_to_files(logs: &Path) {
+    let _ = LOG_FILE.set(Arc::new(logfiles::DailyLog::new(logs, "daemon")));
 }
 
 /// Entry point used by both `arborclone-daemon` and `arborclonectl daemon`.
@@ -1722,6 +1843,7 @@ pub async fn run_from_env() -> Result<()> {
         let config = Config::from_env();
         let logs = config.state_dir.join("logs");
         std::fs::create_dir_all(&logs)?;
+        log_to_files(&logs);
         let state_dir = config.state_dir.clone();
         let d = match Daemon::start(config).await {
             Ok(d) => d,

@@ -492,3 +492,63 @@ async fn upload_and_download_limits_go_as_one_pair() {
     }
     d.shutdown().await;
 }
+
+/// Detailed logging (SERVICE-BATCH.md 1.6): rclone takes the level without
+/// a restart, its lines reach the service's own log through the sink (so
+/// the service can keep them in daily files), and a restart after a crash
+/// starts at the level then in force.
+#[tokio::test]
+async fn log_level_changes_live_and_lines_reach_the_sink() {
+    use std::sync::atomic::Ordering;
+    use std::sync::{Arc, Mutex};
+    let dir = tempfile::tempdir().unwrap();
+    let conf = dir.path().join("rclone.conf");
+    std::fs::write(&conf, "").unwrap();
+    let data = dir.path().join("data");
+    std::fs::create_dir_all(&data).unwrap();
+    std::fs::write(data.join("a.txt"), b"a").unwrap();
+    let lines: Arc<Mutex<Vec<String>>> = Default::default();
+    let mut cfg = DaemonConfig::new(rclone());
+    cfg.config_file = Some(conf);
+    let got = lines.clone();
+    cfg.log_sink = Some(LogSink::new(move |l: &str| got.lock().unwrap().push(l.to_string())));
+    let detailed = cfg.detailed.clone();
+    let d = RcloneDaemon::start(cfg).await.expect("rclone rcd starts");
+    let c = d.client();
+    let fs = data.display().to_string();
+    let debug_lines = || lines.lock().unwrap().iter().filter(|l| l.contains("DEBUG")).count();
+    c.list(&fs, "", &ListOpts::default()).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(debug_lines(), 0, "INFO at first: {:?}", lines.lock().unwrap());
+    c.set_log_level("DEBUG").await.unwrap();
+    detailed.store(true, Ordering::SeqCst);
+    c.list(&fs, "", &ListOpts::default()).await.unwrap();
+    let t = std::time::Instant::now();
+    while debug_lines() == 0 && t.elapsed() < Duration::from_secs(10) {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(
+        debug_lines() > 0,
+        "DEBUG lines after the change: {:?}",
+        lines.lock().unwrap()
+    );
+    // A crash: the restarted rclone starts at DEBUG.
+    d.kill_for_test().await;
+    assert!(d.wait_running(Duration::from_secs(20)).await, "restarted");
+    let before = debug_lines();
+    c.list(&fs, "", &ListOpts::default()).await.unwrap();
+    let t = std::time::Instant::now();
+    while debug_lines() == before && t.elapsed() < Duration::from_secs(10) {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(debug_lines() > before, "DEBUG after the restart");
+    // And back.
+    c.set_log_level("INFO").await.unwrap();
+    detailed.store(false, Ordering::SeqCst);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let before = debug_lines();
+    c.list(&fs, "", &ListOpts::default()).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(800)).await;
+    assert_eq!(debug_lines(), before, "INFO again");
+    d.shutdown().await;
+}

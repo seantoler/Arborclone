@@ -515,6 +515,11 @@ impl Db {
         Ok(())
     }
 
+    pub fn delete_setting(&self, key: &str) -> DbResult<()> {
+        self.lock().execute("DELETE FROM settings WHERE key = ?1", [key])?;
+        Ok(())
+    }
+
     // ---------------- drives ----------------
 
     pub fn insert_drive(&self, d: &Drive) -> DbResult<DriveId> {

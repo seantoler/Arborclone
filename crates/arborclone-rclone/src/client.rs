@@ -340,6 +340,14 @@ impl RcloneApi for RcClient {
         self.call("core/bwlimit", json!({ "rate": rate })).await.map(|_| ())
     }
 
+    async fn set_log_level(&self, level: &str) -> Result<()> {
+        // `LogLevel` is in the `main` block in v1.76.0 (checked against
+        // `options/get`).
+        self.call("options/set", json!({ "main": { "LogLevel": level } }))
+            .await
+            .map(|_| ())
+    }
+
     async fn stats(&self, group: Option<&str>) -> Result<Stats> {
         let mut p = json!({ "short": true });
         if let Some(g) = group {

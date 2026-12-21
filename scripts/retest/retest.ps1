@@ -672,7 +672,18 @@ function Show-Stuck($D, [string]$Rel) {
 # ---------------------------------------------------------------------
 # The service's log, for the lines a failure quotes.
 
-function Get-LogPath { return (Join-Path $script:StateDir 'logs\daemon.log') }
+# Since the service batch the service writes a file a day
+# (daemon-YYYY-MM-DD.log, by this computer's date) and daemon.log only
+# holds what it said before that file was open; earlier versions wrote
+# everything to daemon.log. So: today's file, else the newest one.
+function Get-LogPath {
+    $logs = Join-Path $script:StateDir 'logs'
+    $today = Join-Path $logs "daemon-$((Get-Date).ToString('yyyy-MM-dd')).log"
+    if (Test-Path -LiteralPath $today) { return $today }
+    $newest = Get-ChildItem -LiteralPath $logs -Filter 'daemon*.log' -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTimeUtc | Select-Object -Last 1
+    if ($newest) { return $newest.FullName }
+    return (Join-Path $logs 'daemon.log')
+}
 
 function Get-LogLength {
     $p = Get-LogPath

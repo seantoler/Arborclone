@@ -153,7 +153,10 @@ function Add-Result([string]$Id, [string]$Drive, [string]$Status, [double]$Secon
 # What Arborclone's own log said since a moment: its warnings, shortened.
 function Get-LogWarnings([datetime]$Since, [int]$Max = 4) {
     try {
-        $log = Join-Path "$((Ask 'settings.get' @{}).state_dir)" 'logs\daemon.log'
+        # The day's file since the service batch (daemon-YYYY-MM-DD.log);
+        # daemon.log before it.
+        $logs = Join-Path "$((Ask 'settings.get' @{}).state_dir)" 'logs'
+        $log = (Get-ChildItem -LiteralPath $logs -Filter 'daemon*.log' -File | Sort-Object LastWriteTimeUtc | Select-Object -Last 1).FullName
         $fs = [IO.File]::Open($log, 'Open', 'Read', 'ReadWrite,Delete')
         try {
             if ($fs.Length -gt 400KB) { [void]$fs.Seek(-400KB, 'End') }

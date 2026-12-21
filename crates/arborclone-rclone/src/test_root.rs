@@ -91,6 +91,9 @@ impl RcloneApi for TestRoot {
     async fn bwlimit(&self, rate: &str) -> Result<()> {
         self.inner.bwlimit(rate).await
     }
+    async fn set_log_level(&self, level: &str) -> Result<()> {
+        self.inner.set_log_level(level).await
+    }
     async fn stats(&self, group: Option<&str>) -> Result<Stats> {
         self.inner.stats(group).await
     }

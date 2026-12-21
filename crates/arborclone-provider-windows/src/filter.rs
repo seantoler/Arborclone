@@ -187,6 +187,13 @@ impl Filter {
         if cancel.load(Ordering::Relaxed) {
             bail!("cancelled");
         }
+        // The moment the check passed, before the last bytes go (layer 3).
+        // SystemTime on Windows reads GetSystemTimePreciseAsFileTime.
+        if let Ok(t) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
+            self.inner
+                .check_passed_us
+                .store(t.as_micros() as u64, Ordering::Relaxed);
+        }
         let n = buf.len();
         if n > 0 {
             hand(&mut buf, n, &mut done)?;

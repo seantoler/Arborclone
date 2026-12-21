@@ -89,6 +89,9 @@ pub fn run() {
             crate::panel_gui::panel_hide,
             crate::panel_gui::panel_open_folder,
             crate::panel_gui::panel_show_in_folder,
+            crate::panel_gui::panel_search,
+            crate::panel_gui::panel_show_result,
+            crate::panel_gui::panel_open_result,
             crate::panel_gui::panel_drive,
             notify_test,
             free_space

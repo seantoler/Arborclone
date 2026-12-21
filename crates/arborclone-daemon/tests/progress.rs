@@ -160,3 +160,76 @@ async fn activity_is_filtered_by_the_service_with_sizes() {
     assert_eq!(latest.as_array().unwrap().len(), 2, "one for each drive: {latest}");
     let _ = std::fs::remove_dir_all(&base);
 }
+
+/// SERVICE-BATCH 3.1: `search` answers from the index with where each
+/// item is; `search.place` puts one on this computer for Show in folder.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn search_answers_from_the_index_and_places_a_result() {
+    let base = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("search-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(base.join("cloud/Students/Winter recital")).unwrap();
+    std::fs::write(base.join("cloud/Students/Winter recital/order.docx"), b"order").unwrap();
+    std::fs::write(base.join("cloud/Recital budget.xlsx"), b"sums!").unwrap();
+    std::fs::write(
+        base.join("rclone.conf"),
+        format!("[drime]\ntype = alias\nremote = {}\n", base.join("cloud").display()),
+    )
+    .unwrap();
+    let d = Daemon::start(config(&base)).await.unwrap();
+    let id = call(&d, "drive.connect", json!({"remote": "drime", "root_path": ""}))
+        .await
+        .unwrap()["id"]
+        .as_i64()
+        .unwrap();
+    d.engine.poll_drive(id).await.unwrap();
+    let r = call(&d, "search", json!({"q": "recital"})).await.unwrap();
+    let hits = r.as_array().unwrap();
+    assert_eq!(hits.len(), 2, "{r}");
+    assert_eq!(hits[0]["path"], "Recital budget.xlsx");
+    assert_eq!(hits[0]["name"], "Recital budget.xlsx");
+    assert_eq!(hits[0]["drive_id"], id);
+    assert_eq!(hits[0]["drive"], "drime");
+    // The drive's service as drive.list names it, for the result's line.
+    let listed = call(&d, "drive.list", json!({})).await.unwrap();
+    assert_eq!(hits[0]["service"], listed[0]["service"]);
+    assert_eq!(hits[0]["size"], 5);
+    assert_eq!(hits[0]["on_computer"], false);
+    assert_eq!(hits[0]["problem"], false);
+    assert_eq!(hits[1]["path"], "Students/Winter recital");
+    assert_eq!(hits[1]["is_dir"], true);
+    assert!(
+        call(&d, "search", json!({"q": "recital", "limit": 1}))
+            .await
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .len()
+            == 1
+    );
+    assert!(
+        call(&d, "search", json!({})).await.is_err(),
+        "what to look for is asked"
+    );
+
+    let placed = call(
+        &d,
+        "search.place",
+        json!({"drive_id": id, "path": "Students/Winter recital/order.docx"}),
+    )
+    .await
+    .unwrap();
+    let p = std::path::PathBuf::from(placed["local_path"].as_str().unwrap());
+    assert_eq!(
+        p,
+        d.engine.provider.content_path(
+            &d.engine.drive(id).unwrap(),
+            &RelPath::new("Students/Winter recital/order.docx").unwrap()
+        )
+    );
+    assert!(
+        call(&d, "search.place", json!({"drive_id": id, "path": "not/there.txt"}))
+            .await
+            .is_err()
+    );
+    let _ = std::fs::remove_dir_all(&base);
+}

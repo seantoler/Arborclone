@@ -214,6 +214,17 @@ fn busy(now: i64) -> Value {
 }
 
 /// A long Trash: the list scrolls, and fades where there is more.
+/// The search frame's five results, as the service gives them.
+fn recital_hits() -> Value {
+    json!([
+        {"drive_id": 2, "drive": "OneDrive", "service": "OneDrive", "path": "Recital 2027", "name": "Recital 2027", "is_dir": true, "size": null, "on_computer": false, "problem": false},
+        {"drive_id": 1, "drive": "Drime", "service": "Drime", "path": "Students/Winter recital", "name": "Winter recital", "is_dir": true, "size": null, "on_computer": true, "problem": false},
+        {"drive_id": 5, "drive": "Studio", "service": "OneDrive", "path": "Winter recital order.docx", "name": "Winter recital order.docx", "is_dir": false, "size": 18000, "on_computer": true, "problem": true},
+        {"drive_id": 3, "drive": "Google Drive · Audiobooks", "service": "Google Drive", "path": "Recital budget.xlsx", "name": "Recital budget.xlsx", "is_dir": false, "size": 9000, "on_computer": true, "problem": false},
+        {"drive_id": 2, "drive": "OneDrive", "service": "OneDrive", "path": "Recital 2027/Spring recital, full.mp4", "name": "Spring recital, full.mp4", "is_dir": false, "size": 2_576_980_378u64, "on_computer": false, "problem": false}
+    ])
+}
+
 fn long_trash(now: i64) -> Value {
     let mut s = up_to_date(now);
     s["trash.list"] = Value::Array(
@@ -457,7 +468,9 @@ async fn fixed_size(c: &Wd) {
                  panelBottom: Math.round(r(p).bottom), footBottom: Math.round(r(foot).bottom),
                  gapAbove: Math.round(r(sc).top - above - (prev ? parseFloat(getComputedStyle(prev).marginBottom) : 0) - parseFloat(getComputedStyle(sc).marginTop)),
                  gapBelow: Math.round(r(foot).top - r(sc).bottom - parseFloat(getComputedStyle(sc).marginBottom)),
-                 overflowY: getComputedStyle(sc).overflowY };"#,
+                 overflowY: getComputedStyle(sc).overflowY,
+                 list: sc.id, above: prev ? prev.id : page.id,
+                 aboveBox: prev ? [r(prev).top, r(prev).bottom] : null, listTop: r(sc).top };"#,
     )
     .await;
     let want_h = (v["avail"].as_f64().unwrap() - 16.0).min(640.0).floor();
@@ -617,6 +630,92 @@ async fn the_tray_panel_in_every_state_and_both_themes() {
         let rows = texts(&c, "#list .file-row .file-name").await;
         assert_eq!(rows, ["Lesson notes, Dec 8.docx"]);
         show_state(&c, &state, busy_two(now), "filter.drive_id = null; filter.kind = null").await;
+
+        // ---- Search (frame "Search results", SERVICE-BATCH 3.1): the
+        // field over the tabs; typing shows Folders and Files in their
+        // place; clearing brings the tabs back.
+        let mut s = busy(now);
+        s["search"] = recital_hits();
+        s["search.place"] = json!({ "local_path": format!(r"{ROOT}\OneDrive\Recital 2027\Spring recital, full.mp4") });
+        show_state(&c, &state, s, HOME).await;
+        assert_eq!(
+            js(&c, "return document.getElementById('search').placeholder;").await,
+            json!("Search your files")
+        );
+        calls.lock().unwrap().clear();
+        js(&c, "const s = document.getElementById('search'); s.value = 'recital'; s.dispatchEvent(new Event('input')); return true;").await;
+        wait_until("the results", 10, async || {
+            js(&c, "return document.querySelectorAll('#results .file-row').length;").await == json!(5)
+        })
+        .await;
+        assert_eq!(called(&calls, "search"), [json!({ "q": "recital", "limit": 50 })]);
+        assert_eq!(texts(&c, "#results .group").await, ["Folders", "Files"]);
+        assert_eq!(
+            texts(&c, "#results .file-row .file-name").await,
+            [
+                "Recital 2027",
+                "Winter recital",
+                "Winter recital order.docx",
+                "Recital budget.xlsx",
+                "Spring recital, full.mp4"
+            ]
+        );
+        assert_eq!(
+            texts(&c, "#results .file-row .meta").await,
+            [
+                "Folder · cloud only · OneDrive",
+                "Folder · on this computer · Drime › Students",
+                "On this computer · OneDrive · Studio",
+                "On this computer · Google Drive · Audiobooks",
+                "Cloud only · 2.4 GB · OneDrive › Recital 2027"
+            ]
+        );
+        assert_eq!(
+            js(&c, "return [...document.querySelectorAll('#results .file-row .mark')].map(m => m.getAttribute('aria-label'));").await,
+            json!(["Cloud only", "On this computer", "Problem", "On this computer", "Cloud only"])
+        );
+        // No sentence around the results; the count is for a screen
+        // reader only.
+        assert_eq!(
+            js(&c, "const r = document.getElementById('search-summary').getBoundingClientRect(); return r.width <= 1 && r.height <= 1;").await,
+            json!(true),
+            "the count is not shown"
+        );
+        assert_eq!(
+            js(&c, "return document.getElementById('search-summary').textContent;").await,
+            json!("5 files and folders on 4 drives")
+        );
+        assert_eq!(
+            js(
+                &c,
+                "return ['tabs', 'list', 'filters'].map(id => document.getElementById(id).offsetParent === null);"
+            )
+            .await,
+            json!([true, true, true]),
+            "the tabs and lists give way to the results"
+        );
+        shot(&c, &format!("search-results-{theme}")).await;
+        // A click shows the result in its folder: the service places it.
+        js(
+            &c,
+            "document.querySelectorAll('#results .file-row')[4].click(); return true;",
+        )
+        .await;
+        wait_until("search.place", 10, async || !called(&calls, "search.place").is_empty()).await;
+        assert_eq!(
+            called(&calls, "search.place"),
+            [json!({ "drive_id": 2, "path": "Recital 2027/Spring recital, full.mp4" })]
+        );
+        // Clearing brings the tabs back.
+        js(&c, "document.getElementById('search-clear').click(); return true;").await;
+        wait_until("the tabs again", 10, async || {
+            js(&c, "return document.getElementById('tabs').offsetParent !== null && document.getElementById('results').offsetParent === null;").await == json!(true)
+        })
+        .await;
+        assert_eq!(
+            js(&c, "return document.getElementById('search').value;").await,
+            json!("")
+        );
 
         // ---- Needs attention (frame "Needs attention").
         show_state(&c, &state, busy(now), &format!("{HOME}; setPage('attention')")).await;

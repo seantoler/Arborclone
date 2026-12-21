@@ -207,7 +207,30 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE activity ADD COLUMN is_dir INTEGER NOT NULL DEFAULT 0;
     CREATE INDEX activity_drive ON activity (drive_id, id);
     "#,
+    // 12: search of names (SERVICE-BATCH 3.1): each item's name, lowercased
+    // by Rust's Unicode rules (SQLite's lower() knows only A to Z). Filled
+    // for the rows from before by `fill_name_keys` at open.
+    r#"
+    ALTER TABLE items ADD COLUMN name_key TEXT;
+    CREATE INDEX items_name ON items (name_key);
+    "#,
 ];
+
+/// What search compares: an item's name, lowercased (Unicode).
+pub fn name_key(path: &str) -> String {
+    path.rsplit('/').next().unwrap_or("").to_lowercase()
+}
+
+/// One row [`Db::search_names`] gives.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NameHit {
+    pub drive_id: DriveId,
+    pub path: RelPath,
+    pub is_dir: bool,
+    pub size: Option<i64>,
+    pub downloaded: bool,
+    pub unsyncable: bool,
+}
 
 /// Rows of All activity kept for each drive (and for those of no drive).
 pub const ACTIVITY_KEPT_PER_DRIVE: i64 = 1000;
@@ -481,7 +504,99 @@ impl Db {
         conn.pragma_update(None, "foreign_keys", "ON")?;
         let db = Self { conn: Mutex::new(conn) };
         db.migrate()?;
+        db.fill_name_keys()?;
         Ok(db)
+    }
+
+    /// Rows written before migration 12 (or by an older build after it)
+    /// get their name key; at a normal start there are none.
+    fn fill_name_keys(&self) -> DbResult<()> {
+        let mut c = self.lock();
+        let rows: Vec<(DriveId, String)> = {
+            let mut st = c.prepare("SELECT drive_id, path FROM items WHERE name_key IS NULL")?;
+            let rows = st
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect::<Result<_, _>>()?;
+            rows
+        };
+        if rows.is_empty() {
+            return Ok(());
+        }
+        let tx = c.transaction()?;
+        {
+            let mut st = tx.prepare("UPDATE items SET name_key = ?3 WHERE drive_id = ?1 AND path = ?2")?;
+            for (d, p) in &rows {
+                st.execute(params![d, p, name_key(p)])?;
+            }
+        }
+        tx.commit()
+    }
+
+    /// Items whose name holds `key` (already lowercased; matched as plain
+    /// text, so % and _ are letters): those whose name starts with it
+    /// first, then those where a word starts with it, then the rest; by
+    /// name within each. Never the drive's own top, never an item in the
+    /// Trash.
+    pub fn search_names(&self, key: &str, limit: usize) -> DbResult<Vec<NameHit>> {
+        let c = self.lock();
+        // First the names alone, from the index (it holds the name and the
+        // item's key, so the table is not read), sorted and cut; then the
+        // rows of those few. Items in the Trash are left out after, so a
+        // few more are asked for, and again with more if that was short.
+        let mut names = c.prepare_cached(
+            "SELECT drive_id, path FROM items INDEXED BY items_name
+             WHERE path != '' AND instr(name_key, ?1) > 0
+             ORDER BY CASE WHEN substr(name_key, 1, length(?1)) = ?1 THEN 0
+                           WHEN instr(' ' || replace(replace(replace(replace(replace(replace(replace(name_key, '-', ' '), '_', ' '), '.', ' '), '(', ' '), '[', ' '), ',', ' '), '+', ' '), ' ' || ?1) > 0 THEN 1
+                           ELSE 2 END,
+                      name_key, drive_id, path
+             LIMIT ?2",
+        )?;
+        let mut row = c.prepare_cached(
+            "SELECT is_dir, COALESCE(local_size, synced_size, remote_size), local_state, unsyncable IS NOT NULL
+             FROM items WHERE drive_id = ?1 AND path = ?2",
+        )?;
+        let mut ask = limit + 16;
+        loop {
+            let keys: Vec<(DriveId, String)> = names
+                .query_map(params![key, ask as i64], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect::<Result<_, _>>()?;
+            let mut out = Vec::new();
+            for (drive_id, path) in &keys {
+                let (is_dir, size, state, unsyncable): (bool, Option<i64>, String, bool) = row
+                    .query_row(params![drive_id, path], |r| {
+                        Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+                    })?;
+                if state == "trashed" {
+                    continue;
+                }
+                out.push(NameHit {
+                    drive_id: *drive_id,
+                    path: RelPath::new(path).unwrap_or_default(),
+                    is_dir,
+                    size: if is_dir { None } else { size },
+                    downloaded: state == "downloaded",
+                    unsyncable,
+                });
+                if out.len() == limit {
+                    return Ok(out);
+                }
+            }
+            if keys.len() < ask {
+                return Ok(out);
+            }
+            ask *= 4;
+        }
+    }
+
+    /// Whether any file under the folder `dir` is downloaded.
+    pub fn holds_downloaded(&self, drive: DriveId, dir: &RelPath) -> DbResult<bool> {
+        let c = self.lock();
+        c.query_row(
+            "SELECT EXISTS (SELECT 1 FROM items WHERE drive_id = ?1 AND path > ?2 || '/' AND path < ?2 || '0' AND is_dir = 0 AND local_state = 'downloaded')",
+            params![drive, dir.as_str()],
+            |r| r.get(0),
+        )
     }
 
     fn migrate(&self) -> DbResult<()> {
@@ -774,14 +889,14 @@ impl Db {
         let s = it.synced.as_ref();
         let id = r.and_then(|r| r.id.clone()).or_else(|| s.and_then(|s| s.id.clone()));
         c.execute(
-            "INSERT INTO items (drive_id, path, parent_path, is_dir, remote_id, remote_size, remote_mtime, remote_hash, local_state, pinned, synced_size, synced_mtime, synced_hash, local_size, local_mtime, dirty, unsyncable, last_seen_remote, synced_id, synced_sum, synced_tag)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21)
+            "INSERT INTO items (drive_id, path, parent_path, is_dir, remote_id, remote_size, remote_mtime, remote_hash, local_state, pinned, synced_size, synced_mtime, synced_hash, local_size, local_mtime, dirty, unsyncable, last_seen_remote, synced_id, synced_sum, synced_tag, name_key)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22)
              ON CONFLICT(drive_id, path) DO UPDATE SET
                is_dir=excluded.is_dir, remote_id=excluded.remote_id, remote_size=excluded.remote_size, remote_mtime=excluded.remote_mtime,
                remote_hash=excluded.remote_hash, local_state=excluded.local_state, pinned=excluded.pinned, synced_size=excluded.synced_size,
                synced_mtime=excluded.synced_mtime, synced_hash=excluded.synced_hash, local_size=excluded.local_size, local_mtime=excluded.local_mtime,
                dirty=excluded.dirty, unsyncable=excluded.unsyncable, last_seen_remote=excluded.last_seen_remote,
-               synced_id=excluded.synced_id, synced_sum=excluded.synced_sum, synced_tag=excluded.synced_tag",
+               synced_id=excluded.synced_id, synced_sum=excluded.synced_sum, synced_tag=excluded.synced_tag, name_key=excluded.name_key",
             params![
                 it.drive_id,
                 it.path.as_str(),
@@ -805,6 +920,7 @@ impl Db {
                 // A digest describes a synced version; without one it is void.
                 it.synced_sum.as_ref().filter(|_| s.is_some()),
                 it.synced_tag.as_ref().filter(|_| s.is_some()),
+                name_key(it.path.as_str()),
             ],
         )?;
         Ok(())
@@ -875,13 +991,15 @@ impl Db {
         )?;
         let n = c.execute(
             "UPDATE items SET path = ?3 || substr(path, length(?2) + 1),
-                              parent_path = CASE WHEN path = ?2 THEN ?4 ELSE ?3 || substr(parent_path, length(?2) + 1) END
+                              parent_path = CASE WHEN path = ?2 THEN ?4 ELSE ?3 || substr(parent_path, length(?2) + 1) END,
+                              name_key = CASE WHEN path = ?2 THEN ?5 ELSE name_key END
              WHERE drive_id = ?1 AND (path = ?2 OR substr(path, 1, length(?2) + 1) = ?2 || '/')",
             params![
                 drive,
                 from.as_str(),
                 to.as_str(),
-                to.parent().map(|p| p.as_str().to_string()).unwrap_or_default()
+                to.parent().map(|p| p.as_str().to_string()).unwrap_or_default(),
+                name_key(to.as_str())
             ],
         )?;
         Ok(n)
@@ -1465,6 +1583,36 @@ mod tests {
         assert_eq!(rows.len(), 1);
         assert_eq!((rows[0].size, rows[0].is_dir), (None, false));
         assert_eq!(rows[0].message, "Uploaded a.txt");
+    }
+
+    #[test]
+    fn migration_12_gives_the_items_from_before_their_names_for_search() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("s.db");
+        {
+            let c = Connection::open(&p).unwrap();
+            for m in &MIGRATIONS[..11] {
+                c.execute_batch(m).unwrap();
+            }
+            c.pragma_update(None, "user_version", 11).unwrap();
+            c.execute(
+                "INSERT INTO drives (id, remote_name, display_name, added_at) VALUES (1, 'r', 'R', 0)",
+                [],
+            )
+            .unwrap();
+            for (path, parent, dir) in [("Été", "", 1), ("Été/Récital FINAL.pdf", "Été", 0)] {
+                c.execute(
+                    "INSERT INTO items (drive_id, path, parent_path, is_dir, local_state) VALUES (1, ?1, ?2, ?3, 'placeholder')",
+                    params![path, parent, dir],
+                )
+                .unwrap();
+            }
+        }
+        let db = Db::open(&p).unwrap();
+        let hits = db.search_names("récital", 10).unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].path.as_str(), "Été/Récital FINAL.pdf");
+        assert_eq!(db.search_names("été", 10).unwrap()[0].path.as_str(), "Été");
     }
 
     #[test]

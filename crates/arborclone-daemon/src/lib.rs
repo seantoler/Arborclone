@@ -1434,6 +1434,47 @@ impl Daemon {
                 let d = self.drive_arg(&p)?;
                 json!({ "url": e.web_url(d.id).await? })
             }
+            // Search of names (SERVICE-BATCH 3.1): the index only, no
+            // cloud call. Each result with its drive's name and service.
+            "search" => {
+                let q = p
+                    .get("q")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| anyhow!("what to look for?"))?;
+                let limit = p.get("limit").and_then(Value::as_u64).unwrap_or(50) as usize;
+                let hits = e.search(q, limit)?;
+                let mut drives: std::collections::HashMap<i64, (String, String)> = std::collections::HashMap::new();
+                let mut out = Vec::with_capacity(hits.len());
+                for h in hits {
+                    let (drive, service) = match drives.entry(h.drive_id) {
+                        std::collections::hash_map::Entry::Occupied(o) => o.into_mut(),
+                        std::collections::hash_map::Entry::Vacant(slot) => {
+                            let d = e.drive(h.drive_id)?;
+                            let st = e.service_type(&d).await;
+                            let service = arborclone_core::engine::drives::service_name(&st).to_string();
+                            slot.insert((d.display_name, service))
+                        }
+                    };
+                    let mut v = serde_json::to_value(&h)?;
+                    v["drive"] = json!(drive);
+                    v["service"] = json!(service);
+                    out.push(v);
+                }
+                Value::Array(out)
+            }
+            // Show in folder and Open on a result: the item and the folders
+            // on its path as placeholders (nothing downloaded), and where.
+            "search.place" => {
+                let d = self.drive_arg(&p)?;
+                let path = p
+                    .get("path")
+                    .and_then(Value::as_str)
+                    .and_then(RelPath::new)
+                    .ok_or_else(|| anyhow!("which item?"))?;
+                let e2 = e.clone();
+                let local = tokio::task::spawn_blocking(move || e2.place(d.id, &path)).await??;
+                json!({ "local_path": local })
+            }
             "drive.about" => {
                 let d = self.drive_arg(&p)?;
                 let a = e.drive_about(d.id).await?;

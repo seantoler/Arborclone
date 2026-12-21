@@ -136,4 +136,17 @@ async fn index_100k_items_with_bounded_memory_and_fast_listing() {
         assert!(!kids.is_empty());
         assert!(el.as_millis() < 50, "listing {dir:?} took {el:?}");
     }
+
+    // Search of names (SERVICE-BATCH 3.1) over the same 100,000 items:
+    // < 50 ms for one that matches one file, one that matches many (sorted
+    // and cut to the limit), and one that matches nothing.
+    for (q, want) in [("file0042", 50), ("new.bin", 1), ("dir005", 50), ("nothing like it", 0)] {
+        big.search(q, 50).unwrap();
+        let t = Instant::now();
+        let hits = big.search(q, 50).unwrap();
+        let el = t.elapsed();
+        println!("search({q:?}): {} hits in {el:?}", hits.len());
+        assert_eq!(hits.len(), want, "{q}");
+        assert!(el.as_millis() < 50, "search {q:?} took {el:?}");
+    }
 }

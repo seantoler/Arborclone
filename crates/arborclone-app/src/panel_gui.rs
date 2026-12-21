@@ -301,6 +301,66 @@ pub(crate) async fn panel_show_in_folder(app: AppHandle, path: String) -> Result
     }
 }
 
+/// Search of file and folder names (SERVICE-BATCH 3.1), from the
+/// service's index: no cloud call.
+#[tauri::command]
+pub(crate) async fn panel_search(state: State<'_, Arc<AppState>>, q: String) -> Result<Value, String> {
+    let hits = state
+        .client
+        .ui_call("search", json!({ "q": q, "limit": 50 }))
+        .await
+        .map_err(|e| arborclone_app::window_error(&e))?;
+    Ok(json!(panel::search_rows(&hits)))
+}
+
+/// A search result's place on this computer: the service makes the
+/// placeholders on its path (nothing is downloaded) and says where.
+async fn place_result(state: &AppState, drive_id: i64, path: &str) -> Result<String, String> {
+    let r = state
+        .client
+        .ui_call("search.place", json!({ "drive_id": drive_id, "path": path }))
+        .await
+        .map_err(|e| arborclone_app::window_error(&e))?;
+    r["local_path"]
+        .as_str()
+        .map(str::to_string)
+        .ok_or_else(|| "the service did not say where it is".to_string())
+}
+
+/// A click on a search result: Explorer on its folder, the result selected.
+#[tauri::command]
+pub(crate) async fn panel_show_result(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+    drive_id: i64,
+    path: String,
+) -> Result<(), String> {
+    let local = place_result(&state, drive_id, &path).await?;
+    panel_show_in_folder(app, local).await
+}
+
+/// A double click on a search result: a folder opens in Explorer, a file
+/// in its program (which downloads it, as opening it in Explorer does).
+#[tauri::command]
+pub(crate) async fn panel_open_result(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+    drive_id: i64,
+    path: String,
+    is_dir: bool,
+) -> Result<(), String> {
+    let local = place_result(&state, drive_id, &path).await?;
+    if is_dir {
+        return panel_open_folder(app, local).await;
+    }
+    hide_now(&app, false);
+    if arborclone_core::dev_env_os("ARBORCLONE_NO_OPEN").is_some() {
+        return Ok(());
+    }
+    use tauri_plugin_opener::OpenerExt;
+    app.opener().open_path(local, None::<&str>).map_err(|e| e.to_string())
+}
+
 /// A drive's ••• menu: Refresh, Pause, Resume, Connect again, Details…,
 /// Disconnect…, Remove… (what the old tray menu's drive submenus offered).
 #[tauri::command]

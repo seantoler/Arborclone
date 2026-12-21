@@ -196,10 +196,14 @@ function render() {
   show('home', !onAttention);
   show('topbar', !onAttention);
   show('attention', onAttention);
-  show('tabs', m.set_up);
-  show('filters', m.set_up && tab === 'activity');
-  show('trash-head', m.set_up && tab === 'trash' && m.trash.length > 0);
-  show('list', m.set_up);
+  // While searching, the results take the place of the tabs and lists.
+  const s = m.set_up && searching();
+  show('search-box', m.set_up);
+  show('results', s);
+  show('tabs', m.set_up && !s);
+  show('filters', m.set_up && !s && tab === 'activity');
+  show('trash-head', m.set_up && !s && tab === 'trash' && m.trash.length > 0);
+  show('list', m.set_up && !s);
   show('first-run', !m.set_up);
   $('first-run-root').textContent = m.sync_root || '';
 
@@ -209,6 +213,7 @@ function render() {
   else if (m.set_up) renderActivity(m);
   updateFades($('list'));
   updateFades($('notices'));
+  updateFades($('results'));
 
   // Footer: activity here; the bell and the tray icon show attention.
   const f = m.footer;
@@ -345,11 +350,79 @@ $('filter-kind').onchange = (e) => { filter.kind = e.target.value || null; refre
 $('dismiss-all').onclick = () => rpc('attention.dismiss_all').then(refresh, fail);
 $('pause').onclick = () => (model && model.footer.button === 'resume' ? rpc('resume_all') : rpc('pause_all')).then(refresh, fail);
 
+// ---- Search of file and folder names (SERVICE-BATCH 3.1). A click on a
+// result shows it in its folder in Explorer; its menu (right click, or
+// the menu key) also opens it.
+let searchQ = '';
+let searchSeq = 0;
+let searchTimer = null;
+const searching = () => searchQ !== '';
+async function runSearch() {
+  const q = $('search').value.trim();
+  searchQ = q;
+  show('search-clear', !!$('search').value);
+  const seq = ++searchSeq;
+  if (!q) {
+    $('results').replaceChildren();
+    $('search-summary').textContent = '';
+    render();
+    return;
+  }
+  try {
+    const v = await invoke('panel_search', { q });
+    if (seq !== searchSeq) return;
+    renderResults(v);
+  } catch (e) {
+    if (seq === searchSeq) $('results').replaceChildren(el('p', { class: 'empty', text: errorText(e) }));
+  }
+  render();
+}
+function resultRow(r) {
+  const row = fileRow({ name: r.name, chip: r.chip, kind: r.kind, meta: r.meta, mark: r.mark });
+  row.tabIndex = 0;
+  row.setAttribute('role', 'button');
+  const where = { driveId: r.drive_id, path: r.path };
+  const showIt = () => invoke('panel_show_result', where).catch(fail);
+  const openIt = () => invoke('panel_open_result', { ...where, isDir: r.is_dir }).catch(fail);
+  row.onclick = showIt;
+  row.oncontextmenu = (e) => {
+    e.preventDefault();
+    openMenu(row, [{ label: 'Open', run: openIt }, { label: 'Show in folder', run: showIt }]);
+  };
+  row.onkeydown = (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); showIt(); }
+    if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) { e.preventDefault(); row.oncontextmenu(e); }
+  };
+  return row;
+}
+function renderResults(v) {
+  const nodes = [];
+  if (v.folders.length) nodes.push(el('h3', { class: 'group', text: 'Folders' }), ...v.folders.map(resultRow));
+  if (v.files.length) nodes.push(el('h3', { class: 'group', text: 'Files' }), ...v.files.map(resultRow));
+  if (!nodes.length) nodes.push(el('p', { class: 'empty', text: v.summary }));
+  $('results').replaceChildren(...nodes);
+  $('results').scrollTop = 0;
+  $('search-summary').textContent = v.summary;
+}
+function clearSearch() {
+  $('search').value = '';
+  runSearch();
+}
+{
+  const box = document.querySelector('.search-field');
+  box.prepend(icon('search'));
+  $('search').oninput = () => { clearTimeout(searchTimer); searchTimer = setTimeout(runSearch, 120); };
+  $('search-clear').onclick = () => { clearSearch(); $('search').focus(); };
+  watchFades($('results'));
+}
+
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   e.preventDefault();
   if (menuOpen()) { const b = menuFor; closeMenu(); if (b) b.focus(); return; }
   hideTip();
+  // Esc in a search clears it first; the next one hides the panel.
+  if (searching() || $('search').value) { clearSearch(); $('search').focus(); return; }
   invoke('panel_hide');
 });
 

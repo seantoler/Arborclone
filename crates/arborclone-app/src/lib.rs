@@ -49,6 +49,9 @@ pub const UI_METHODS: &[&str] = &[
     "drive.set_interval",
     "report.save",
     "drive.web_url",
+    // The panel's search (SERVICE-BATCH 3.1).
+    "search",
+    "search.place",
     "transfers.finished",
     "pause_all",
     "resume_all",

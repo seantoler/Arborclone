@@ -771,6 +771,105 @@ fn notices(i: &Inputs, clock: &Clock) -> Vec<Notice> {
     out
 }
 
+/// One search result (SERVICE-BATCH 3.1): a FileRow with what Show in
+/// folder and Open need.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SearchRow {
+    pub name: String,
+    pub chip: String,
+    /// As FileRow's; `folder` for a folder.
+    pub kind: &'static str,
+    /// Folder or not, on this computer or cloud only, the size of a file
+    /// that is not here, and where it is.
+    pub meta: String,
+    /// `local` (on this computer), `cloud` (cloud only) or `problem`.
+    pub mark: &'static str,
+    pub drive_id: i64,
+    pub path: String,
+    pub is_dir: bool,
+}
+
+/// Search results grouped as the frame shows them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Default)]
+pub struct SearchView {
+    pub folders: Vec<SearchRow>,
+    pub files: Vec<SearchRow>,
+    /// How many, on how many drives: read out to a screen reader, not
+    /// shown (DESIGN.md section 12: no sentences around the results).
+    pub summary: String,
+}
+
+/// The service's `search` answer as rows, in its order within each group.
+pub fn search_rows(hits: &Value) -> SearchView {
+    let mut v = SearchView::default();
+    let list = hits.as_array().cloned().unwrap_or_default();
+    let mut drives = std::collections::HashSet::new();
+    for h in &list {
+        let drive_id = h["drive_id"].as_i64().unwrap_or(0);
+        drives.insert(drive_id);
+        let path = h["path"].as_str().unwrap_or("").to_string();
+        let name = h["name"]
+            .as_str()
+            .map(str::to_string)
+            .unwrap_or_else(|| last_segment(&path).to_string());
+        let is_dir = h["is_dir"].as_bool().unwrap_or(false);
+        let here = h["on_computer"].as_bool().unwrap_or(false);
+        // Where: the drive as Needs attention names it, then the folders
+        // above the item.
+        let service = h["service"].as_str().unwrap_or("");
+        let drive = h["drive"].as_str().unwrap_or("");
+        let mut place = if !service.is_empty() && drive != service && !drive.starts_with(&format!("{service} \u{b7}")) {
+            format!("{service} \u{b7} {drive}")
+        } else {
+            drive.to_string()
+        };
+        if let Some((parent, _)) = path.rsplit_once('/') {
+            for f in parent.split('/') {
+                place.push_str(" \u{203a} ");
+                place.push_str(f);
+            }
+        }
+        let meta = match (is_dir, here) {
+            (true, true) => format!("Folder \u{b7} on this computer \u{b7} {place}"),
+            (true, false) => format!("Folder \u{b7} cloud only \u{b7} {place}"),
+            (false, true) => format!("On this computer \u{b7} {place}"),
+            (false, false) => match h["size"].as_u64() {
+                Some(n) => format!("Cloud only \u{b7} {} \u{b7} {place}", size_text(n)),
+                None => format!("Cloud only \u{b7} {place}"),
+            },
+        };
+        let row = SearchRow {
+            chip: if is_dir { String::new() } else { chip(&name) },
+            kind: if is_dir { "folder" } else { file_kind(&name) },
+            meta,
+            mark: if h["problem"].as_bool().unwrap_or(false) {
+                "problem"
+            } else if here {
+                "local"
+            } else {
+                "cloud"
+            },
+            drive_id,
+            path,
+            is_dir,
+            name,
+        };
+        if is_dir {
+            v.folders.push(row);
+        } else {
+            v.files.push(row);
+        }
+    }
+    let n = list.len();
+    let m = drives.len();
+    v.summary = match n {
+        0 => "No file or folder names match".to_string(),
+        1 => "1 file or folder on 1 drive".to_string(),
+        _ => format!("{n} files and folders on {m} drive{}", if m == 1 { "" } else { "s" }),
+    };
+    v
+}
+
 /// A file's type for its chip and the type filter, from its name.
 pub fn file_kind(name: &str) -> &'static str {
     let ext = match name.rsplit_once('.') {

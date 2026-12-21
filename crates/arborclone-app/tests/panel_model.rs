@@ -855,3 +855,88 @@ fn a_drive_on_a_wrapping_sign_in_carries_the_logo_of_the_service_underneath() {
     );
     assert_eq!((d(2).logo.as_deref(), d(2).letter.as_str()), (None, "A"));
 }
+
+/// SERVICE-BATCH 3.1: search results as the frame shows them, Folders and
+/// then Files, each with where it is and whether it is on this computer.
+#[test]
+fn search_results_read_as_the_frame_shows_them() {
+    let hits = json!([
+        {"drive_id": 1, "drive": "OneDrive", "service": "OneDrive", "path": "Recital 2027", "name": "Recital 2027", "is_dir": true, "size": null, "on_computer": false, "problem": false},
+        {"drive_id": 1, "drive": "OneDrive", "service": "OneDrive", "path": "Recital 2027/Spring recital, full.mp4", "name": "Spring recital, full.mp4", "is_dir": false, "size": 2_576_980_378u64, "on_computer": false, "problem": false},
+        {"drive_id": 2, "drive": "Drime", "service": "Drime", "path": "Students/Winter recital", "name": "Winter recital", "is_dir": true, "size": null, "on_computer": true, "problem": false},
+        {"drive_id": 3, "drive": "Studio", "service": "OneDrive", "path": "Winter recital order.docx", "name": "Winter recital order.docx", "is_dir": false, "size": 18000, "on_computer": true, "problem": true},
+        {"drive_id": 4, "drive": "Google Drive · Audiobooks", "service": "Google Drive", "path": "Recital budget.xlsx", "name": "Recital budget.xlsx", "is_dir": false, "size": 9000, "on_computer": true, "problem": false}
+    ]);
+    let v = panel::search_rows(&hits);
+    let line = |r: &panel::SearchRow| (r.name.clone(), r.chip.clone(), r.kind, r.meta.clone(), r.mark);
+    assert_eq!(
+        v.folders.iter().map(line).collect::<Vec<_>>(),
+        [
+            (
+                "Recital 2027".into(),
+                "".into(),
+                "folder",
+                "Folder \u{b7} cloud only \u{b7} OneDrive".into(),
+                "cloud"
+            ),
+            (
+                "Winter recital".into(),
+                "".into(),
+                "folder",
+                "Folder \u{b7} on this computer \u{b7} Drime \u{203a} Students".into(),
+                "local"
+            ),
+        ]
+    );
+    assert_eq!(
+        v.files.iter().map(line).collect::<Vec<_>>(),
+        [
+            (
+                "Spring recital, full.mp4".into(),
+                "MP4".into(),
+                "video",
+                "Cloud only \u{b7} 2.4 GB \u{b7} OneDrive \u{203a} Recital 2027".into(),
+                "cloud"
+            ),
+            (
+                "Winter recital order.docx".into(),
+                "DOCX".into(),
+                "doc",
+                "On this computer \u{b7} OneDrive \u{b7} Studio".into(),
+                "problem"
+            ),
+            (
+                "Recital budget.xlsx".into(),
+                "XLSX".into(),
+                "doc",
+                "On this computer \u{b7} Google Drive \u{b7} Audiobooks".into(),
+                "local"
+            ),
+        ]
+    );
+    // For Show in folder and Open.
+    assert_eq!(
+        (v.files[0].drive_id, v.files[0].path.as_str(), v.files[0].is_dir),
+        (1, "Recital 2027/Spring recital, full.mp4", false)
+    );
+    // Read out to a screen reader, not shown (DESIGN.md: no sentences
+    // around the results).
+    assert_eq!(v.summary, "5 files and folders on 4 drives");
+}
+
+#[test]
+fn search_counts_read_well_and_a_deep_item_shows_its_whole_path() {
+    let one = json!([
+        {"drive_id": 1, "drive": "Drime", "service": "Drime", "path": "a/b/c/notes.txt", "name": "notes.txt", "is_dir": false, "size": 12, "on_computer": false, "problem": false}
+    ]);
+    let v = panel::search_rows(&one);
+    assert_eq!(v.summary, "1 file or folder on 1 drive");
+    assert_eq!(
+        v.files[0].meta,
+        "Cloud only \u{b7} 12 bytes \u{b7} Drime \u{203a} a \u{203a} b \u{203a} c"
+    );
+    assert!(v.folders.is_empty());
+    let none = panel::search_rows(&json!([]));
+    assert_eq!(none.summary, "No file or folder names match");
+    assert!(none.files.is_empty() && none.folders.is_empty());
+}

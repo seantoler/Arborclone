@@ -1,8 +1,14 @@
 # Progress
 
-_Last updated: 2026-12-20 (service batch PR 1, the sign-ins move; branch `signins-move`)._
+_Last updated: 2026-12-21 (service batch PR 2; branch `service-batch-2`)._
 
-## Current work: service batch PR 1, the sign-ins move (asked 20 Dec), D-090, branch `signins-move`
+## Current work: service batch PR 2, everything else in SERVICE-BATCH.md (asked 21 Dec), branch `service-batch-2`
+
+Sections 1, 2, 3.1 to 3.4 and 4 of `docs/design/SERVICE-BATCH.md`, with the decisions in it (brought-in sign-ins copied except one-copy services, as built in #68; detailed logging off after 24 hours; Empty the Trash by itself: Never, 7, 30 or 90 days; the weekly new-version check with its off switch). Also asked: what Remove does with a brought-in drive's sign-in in Arborclone's own file (removed with the last drive using it, if it is left behind; the person's file never touched); the Popular heading hidden while the search list is open; a fixed clock for the panel tests. One full round on the final build; the screenshot sheet before the push.
+
+- [ ] (work list follows as it is built)
+
+## Done: service batch PR 1, the sign-ins move (asked 20 Dec), D-090; merged 21 Dec as #68 (2fc76de); CI on main for 2fc76de passed (run 50752817934, all three jobs on the first attempt)
 
 The owner's answers to SERVICE-BATCH.md section 7 (20 Dec) are in `docs/design/DESIGN.md` (copied again) and SERVICE-BATCH.md. PR 1 is the move alone; PR 2 (everything else) starts only after PR 1 is merged.
 
@@ -17,7 +23,8 @@ The owner's answers to SERVICE-BATCH.md section 7 (20 Dec) are in `docs/design/D
 - [x] **The full round** (run `20261220-215641`, from "Agent - Arborclone alpha.3 installed (15 Dec)", both modes): the move check passed (all three drives' sign-ins in Arborclone's file; the tester's file unchanged byte for byte, nothing added, no backup since nothing was taken out); installer check 4 of 4; whole clouds 78 passed, 3 failed, 4 skipped, 4 not applicable; one folder 81 passed, 3 failed, 4 skipped, 1 not applicable; desktop checks 23 of 23 in each mode; the tester's rclone folder unchanged from the install to the end. **The six failures were all 9a and all the kit's:** `retest.ps1` deleted its throwaway rclone copy before its own cleanup, which then could not ask the cloud ("didn't find section in config file"). Fixed (a2e9712); the run folders the cleanup had left on Drime and OneDrive were removed by the next run's cleanup.
 - [x] **Confirmation round** with the fixed kit (run `20261220-232332`, same snapshot and installer, both modes, `-Only 0`, no installer or desktop checks): **passed**: the move check again, 7 of 7 in each mode (9a on every drive), the tester's rclone folder unchanged. No service asked for a slower pace or refused in either round.
 - [x] **The sheet** (`target/signins-move-sheet/index.html` and `sheet.pdf`, not committed): Advanced before and after, the Choose… dialog, the not-copied attention item, dark and light.
-- [ ] Push once, the PR against main, CI.
+- [x] Pushed, #68 against main. The first CI run's `windows-installer` job failed in `retest -Local -InstalledCopy`: bringing retest-a and retest-b in made whole-cloud drives, and the kit's folder drives on the same clouds were refused as overlapping. Fixed in the kit (1803b8b, the second push): the brought-in drives are disconnected without signing out before the folders are connected; the daemon's sign-ins test does the same steps and fails with CI's message without the disconnect. CI then passed on every check.
+- [x] **Upgrade check in the test machine (the owner's request, 21 Dec), not a round.** From "Agent - Arborclone alpha.3 installed (15 Dec)". The first try was not valid: alpha.3's Add cloud storage offers "The account used by …" and the owner's three new drives reused the old sign-ins (made in rclone directly), so nothing was Arborclone's to take out. Redone with fresh sign-ins made in alpha.3 (google-drive2, onedrive, drime2) on `upgrade-check`, plus a sign-in of the tester's own (`tester-own`, a local folder), then #68's build installed over it: a byte-for-byte backup `rclone.conf.arborclone-backup-20261220` next to the tester's file; exactly google-drive2, onedrive and drime2 taken out; google-drive, drime, onedrive2 and tester-own unchanged byte for byte; all six drives' sign-ins in Arborclone's own file; on all six drives (three new, three old) a small file up and one down with their content (13 to 41 s), nothing asking to sign in again; after a restart of Arborclone, "Up to date" and the tester's rclone folder unchanged (hash, sizes, times). The run's folders went through Arborclone's Trash and are gone from every cloud. **To get Arborclone-made sign-ins in such a check: sign in, not "The account used by …".**
 
 ## Done: main's CI failure of `progressive.rs` (20 Dec), merged 20 Dec as #67 (dc946c7); CI on main for dc946c7 passed (run 50716138607, all three jobs on the first attempt)
 

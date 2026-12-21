@@ -1159,7 +1159,7 @@ async fn the_panel_reads_its_view_from_the_service() {
             .as_millis() as i64,
         utc_offset_min: 0,
     };
-    let m = panel::model(&panel::gather(c).await.unwrap(), &clock, &Filter::default());
+    let m = panel::model(&panel::gather(c, None).await.unwrap(), &clock, &Filter::default());
     assert!(!m.set_up);
     assert_eq!(m.footer.text, "Not set up yet");
 
@@ -1173,7 +1173,7 @@ async fn the_panel_reads_its_view_from_the_service() {
         .unwrap();
     let id = added["id"].as_i64().unwrap();
     c.ui_call("sync", json!({})).await.unwrap();
-    let m = panel::model(&panel::gather(c).await.unwrap(), &clock, &Filter::default());
+    let m = panel::model(&panel::gather(c, None).await.unwrap(), &clock, &Filter::default());
     assert!(m.set_up);
     assert_eq!(m.drives.len(), 1);
     assert_eq!(m.drives[0].name, "Cloud");
@@ -1195,7 +1195,7 @@ async fn the_panel_reads_its_view_from_the_service() {
         )
         .unwrap();
     db.fail_op(op, "the service said: 503 Service Unavailable").unwrap();
-    let m = panel::model(&panel::gather(c).await.unwrap(), &clock, &Filter::default());
+    let m = panel::model(&panel::gather(c, None).await.unwrap(), &clock, &Filter::default());
     assert_eq!(m.drives[0].status.text, "Needs attention");
     assert_eq!(m.footer.text, "Needs attention");
     assert_eq!(m.attention_count, 1);

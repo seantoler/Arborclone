@@ -914,6 +914,13 @@ function Start-LocalService {
         # does in Settings > Advanced.
         $brought = @(Invoke-Rpc 'drive.bring_in' @{ names = @('retest-a', 'retest-b') } 120 -Setup)
         foreach ($b in $brought) { if ($b.error) { throw "$($b.name) was not brought in: $($b.error)" } }
+        # Bringing in makes a drive of the whole cloud, and Arborclone never
+        # syncs the same files from two drives: the kit's folder drives
+        # below were refused (PR #68's first CI run). As a person who wants
+        # one folder does, the whole-cloud drives are disconnected without
+        # signing out; the sign-ins stay in Arborclone's own file. Nothing
+        # is asked of the cloud.
+        foreach ($b in $brought) { [void](Invoke-Rpc 'drive.remove' @{ drive_id = $b.drive.id; forget = $true } 120 -Setup) }
     }
     foreach ($n in 'a', 'b') {
         # What a person does once in the wizard: one folder of a cloud.

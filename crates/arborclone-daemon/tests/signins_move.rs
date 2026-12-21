@@ -237,6 +237,24 @@ async fn the_persons_rclone_file_is_never_written_after_the_move() {
     assert_eq!(ours_now.pairs("base"), src.pairs("base"));
     let wrap_id = r[0]["drive"]["id"].as_i64().unwrap();
     d.engine.poll_drive(wrap_id).await.unwrap();
+    // One folder instead of the whole cloud (what the retest kit does with
+    // an installed copy): bring it in, disconnect the whole-cloud drive
+    // without signing out, connect the folder. The sign-in stays ours.
+    std::fs::create_dir_all(theirs.join("inner")).unwrap();
+    let r = call(&d, "drive.bring_in", json!({"names": ["theirs"]})).await.unwrap();
+    let whole = r[0]["drive"]["id"].as_i64().unwrap();
+    call(&d, "drive.remove", json!({"drive_id": whole, "forget": true}))
+        .await
+        .unwrap();
+    let inner = call(&d, "drive.connect", json!({"remote": "theirs:inner", "name": "Inner"}))
+        .await
+        .unwrap();
+    let ours_now = RcloneFile::parse(&std::fs::read(&ours).unwrap()).unwrap();
+    assert_eq!(ours_now.pairs("theirs"), src.pairs("theirs"));
+    // Out of the way of the "extra" sign-in below, on the same folder.
+    call(&d, "drive.remove", json!({"drive_id": inner["id"], "forget": true}))
+        .await
+        .unwrap();
 
     // Sign-ins made, changed and deleted in Arborclone: its own file only.
     d.engine

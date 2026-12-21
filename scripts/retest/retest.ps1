@@ -908,6 +908,12 @@ function Start-LocalService {
             Wait-Until $moved -TimeoutSec 120 -What "the service to start again on $root" -Detail { try { "$((Invoke-Rpc 'settings.get').location_error)" } catch { 'it does not answer' } }
         }
         $script:StateDir = "$((Invoke-Rpc 'settings.get').state_dir)"
+        # An installed copy keeps its sign-ins in its own rclone file
+        # (D-090); RCLONE_CONFIG names the person's own, which it only
+        # reads. The two test clouds are brought in from it, as a person
+        # does in Settings > Advanced.
+        $brought = @(Invoke-Rpc 'drive.bring_in' @{ names = @('retest-a', 'retest-b') } 120 -Setup)
+        foreach ($b in $brought) { if ($b.error) { throw "$($b.name) was not brought in: $($b.error)" } }
     }
     foreach ($n in 'a', 'b') {
         # What a person does once in the wizard: one folder of a cloud.
@@ -979,6 +985,17 @@ function Initialize-Run {
         $script:RcloneExe = Join-Path (Split-Path $proc.Path -Parent) 'rclone.exe'
         if (-not (Test-Path -LiteralPath $script:RcloneExe)) { throw "the rclone that Arborclone ships was not found next to $($proc.Path)" }
         $script:StateDir = "$((Invoke-Rpc 'settings.get').state_dir)"
+        # Arborclone keeps its sign-ins in its own rclone file (D-090). The
+        # kit's rclone uses a throwaway copy of it, deleted when the run
+        # ends: the kit never writes Arborclone's file, nor the person's own
+        # (a copy renews its tokens by itself). Before D-090 there is no such
+        # file, and the kit's rclone uses rclone's own as before.
+        $ours = Join-Path $script:StateDir 'rclone.conf'
+        if (Test-Path -LiteralPath $ours) {
+            $script:KitConfig = Join-Path ([IO.Path]::GetTempPath()) "arborclone-kit-$PID.conf"
+            Copy-Item -LiteralPath $ours -Destination $script:KitConfig -Force
+            $script:RcloneConfigArgs = @('--config', $script:KitConfig)
+        }
     }
 
     $all = @(Invoke-Rpc 'drive.list')
@@ -2617,6 +2634,7 @@ try {
 } catch {
     Add-Result '-' '(the kit)' 'FAIL' 0 'The run stopped early' (Get-ErrorText $_)
 } finally {
+    if ($script:KitConfig) { Remove-Item -LiteralPath $script:KitConfig -Force -ErrorAction SilentlyContinue }
     try {
         if ($script:AllDrives) {
             Restore-Drives

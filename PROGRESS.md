@@ -1,8 +1,19 @@
 # Progress
 
-_Last updated: 2026-12-19 (UI batch 2: Settings, the first-run window, the panel's Trash; branch `ui-batch-2`)._
+_Last updated: 2026-12-20 (service batch PR 1, the sign-ins move; branch `signins-move`)._
 
-## Current work: main's CI failure of `progressive.rs` (20 Dec), branch `progressive-early-bytes`
+## Current work: service batch PR 1, the sign-ins move (asked 20 Dec), D-090, branch `signins-move`
+
+The owner's answers to SERVICE-BATCH.md section 7 (20 Dec) are in `docs/design/DESIGN.md` (copied again) and SERVICE-BATCH.md. PR 1 is the move alone; PR 2 (everything else) starts only after PR 1 is merged.
+
+- [x] **The move** (`arborclone_core::signins`, `rclone_file`): Arborclone's own `rclone.conf` in its state folder; rclone runs on it; the person's file is never written again. Copies the drives' sign-ins and what they wrap, takes out only what Arborclone made, backup only when something is taken out, re-read before replacing, crash-safe at each of its seven points. Box, Jottacloud (and white labels), Proton Drive and iCloud Drive are never copied when Arborclone did not make them: the drive waits and asks to sign in again, naming the service.
+- [x] **Bringing in drives** (`engine::bring_in`; `drive.bring_in_candidates`, `drive.bring_in`): Settings › Advanced › "Cloud drives from your own rclone setup" › Choose…, a box per sign-in, the one-copy services listed with why and no box, wrappers described in plain words. The automatic import from the person's file at each start ends.
+- [x] **Texts:** Advanced's rclone line (DESIGN.md's wording), the uninstaller's page (the box deletes Arborclone's sign-ins), the README (a section on the move and the way back), the release notes (the move, the downgrade by hand), comments in `uninstall.rs` and `installer-hooks.nsh`.
+- [x] **Tests, each seen failing first:** `arborclone-core/tests/signins_move.rs` (10: the move, a crash at every point in a child process, a change meanwhile, a write during the taking out, encrypted, no file, a failure then a finish, an alias over Box); `arborclone-daemon/tests/signins_move.rs` (the person's rclone folder unchanged, names, sizes, times and bytes, through sign-in, bring-in, remove for good and two restarts, with real rclone; failed when rclone was pointed at the person's file); `webdriver.rs` (the Advanced text, the dialog, adding a sign-in, the person's file unchanged).
+- [x] **Kit:** every kit script runs its own rclone on a throwaway copy of Arborclone's file, deleted at the end; `-Local -InstalledCopy` brings the two test clouds in through `drive.bring_in`; the round checks the move (`vm-guest.ps1` steps `person-before`, `signins`, `signins-end`).
+- [ ] Full local checks, the installer with the test machine off, one full round, the sheet; push once, the PR, CI.
+
+## Done: main's CI failure of `progressive.rs` (20 Dec), merged 20 Dec as #67 (dc946c7); CI on main for dc946c7 passed (run 50716138607, all three jobs on the first attempt)
 
 Its own entry, not a known timing test (the owner, 20 Dec).
 

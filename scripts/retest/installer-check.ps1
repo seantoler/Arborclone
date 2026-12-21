@@ -124,7 +124,7 @@ $outDir = Join-Path $OutRoot "arborclone-installer-check-$stamp"
 $uninstKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Arborclone'
 $allKey = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Arborclone'
 $boxText = 'Also delete settings and sync history'
-$keptText = 'Files in your Arborclone folder are kept.', 'Your cloud sign-ins are kept on this computer too, in %APPDATA%\rclone\rclone.conf. To remove them, delete that file.'
+$keptText = 'Files in your Arborclone folder are kept.', "The box also deletes Arborclone's cloud sign-ins. Your own rclone settings are never touched."
 $notOnAnUpgrade = 'Already Installed', 'Who should Arborclone be installed for', 'Choose Install Location', 'Destination Folder', 'Uninstall before installing', 'Do not uninstall', 'Add/Reinstall'
 
 function Say([string]$text) { Write-Host $text }

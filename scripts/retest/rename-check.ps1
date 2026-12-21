@@ -87,9 +87,27 @@ function Get-Rclone {
     throw 'no rclone.exe of the app was found'
 }
 
+# Arborclone keeps its sign-ins in its own rclone file (D-090): this
+# script's rclone uses a throwaway copy of it, deleted when the script
+# ends, so that it never writes Arborclone's file nor the tester's own.
+# Before D-090 there is none, and rclone's own file is used as before.
+function Get-KitConfigArgs {
+    if ($null -eq $script:KitConfig) {
+        $script:KitConfig = ''
+        $ours = Join-Path $env:LOCALAPPDATA 'Arborclone\rclone.conf'
+        if (Test-Path -LiteralPath $ours) {
+            $script:KitConfig = Join-Path ([IO.Path]::GetTempPath()) "arborclone-kit-$PID.conf"
+            Copy-Item -LiteralPath $ours -Destination $script:KitConfig -Force
+        }
+    }
+    if ($script:KitConfig) { return @('--config', $script:KitConfig) }
+    return @()
+}
+function Remove-KitConfig { if ($script:KitConfig) { Remove-Item -LiteralPath $script:KitConfig -Force -ErrorAction SilentlyContinue; $script:KitConfig = $null } }
+
 function Get-CloudListing([string]$remote, [string]$path) {
     $exe = Get-Rclone
-    $json = & $exe lsjson -R --no-mimetype "${remote}:$path" 2>$null
+    $json = & $exe @(Get-KitConfigArgs) lsjson -R --no-mimetype "${remote}:$path" 2>$null
     if ($LASTEXITCODE -ne 0) { return @("could not list ${remote}:$path ($LASTEXITCODE)") }
     @(($json | Out-String | ConvertFrom-Json) | Sort-Object Path | ForEach-Object { "$($_.Path) | $(if ($_.IsDir) { 'folder' } else { "$($_.Size) bytes, $($_.ModTime), id $($_.ID)" })" })
 }
@@ -281,7 +299,7 @@ Check 'Sign-ins work: each drive''s cloud lists' {
     $bad = @()
     foreach ($r in $a.DriveRemotes) {
         $exe = Get-Rclone
-        & $exe lsf --max-depth 1 "${r}:" 2>$null | Out-Null
+        & $exe @(Get-KitConfigArgs) lsf --max-depth 1 "${r}:" 2>$null | Out-Null
         if ($LASTEXITCODE -ne 0) { $bad += "$r ($LASTEXITCODE)" }
     }
     Need ($bad.Count -eq 0) "could not list: $($bad -join ', ')"
@@ -289,4 +307,5 @@ Check 'Sign-ins work: each drive''s cloud lists' {
 }
 ""
 "RESULT: $(if ($failed) { "FAILED: $failed failed" } else { 'PASSED' })"
+Remove-KitConfig
 exit $failed

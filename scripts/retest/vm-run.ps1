@@ -463,8 +463,10 @@ try {
         $guestSetup = "$guestDir\in\Arborclone-0.1.0-windows-x64-setup.exe"
         Copy-Item -ToSession $script:Session -Path $Installer -Destination $guestSetup -Force
         Say "Installer copied in: $Installer ($(if ($unsigned) { "not signed: $($sig.Status)" } else { "signed by $($sig.SignerCertificate.Subject)" }))"
+        [void](Invoke-Step "The tester's rclone file before the install" "& '$guest' -Step person-before; exit `$LASTEXITCODE" 120 'person-before')
         $r = Invoke-Step 'Install' "& '$guest' -Step install -Setup '$guestSetup'; exit `$LASTEXITCODE" 600 'install'
         if ($r.Exit -ne '0') { throw 'the install did not end well; nothing else was run' }
+        [void](Invoke-Step 'The sign-ins move (D-090)' "& '$guest' -Step signins; exit `$LASTEXITCODE" 300 'signins')
     }
     if ($RecordTestAccounts) {
         if (-not $Snapshot) { throw '-RecordTestAccounts needs -Snapshot: the snapshot that holds only the test accounts' }
@@ -544,6 +546,9 @@ try {
         [void](Invoke-Step 'App icon check' "& powershell.exe -NoProfile -ExecutionPolicy Bypass -File '$guestKit\app-icon-check.ps1' $a; exit `$LASTEXITCODE" 3600 'app-icon')
     }
     [void](Invoke-Step 'State at the end' "& '$guest' -Step state" 200 'state')
+    if ($Installer) {
+        [void](Invoke-Step "The tester's rclone folder at the end (D-090)" "& '$guest' -Step signins-end; exit `$LASTEXITCODE" 120 'signins-end')
+    }
 } catch {
     $failedRun = $true
     Say ''

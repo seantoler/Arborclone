@@ -6,7 +6,23 @@ _Last updated: 2026-12-21 (service batch PR 2; branch `service-batch-2`)._
 
 Sections 1, 2, 3.1 to 3.4 and 4 of `docs/design/SERVICE-BATCH.md`, with the decisions in it (brought-in sign-ins copied except one-copy services, as built in #68; detailed logging off after 24 hours; Empty the Trash by itself: Never, 7, 30 or 90 days; the weekly new-version check with its off switch). Also asked: what Remove does with a brought-in drive's sign-in in Arborclone's own file (removed with the last drive using it, if it is left behind; the person's file never touched); the Popular heading hidden while the search list is open; a fixed clock for the panel tests. One full round on the final build; the screenshot sheet before the push.
 
-- [ ] (work list follows as it is built)
+Decisions: D-091.
+
+- [x] Remove on a brought-in drive: Arborclone's copy of the sign-in (and what it alone wraps) goes with the last drive using it; the person's file is never touched (`signins_move.rs`, seen failing first). The question says so.
+- [x] 2.6 Koofr and Backblaze B2 named (`service_names.rs`).
+- [x] 2.5 The real service behind an alias or other wrapper: `service_type` in `drive.list`, the logo and the sentences (`service_type.rs`, panel_model).
+- [x] 1.4 Cloud storage used (asked at most every 10 minutes) and "checked … ago" on a drive's page (`drive_about.rs`, WebDriver).
+- [x] 1.5 Each drive's own check interval, Same as General first; migration 10 with its upgrade test (`drive_interval.rs`, db, WebDriver).
+- [x] 1.6 rclone's version in Advanced; Detailed logging, off by itself after 24 hours; daily log files kept 14 days; the kit and CI read the day's file (`rcd.rs`, `detailed_logging.rs`, `advanced.rs`, logfiles unit tests, WebDriver). The automatic import of the person's sign-ins at start had already ended in #68 (D-090).
+- [x] Settings: an older refresh answered after a newer one no longer puts back old data (found as a 1-in-3 failure of the Disconnect title; WebDriver forces the order).
+- [ ] 1.7 Save a report.
+- [ ] 1.1 Open on the web (VERIFY: OneDrive and Drime addresses).
+- [ ] 1.2 Transfer notifications and the large-transfer size.
+- [ ] 1.3 Keep this computer awake.
+- [ ] 2.1 to 2.4: status words, one attention item per conflict, attention fields, the activity filter and sizes.
+- [ ] 3.1 Search; 3.2 Empty the Trash by itself; 3.3 notification-centre clicks; 3.4 new-version check.
+- [ ] 4: the Popular heading while the search list is open; a fixed clock for the panel tests.
+- [ ] Full local run, installer, one round, sheet, the owner's OK, push, CI.
 
 ## Done: service batch PR 1, the sign-ins move (asked 20 Dec), D-090; merged 21 Dec as #68 (2fc76de); CI on main for 2fc76de passed (run 50752817934, all three jobs on the first attempt)
 

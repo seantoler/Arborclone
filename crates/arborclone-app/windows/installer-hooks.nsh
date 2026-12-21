@@ -91,4 +91,12 @@ Var AppHadPreviousDesktopShortcut
   ${If} $AppHadPreviousDesktopShortcut = 1
     Call CreateOrUpdateDesktopShortcut
   ${EndIf}
+  ; A click on a notification reaches Arborclone, running or not
+  ; (SERVICE-BATCH 3.3): its notification class, registered for the person
+  ; installing (the app writes the same at each start; the uninstaller's
+  ; `--uninstall` removes it). Kept in step with toast.rs by its test.
+  WriteRegStr HKCU "Software\Classes\CLSID\{41C1EDE5-8DFE-4557-99A1-E00E8055A33C}" "" "${PRODUCTNAME} notifications"
+  WriteRegStr HKCU "Software\Classes\CLSID\{41C1EDE5-8DFE-4557-99A1-E00E8055A33C}\LocalServer32" "" "$\"$INSTDIR\${MAINBINARYNAME}.exe$\""
+  WriteRegStr HKCU "Software\Classes\AppUserModelId\app.arborclone.desktop" "CustomActivator" "{41C1EDE5-8DFE-4557-99A1-E00E8055A33C}"
+  WriteRegStr HKCU "Software\Classes\AppUserModelId\app.arborclone.desktop" "DisplayName" "${PRODUCTNAME}"
 !macroend

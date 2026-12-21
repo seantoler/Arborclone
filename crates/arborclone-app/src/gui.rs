@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
+use arborclone_app::toast::Target;
 use arborclone_app::tray_icons::{self, TrayState};
 use arborclone_app::{daemon, Client};
 use arborclone_core::APP_NAME;
@@ -57,6 +58,11 @@ pub fn run() {
     });
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            // Started by a notification click while the class was not
+            // served here: nothing to open (SERVICE-BATCH 3.3).
+            if args.iter().any(|a| a.eq_ignore_ascii_case("-Embedding")) {
+                return;
+            }
             // A second start (e.g. from the Start menu) shows a window instead.
             let page = page_arg(args.into_iter()).unwrap_or_else(|| "settings".into());
             open_page(app, &page, None);
@@ -118,6 +124,10 @@ pub fn run() {
                     }
                 })
                 .build(app)?;
+            // At once: a start by a click in the notification centre
+            // (`-Embedding`) waits for the class.
+            #[cfg(windows)]
+            take_notification_clicks(app.handle());
             let handle = app.handle().clone();
             let st = state.clone();
             tauri::async_runtime::spawn(async move {
@@ -401,7 +411,7 @@ async fn refresh_menu(app: &AppHandle, st: &AppState) {
         if let Ok(a) = st.client.call("attention", json!({})).await {
             let told = st.attention_seen.lock().unwrap().new_items(&a, &ui);
             for title in told {
-                notify(app, &ui, &title, "attention");
+                notify(app, &ui, &title, Target::Attention);
             }
         }
         // Uploads and downloads that finished since the last look, asked
@@ -410,13 +420,13 @@ async fn refresh_menu(app: &AppHandle, st: &AppState) {
         if let Ok(f) = st.client.call("transfers.finished", json!({ "after": after })).await {
             *st.finished_seen.lock().unwrap() = f["last"].as_u64();
             for body in arborclone_app::notify::transfer_notices(&f["items"], &ui) {
-                notify(app, &ui, &body, "panel");
+                notify(app, &ui, &body, Target::Activity);
             }
         }
         // A new version (SERVICE-BATCH 3.4): once for each; the service
         // keeps which was told, and gives none with the switch off.
         if let Some(v) = s["update_notice"]["version"].as_str() {
-            notify(app, &ui, &format!("{APP_NAME} {v} is available"), "about");
+            notify(app, &ui, &format!("{APP_NAME} {v} is available"), Target::About);
             let _ = st.client.call("update.noted", json!({ "version": v })).await;
         }
     }
@@ -503,46 +513,34 @@ fn show_tray_picture(app: &AppHandle, st: &AppState, state: TrayState) {
     }
 }
 
-/// After a file is deleted here (item 16): say where it went. Once per
-/// new trash entry; nothing for those that were there when the app started.
-/// One notification, with the sound chosen in Settings > Notifications.
-/// A click on it opens the tray panel at `page` (see
-/// `arborclone_app::windows::panel_page`): "attention" for something that
-/// needs attention, "panel" for the rest; "about" opens Settings > About
-/// (a new version).
+/// A notification: Arborclone's name, `body`, and Windows' sound unless
+/// Settings turned it off. It carries its page (SERVICE-BATCH 3.3), which a
+/// click opens whether Arborclone is still running or not.
 #[cfg(windows)]
-fn notify(app: &AppHandle, ui: &Value, body: &str, page: &'static str) {
-    // Shown here rather than by the notification plugin, which drops the
-    // click (19 Dec): the same toast, and a click handler.
+fn notify(app: &AppHandle, ui: &Value, body: &str, target: Target) {
+    use arborclone_app::toast;
+    let sound = arborclone_app::notify::sound_for(ui);
+    if installed() {
+        // The click comes back through the class served at start.
+        if let Err(e) = toast::show(toast::APP_USER_MODEL_ID, &toast::toast_xml(body, target, sound)) {
+            tracing::warn!("a notification: {e:?}");
+        }
+        return;
+    }
+    // A build run from target\ has no identity registered and borrows
+    // PowerShell's, as the notification plugin does; its click is taken
+    // here while it runs.
     use std::str::FromStr;
     use tauri_winrt_notification::{Duration, Sound, Toast};
-    // The installed app's identity; a build run from target\ has none
-    // registered and borrows PowerShell's, as the plugin does.
-    let dir = std::env::current_exe()
-        .ok()
-        .and_then(|e| e.parent().map(|p| p.to_path_buf()));
-    let dev = dir.is_some_and(|d| d.ends_with(r"target\debug") || d.ends_with(r"target\release"));
-    let id = if dev {
-        Toast::POWERSHELL_APP_ID.to_string()
-    } else {
-        app.config().identifier.clone()
-    };
-    let sound = arborclone_app::notify::sound_for(ui).and_then(|s| Sound::from_str(s).ok());
     let app2 = app.clone();
-    let shown = Toast::new(&id)
+    let shown = Toast::new(Toast::POWERSHELL_APP_ID)
         .title(APP_NAME)
         .text1("")
         .text2(body)
-        .sound(sound)
+        .sound(sound.and_then(|s| Sound::from_str(s).ok()))
         .duration(Duration::Short)
         .on_activated(move |_| {
-            // A new version: Settings > About names it, with its page.
-            if page == "about" {
-                open_page(&app2, "settings", Some("about"));
-                return Ok(());
-            }
-            let p = arborclone_app::windows::panel_page(page).unwrap_or("home");
-            crate::panel_gui::show_page(&app2, p);
+            open_target(&app2, target);
             Ok(())
         })
         .show();
@@ -552,7 +550,7 @@ fn notify(app: &AppHandle, ui: &Value, body: &str, page: &'static str) {
 }
 
 #[cfg(not(windows))]
-fn notify(app: &AppHandle, ui: &Value, body: &str, _page: &'static str) {
+fn notify(app: &AppHandle, ui: &Value, body: &str, _target: Target) {
     use tauri_plugin_notification::NotificationExt;
     let mut n = app.notification().builder().title(APP_NAME).body(body);
     if let Some(sound) = arborclone_app::notify::sound_for(ui) {
@@ -561,6 +559,65 @@ fn notify(app: &AppHandle, ui: &Value, body: &str, _page: &'static str) {
     if let Err(e) = n.show() {
         tracing::warn!("a notification: {e}");
     }
+}
+
+/// Where a click on a notification goes: the panel at its page or tab, or
+/// Settings > About for a new version.
+fn open_target(app: &AppHandle, target: Target) {
+    match target {
+        Target::About => open_page(app, "settings", Some("about")),
+        t => crate::panel_gui::show_page(app, t.word()),
+    }
+}
+
+/// Installed, not a build run from `target\` (which has no identity of its
+/// own with Windows).
+#[cfg(windows)]
+fn installed() -> bool {
+    let dir = std::env::current_exe()
+        .ok()
+        .and_then(|e| e.parent().map(|p| p.to_path_buf()));
+    !dir.is_some_and(|d| d.ends_with(r"target\debug") || d.ends_with(r"target\release"))
+}
+
+/// At each start of an installed copy (SERVICE-BATCH 3.3): serve the class
+/// a notification click comes through, register it for the person (the
+/// installer did too; a moved install is followed) and name it on the Start
+/// menu shortcut. A failure costs only clicks from the notification centre.
+#[cfg(windows)]
+fn take_notification_clicks(app: &AppHandle) {
+    use arborclone_app::toast;
+    if !installed() {
+        return;
+    }
+    let a = app.clone();
+    if let Err(e) = toast::serve(toast::ACTIVATOR_CLSID, move |t| open_target(&a, t)) {
+        tracing::warn!("taking notification clicks: {e:#}");
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Err(e) = toast::register(&toast::clsid_text(), &exe, toast::APP_USER_MODEL_ID) {
+            tracing::warn!("registering notification clicks: {e:#}");
+        }
+    }
+    for lnk in start_menu_shortcuts() {
+        if let Err(e) = toast::set_shortcut_activator(&lnk, toast::ACTIVATOR_CLSID) {
+            tracing::debug!("{}: {e:#}", lnk.display());
+        }
+    }
+}
+
+/// The Start menu shortcuts Tauri's installer makes, for this person or
+/// for everyone.
+#[cfg(windows)]
+fn start_menu_shortcuts() -> Vec<std::path::PathBuf> {
+    let name = format!("{APP_NAME}.lnk");
+    ["APPDATA", "ProgramData"]
+        .into_iter()
+        .filter_map(std::env::var_os)
+        .map(|b| std::path::PathBuf::from(b).join(r"Microsoft\Windows\Start Menu\Programs"))
+        .flat_map(|p| [p.join(&name), p.join(APP_NAME).join(&name)])
+        .filter(|p| p.is_file())
+        .collect()
 }
 
 /// Settings > Notifications > Try it.
@@ -576,7 +633,7 @@ async fn notify_test(app: AppHandle, state: State<'_, Arc<AppState>>) -> Result<
         &app,
         &ui,
         &format!("This is how {APP_NAME} tells you something."),
-        "panel",
+        Target::Home,
     );
     Ok(())
 }
@@ -601,7 +658,7 @@ fn notify_new_trash(app: &AppHandle, st: &AppState, latest: i64, ui: &Value) {
                     "Moved to {}. Nothing has been deleted from the cloud.",
                     arborclone_core::trash_name()
                 ),
-                "panel",
+                Target::Trash,
             );
         }
     }

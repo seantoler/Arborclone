@@ -452,4 +452,11 @@ window.onAskQuit = () => { setPage('home'); askQuit(); };
 // The app opens the Needs attention page itself (a click on that
 // notification, `--open=attention`).
 window.onOpenAttention = () => setPage('attention');
+// A click on a notification (SERVICE-BATCH 3.3): the panel at the tab it
+// names, `trash` or `activity`, or at home.
+window.onOpenTab = (t) => {
+  if (searching() || $('search').value) clearSearch();
+  setPage('home');
+  setTab(TABS.includes(t) ? t : 'drives');
+};
 readSettings().then(refresh);

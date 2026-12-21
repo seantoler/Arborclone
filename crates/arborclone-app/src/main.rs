@@ -69,6 +69,15 @@ fn main() {
             opts,
         ));
         tracing::info!("uninstall: {out:?}");
+        // The notification class registered for this person (SERVICE-BATCH
+        // 3.3); an update keeps it (the installer then skips this step).
+        #[cfg(windows)]
+        if let Err(e) = arborclone_app::toast::unregister(
+            &arborclone_app::toast::clsid_text(),
+            arborclone_app::toast::APP_USER_MODEL_ID,
+        ) {
+            tracing::warn!("removing the notification registration: {e:#}");
+        }
         // What needs the person's attention, said plainly; never in a
         // silent uninstall.
         if let Some(m) = &out.message {

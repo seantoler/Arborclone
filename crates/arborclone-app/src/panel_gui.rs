@@ -108,6 +108,8 @@ pub(crate) fn on_click(app: &AppHandle, icon: Rect) {
 pub(crate) fn show_page(app: &AppHandle, page: &str) {
     match page {
         "attention" => show_then(app, "window.onOpenAttention && window.onOpenAttention()"),
+        "trash" => show_then(app, "window.onOpenTab && window.onOpenTab('trash')"),
+        "activity" => show_then(app, "window.onOpenTab && window.onOpenTab('activity')"),
         _ => show(app),
     }
 }

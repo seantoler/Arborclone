@@ -764,6 +764,22 @@ async fn the_tray_panel_in_every_state_and_both_themes() {
             json!([false, true]),
             "the app's hook opens the Needs attention page"
         );
+        // A click on a notification (SERVICE-BATCH 3.3): from the Needs
+        // attention page, the panel at the tab the click names.
+        for (t, id) in [
+            ("trash", "tab-trash"),
+            ("activity", "tab-activity"),
+            ("nonsense", "tab-drives"),
+        ] {
+            js(&c, &format!("window.onOpenTab('{t}'); return 0;")).await;
+            let got = js(
+                &c,
+                &format!("return [document.getElementById('home').classList.contains('hidden'), document.getElementById('{id}').getAttribute('aria-selected')];"),
+            )
+            .await;
+            assert_eq!(got, json!([false, "true"]), "a click naming {t} opens {id}");
+        }
+        js(&c, "window.onOpenTab('drives'); return 0;").await;
 
         // ---- The More menu (frame "More menu with Quit").
         show_state(

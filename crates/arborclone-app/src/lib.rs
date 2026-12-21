@@ -11,6 +11,7 @@ pub mod disk;
 pub mod notify;
 pub mod panel;
 pub mod panel_window;
+pub mod toast;
 pub mod tray;
 pub mod tray_icons;
 pub mod uninstall;

@@ -82,6 +82,7 @@ pub fn service_name(kind: &str) -> &str {
         "protondrive" => "Proton Drive",
         "koofr" => "Koofr",
         "b2" => "Backblaze B2",
+        "local" => "A folder on this computer",
         "s3" => "S3",
         "sftp" => "SFTP",
         "webdav" => "WebDAV",
@@ -785,6 +786,28 @@ impl Engine {
         Underlying {
             storage: format!("{name}:"),
             path,
+        }
+    }
+
+    /// The rclone type of the service a drive's files are really in: its
+    /// own type, or for a drive on an alias, crypt or other wrapper, the
+    /// type at the end of the chain (`local` for a folder on this
+    /// computer). A chain that does not end (sign-ins naming each other)
+    /// keeps the drive's own type.
+    pub async fn service_type(&self, d: &Drive) -> String {
+        if !WRAPPERS.contains(&d.provider_type.as_str()) {
+            return d.provider_type.clone();
+        }
+        let u = self.underlying(&d.remote_name, &d.root_path).await;
+        if u.storage == "local:" {
+            return "local".into();
+        }
+        match self.api.config_get(u.storage.trim_end_matches(':')).await {
+            Ok(cfg) => match cfg.get("type").and_then(Value::as_str) {
+                Some(k) if !k.is_empty() && !WRAPPERS.contains(&k) => k.to_string(),
+                _ => d.provider_type.clone(),
+            },
+            Err(_) => d.provider_type.clone(),
         }
     }
 

@@ -1067,10 +1067,14 @@ impl Daemon {
             "drive.list" => {
                 let mut out = Vec::new();
                 for d in e.drives()? {
+                    // The service the files are really in, through any
+                    // alias or other wrapper (SERVICE-BATCH 2.5).
+                    let service_type = e.service_type(&d).await;
                     out.push(json!({
                         "id": d.id,
                         "name": d.display_name,
-                        "service": arborclone_core::engine::drives::service_name(&d.provider_type),
+                        "service": arborclone_core::engine::drives::service_name(&service_type),
+                        "service_type": service_type,
                         "remote": d.remote_name,
                         "type": d.provider_type,
                         "state": d.state,

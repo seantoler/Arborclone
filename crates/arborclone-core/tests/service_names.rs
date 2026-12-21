@@ -18,6 +18,7 @@ fn each_offered_service_has_its_own_name() {
         ("s3", "S3"),
         ("sftp", "SFTP"),
         ("webdav", "WebDAV"),
+        ("local", "A folder on this computer"),
     ] {
         assert_eq!(service_name(kind), name, "{kind}");
     }

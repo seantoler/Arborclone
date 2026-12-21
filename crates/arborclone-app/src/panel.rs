@@ -246,7 +246,10 @@ pub fn model(i: &Inputs, clock: &Clock, filter: &Filter) -> Model {
     for d in &drives_json {
         let id = d["id"].as_i64().unwrap_or(0);
         let name = d["name"].as_str().unwrap_or("").to_string();
-        let kind = d["type"].as_str().unwrap_or("");
+        // The service the files are really in, through any alias or other
+        // wrapper (SERVICE-BATCH 2.5); a service that does not say keeps
+        // the rclone type.
+        let kind = d["service_type"].as_str().or(d["type"].as_str()).unwrap_or("");
         let connected = d["state"] == "connected";
         let paused = d["paused"].as_bool().unwrap_or(false);
         let mine: Vec<&&Value> = transfers

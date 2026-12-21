@@ -258,10 +258,15 @@ function drivePage(id, ask) {
 // is not known yet, such as one made from another sign-in): then "the
 // cloud". No rclone type name shows outside Advanced.
 function cloudOf(d) {
-  if (!d || !d.service || d.type === 'alias') return 'the cloud';
-  if (d.service !== d.type) return d.service;
-  return NAMES[d.type] && d.type !== 'alias' ? NAMES[d.type] : 'the cloud';
+  if (!d || !d.service) return 'the cloud';
+  // The service underneath any alias or other wrapper (service batch 2.5);
+  // a folder on this computer is still "the cloud" in these sentences.
+  const t = d.service_type || d.type;
+  if (t === 'local' || WRAPPED.includes(t)) return 'the cloud';
+  if (d.service !== t) return d.service;
+  return NAMES[t] || 'the cloud';
 }
+const WRAPPED = ['alias', 'crypt', 'chunker', 'compress', 'hasher', 'union', 'combine'];
 // Services whose sign-in happens in the browser, so it can be done again.
 const BROWSER_SIGN_IN = ['onedrive', 'drive', 'dropbox', 'box', 'pcloud', 'yandex', 'zoho', 'hidrive', 'jottacloud', 'sharefile', 'putio', 'premiumizeme'];
 function accountText(d, owner) {

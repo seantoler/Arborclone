@@ -92,6 +92,10 @@ pub struct EngineSettings {
     /// Import only these rclone remotes as drives (`ARBORCLONE_ONLY_REMOTES`);
     /// `None` imports every remote (PLAN.md §1.1).
     pub only_remotes: Option<Vec<String>>,
+    /// Arborclone's own rclone file, when rclone runs on it and it is not
+    /// the person's (D-090): only then may Remove delete a copy of the
+    /// person's sign-in from it. `None` deletes no such copy.
+    pub own_rclone_file: Option<std::path::PathBuf>,
     /// Hot folders (D-031): seconds between listings of open or recently
     /// used folders. `None`: the service's default (20 s for Google Drive
     /// and OneDrive, 30 s otherwise); `Some(0)` turns it off.
@@ -119,6 +123,7 @@ impl Default for EngineSettings {
             google_client: crate::oauth::built_in_google(),
             google_needs_own_client: crate::DISTRIBUTION,
             only_remotes: None,
+            own_rclone_file: None,
             hot_poll_secs: None,
             hot_max_folders: None,
             hot_ttl_secs: 600,

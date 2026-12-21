@@ -52,6 +52,10 @@ pub const ONE_COPY_ONLY: &[&str] = &["box", "jottacloud", "protondrive", "icloud
 const STATE: &str = "signins_move";
 const NOT_COPIED: &str = "signins_not_copied";
 const CREATED: &str = "created_remotes";
+/// The person's sign-ins Arborclone copied into its own file (by the move,
+/// or brought in from Settings > Advanced), with whatever they wrap: copies
+/// it may delete again with the last drive that uses them.
+const COPIED: &str = "copied_remotes";
 const NEW: &str = ".arborclone-new";
 const BACKUP: &str = ".arborclone-backup-";
 
@@ -168,6 +172,39 @@ fn done_if_nothing_left(db: &Db, ours: &Path, why: &str) -> Result<()> {
 }
 
 /// Whether the move is over (rclone runs on Arborclone's file).
+/// The sign-ins in Arborclone's file that are copies of the person's.
+pub fn copied_remotes(db: &Db) -> Vec<String> {
+    db.setting(COPIED)
+        .ok()
+        .flatten()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default()
+}
+
+/// Record `names` as copies of the person's sign-ins.
+pub fn note_copied(db: &Db, names: &[String]) -> Result<()> {
+    let mut v = copied_remotes(db);
+    for n in names {
+        if !v.contains(n) {
+            v.push(n.clone());
+        }
+    }
+    db.set_setting(COPIED, &serde_json::to_string(&v)?)?;
+    Ok(())
+}
+
+/// `names` are no longer in Arborclone's file.
+pub fn forget_copied(db: &Db, names: &[String]) -> Result<()> {
+    let v: Vec<String> = copied_remotes(db).into_iter().filter(|n| !names.contains(n)).collect();
+    db.set_setting(COPIED, &serde_json::to_string(&v)?)?;
+    Ok(())
+}
+
+/// Whether two paths name the same file.
+pub fn same_path(a: &Path, b: &Path) -> bool {
+    same_file(a, b)
+}
+
 pub fn is_done(db: &Db) -> bool {
     load(db).state == "done"
 }
@@ -362,6 +399,12 @@ fn copy(db: &Db, person: &Path, ours: &Path, crash: &dyn Fn(Step)) -> Result<Out
         backup = Some(b);
     }
     db.set_setting(NOT_COPIED, &serde_json::to_string(&nc)?)?;
+    let theirs: Vec<String> = copied
+        .iter()
+        .filter(|n| !created.contains(n) && have.section(n).is_none())
+        .cloned()
+        .collect();
+    note_copied(db, &theirs)?;
     let st = State {
         state: "copied".into(),
         person: Some(person.to_path_buf()),

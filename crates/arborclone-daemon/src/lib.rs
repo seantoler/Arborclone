@@ -388,6 +388,18 @@ impl Daemon {
                 );
             }
         }
+        // Remove may delete Arborclone's copies of the person's sign-ins
+        // only from Arborclone's own file, and only while rclone runs on it.
+        let own_file = match &uses {
+            arborclone_core::signins::Use::Ours
+                if !person
+                    .as_deref()
+                    .is_some_and(|p| arborclone_core::signins::same_path(p, &ours)) =>
+            {
+                Some(ours.clone())
+            }
+            _ => None,
+        };
         let mut rc = DaemonConfig::new(rclone_bin);
         rc.config_file = Some(match uses {
             arborclone_core::signins::Use::Ours => ours.clone(),
@@ -407,6 +419,7 @@ impl Daemon {
         if let Some(secs) = db.setting("poll_interval_secs")?.and_then(|s| s.parse().ok()) {
             config.settings.default_poll_secs = secs;
         }
+        config.settings.own_rclone_file = own_file;
         if config.first_run && !db.drives()?.is_empty() {
             // Installed before the folder was written down, and in use: its
             // folder is the one it has (an upgrade, not a first run).

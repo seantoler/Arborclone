@@ -309,7 +309,9 @@ async function askRemove(d, preview) {
     { text: `Nothing is deleted from ${cloudOf(d)}.` },
   ];
   if (p.trash) lines.push({ small: true, text: `${plural(p.trash, 'item', 'items')} waiting in ${APP}'s Trash for this drive ${p.trash === 1 ? 'is' : 'are'} taken out of the Trash and ${p.trash === 1 ? 'stays' : 'stay'} in ${cloudOf(d)}.` });
-  lines.push({ small: true, text: p.deletes_sign_in
+  lines.push({ small: true, text: p.sign_in_copy
+    ? `${APP} also deletes its copy of the sign-in to ${cloudOf(d)}, which no other drive uses. The sign-in in your own rclone settings stays.`
+    : p.deletes_sign_in
     ? `${APP} also deletes its sign-in to ${cloudOf(d)}, which it made and no other drive uses.`
     : `The sign-in to ${cloudOf(d)} stays: another drive uses it, or ${APP} did not make it.` });
   const body = [];

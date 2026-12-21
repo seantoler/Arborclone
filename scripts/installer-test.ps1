@@ -177,7 +177,7 @@ Done
 # Through the windows (5 Dec retest; D-045).
 
 $boxText = 'Also delete settings and sync history'
-$keptText = 'Files in your Arborclone folder are kept.', 'Your cloud sign-ins are kept on this computer too, in %APPDATA%\rclone\rclone.conf. To remove them, delete that file.'
+$keptText = 'Files in your Arborclone folder are kept.', "The box also deletes Arborclone's cloud sign-ins. Your own rclone settings are never touched."
 $notOnAnUpgrade = 'Already Installed', 'Who should Arborclone be installed for', 'Choose Install Location', 'Destination Folder', 'Uninstall before installing', 'Do not uninstall', 'Add/Reinstall'
 
 # Start the installer without /S and press Next / Install / Finish on every

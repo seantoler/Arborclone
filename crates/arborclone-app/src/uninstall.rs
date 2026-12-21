@@ -17,8 +17,10 @@
 //!    (the uninstaller's checkbox) asks to delete it (finding 1). The
 //!    Recovered folder is always kept.
 //!
-//! The rclone config file is not touched: your sign-ins stay usable by the
-//! rclone command line and by a later install.
+//! Arborclone's sign-ins are in its own rclone file, in its data (D-090):
+//! kept with it, and deleted with it by `--delete-data`. The person's own
+//! rclone file, and the backup the sign-ins move made of it, are never
+//! touched.
 
 use arborclone_core::APP_NAME;
 use std::path::{Path, PathBuf};

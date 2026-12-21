@@ -305,13 +305,26 @@ impl Engine {
                 continue;
             }
             let cfg = self.api.config_get(&r).await.unwrap_or_default();
-            let kind = cfg.get("type").and_then(Value::as_str).unwrap_or("").to_string();
             // The live-test aliases (PLAN.md §7 layer 4) are test fixtures:
             // only a trial that names them in ARBORCLONE_ONLY_REMOTES gets them.
             let named = self.settings.only_remotes.as_ref().is_some_and(|o| o.contains(&r));
             if !named && is_test_alias(&cfg) {
                 continue;
             }
+            if let Some(d) = self.import_one(&r, &cfg).await? {
+                added.push(d);
+            }
+        }
+        Ok(added)
+    }
+
+    /// The sign-in `r` (in Arborclone's rclone file, settings `cfg`) becomes
+    /// a whole-cloud drive marked as brought in, unless its files are
+    /// already synced by another drive.
+    pub(crate) async fn import_one(&self, r: &str, cfg: &Map<String, Value>) -> Result<Option<Drive>> {
+        let r = r.to_string();
+        let kind = cfg.get("type").and_then(Value::as_str).unwrap_or("").to_string();
+        {
             // Never two drives on the same files (D-034).
             if let Some(other) = self.overlapping_drive(&r, "", None).await? {
                 tracing::info!(
@@ -328,15 +341,14 @@ impl Engine {
                     ),
                     false,
                 );
-                continue;
+                return Ok(None);
             }
-            let display = self.unique_display_name(&r)?;
-            let d = self.new_drive(&r, &kind, display, true);
-            let d = self.insert_and_register(d).await?;
-            let _ = self.refresh_account(&d).await;
-            added.push(d);
         }
-        Ok(added)
+        let display = self.unique_display_name(&r)?;
+        let d = self.new_drive(&r, &kind, display, true);
+        let d = self.insert_and_register(d).await?;
+        let _ = self.refresh_account(&d).await;
+        Ok(Some(d))
     }
 
     /// The "Add cloud storage" flow in one step: sign in, then connect the
@@ -477,6 +489,7 @@ impl Engine {
             );
         }
         tracing::info!("drives on {old} are now on the new sign-in {new}");
+        let _ = crate::signins::signed_in_again(&self.db, &old);
         // The old sign-in is of no use any more; only Arborclone's own
         // record of it is removed.
         if let Err(e) = self.api.config_delete(&old).await {

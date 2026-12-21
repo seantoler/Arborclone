@@ -191,12 +191,30 @@ function Invoke-Check([string]$Id, [string]$Drive, [string]$Title, [scriptblock]
 
 # ----------------------------------------------------------------- files
 
+# Arborclone keeps its sign-ins in its own rclone file (D-090): this
+# script's rclone uses a throwaway copy of it, deleted when the script
+# ends, so that it never writes Arborclone's file nor the tester's own.
+# Before D-090 there is none, and rclone's own file is used as before.
+function Get-KitConfigArgs {
+    if ($null -eq $script:KitConfig) {
+        $script:KitConfig = ''
+        $ours = Join-Path $env:LOCALAPPDATA 'Arborclone\rclone.conf'
+        if (Test-Path -LiteralPath $ours) {
+            $script:KitConfig = Join-Path ([IO.Path]::GetTempPath()) "arborclone-kit-$PID.conf"
+            Copy-Item -LiteralPath $ours -Destination $script:KitConfig -Force
+        }
+    }
+    if ($script:KitConfig) { return @('--config', $script:KitConfig) }
+    return @()
+}
+function Remove-KitConfig { if ($script:KitConfig) { Remove-Item -LiteralPath $script:KitConfig -Force -ErrorAction SilentlyContinue; $script:KitConfig = $null } }
+
 # The rclone Arborclone ships, with the account's sign-ins. Returns its exit
 # code; what it prints is dropped (an error line must not stop the script).
 function Invoke-Cloud([string[]]$Arguments) {
     $exe = Join-Path (Split-Path (Get-Process Arborclone | Select-Object -First 1).Path -Parent) 'rclone.exe'
     $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    try { $null = $null | & $exe @Arguments --retries 1 --timeout 60s 2>&1; return $LASTEXITCODE } finally { $ErrorActionPreference = $old }
+    try { $null = $null | & $exe @(Get-KitConfigArgs) @Arguments --retries 1 --timeout 60s 2>&1; return $LASTEXITCODE } finally { $ErrorActionPreference = $old }
 }
 
 function Test-CloudOnly([string]$Path) { return (([int][IO.File]::GetAttributes($Path)) -band 0x400000) -ne 0 }
@@ -231,7 +249,7 @@ function Get-Downloads([string]$Name) {
 function Read-Cloud([string[]]$Arguments) {
     $exe = Join-Path (Split-Path (Get-Process Arborclone | Select-Object -First 1).Path -Parent) 'rclone.exe'
     $old = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    try { $o = $null | & $exe @Arguments --retries 1 --timeout 60s 2>$null | Out-String; if ($LASTEXITCODE -ne 0) { return $null }; return $o } finally { $ErrorActionPreference = $old }
+    try { $o = $null | & $exe @(Get-KitConfigArgs) @Arguments --retries 1 --timeout 60s 2>$null | Out-String; if ($LASTEXITCODE -ne 0) { return $null }; return $o } finally { $ErrorActionPreference = $old }
 }
 
 # -------------------------------------------------------------- windows
@@ -1095,5 +1113,6 @@ try {
     [IO.File]::WriteAllLines((Join-Path $script:OutDir 'report.txt'), [string[]]@($out), (New-Object Text.UTF8Encoding $true))
     foreach ($l in $out) { Write-Host $l }
     $exit = [int]($fail -gt 0)
+    Remove-KitConfig
 }
 exit $exit

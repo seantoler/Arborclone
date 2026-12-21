@@ -9,10 +9,22 @@ This is the first version under the new name. **If you have Synclone 0.1.0-alpha
 - closes Synclone and installs Arborclone in its place, for you only or for everyone, as Synclone was;
 - moves Synclone's settings and sync history (including changes still waiting to upload, Trash, conflicts and dismissed items) to `%LOCALAPPDATA%\Arborclone`. The old folder is kept, renamed `Synclone (kept after the move to Arborclone)`, until you delete it;
 - leaves your folder where it is. Nothing downloads or uploads again; files that were only in the cloud, downloaded, or set to "Always keep on this device" stay that way. Explorer shows it as **Arborclone**;
-- keeps your sign-ins. Your rclone configuration is not touched;
+- keeps your sign-ins (see **Your sign-ins move to Arborclone's own settings** below);
 - replaces Synclone's entry in Installed apps, its Start menu shortcut and its startup entry with Arborclone's. If Synclone started when you signed in, so does Arborclone.
 
 Arborclone is built on rclone and is not affiliated with or endorsed by the rclone project.
+
+### Your sign-ins move to Arborclone's own settings
+
+Until now Arborclone kept its cloud sign-ins in your own rclone settings file (`%APPDATA%\rclone\rclone.conf`), and showed every remote there as a cloud drive. From this version it keeps them in its own file, `%LOCALAPPDATA%\Arborclone\rclone.conf`, and never writes yours again. At the first start, once:
+
+- the sign-ins of your cloud drives are copied to Arborclone's file;
+- the ones Arborclone made are then taken out of yours. Before that, a copy of your file as it was is saved next to it, as `rclone.conf.arborclone-backup-<date>`. Sign-ins you made yourself stay in your file;
+- **Box, Jottacloud and Proton Drive** let a sign-in be used by one program at a time, so for a drive on one of those that you brought in from your own rclone, nothing is copied: the drive asks you to sign in again in Arborclone, and your own rclone keeps its sign-in.
+
+The move is safe to interrupt, by a crash or a power cut too: at the next start it finishes, or nothing has changed. To add other remotes from your own rclone, open **Settings**, **Advanced**, **Cloud drives from your own rclone setup**.
+
+**Going back to an earlier version:** an earlier Arborclone reads your own rclone file again, where the sign-ins Arborclone made are no longer. During the alpha, the way back is by hand: quit Arborclone, then put the backup in place of your file (rename `rclone.conf.arborclone-backup-<date>` to `rclone.conf` in `%APPDATA%\rclone`), then install the earlier version.
 
 ### What's new since 0.1.0-alpha.2
 
@@ -45,7 +57,7 @@ Google has not finished reviewing Arborclone yet. After you sign in, Google show
 ### Good to know
 
 - Deleting a file in the Arborclone folder does **not** delete it from the cloud. It waits in Arborclone's Trash (tray menu) until you choose to delete it from the cloud there. Emptying uses the service's own trash where it has one.
-- Uninstalling keeps every file you downloaded, as ordinary files, and never deletes anything in the cloud. It does not touch your rclone configuration either. Ticking **Also delete settings and sync history** also deletes the kept Synclone folder.
+- Uninstalling keeps every file you downloaded, as ordinary files, and never deletes anything in the cloud. It never touches your own rclone settings file. Ticking **Also delete settings and sync history** deletes Arborclone's sign-ins with its settings (nothing changes in any cloud), and also the kept Synclone folder.
 - Report problems at https://github.com/seantoler/Arborclone/issues.
 
 Built on [rclone](https://rclone.org) (bundled, MIT). Not affiliated with odrive.

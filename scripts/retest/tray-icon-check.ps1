@@ -223,8 +223,26 @@ function Wait-State([string]$Want, [int]$Seconds = 300) {
 }
 
 $rclone = Join-Path $env:LOCALAPPDATA 'Programs\Arborclone\rclone.exe'
+# Arborclone keeps its sign-ins in its own rclone file (D-090): this
+# script's rclone uses a throwaway copy of it, deleted when the script
+# ends, so that it never writes Arborclone's file nor the tester's own.
+# Before D-090 there is none, and rclone's own file is used as before.
+function Get-KitConfigArgs {
+    if ($null -eq $script:KitConfig) {
+        $script:KitConfig = ''
+        $ours = Join-Path $env:LOCALAPPDATA 'Arborclone\rclone.conf'
+        if (Test-Path -LiteralPath $ours) {
+            $script:KitConfig = Join-Path ([IO.Path]::GetTempPath()) "arborclone-kit-$PID.conf"
+            Copy-Item -LiteralPath $ours -Destination $script:KitConfig -Force
+        }
+    }
+    if ($script:KitConfig) { return @('--config', $script:KitConfig) }
+    return @()
+}
+function Remove-KitConfig { if ($script:KitConfig) { Remove-Item -LiteralPath $script:KitConfig -Force -ErrorAction SilentlyContinue; $script:KitConfig = $null } }
+
 function Invoke-Cloud([string[]]$A) {
-    $o = & $rclone @A 2>&1 | Out-String
+    $o = & $rclone @(Get-KitConfigArgs) @A 2>&1 | Out-String
     if ($LASTEXITCODE -ne 0) { throw "rclone $($A[0]): $($o.Trim())" }
 }
 
@@ -474,6 +492,7 @@ try {
     $script:Bad++
 } finally {
     if ($start) { try { Set-DisplayScale $start } catch { } }
+    Remove-KitConfig
 }
 Say "Done: $(if ($script:Bad) { "$($script:Bad) FAILED" } else { 'all passed' }). Report and pictures: $($script:OutDir)"
 exit [int]($script:Bad -gt 0)

@@ -252,6 +252,9 @@ pub struct ConfigExample {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ConfigOpts {
     pub obscure: bool,
+    /// The passwords given are already obscured (a sign-in copied from
+    /// another rclone settings file): kept as they are.
+    pub no_obscure: bool,
     pub non_interactive: bool,
     /// Continue with an answer to the question returned last time.
     pub continue_with: Option<(String, String)>,
@@ -263,6 +266,9 @@ impl ConfigOpts {
         opt.insert("nonInteractive".into(), Value::Bool(self.non_interactive));
         if self.obscure {
             opt.insert("obscure".into(), Value::Bool(true));
+        }
+        if self.no_obscure {
+            opt.insert("noObscure".into(), Value::Bool(true));
         }
         if let Some((state, result)) = &self.continue_with {
             opt.insert("continue".into(), Value::Bool(true));

@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
+use arborclone_daemon::PersonConfig;
 use common::*;
 use fantoccini::{Client as Wd, ClientBuilder, Locator};
 use serde_json::json;
@@ -636,7 +637,11 @@ async fn settings_window_through_webdriver() {
     if !enabled() {
         return;
     }
-    let d = daemon().await;
+    // A throwaway file stands for the person's own rclone settings (D-090).
+    let d = common::daemon_with(|c| {
+        c.person_rclone_config = PersonConfig::Path(c.state_dir.parent().unwrap().join("person.conf"));
+    })
+    .await;
     std::fs::write(d.cloud().join("a.txt"), b"a").unwrap();
     let mut ids = vec![];
     let second = d.tmp.path().join("cloud-b");
@@ -772,8 +777,67 @@ async fn settings_window_through_webdriver() {
     // ---- Advanced, About, Licenses and credits.
     click(&c, ".nav-item[data-section='advanced']").await;
     let page = text(&c, "#page").await;
-    assert!(page.contains("Arborclone uses its own copy of rclone."), "{page}");
+    assert!(
+        page.contains(
+            "with its sign-ins in a settings file of its own, so an rclone you installed yourself is left alone."
+        ),
+        "{page}"
+    );
+    assert!(!page.contains("shares rclone's settings file"), "{page}");
     shot(&c, "settings-advanced").await;
+
+    // Cloud drives from your own rclone setup (D-090): a sign-in to tick,
+    // and Box, which is listed without a box and with why.
+    let theirs = d.tmp.path().join("their-cloud");
+    std::fs::create_dir_all(&theirs).unwrap();
+    std::fs::write(theirs.join("t.txt"), b"t").unwrap();
+    let person = d.tmp.path().join("person.conf");
+    let person_text = format!(
+        "[theirs]\ntype = alias\nremote = {}\n\n[theirbox]\ntype = box\ntoken = {{\"access_token\":\"x\"}}\n",
+        theirs.display()
+    );
+    std::fs::write(&person, &person_text).unwrap();
+    click(&c, "#bring-in").await;
+    wait_visible(&c, "#bring-in-list", 10).await;
+    let rows = js(
+        &c,
+        "return [...document.querySelectorAll('#bring-in-list .choose-row')].map((r) => [r.querySelector('.name').textContent, !!r.querySelector('input[type=checkbox]'), r.textContent]);",
+    )
+    .await;
+    assert_eq!(rows[0][0], json!("theirs"), "{rows}");
+    assert_eq!(rows[0][1], json!(true), "{rows}");
+    assert_eq!(rows[1][0], json!("theirbox"), "{rows}");
+    assert_eq!(rows[1][1], json!(false), "Box has no box: {rows}");
+    assert!(rows[1][2].as_str().unwrap().contains("one program at a time"), "{rows}");
+    assert!(text(&c, "#bring-in-file").await.contains("person.conf"));
+    shot(&c, "settings-bring-in").await;
+    click(&c, "#bring-in-list input[value='theirs']").await;
+    click(&c, "#dialog .dialog-buttons .button.primary").await;
+    wait_js(
+        &c,
+        "the drives-added dialog",
+        "const h = document.getElementById('dialog-title'); return !!h && h.textContent === 'Cloud drives added';",
+        30,
+    )
+    .await;
+    assert!(text(&c, "#dialog").await.contains("Added: theirs."));
+    click(&c, "#dialog .dialog-buttons .button.primary").await;
+    let names: Vec<String> = d
+        .client
+        .ui_call("drive.list", json!({}))
+        .await
+        .unwrap()
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|x| x["name"].as_str().unwrap().to_string())
+        .collect();
+    assert!(names.iter().any(|n| n == "theirs"), "{names:?}");
+    assert_eq!(
+        std::fs::read_to_string(&person).unwrap(),
+        person_text,
+        "the person's file is only read"
+    );
     click(&c, ".nav-item[data-section='about']").await;
     wait_visible(&c, "#view-licenses", 10).await;
     assert_eq!(
@@ -1056,5 +1120,48 @@ async fn screens_for_the_sheet() {
     shot(&c, "wizard-all-set-8").await;
     js(&c, "flow.state.drives = 1; flow.go('done'); return true;").await;
     shot(&c, "wizard-all-set-1-onedrive").await;
+    let _ = c.close().await;
+
+    // A drive whose sign-in the move did not copy (D-090): Box lets a
+    // sign-in be used by one program at a time. A folder stands for Box.
+    d.client
+        .add_drive(
+            json!({"type": "alias", "name": "Box", "params": {"remote": d.cloud().display().to_string()}}),
+            &mut |_| {},
+        )
+        .await
+        .unwrap();
+    let list = d.client.ui_call("drive.list", json!({})).await.unwrap();
+    let remote = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|x| x["name"] == json!("Box"))
+        .unwrap()["remote"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    d.daemon
+        .engine
+        .db
+        .set_setting(
+            "signins_not_copied",
+            &json!([{ "remote": remote, "kind": "box", "reason": "one_copy" }]).to_string(),
+        )
+        .unwrap();
+    let _ = d.client.ui_call("sync", json!({})).await;
+    wait_for("the sign-in item", 30, || async {
+        d.client.ui_call("attention", json!({})).await.unwrap()["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|i| i["kind"] == json!("sign_in"))
+    })
+    .await;
+    let c = session(&driver, "panel").await;
+    js(&c, "window.onPanelShown(); return true;").await;
+    js(&c, "setPage('attention'); return true;").await;
+    wait_visible(&c, ".notice-title", 15).await;
+    shot(&c, "panel-sign-in-not-copied").await;
     let _ = c.close().await;
 }

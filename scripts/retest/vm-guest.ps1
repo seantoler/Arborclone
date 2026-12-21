@@ -21,7 +21,7 @@
   sign-in.
 #>
 param(
-    [Parameter(Mandatory = $true)][ValidateSet('install', 'mark', 'connect', 'state', 'accounts')][string]$Step,
+    [Parameter(Mandatory = $true)][ValidateSet('install', 'mark', 'connect', 'state', 'accounts', 'person-before', 'signins', 'signins-end')][string]$Step,
     [string]$Setup,
     [ValidateSet('Folder', 'WholeCloud')][string]$Mode = 'Folder'
 )
@@ -84,9 +84,53 @@ function Wait-Service([int]$Seconds = 150) {
 
 # rclone, with a limit it cannot outstay: a cloud that refuses every call
 # kept "mkdir" busy for a quarter of an hour (OneDrive, 10 Dec).
+# Arborclone keeps its sign-ins in its own rclone file (D-090): this
+# script's rclone uses a throwaway copy of it, deleted when the step ends,
+# so that it never writes Arborclone's file nor the tester's own. Before
+# D-090 there is none, and rclone's own file is used as before.
+function Get-KitConfigArgs {
+    if ($null -eq $script:KitConfig) {
+        $script:KitConfig = ''
+        $ours = Join-Path $env:LOCALAPPDATA 'Arborclone\rclone.conf'
+        if (Test-Path -LiteralPath $ours) {
+            $script:KitConfig = Join-Path ([IO.Path]::GetTempPath()) "arborclone-guest-$PID.conf"
+            Copy-Item -LiteralPath $ours -Destination $script:KitConfig -Force
+        }
+    }
+    if ($script:KitConfig) { return @('--config', $script:KitConfig) }
+    return @()
+}
+
+# The tester's own rclone file and what the sign-ins move (D-090) must do
+# to it. The copy taken before the install stays in this machine, in the
+# tester's temp folder, and is deleted at the end of the round.
+function Get-PersonFile { Join-Path $env:APPDATA 'rclone\rclone.conf' }
+$script:PersonBefore = Join-Path ([IO.Path]::GetTempPath()) 'arborclone-round-person-before.conf'
+$script:PersonAfter = Join-Path ([IO.Path]::GetTempPath()) 'arborclone-round-person-after.txt'
+
+# Sections of an rclone file by name, each with its exact text.
+function Get-Sections([string]$Text) {
+    $out = [ordered]@{}
+    $name = $null
+    foreach ($line in [regex]::Split($Text, '(?<=\n)')) {
+        if ($line -match '^\s*\[(.+)\]\s*$') { $name = $Matches[1].Trim(); $out[$name] = '' }
+        if ($null -ne $name) { $out[$name] += $line }
+    }
+    return $out
+}
+
+# The person's rclone folder: every file with its size and time.
+function Get-PersonListing {
+    $dir = Split-Path (Get-PersonFile) -Parent
+    if (-not (Test-Path -LiteralPath $dir)) { return 'no folder' }
+    $rows = @(Get-ChildItem -LiteralPath $dir -Force | Sort-Object Name | ForEach-Object { "$($_.Name) $($_.Length) $($_.LastWriteTimeUtc.Ticks)" })
+    $hash = if (Test-Path -LiteralPath (Get-PersonFile)) { (Get-FileHash -LiteralPath (Get-PersonFile) -Algorithm SHA256).Hash } else { 'none' }
+    return (@("rclone.conf SHA-256 $hash") + $rows) -join "`n"
+}
+
 function Invoke-Cloud([string[]]$Arguments, [int]$Seconds = 120) {
     $exe = Join-Path (Get-ProgramFolder) 'rclone.exe'
-    $all = $Arguments + @('--retries', '2', '--low-level-retries', '3', '--contimeout', '20s', '--timeout', '60s')
+    $all = @(Get-KitConfigArgs) + $Arguments + @('--retries', '2', '--low-level-retries', '3', '--contimeout', '20s', '--timeout', '60s')
     $line = ($all | ForEach-Object { if ($_ -match '[\s"]') { '"' + ($_ -replace '"', '\"') + '"' } else { $_ } }) -join ' '
     $psi = New-Object System.Diagnostics.ProcessStartInfo
     $psi.FileName = $exe; $psi.Arguments = $line
@@ -123,6 +167,7 @@ function Show-State {
     foreach ($d in @(Ask 'drive.list' @{})) { "Drive: $($d.name) [$($d.type), sign-in $($d.remote), cloud folder '$($d.cloud_folder)'] $($d.state)$(if ($d.attention) { ", attention: $($d.attention)" })" }
 }
 
+try {
 switch ($Step) {
     'accounts' {
         . (Join-Path $PSScriptRoot 'test-accounts.ps1')
@@ -196,4 +241,67 @@ switch ($Step) {
         [void](Wait-Service)
         Show-State
     }
+    'person-before' {
+        $p = Get-PersonFile
+        if (Test-Path -LiteralPath $p) {
+            Copy-Item -LiteralPath $p -Destination $script:PersonBefore -Force
+            "The tester's rclone file before the install: SHA-256 $((Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash), sections: $(@((Get-Sections ([IO.File]::ReadAllText($p))).Keys) -join ', ')"
+        } else {
+            Remove-Item -LiteralPath $script:PersonBefore -Force -ErrorAction SilentlyContinue
+            "The tester has no rclone file before the install."
+        }
+    }
+    'signins' {
+        # What the move did (D-090), checked from what the person sees.
+        [void](Wait-Service)
+        $fails = 0
+        function Check([bool]$Ok, [string]$What) { if ($Ok) { "PASS $What" } else { "FAIL $What"; $script:SigninFails++ } }
+        $script:SigninFails = 0
+        $ours = Join-Path $env:LOCALAPPDATA 'Arborclone\rclone.conf'
+        Check (Test-Path -LiteralPath $ours) "Arborclone has its own rclone file ($ours)"
+        $oursS = if (Test-Path -LiteralPath $ours) { Get-Sections ([IO.File]::ReadAllText($ours)) } else { [ordered]@{} }
+        $items = @((Ask 'attention' @{}).items)
+        $waiting = @($items | Where-Object { $_.kind -eq 'sign_in' -and "$($_.text)" -match 'one program at a time|encrypted' } | ForEach-Object { "$($_.remote)" })
+        foreach ($d in @(Ask 'drive.list' @{})) {
+            if ($waiting -contains "$($d.remote)") { "NOTE $($d.name): its sign-in was not copied ($($d.remote)); it asks to sign in again"; continue }
+            Check ($oursS.Contains("$($d.remote)")) "the drive $($d.name)'s sign-in ($($d.remote)) is in Arborclone's own file"
+        }
+        $p = Get-PersonFile
+        if (Test-Path -LiteralPath $script:PersonBefore) {
+            $beforeText = [IO.File]::ReadAllText($script:PersonBefore)
+            $before = Get-Sections $beforeText
+            $now = if (Test-Path -LiteralPath $p) { Get-Sections ([IO.File]::ReadAllText($p)) } else { [ordered]@{} }
+            $gone = @($before.Keys | Where-Object { -not $now.Contains($_) })
+            $new = @($now.Keys | Where-Object { -not $before.Contains($_) })
+            Check (-not $new.Count) "nothing was added to the tester's rclone file$(if ($new.Count) { ": $($new -join ', ')" })"
+            foreach ($k in $now.Keys) { Check ($now[$k] -ceq $before[$k]) "the tester's own sign-in $k is unchanged, byte for byte" }
+            "Taken out of the tester's rclone file: $(if ($gone.Count) { $gone -join ', ' } else { 'nothing' })"
+            foreach ($k in $gone) { Check ($oursS.Contains($k)) "$k, taken out, is in Arborclone's own file" }
+            $backups = @(Get-ChildItem -LiteralPath (Split-Path $p -Parent) -Filter 'rclone.conf.arborclone-backup-*' -ErrorAction SilentlyContinue)
+            if ($gone.Count) {
+                $same = @($backups | Where-Object { [IO.File]::ReadAllText($_.FullName) -ceq $beforeText })
+                Check ($same.Count -ge 1) "a backup of the tester's rclone file as it was is next to it ($(@($backups | ForEach-Object { $_.Name }) -join ', '))"
+            } else {
+                Check (-not $backups.Count) 'no backup is written when nothing is taken out'
+            }
+        } else {
+            "No rclone file of the tester's before the install: nothing to compare."
+        }
+        [IO.File]::WriteAllText($script:PersonAfter, (Get-PersonListing))
+        "Recorded for the end of the round:"
+        Get-PersonListing
+        if ($script:SigninFails) { exit 1 }
+    }
+    'signins-end' {
+        # After the move, nothing in the tester's rclone folder changes.
+        $was = if (Test-Path -LiteralPath $script:PersonAfter) { [IO.File]::ReadAllText($script:PersonAfter) } else { $null }
+        $now = Get-PersonListing
+        Remove-Item -LiteralPath $script:PersonBefore, $script:PersonAfter -Force -ErrorAction SilentlyContinue
+        if ($null -eq $was) { 'NOTE nothing was recorded after the install'; return }
+        if ($now -ceq $was) { "PASS the tester's rclone folder is as it was after the install:"; $now }
+        else { "FAIL the tester's rclone folder changed during the round"; 'After the install:'; $was; 'Now:'; $now; exit 1 }
+    }
+}
+} finally {
+    if ($script:KitConfig) { Remove-Item -LiteralPath $script:KitConfig -Force -ErrorAction SilentlyContinue }
 }

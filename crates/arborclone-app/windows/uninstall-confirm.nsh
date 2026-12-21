@@ -2,17 +2,17 @@
 ; 2.11.0), included by installer.nsi. The changes are marked "Arborclone:".
 ; The checkbox says what it deletes (finding 9 of the 4 Dec retest; D-044)
 ; in a few words, and what is kept is said under it, on lines of its own:
-; the files in the Arborclone folder, and the cloud sign-ins with where they
-; are (N3 and N5 of the 6 Dec retest; D-046). Each text is passed to the
+; the files in the Arborclone folder (N3 and N5 of the 6 Dec retest; D-046),
+; and that the box deletes Arborclone's own sign-ins too (D-090). Each text is passed to the
 ; call that makes its control in a register, so that no character in it
 ; can break the call (F11 of the 5 Dec retest; D-045).
 ; When tauri-cli is updated, copy the new file and apply it again.
 
 ; Ours: the checkbox text.
 !define APP_DELETE_DATA_TEXT "Also delete settings and sync history"
-; Ours: what stays, under the checkbox. %APPDATA% is written as it is:
-; each person has their own, and this may run as an administrator.
-!define APP_KEPT_TEXT "Files in your ${PRODUCTNAME} folder are kept.$\r$\n$\r$\nYour cloud sign-ins are kept on this computer too, in %APPDATA%\rclone\rclone.conf. To remove them, delete that file."
+; Ours: what stays, under the checkbox. Arborclone's sign-ins are in its
+; own data since D-090, so the box deletes them with the rest.
+!define APP_KEPT_TEXT "Files in your ${PRODUCTNAME} folder are kept.$\r$\n$\r$\nThe box also deletes ${PRODUCTNAME}'s cloud sign-ins. Your own rclone settings are never touched."
 
 ; Functions used to add a `Delete app data` checkbox
 ; to the uninstaller confirmation page.

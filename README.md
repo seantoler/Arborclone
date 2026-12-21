@@ -24,6 +24,12 @@ You need Windows 10 version 22H2 or Windows 11. Nothing else needs to be install
 
 Arborclone was called Synclone up to version 0.1.0-alpha.2. Installing Arborclone over it is an upgrade: the installer closes Synclone, and Arborclone takes its place. Its settings and sync history (with any changes still waiting to upload) move to `%LOCALAPPDATA%\Arborclone`, and the old folder is kept as `%LOCALAPPDATA%\Synclone (kept after the move to Arborclone)` until you delete it (or tick **Also delete settings and sync history** when uninstalling). Your folder stays where it is, with the same files, and nothing downloads or uploads again. It shows as **Arborclone** in Explorer. Sign-ins carry over. Synclone's entry in **Installed apps**, its Start menu shortcut and its startup entry are replaced by Arborclone's; if Synclone started when you signed in, so does Arborclone.
 
+### Your sign-ins move to Arborclone's own settings
+
+Versions up to 0.1.0-alpha.3 kept their sign-ins in your own rclone settings file (`%APPDATA%\rclone\rclone.conf`). A later version moves them once, at its first start, to `%LOCALAPPDATA%\Arborclone\rclone.conf`, and never writes your file again. The sign-ins of your cloud drives are copied; those Arborclone made are then taken out of your file, after a copy of it as it was is saved next to it as `rclone.conf.arborclone-backup-<date>`. Sign-ins you made yourself stay in your file. For Box, Jottacloud and Proton Drive, which let a sign-in be used by one program at a time, a drive you brought in from your own rclone is not copied: it asks you to sign in again in Arborclone, and your rclone keeps its sign-in. The move is safe to interrupt, by a crash or a power cut too: at the next start it finishes, or nothing has changed.
+
+**Going back to an earlier version** is by hand during the alpha: quit Arborclone, rename the backup to `rclone.conf` in `%APPDATA%\rclone` (in place of the file there), then install the earlier version.
+
 ## First steps: connect one test folder
 
 1. In **Add cloud storage**, pick your service (Google Drive, OneDrive, Drime, or **Other services**) and sign in:
@@ -32,7 +38,7 @@ Arborclone was called Synclone up to version 0.1.0-alpha.2. Installing Arborclon
 2. **What should Arborclone sync?** Choose **Just one folder**, then open the folder you want (or type its path, such as `Work/Test`). Start with a folder that holds a few test files. Nothing outside that folder is shown, downloaded, uploaded or deleted.
 3. Keep or change the name, then **Finish**. **Open folder** on the last page opens it in Explorer; it is also under **Arborclone** in the navigation pane (`%USERPROFILE%\Arborclone`).
 
-If you already use rclone, the remotes in your rclone configuration appear as cloud drives by themselves once the Arborclone folder is chosen, each showing its whole cloud (as placeholders; nothing downloads until you open it). Disconnect any you do not want (tray menu, the drive, then **Disconnect…**). The same happens after uninstalling and installing again, because uninstalling keeps your sign-ins.
+Arborclone keeps its sign-ins in its own rclone settings file, `%LOCALAPPDATA%\Arborclone\rclone.conf`. If you already use rclone, your own rclone settings are only read, never changed: in **Settings**, **Advanced**, **Cloud drives from your own rclone setup** lists the remotes you have, and each one you tick becomes a cloud drive showing its whole cloud (as placeholders; nothing downloads until you open it). Box, Jottacloud and Proton Drive let a sign-in be used by one program at a time, so those are not copied: add them with **Add cloud storage** and your own rclone keeps its sign-in. Uninstalling without ticking **Also delete settings and sync history** keeps Arborclone's sign-ins, so installing again carries on with the same drives.
 
 To connect another folder of the same account later, run **Add cloud storage** again and pick the same service: "The account used by …" connects it without signing in again. Two cloud drives can never show the same files: Arborclone refuses a folder that is inside an already connected one, or that contains one.
 
@@ -88,8 +94,8 @@ Open **Settings** (Windows), then **Apps**, then **Installed apps**, find **Arbo
 - **never deletes anything in the cloud**: it does not even start rclone;
 - **keeps every file that is on this computer**: files you downloaded, and files you saved there that were not uploaded yet. They stay in `%USERPROFILE%\Arborclone` as ordinary files that no longer sync. A note there explains this. Copy what you need, then delete the folder yourself;
 - removes the cloud-only placeholders (their content is in the cloud) and the **Arborclone** entry in Explorer's navigation pane;
-- keeps your sign-ins: your rclone configuration file (`%APPDATA%\rclone\rclone.conf`) is not touched, so a later install, or the rclone command line, can use them. To revoke Arborclone's access, use your account's security page (for Google: <https://myaccount.google.com/permissions>; for Microsoft: <https://account.live.com/consent/Manage>), or, before uninstalling, run `& "$env:LOCALAPPDATA\Programs\Arborclone\rclone.exe" config delete <name>` in PowerShell (`C:\Program Files\Arborclone\rclone.exe` for a copy installed for everyone; `listremotes` instead of `config delete <name>` shows the names);
-- keeps Arborclone's settings and sync history (`%LOCALAPPDATA%\Arborclone`), so installing again picks up where you left off: the same Arborclone folder, and your cloud drives reconnect. To delete them, tick **Also delete settings and sync history** in the uninstaller; the folder goes with them. `%LOCALAPPDATA%\Arborclone\Recovered`, if Arborclone saved files there, is kept even then.
+- never touches your own rclone settings file (`%APPDATA%\rclone\rclone.conf`), nor the backup of it Arborclone may have made (see Your sign-ins move to Arborclone's own settings, above);
+- keeps Arborclone's settings, sign-ins and sync history (`%LOCALAPPDATA%\Arborclone`), so installing again picks up where you left off: the same Arborclone folder, and your cloud drives reconnect. To delete them, tick **Also delete settings and sync history** in the uninstaller; the folder goes with them, and with it every sign-in Arborclone held on this computer. Nothing changes in any cloud: to revoke Arborclone's access too, use your account's security page (for Google: <https://myaccount.google.com/permissions>; for Microsoft: <https://account.live.com/consent/Manage>). `%LOCALAPPDATA%\Arborclone\Recovered`, if Arborclone saved files there, is kept even then.
 
 For a copy installed for **anyone who uses this computer**, the uninstaller runs as administrator and releases every person's Arborclone folder the same way, also for people who are not signed in. If it cannot release someone's folder, it says so at the end and names the person; see Troubleshooting.
 
@@ -167,7 +173,7 @@ cargo build -p arborclone-app
 
 The WebDriver tests for its windows need `tauri-driver` and `msedgedriver`; `scripts/webdriver-setup.ps1` puts both in `target/tools`, then run them with `ARBORCLONE_WEBDRIVER=1 cargo test -p arborclone-app --test webdriver`.
 
-Arborclone uses your existing rclone config file, so remotes you already have appear as cloud drives automatically.
+Arborclone's rclone runs on its own settings file (`rclone.conf` in Arborclone's state folder; `ARBORCLONE_RCLONE_CONFIG` names another, for tests). `RCLONE_CONFIG` names the person's own file, which is only read, for **Cloud drives from your own rclone setup** (D-090). A developer build reads no person's file unless `RCLONE_CONFIG` is set.
 
 ## Credits
 

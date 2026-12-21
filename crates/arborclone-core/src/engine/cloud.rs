@@ -127,6 +127,9 @@ impl Engine {
     /// attention; `None` otherwise. The drive goes on waiting and asking
     /// meanwhile, and carries on by itself if the service lets it in.
     pub fn sign_in_needed(&self, id: crate::types::DriveId) -> Option<String> {
+        if let Some(text) = self.not_copied_text(id) {
+            return Some(text);
+        }
         let (since, gone) = {
             let g = self.refused.lock().unwrap();
             let r = g.get(&id)?;
@@ -144,6 +147,39 @@ impl Engine {
         } else {
             format!(
                 "{service} has not let {APP_NAME} in for more than a day. Nothing has been changed or removed, and what you change here is kept.                  Sign in to {service} again and syncing carries on where it stopped."
+            )
+        })
+    }
+
+    /// The drive's sign-in was not copied when the sign-ins moved to
+    /// Arborclone's own rclone file (D-090): why, in plain words.
+    /// The rclone type a drive signs in to again: the one-copy service its
+    /// sign-in was not copied for (D-090), else the drive's own type.
+    pub fn sign_in_type(&self, id: crate::types::DriveId) -> String {
+        let Ok(d) = self.drive(id) else { return String::new() };
+        crate::signins::not_copied(&self.db)
+            .into_iter()
+            .find(|n| n.remote == d.remote_name && n.reason == "one_copy" && !n.kind.is_empty())
+            .map(|n| n.kind)
+            .unwrap_or(d.provider_type)
+    }
+
+    pub fn not_copied_text(&self, id: crate::types::DriveId) -> Option<String> {
+        let d = self.drive(id).ok()?;
+        let n = crate::signins::not_copied(&self.db)
+            .into_iter()
+            .find(|n| n.remote == d.remote_name)?;
+        let kind = self.sign_in_type(id);
+        let service = super::drives::service_name(&kind);
+        Some(if n.reason == "encrypted" {
+            format!(
+                "Your rclone settings file is encrypted, so {APP_NAME} could not copy this sign-in into its own settings. \
+                 Nothing has been changed or removed. Sign in to {service} again here and syncing carries on."
+            )
+        } else {
+            format!(
+                "{service} lets each sign-in be used by one program at a time. Your own rclone keeps its sign-in, so {APP_NAME} did not take a copy. \
+                 Nothing has been changed or removed. Sign in to {service} again here and syncing carries on."
             )
         })
     }
@@ -190,6 +226,18 @@ impl Cloud<'_> {
     /// service's last answer without asking it. A service that refuses is
     /// not asked once per waiting step.
     fn gate(&self) -> Result<(), CloudError> {
+        // A sign-in the move did not copy (D-090): nothing to call with
+        // until the person signs in again; the drive waits.
+        if crate::signins::not_copied(self.db)
+            .iter()
+            .any(|n| n.remote == self.d.remote_name)
+        {
+            return Err(CloudError::Rclone(arborclone_rclone::RcloneError::new(
+                arborclone_rclone::ErrorKind::Refused,
+                "config",
+                "invalid_grant: this sign-in is not in Arborclone's rclone settings; sign in again",
+            )));
+        }
         let now = self.eng.now();
         let mut g = self.eng.refused.lock().unwrap();
         if let Some(r) = g.get_mut(&self.d.id) {

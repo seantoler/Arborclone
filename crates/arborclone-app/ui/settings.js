@@ -420,13 +420,62 @@ function notifications() {
 function advanced() {
   const logs = button('secondary', 'Open logs folder', () => invoke('open_path', { path: `${settings.state_dir}\\logs` }).catch(fail));
   logs.id = 'open-logs';
+  const choose = button('secondary', 'Choose\u2026', () => chooseOwnRclone().catch(fail));
+  choose.id = 'bring-in';
   return [
     section('Advanced'),
     rows(
-      row('rclone', `${APP} uses its own copy of rclone. It shares rclone's settings file with any rclone you installed, so sign-ins made in one show in the other.`),
+      row('rclone', `${APP} uses its own copy of rclone, with its sign-ins in a settings file of its own, so an rclone you installed yourself is left alone.`),
+      row('Cloud drives from your own rclone setup', 'Sign-ins you already made in rclone on this computer can be added as cloud drives without signing in again.', choose),
       row('Logs', `What ${APP} did, for tracking down a problem. They stay on this computer.`, logs),
     ),
   ];
+}
+
+// "Cloud drives from your own rclone setup": the service reads the
+// person's own rclone settings file and copies the chosen sign-ins into
+// the app's own (D-090). Services where one copy of a sign-in cancels
+// the other are listed without a box, with why.
+async function chooseOwnRclone() {
+  const c = await rpc('drive.bring_in_candidates', {});
+  const boxes = [];
+  const list = el('div', { class: 'choose-list', id: 'bring-in-list' });
+  for (const it of c.items || []) {
+    if (it.one_copy) {
+      list.append(el('div', { class: 'choose-row muted' },
+        el('div', {}, el('div', { class: 'name', text: it.name }),
+          el('div', { class: 'small', text: `${it.service} lets each sign-in be used by one program at a time. Add it with Add cloud storage instead, so your own rclone keeps working.` }))));
+      continue;
+    }
+    const box = el('input', { type: 'checkbox', value: it.name, 'aria-label': it.name });
+    boxes.push(box);
+    list.append(el('label', { class: 'choose-row checkbox' }, box,
+      el('div', {}, el('div', { class: 'name', text: it.name }), el('div', { class: 'small', text: it.service }))));
+  }
+  const lines = [];
+  if (c.unreadable) lines.push({ text: c.unreadable });
+  else if (!(c.items || []).length) lines.push({ text: 'Every sign-in in your rclone settings is already a cloud drive here.' });
+  else lines.push({ text: `Each one you tick becomes a cloud drive showing its whole cloud. Your rclone settings are only read, never changed.` });
+  const body = (c.items || []).length ? [list] : [];
+  if (c.file) body.push(el('p', { class: 'small', id: 'bring-in-file', text: `Read from ${c.file}` }));
+  const buttons = boxes.length
+    ? [
+      { label: 'Add', kind: 'primary', run: async () => {
+        const names = boxes.filter((b) => b.checked).map((b) => b.value);
+        if (!names.length) throw new Error('Tick at least one.');
+        const r = await rpc('drive.bring_in', { names });
+        await refresh();
+        const added = r.filter((x) => x.drive).map((x) => x.drive.name);
+        const failed = r.filter((x) => x.error);
+        const out = [];
+        if (added.length) out.push({ text: `Added: ${added.join(', ')}.` });
+        for (const f of failed) out.push({ text: `${f.name}: ${f.error}` });
+        setTimeout(() => openDialog({ title: added.length ? 'Cloud drives added' : 'Nothing was added', lines: out, buttons: [{ label: 'Close', kind: 'primary' }] }), 0);
+      } },
+      { label: 'Cancel' },
+    ]
+    : [{ label: 'Close', kind: 'primary' }];
+  openDialog({ title: 'Cloud drives from your own rclone setup', wide: true, lines, body, buttons });
 }
 
 // ------------------------------------------------------------------- About

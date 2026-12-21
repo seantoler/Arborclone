@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use arborclone_app::Client;
 use arborclone_core::EngineSettings;
-use arborclone_daemon::{Config, Daemon, ProviderKind};
+use arborclone_daemon::{Config, Daemon, PersonConfig, ProviderKind};
 
 pub struct D {
     pub tmp: tempfile::TempDir,
@@ -55,6 +55,8 @@ pub async fn daemon_with(change: impl FnOnce(&mut Config)) -> D {
         sync_root: tmp.path().join("root"),
         socket: socket.clone(),
         rclone_config: Some(conf),
+        // No person's own rclone file unless a test names a throwaway one.
+        person_rclone_config: PersonConfig::None,
         rclone: Some(arborclone_rclone::locate::find_rclone().expect("rclone: run scripts/fetch-rclone")),
         rclone_args: Vec::new(),
         scan_interval: Duration::from_millis(500),

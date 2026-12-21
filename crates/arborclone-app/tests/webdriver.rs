@@ -133,6 +133,46 @@ async fn session(driver: &Driver, page: &str) -> Wd {
     }
 }
 
+/// A stand-in for GitHub's list of releases (SERVICE-BATCH 3.4): answers
+/// `body` to every request. Its address, for the service's config.
+async fn github_standin(body: std::sync::Arc<std::sync::Mutex<String>>) -> String {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!(
+        "http://{}/repos/seantoler/Arborclone/releases?per_page=10",
+        l.local_addr().unwrap()
+    );
+    tokio::spawn(async move {
+        while let Ok((mut c, _)) = l.accept().await {
+            let mut buf = Vec::new();
+            let mut b = [0u8; 4096];
+            while !buf.windows(4).any(|w| w == b"\r\n\r\n") {
+                match c.read(&mut b).await {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => buf.extend_from_slice(&b[..n]),
+                }
+            }
+            let body = body.lock().unwrap().clone();
+            let r = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = c.write_all(r.as_bytes()).await;
+        }
+    });
+    url
+}
+
+fn releases_json(tags: &[&str]) -> String {
+    serde_json::to_string(
+        &tags
+            .iter()
+            .map(|t| json!({ "tag_name": t, "html_url": format!("https://github.com/seantoler/Arborclone/releases/tag/{t}"), "prerelease": t.contains('-'), "draft": false }))
+            .collect::<Vec<_>>(),
+    )
+    .unwrap()
+}
+
 async fn visible(c: &Wd, css: &str) -> bool {
     match c.find(Locator::Css(css)).await {
         Ok(e) => e.is_displayed().await.unwrap_or(false),
@@ -657,9 +697,16 @@ async fn settings_window_through_webdriver() {
     if !enabled() {
         return;
     }
-    // A throwaway file stands for the person's own rclone settings (D-090).
+    // A throwaway file stands for the person's own rclone settings (D-090),
+    // a stand-in for GitHub's releases (SERVICE-BATCH 3.4).
+    let releases = std::sync::Arc::new(std::sync::Mutex::new(releases_json(&[&format!(
+        "v{}",
+        env!("CARGO_PKG_VERSION")
+    )])));
+    let gh = github_standin(releases.clone()).await;
     let d = common::daemon_with(|c| {
         c.person_rclone_config = PersonConfig::Path(c.state_dir.parent().unwrap().join("person.conf"));
+        c.update_url = Some(gh.clone());
     })
     .await;
     std::fs::write(d.cloud().join("a.txt"), b"a").unwrap();
@@ -853,7 +900,26 @@ async fn settings_window_through_webdriver() {
         state,
         json!([true, false, "1073741824", ["100 MB", "500 MB", "1 GB", "5 GB", "10 GB"]])
     );
+    // A new version is available (SERVICE-BATCH 3.4): on by default, the
+    // frame's words; the switch is the service's.
+    let page = text(&c, "#page").await;
+    assert!(page.contains("A new version is available"), "{page}");
+    assert!(page.contains("Once for each new version."), "{page}");
+    assert_eq!(
+        js(&c, "return document.getElementById('notify-updates').checked;").await,
+        json!(true)
+    );
     shot(&c, "settings-notifications").await;
+    click(&c, "#notify-updates").await;
+    wait_for("update check off", 10, || async {
+        d.client.ui_call("settings.get", json!({})).await.unwrap()["update_check"] == json!(false)
+    })
+    .await;
+    click(&c, "#notify-updates").await;
+    wait_for("update check on", 10, || async {
+        d.client.ui_call("settings.get", json!({})).await.unwrap()["update_check"] == json!(true)
+    })
+    .await;
     js(&c, "const s = document.getElementById('large-bytes'); s.value = String(500 * 1024 * 1024); s.dispatchEvent(new Event('change')); document.getElementById('notify-every').click(); return true;").await;
     wait_for("transfer notices kept", 10, || async {
         let ui = d.client.ui_call("settings.get", json!({})).await.unwrap()["ui"].clone();
@@ -1014,7 +1080,32 @@ async fn settings_window_through_webdriver() {
         json!("img/app-icon.png"),
         "the app icon (panel_assets checks the picture)"
     );
+    // Check for updates (SERVICE-BATCH 3.4): asks at once.
+    assert_eq!(text(&c, "#check-updates").await, "Check for updates");
+    click(&c, "#check-updates").await;
+    wait_js(
+        &c,
+        "the latest version",
+        "return document.getElementById('update-line').textContent === 'You have the latest version';",
+        10,
+    )
+    .await;
     shot(&c, "settings-about").await;
+    *releases.lock().unwrap() = releases_json(&["v99.0.0-alpha.1"]);
+    click(&c, "#check-updates").await;
+    wait_js(
+        &c,
+        "the new version named",
+        "return document.getElementById('update-line').textContent.startsWith('Arborclone 99.0.0-alpha.1 is available');",
+        10,
+    )
+    .await;
+    assert_eq!(text(&c, "#update-open").await, "Open its page");
+    shot(&c, "settings-about-new-version").await;
+    // Shown again when About opens anew, from what the service found.
+    click(&c, ".nav-item[data-section='general']").await;
+    click(&c, ".nav-item[data-section='about']").await;
+    wait_visible(&c, "#update-open", 10).await;
     click(&c, "#view-licenses").await;
     wait_visible(&c, "#built-with", 10).await;
     let built = js(

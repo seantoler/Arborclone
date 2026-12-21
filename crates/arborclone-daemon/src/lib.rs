@@ -9,6 +9,7 @@ pub mod loops;
 pub mod report;
 pub mod rpc;
 pub mod take_over;
+pub mod update;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -66,6 +67,10 @@ pub struct Config {
     /// first run: [`Daemon::start`] writes the file for it.
     pub first_run: bool,
     pub settings: EngineSettings,
+    /// Where the new-version check asks (SERVICE-BATCH 3.4): GitHub's list
+    /// of releases in a distribution build; in any other build none (no
+    /// test ever asks GitHub) unless `ARBORCLONE_UPDATE_URL` names one.
+    pub update_url: Option<String>,
 }
 
 /// Where the person's own rclone settings file is (D-090).
@@ -146,6 +151,11 @@ impl Config {
                 .unwrap_or_else(|| DEFAULT_SYNC_ROOT_ACCOUNT.to_string()),
             first_run,
             settings,
+            update_url: if arborclone_core::DISTRIBUTION {
+                Some(update::RELEASES_URL.to_string())
+            } else {
+                arborclone_core::dev_env("ARBORCLONE_UPDATE_URL")
+            },
         }
     }
 }
@@ -343,6 +353,8 @@ pub struct Daemon {
     /// nudge to decide again at once (a pause, the switch).
     awake: awake::KeepAwake,
     awake_now: Arc<Notify>,
+    /// The new-version check (SERVICE-BATCH 3.4); none without an address.
+    updates: Option<update::Updates>,
     /// The person's own rclone settings file, read for "Cloud drives from
     /// your own rclone setup" (D-090); never written.
     person_rclone: Option<PathBuf>,
@@ -529,7 +541,12 @@ impl Daemon {
             tracing::info!("resuming {n} operation(s) interrupted by a restart");
         }
         let (stop, _) = tokio::sync::watch::channel(false);
+        let updates = config
+            .update_url
+            .clone()
+            .map(|u| update::Updates::new(u, env!("CARGO_PKG_VERSION")));
         Ok(Arc::new(Self {
+            updates,
             engine,
             rclone,
             config,
@@ -678,6 +695,32 @@ impl Daemon {
 
     /// Once a minute: detailed logging off after its 24 hours; once a day,
     /// log files older than 14 days removed (SERVICE-BATCH 1.6).
+    /// The weekly new-version check (SERVICE-BATCH 3.4): a minute after
+    /// start (at once is the first start after an install, when no check
+    /// was ever made), then each hour asks whether a week has passed. A
+    /// failure is logged and waits for next week's turn; it is never an
+    /// attention item.
+    async fn update_loop(self: Arc<Self>) {
+        let Some(u) = &self.updates else { return };
+        let mut stop = self.stop.subscribe();
+        let mut wait = Duration::from_secs(60);
+        loop {
+            tokio::select! {
+                _ = tokio::time::sleep(wait) => {}
+                _ = stop.changed() => return,
+            }
+            wait = Duration::from_secs(60 * 60);
+            match u.tick(&self.engine.db, self.engine.now()).await {
+                None => {}
+                Some(Ok(o)) => match o.found {
+                    Some(f) => tracing::info!("a new version is available: {} ({})", f.version, f.url),
+                    None => tracing::info!("checked for a new version: this is the latest"),
+                },
+                Some(Err(e)) => tracing::info!("checking for a new version: {e:#}; next week's turn tries again"),
+            }
+        }
+    }
+
     async fn housekeeping_loop(self: Arc<Self>) {
         let mut pruned = chrono::Local::now().date_naive();
         let mut emptied_at = std::time::Instant::now();
@@ -771,6 +814,8 @@ impl Daemon {
         tasks.push(tokio::spawn(async move { me.housekeeping_loop().await }));
         let me = self.clone();
         tasks.push(tokio::spawn(async move { me.awake_loop().await }));
+        let me = self.clone();
+        tasks.push(tokio::spawn(async move { me.update_loop().await }));
         if let Some(rx) = self.engine.provider.take_events() {
             let me = self.clone();
             tasks.push(tokio::spawn(async move { me.event_loop(rx).await }));
@@ -1006,6 +1051,9 @@ impl Daemon {
             "detailed_logging": self.engine.detailed_logging_until()?.is_some(),
             // Network: keep this computer awake while syncing (1.3).
             "keep_awake": self.engine.keep_awake_on()?,
+            // Notifications: a new version is available (3.4), on by
+            // default; off, nothing is ever asked.
+            "update_check": update::Updates::is_on(&self.engine.db)?,
             // General: empty the Trash by itself after 7, 30 or 90 days, or
             // null for Never (3.2).
             "trash_auto_empty_days": self.engine.auto_empty_days()?,
@@ -1351,6 +1399,16 @@ impl Daemon {
                     // Windows holds the service's request to stay awake
                     // (SERVICE-BATCH 1.3; read by the kit's check 16).
                     "keep_awake_held": self.awake.record() & 1 != 0,
+                    // A new version found and not noticed yet, and the one
+                    // found at all, for About (3.4).
+                    "update_notice": match &self.updates {
+                        Some(u) => json!(u.notice(&e.db)?),
+                        None => Value::Null,
+                    },
+                    "update_found": match &self.updates {
+                        Some(u) => json!(u.found(&e.db)?),
+                        None => Value::Null,
+                    },
                     "sync_root": self.config.sync_root,
                 })
             }
@@ -1430,6 +1488,28 @@ impl Daemon {
                 self.save_report(Path::new(to)).await?
             }
             // A drive's page on its service's website, or null (1.1).
+            // Check for updates in About (SERVICE-BATCH 3.4): asked by the
+            // person, so it asks at once, the switch on or off.
+            "update.check" => {
+                let Some(u) = &self.updates else {
+                    bail!("checking for a new version is not part of this build");
+                };
+                let o = u.check(&e.db, e.now()).await?;
+                json!({
+                    "latest": o.found.is_none(),
+                    "version": o.found.as_ref().map(|f| f.version.clone()),
+                    "url": o.found.as_ref().map(|f| f.url.clone()),
+                })
+            }
+            // The notice for a new version was given.
+            "update.noted" => {
+                let v = p
+                    .get("version")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| anyhow!("which version?"))?;
+                update::Updates::noted(&e.db, v)?;
+                json!({})
+            }
             "drive.web_url" => {
                 let d = self.drive_arg(&p)?;
                 json!({ "url": e.web_url(d.id).await? })
@@ -1833,6 +1913,9 @@ impl Daemon {
                         ),
                     };
                     e.set_auto_empty_days(days)?;
+                }
+                if let Some(on) = p.get("update_check").and_then(Value::as_bool) {
+                    update::Updates::set_on(&e.db, on)?;
                 }
                 if let Some(on) = p.get("keep_awake").and_then(Value::as_bool) {
                     e.set_keep_awake(on)?;

@@ -508,6 +508,9 @@ function notifications() {
         toggle('notify-large', ui().notify_large !== false, (on) => setUi({ notify_large: on }))),
       row('Large means bigger than', 'Counts for uploads and downloads alike.',
         select('large-bytes', LARGE_SIZES.map(([b, t]) => [String(b), t]), String(ui().large_bytes || GB), (v) => setUi({ large_bytes: Number(v) }), 'Large means bigger than')),
+      // SERVICE-BATCH 3.4: the service's switch: off, nothing is asked.
+      row('A new version is available', 'Once for each new version.',
+        toggle('notify-updates', settings.update_check !== false, async (on) => { settings = await rpc('settings.set', { update_check: on }); })),
       row('Every upload or download finishes', 'Off for most people. It can be a lot.',
         toggle('notify-every', ui().notify_every === true, (on) => setUi({ notify_every: on }))),
     ),
@@ -628,8 +631,39 @@ function versionLine() {
   const kind = /alpha/.test(v) ? 'early alpha' : /beta/.test(v) ? 'beta' : '';
   return `Version ${v}${kind ? ` \u00b7 ${kind}` : ''} for Windows`;
 }
+// Check for updates (SERVICE-BATCH 3.4): asks GitHub at once; what it
+// says shows under the version, as a version found earlier does.
+function updateLine(line, r) {
+  if (r && r.version) {
+    const open = button('ghost', 'Open its page', () => invoke('open_url', { url: r.url }).catch(fail));
+    open.id = 'update-open';
+    line.className = 'update-line tone-info';
+    line.replaceChildren(el('span', { class: 'what' }, el('span', { class: 'dot' }), el('span', { text: `${APP} ${r.version} is available` })), open);
+  } else if (r && r.latest) {
+    line.className = 'update-line tone-ok';
+    line.replaceChildren(el('span', { class: 'what' }, el('span', { class: 'dot' }), el('span', { text: 'You have the latest version' })));
+  } else {
+    line.className = 'update-line';
+    line.replaceChildren();
+  }
+}
 function about() {
   const site = helpUrl.replace(/\/issues\/?$/, '');
+  const line = el('div', { class: 'update-line', id: 'update-line', 'aria-live': 'polite' });
+  updateLine(line, status && status.update_found);
+  const check = button('secondary', 'Check for updates', async () => {
+    check.disabled = true;
+    line.className = 'update-line';
+    line.replaceChildren(el('span', { text: 'Checking\u2026' }));
+    try {
+      updateLine(line, await rpc('update.check'));
+    } catch (e) {
+      line.className = 'update-line tone-danger';
+      line.replaceChildren(el('span', { text: `Could not check: ${errorText(e)}` }));
+    }
+    check.disabled = false;
+  });
+  check.id = 'check-updates';
   const web = button('secondary', 'Open website', () => invoke('open_url', { url: site }).catch(fail));
   const gh = button('secondary', 'Open GitHub', () => invoke('open_url', { url: helpUrl }).catch(fail));
   const view = button('secondary', 'View', () => navigate('licenses'));
@@ -637,7 +671,7 @@ function about() {
   return [
     section('About'),
     el('div', { class: 'rows' }, el('div', { class: 'about-card' }, el('img', { src: 'img/app-icon.png', alt: '' }),
-      el('div', {}, el('h2', { text: APP }), el('div', { class: 'desc', id: 'about-version', text: versionLine() })))),
+      el('div', { class: 'about-text' }, el('h2', { text: APP }), el('div', { class: 'desc', id: 'about-version', text: versionLine() }), line), check)),
     rows(
       row('Help', `How ${APP} works, and answers to common questions.`, web),
       row('Report a problem or suggest something', `Opens ${APP}'s page on GitHub.`, gh),

@@ -52,6 +52,9 @@ pub const UI_METHODS: &[&str] = &[
     // The panel's search (SERVICE-BATCH 3.1).
     "search",
     "search.place",
+    // The new-version check (SERVICE-BATCH 3.4).
+    "update.check",
+    "update.noted",
     "transfers.finished",
     "pause_all",
     "resume_all",

@@ -177,6 +177,7 @@ dependencies = [
  "flate2",
  "rand 0.8.8",
  "regex",
+ "reqwest 0.12.28",
  "serde",
  "serde_json",
  "sha2 0.10.9",

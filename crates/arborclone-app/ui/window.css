@@ -77,6 +77,14 @@ h3.group-title { font-family: var(--font-display); font-weight: 600; font-size: 
 .about-card { display: flex; align-items: center; gap: var(--spacing-5); padding: var(--spacing-5); }
 .about-card img { width: 64px; height: 64px; border-radius: 14px; }
 .about-card h2 { font-family: var(--font-display); font-weight: 600; font-size: var(--text-2xl); }
+.about-card .about-text { flex: 1; min-width: 0; }
+.about-card > .button { flex: none; }
+/* What Check for updates found (SERVICE-BATCH 3.4), as the frame. */
+.update-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--spacing-1) var(--spacing-2); margin-top: var(--spacing-2); font-weight: 500; }
+.update-line .what { display: inline-flex; align-items: center; gap: var(--spacing-2); white-space: nowrap; }
+.update-line:empty { display: none; }
+.update-line .dot { width: 8px; height: 8px; border-radius: var(--radius-full); background: currentColor; flex: none; }
+.update-line .button { margin-left: calc(var(--spacing-1) - var(--spacing-3)); }
 .license-tag { color: var(--color-ink-muted); font-size: var(--text-sm); white-space: nowrap; }
 .license-text { max-height: 50vh; overflow: auto; white-space: pre-wrap; font-size: var(--text-xs); background: var(--color-surface-raised); border-radius: var(--radius-sm); padding: var(--spacing-3); user-select: text; }
 

@@ -413,6 +413,12 @@ async fn refresh_menu(app: &AppHandle, st: &AppState) {
                 notify(app, &ui, &body, "panel");
             }
         }
+        // A new version (SERVICE-BATCH 3.4): once for each; the service
+        // keeps which was told, and gives none with the switch off.
+        if let Some(v) = s["update_notice"]["version"].as_str() {
+            notify(app, &ui, &format!("{APP_NAME} {v} is available"), "about");
+            let _ = st.client.call("update.noted", json!({ "version": v })).await;
+        }
     }
     // The picture, every time round: the state, and the scaling, which can
     // change without anything else changing (D-083).
@@ -502,7 +508,8 @@ fn show_tray_picture(app: &AppHandle, st: &AppState, state: TrayState) {
 /// One notification, with the sound chosen in Settings > Notifications.
 /// A click on it opens the tray panel at `page` (see
 /// `arborclone_app::windows::panel_page`): "attention" for something that
-/// needs attention, "panel" for the rest.
+/// needs attention, "panel" for the rest; "about" opens Settings > About
+/// (a new version).
 #[cfg(windows)]
 fn notify(app: &AppHandle, ui: &Value, body: &str, page: &'static str) {
     // Shown here rather than by the notification plugin, which drops the
@@ -529,6 +536,11 @@ fn notify(app: &AppHandle, ui: &Value, body: &str, page: &'static str) {
         .sound(sound)
         .duration(Duration::Short)
         .on_activated(move |_| {
+            // A new version: Settings > About names it, with its page.
+            if page == "about" {
+                open_page(&app2, "settings", Some("about"));
+                return Ok(());
+            }
             let p = arborclone_app::windows::panel_page(page).unwrap_or("home");
             crate::panel_gui::show_page(&app2, p);
             Ok(())

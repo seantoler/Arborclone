@@ -171,7 +171,7 @@ $script:AllowedMethods = @(
     'status', 'drive.list', 'settings.get', 'activity', 'ops', 'attention', 'trash.list', 'conflicts.list',
     'sync', 'drive.pause', 'drive.resume', 'drive.remove', 'drive.connect', 'trash.restore', 'trash.empty',
     'conflicts.resolve', 'cloud.calls', 'drive.remove_preview', 'drive.remove_for_good', 'drive.emptied_ok', 'transfers',
-    'unsyncable'
+    'unsyncable', 'update.check'
 )
 
 function Say([string]$text) {
@@ -2570,6 +2570,28 @@ function Invoke-Check17 {
     }
 }
 
+# Check 18 (SERVICE-BATCH 3.4): Check for updates against the real GitHub
+# (one read of its public list of releases, no account). The switch is on
+# by default; the answer names this build as the latest or a newer one by
+# its release page on GitHub.
+function Invoke-Check18 {
+    if (-not (Test-Wanted '18')) { return }
+    $title = 'Check for updates asks GitHub and gets an answer'
+    $t = Get-Now
+    try {
+        Assert ((Invoke-Rpc 'settings.get').update_check -eq $true) 'the new-version switch is not on by default'
+        $r = Invoke-Rpc 'update.check' @{} 60
+        if ($r.latest) {
+            Add-Result '18' '(all drives)' 'PASS' ((Get-Now) - $t).TotalSeconds $title 'GitHub answered: this is the latest version'
+        } else {
+            Assert ("$($r.url)" -like 'https://github.com/seantoler/Arborclone/releases/tag/*') "a newer version without its release page: $($r | ConvertTo-Json -Compress)"
+            Add-Result '18' '(all drives)' 'PASS' ((Get-Now) - $t).TotalSeconds $title "GitHub answered: $($r.version) is newer ($($r.url))"
+        }
+    } catch {
+        Add-Result '18' '(all drives)' 'FAIL' ((Get-Now) - $t).TotalSeconds $title (Get-ErrorText $_)
+    }
+}
+
 function Invoke-Check15 {
     if (-not (Test-Wanted '15')) { return }
     $title = 'Open on the web: the address names the drive''s own folder (or the service''s page)'
@@ -2856,6 +2878,7 @@ try {
     Invoke-Check14
     Invoke-Check15
     Invoke-Check17
+    Invoke-Check18
 } catch {
     Add-Result '-' '(the kit)' 'FAIL' 0 'The run stopped early' (Get-ErrorText $_)
 } finally {

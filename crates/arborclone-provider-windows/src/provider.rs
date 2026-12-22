@@ -1303,6 +1303,10 @@ impl Provider for WindowsProvider {
     }
 
     fn scan_known(&self, drive: &Drive) -> Result<LocalScan> {
+        self.scan_under(drive, &RelPath::root())
+    }
+
+    fn scan_under(&self, drive: &Drive, dir: &RelPath) -> Result<LocalScan> {
         // Enumerating from this process never makes Windows fill a folder
         // (spike, D-021): only what is on disk is listed.
         fn walk(p: &WindowsProvider, d: &Drive, dir: &Path, rel: &RelPath, out: &mut LocalScan) {
@@ -1338,13 +1342,7 @@ impl Provider for WindowsProvider {
         }
         self.inner.require_root()?;
         let mut out = LocalScan::default();
-        walk(
-            self,
-            drive,
-            &self.path_of(drive, &RelPath::root()),
-            &RelPath::root(),
-            &mut out,
-        );
+        walk(self, drive, &self.path_of(drive, dir), dir, &mut out);
         Ok(out)
     }
 

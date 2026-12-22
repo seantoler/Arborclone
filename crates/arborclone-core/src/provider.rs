@@ -227,6 +227,13 @@ pub trait Provider: Send + Sync {
     /// [`Provider::scan`], with what could not be read named instead of
     /// left out: it is neither there nor gone.
     fn scan_known(&self, drive: &Drive) -> ProviderResult<LocalScan>;
+    /// [`Provider::scan_known`] of what is inside one folder.
+    fn scan_under(&self, drive: &Drive, dir: &RelPath) -> ProviderResult<LocalScan> {
+        let mut s = self.scan_known(drive)?;
+        s.entries.retain(|e| e.path != *dir && e.path.starts_with(dir));
+        s.unread.retain(|p| p.starts_with(dir) || dir.starts_with(p));
+        Ok(s)
+    }
     /// Whether the OS has listed this folder, so its placeholders exist and
     /// must be kept up to date. Folders never browsed are filled on demand.
     fn is_populated(&self, drive: &Drive, dir: &RelPath) -> bool;

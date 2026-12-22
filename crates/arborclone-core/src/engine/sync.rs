@@ -283,6 +283,23 @@ impl Engine {
         Ok(())
     }
 
+    /// Whether the folder `p` holds anything on this computer that `known`,
+    /// all of it cloud-only, does not say: a file made here and not looked
+    /// at yet has no record, and must not go with a folder deleted in the
+    /// cloud (22 Dec, D-092). What cannot be read counts as held.
+    fn holds_more_than_recorded(&self, d: &Drive, p: &RelPath, known: &[Item]) -> Result<bool> {
+        let scan = self.provider.scan_under(d, p)?;
+        Ok(!scan.unread.is_empty()
+            || scan.entries.iter().any(|e| {
+                !self.is_ignored_path(&e.path)
+                    && match e.status {
+                        LocalStatus::File(_) => true,
+                        LocalStatus::Absent => false,
+                        _ => !known.iter().any(|k| k.path == e.path),
+                    }
+            }))
+    }
+
     pub(crate) fn on_remote_deleted(&self, d: &Drive, item: &Item) -> Result<()> {
         // Listed as not synced: it was never in the folder, so nothing on
         // disk is its own. What is at its name here belongs to another
@@ -304,7 +321,10 @@ impl Engine {
         let has_local = subtree
             .iter()
             .any(|i| i.local_state != LocalState::Placeholder || i.dirty);
-        if !has_local && self.db.pending_trash_covering(d.id, &item.path)?.is_none() {
+        if !has_local
+            && self.db.pending_trash_covering(d.id, &item.path)?.is_none()
+            && !(item.is_dir && self.holds_more_than_recorded(d, &item.path, &subtree)?)
+        {
             // Placeholders only (rule 6 for placeholders): drop them.
             if self.provider.local_status(d, &item.path)? != LocalStatus::Absent {
                 self.provider.remove_local(d, &item.path)?;

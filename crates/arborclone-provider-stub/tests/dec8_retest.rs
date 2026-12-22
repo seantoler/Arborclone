@@ -816,3 +816,40 @@ async fn a_folder_deleted_in_the_cloud_is_not_reported_as_one_the_cloud_will_not
     assert!(said.is_empty(), "{said:#?}");
     assert_run_folder_gone(&h);
 }
+
+/// The same with nothing of the folder downloaded: all the records are of
+/// cloud-only files, and the new file has none yet. The look at the cloud
+/// that found the folder gone removed the whole folder here, the new file
+/// with it (into the Recycle Bin; found on 22 Dec, D-092).
+#[tokio::test]
+async fn a_new_file_among_cloud_only_ones_stays_when_the_folder_goes_in_the_cloud() {
+    let h = harness().await;
+    h.put("run/a.txt", b"a");
+    h.put("run/sub/b.txt", b"b");
+    h.put("other/c.txt", b"c");
+    h.sync().await;
+    h.eng.set_paused(h.d.id, true).unwrap();
+    h.write_local("run/sub/new here.txt", b"made here");
+    h.eng
+        .handle_event(ProviderEvent::LocalCreated {
+            drive: h.d.id,
+            path: rp("run/sub/new here.txt"),
+        })
+        .unwrap();
+    h.mock.remove(FS, "run");
+    h.mock.remove(FS, "other");
+    h.eng.poll_drive(h.d.id).await.unwrap();
+    assert_eq!(h.read_local("run/sub/new here.txt").as_deref(), Some(&b"made here"[..]));
+    assert!(!h.local("other").exists(), "a folder of cloud-only files goes at once");
+    h.eng.set_paused(h.d.id, false).unwrap();
+    for _ in 0..3 {
+        h.sync().await;
+    }
+    assert_eq!(h.remote("run/sub/new here.txt").as_deref(), Some(&b"made here"[..]));
+    assert_eq!(h.read_local("run/sub/new here.txt").as_deref(), Some(&b"made here"[..]));
+    assert_eq!(h.status("run/a.txt"), LocalStatus::Absent);
+    assert_eq!(h.status("run/sub/b.txt"), LocalStatus::Absent);
+    assert!(h.remote("run/a.txt").is_none() && h.remote("run/sub/b.txt").is_none());
+    assert!(h.recycled().is_empty());
+    assert!(h.eng.failed_steps().unwrap().is_empty());
+}

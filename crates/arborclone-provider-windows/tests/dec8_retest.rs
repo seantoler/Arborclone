@@ -319,3 +319,44 @@ async fn a_new_file_in_a_folder_deleted_in_the_cloud_stays_and_is_uploaded() {
     assert!(h.eng.failed_steps().unwrap().is_empty());
     assert!(h.eng.trash_list().unwrap().is_empty());
 }
+
+/// The same with nothing of the folder downloaded (22 Dec, D-092): the look
+/// at the cloud removed the whole folder here, the new file with it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_new_file_among_cloud_only_ones_stays_when_the_folder_goes_in_the_cloud() {
+    require_cloud_files!();
+    let h = harness_with(|c| {
+        std::fs::create_dir_all(c.join("run/sub")).unwrap();
+        std::fs::write(c.join("run/old.txt"), b"old").unwrap();
+        std::fs::write(c.join("run/sub/older.txt"), b"older").unwrap();
+    })
+    .await;
+    // Listed by another program, as Explorer does: this one's own listing
+    // fills no folder.
+    wait_for("the folder's files to show", 30, || {
+        for dir in ["", "run", "run/sub"] {
+            ps(&format!(
+                "Get-ChildItem -LiteralPath '{}' -Force -ErrorAction SilentlyContinue | Out-Null",
+                h.local(dir).display()
+            ));
+        }
+        h.local("run/sub/older.txt").exists() && h.local("run/old.txt").exists()
+    })
+    .await;
+    h.eng.set_paused(h.d.id, true).unwrap();
+    std::fs::write(h.local("run/sub/new here.txt"), b"made here").unwrap();
+    std::fs::remove_dir_all(h.cloud_path("run")).unwrap();
+    h.poll().await;
+    assert_eq!(read(&h.local("run/sub/new here.txt")), "made here");
+    h.eng.set_paused(h.d.id, false).unwrap();
+    h.poll().await;
+    wait_for("the new file uploaded and the rest gone", 40, || {
+        h.cloud_file("run/sub/new here.txt").as_deref() == Some(&b"made here"[..])
+            && !h.local("run/old.txt").exists()
+            && !h.local("run/sub/older.txt").exists()
+            && h.eng.db.ops(None).unwrap().is_empty()
+    })
+    .await;
+    assert_eq!(read(&h.local("run/sub/new here.txt")), "made here");
+    assert!(h.eng.failed_steps().unwrap().is_empty());
+}

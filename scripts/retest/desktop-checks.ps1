@@ -1079,7 +1079,7 @@ function Remove-AttentionNames($D, $made) {
 # the other: gone means none of Arborclone's on the screen for 8 s.
 function Wait-ToastGone([string]$Tag) {
     $A = [System.Windows.Automation.AutomationElement]; $T = [System.Windows.Automation.TreeScope]; $C = [System.Windows.Automation.ControlType]
-    $seen = $false; $until = (Get-Now).AddSeconds(120); $nudge = 0; $offSince = $null; $onSince = $null
+    $seen = $false; $until = (Get-Now).AddSeconds(120); $nudge = 0; $offSince = $null; $onSince = $null; $had = ''
     while ((Get-Now) -lt $until) {
         $nudge++
         $dx = if ($nudge % 2) { [uint32]4 } else { [uint32]::MaxValue - 3 }   # +4, then -4
@@ -1095,8 +1095,13 @@ function Wait-ToastGone([string]$Tag) {
                     $on = $true
                     if (-not $onSince) { $onSince = Get-Now }
                     if (((Get-Now) - $onSince).TotalSeconds -ge 20) {
-                        # Its x: the button named Dismiss or Close.
-                        $x = @($w.FindAll($T::Descendants, (New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty, $C::Button))) | Where-Object { "$($_.Current.Name)" -match '^(Dismiss|Close)' -and $_.Current.BoundingRectangle.Width -gt 0 }) | Select-Object -First 1
+                        # Its x. Windows 11 names it for what it does, "Move
+                        # this notification to Notification Center"; looked
+                        # for as Dismiss or Close only, it was never found
+                        # (round 20261222-145513).
+                        $buttons = @($w.FindAll($T::Descendants, (New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty, $C::Button))) | Where-Object { $_.Current.BoundingRectangle.Width -gt 0 })
+                        $x = $buttons | Where-Object { "$($_.Current.Name)" -match '^(Dismiss|Close|Move this notification)' -or "$($_.Current.AutomationId)" -eq 'DismissButton' } | Select-Object -First 1
+                        if (-not $x) { $had = @($buttons | ForEach-Object { "'$($_.Current.Name)' ($($_.Current.AutomationId))" }) -join ', ' }
                         if ($x) {
                             Say "  $Tag`: the notification stayed 20 s; closed with its x"
                             $q = $x.Current.BoundingRectangle
@@ -1118,7 +1123,7 @@ function Wait-ToastGone([string]$Tag) {
     # the notification centre then holds it, or says it is not there.
     if (-not $seen) { Save-Screen "$Tag no notification seen"; return }
     Save-Screen "$Tag notification still shown"
-    throw "INCONCLUSIVE: Arborclone's notification was still on the screen after 120 s, the mouse moved every half second"
+    throw "INCONCLUSIVE: Arborclone's notification was still on the screen after 120 s, the mouse moved every half second$(if ($had) { "; its buttons: $had" })"
 }
 
 # Open the notification centre (Windows key + N) and click Arborclone's

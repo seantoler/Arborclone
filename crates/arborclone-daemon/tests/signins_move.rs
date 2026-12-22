@@ -89,6 +89,14 @@ fn drive(remote: &str, kind: &str, imported: bool) -> Drive {
     }
 }
 
+/// A connected drive from before the upgrade: its record, and its folder in
+/// the Arborclone folder. Without the folder it is a missing one, which
+/// Arborclone waits for (D-092).
+fn drive_before(db: &Db, base: &Path, d: &Drive) {
+    db.insert_drive(d).unwrap();
+    std::fs::create_dir_all(base.join("home").join("Arborclone").join(&d.display_name)).unwrap();
+}
+
 /// Every file in a folder with its size and time.
 fn listing(dir: &Path) -> Vec<(String, u64, SystemTime)> {
     let mut v: Vec<_> = std::fs::read_dir(dir)
@@ -138,8 +146,8 @@ async fn the_persons_rclone_file_is_never_written_after_the_move() {
     std::fs::create_dir_all(base.join("state")).unwrap();
     {
         let db = Db::open(&base.join("state").join("state.db")).unwrap();
-        db.insert_drive(&drive("made", "alias", false)).unwrap();
-        db.insert_drive(&drive("theirbox", "box", true)).unwrap();
+        drive_before(&db, &base, &drive("made", "alias", false));
+        drive_before(&db, &base, &drive("theirbox", "box", true));
         db.set_setting("created_remotes", r#"["made"]"#).unwrap();
     }
 
@@ -343,7 +351,7 @@ async fn removing_the_last_drive_on_a_copied_sign_in_takes_the_copy_out_of_arbor
     std::fs::create_dir_all(base.join("state")).unwrap();
     {
         let db = Db::open(&base.join("state").join("state.db")).unwrap();
-        db.insert_drive(&drive("moved", "alias", true)).unwrap();
+        drive_before(&db, &base, &drive("moved", "alias", true));
     }
     let d = started(&base, &person).await;
     let ours = base.join("state").join("rclone.conf");

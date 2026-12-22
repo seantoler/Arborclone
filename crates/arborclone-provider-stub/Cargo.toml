@@ -14,7 +14,7 @@ tracing.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
-tempfile.workspace = true
+arborclone-testdir.workspace = true
 arborclone-rclone.workspace = true
 proptest.workspace = true
 serde_json.workspace = true

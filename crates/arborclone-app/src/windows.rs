@@ -89,7 +89,8 @@ pub fn settings_place(at: &str) -> bool {
         "licenses",
         "add",
     ];
-    if SECTIONS.contains(&at) {
+    // The question before a new Arborclone folder (D-092).
+    if SECTIONS.contains(&at) || at == "general&ask=new_folder" {
         return true;
     }
     let Some(rest) = at.strip_prefix("drive=") else {

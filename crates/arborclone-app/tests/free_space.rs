@@ -4,7 +4,7 @@
 
 #[test]
 fn free_space_is_read_from_the_nearest_folder_that_exists() {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = arborclone_testdir::tempdir().unwrap();
     let here = arborclone_app::disk::free_bytes(tmp.path()).expect("free space of a folder");
     assert!(here > 0);
     let later = tmp.path().join("not").join("made").join("yet");

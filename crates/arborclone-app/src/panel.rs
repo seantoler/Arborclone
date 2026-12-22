@@ -732,6 +732,21 @@ fn notices(i: &Inputs, clock: &Clock) -> Vec<Notice> {
                     label: "Show in folder",
                 }],
             ),
+            // The Arborclone folder is missing: it stays until that is
+            // settled (D-092).
+            "folder" => (
+                "problem",
+                vec![
+                    Action {
+                        id: "folder_retry",
+                        label: "Try again",
+                    },
+                    Action {
+                        id: "folder_new",
+                        label: "Start with a new folder\u{2026}",
+                    },
+                ],
+            ),
             "sign_in" => (
                 "action",
                 vec![Action {
@@ -755,7 +770,7 @@ fn notices(i: &Inputs, clock: &Clock) -> Vec<Notice> {
             _ => ("info", vec![]),
         };
         out.push(Notice {
-            key: a["key"].as_str().map(str::to_string),
+            key: a["key"].as_str().filter(|_| kind != "folder").map(str::to_string),
             tone,
             title: a["title"].as_str().unwrap_or("").to_string(),
             text: a["text"].as_str().unwrap_or("").to_string(),

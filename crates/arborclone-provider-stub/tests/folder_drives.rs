@@ -18,13 +18,13 @@ use serde_json::{json, Map, Value};
 const FS: &str = "r:";
 
 struct F {
-    _tmp: tempfile::TempDir,
+    _tmp: arborclone_testdir::TempDir,
     stub: Arc<StubProvider>,
     eng: Arc<Engine>,
 }
 
 fn engine(mock: &MockRclone) -> F {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = arborclone_testdir::tempdir().unwrap();
     let stub = Arc::new(StubProvider::new(
         tmp.path().join("Arborclone"),
         tmp.path().join("recycle"),

@@ -68,7 +68,7 @@ fn act() -> impl Strategy<Value = Act> {
 }
 
 struct World {
-    _tmp: tempfile::TempDir,
+    _tmp: arborclone_testdir::TempDir,
     mock: MockRclone,
     stub: Arc<StubProvider>,
     eng: Arc<Engine>,
@@ -89,7 +89,7 @@ struct World {
 
 impl World {
     async fn new() -> Self {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = arborclone_testdir::tempdir().unwrap();
         let mock = MockRclone::new();
         mock.add_remote("r");
         let stub = Arc::new(StubProvider::new(tmp.path().join("root"), tmp.path().join("recycle")));

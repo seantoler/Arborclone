@@ -107,6 +107,21 @@ impl Engine {
         false
     }
 
+    /// Record that the user keeps `p` on this device, or no longer does.
+    /// Nothing is downloaded or freed.
+    fn set_kept(&self, d: DriveId, p: &RelPath, kept: bool) -> Result<()> {
+        if let Some(mut it) = self.db.item(d, p)? {
+            if it.pinned != kept {
+                it.pinned = kept;
+                self.db.upsert_item(&it)?;
+            }
+            if kept {
+                self.db.clear_freed(d, p)?;
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) fn pinned(&self, d: DriveId, p: &RelPath) -> Result<bool> {
         if self.db.item(d, p)?.map(|i| i.pinned).unwrap_or(false) {
             return Ok(true);
@@ -268,6 +283,23 @@ impl Engine {
         Ok(())
     }
 
+    /// Whether the folder `p` holds anything on this computer that `known`,
+    /// all of it cloud-only, does not say: a file made here and not looked
+    /// at yet has no record, and must not go with a folder deleted in the
+    /// cloud (22 Dec, D-092). What cannot be read counts as held.
+    fn holds_more_than_recorded(&self, d: &Drive, p: &RelPath, known: &[Item]) -> Result<bool> {
+        let scan = self.provider.scan_under(d, p)?;
+        Ok(!scan.unread.is_empty()
+            || scan.entries.iter().any(|e| {
+                !self.is_ignored_path(&e.path)
+                    && match e.status {
+                        LocalStatus::File(_) => true,
+                        LocalStatus::Absent => false,
+                        _ => !known.iter().any(|k| k.path == e.path),
+                    }
+            }))
+    }
+
     pub(crate) fn on_remote_deleted(&self, d: &Drive, item: &Item) -> Result<()> {
         // Listed as not synced: it was never in the folder, so nothing on
         // disk is its own. What is at its name here belongs to another
@@ -289,9 +321,12 @@ impl Engine {
         let has_local = subtree
             .iter()
             .any(|i| i.local_state != LocalState::Placeholder || i.dirty);
-        if !has_local && self.db.pending_trash_covering(d.id, &item.path)?.is_none() {
+        if !has_local
+            && self.db.pending_trash_covering(d.id, &item.path)?.is_none()
+            && !(item.is_dir && self.holds_more_than_recorded(d, &item.path, &subtree)?)
+        {
             // Placeholders only (rule 6 for placeholders): drop them.
-            if self.provider.local_status(d, &item.path)? != LocalStatus::Absent {
+            if self.status_here(d, &item.path)? != LocalStatus::Absent {
                 self.provider.remove_local(d, &item.path)?;
             }
             self.db.delete_subtree(d.id, &item.path)?;
@@ -343,6 +378,19 @@ impl Engine {
             {
                 self.enqueue_reconcile(drive, &path, 0)?;
             }
+            // A file that is here already: only the setting changes.
+            E::PinRequested {
+                drive,
+                path,
+                recursive: false,
+            } if self
+                .db
+                .item(drive, &path)?
+                .is_some_and(|i| !i.is_dir && i.local_state == LocalState::Downloaded) =>
+            {
+                self.set_kept(drive, &path, true)?;
+            }
+            E::UnpinRequested { drive, path } => self.set_kept(drive, &path, false)?,
             E::PinRequested { drive, path, recursive } => {
                 self.db.enqueue_op(
                     "pin",
@@ -355,6 +403,9 @@ impl Engine {
             E::FreeRequested { drive, path, recursive } => {
                 self.free(drive, &path, recursive)?;
             }
+            // What went away with the folder was not deleted; the scan when
+            // it is back finds every real change.
+            E::LocalCreated { .. } | E::LocalModified { .. } | E::LocalDeleted { .. } if !self.folder_there() => {}
             E::LocalCreated { drive, path } | E::LocalModified { drive, path } | E::LocalDeleted { drive, path } => {
                 self.touch_parent(drive, &path);
                 self.enqueue_reconcile(drive, &path, deb)?;
@@ -482,6 +533,9 @@ impl Engine {
                         .enqueue_op("list", drive, &path, &serde_json::json!({}), self.now())?;
                 }
             }
+            // With the whole Arborclone folder missing this says nothing
+            // about the drive's own (D-092).
+            E::DriveRootRemoved { .. } if !self.folder_there() => {}
             E::DriveRootRemoved { drive } => self.drive_folder_missing(drive)?,
             E::DriveRootRenamed { drive, new_name } => {
                 self.rename_drive(drive, &new_name)?;
@@ -503,7 +557,7 @@ impl Engine {
         explicit: Option<bool>,
     ) -> Result<()> {
         let d = self.drive(drive)?;
-        let local = self.provider.local_status(&d, p)?;
+        let local = self.status_here(&d, p)?;
         let item = self.db.item(drive, p)?;
         let matches = match (&item, local) {
             (Some(it), LocalStatus::File(fp)) => {
@@ -569,7 +623,7 @@ impl Engine {
     /// difference (startup, and the stub provider's change detection).
     pub fn scan_drive(&self, drive_id: DriveId) -> Result<usize> {
         let d = self.drive(drive_id)?;
-        if d.state != DriveState::Connected {
+        if d.state != DriveState::Connected || !self.folder_there() {
             return Ok(0);
         }
         if self.provider.local_status(&d, &RelPath::root())? == LocalStatus::Absent {
@@ -577,10 +631,19 @@ impl Engine {
             self.drive_folder_missing(drive_id)?;
             return Ok(0);
         }
-        let entries = self.provider.scan(&d)?;
+        let scan = self.provider.scan_known(&d)?;
+        if let Some(p) = scan.unread.first() {
+            // Neither there nor gone: left as recorded (D-092).
+            tracing::warn!(
+                "{}: {} file(s) or folder(s) cannot be read now and are left as they are, {p} for one",
+                d.display_name,
+                scan.unread.len()
+            );
+        }
+        let entries = &scan.entries;
         let mut seen = std::collections::HashSet::new();
         let mut queued = 0;
-        for e in &entries {
+        for e in entries {
             seen.insert(e.path.clone());
             if e.path.is_root() {
                 continue;
@@ -643,7 +706,7 @@ impl Engine {
                 continue;
             }
             for c in self.db.children(d.id, &dir)? {
-                if c.local_state == LocalState::Trashed || c.unsyncable.is_some() {
+                if c.local_state == LocalState::Trashed || c.unsyncable.is_some() || scan.is_unread(&c.path) {
                     continue;
                 }
                 if !seen.contains(&c.path)
@@ -702,7 +765,7 @@ impl Engine {
             return Ok(Outcome::Done);
         }
         if self.ignore.is_ignored(p.name()) {
-            if self.provider.local_status(d, p)? != LocalStatus::Absent {
+            if self.status_here(d, p)? != LocalStatus::Absent {
                 // Never synced: no sync status for it (retest bug 3).
                 if let Err(e) = self.provider.mark_excluded(d, p) {
                     tracing::debug!("{e:#}");
@@ -731,7 +794,7 @@ impl Engine {
         if item.as_ref().map(|i| i.unsyncable.is_some()).unwrap_or(false) {
             return Ok(Outcome::Done);
         }
-        let local = self.provider.local_status(d, p)?;
+        let local = self.status_here(d, p)?;
         if let Some(t) = self.db.pending_trash_covering(d.id, p)? {
             if &t.path == p && !t.is_dir && matches!(local, LocalStatus::File(_)) {
                 // Deleted, then a file was saved under the same name again
@@ -762,7 +825,7 @@ impl Engine {
             // what is there now decides, and a file that is gone needs
             // nothing (F6 of the 5 Dec retest: "Failed: uploading New Text
             // Document.txt ... object not found", and "Attention needed").
-            let now = self.provider.local_status(d, p)?;
+            let now = self.status_here(d, p)?;
             if now != local {
                 tracing::info!(
                     "{p} in {} changed or went away while it was being synced ({now:?}); looking again: {e:#}",
@@ -775,6 +838,28 @@ impl Engine {
             }
         }
         r
+    }
+
+    /// The topmost folder above `p` that is on record and no longer on this
+    /// computer, although the folder it is in has been listed (so it is not
+    /// just "not created yet").
+    fn deleted_folder_above(&self, d: &Drive, p: &RelPath) -> Result<Option<RelPath>> {
+        let mut found = None;
+        let mut above = p.parent();
+        while let Some(a) = above {
+            if a.is_root() {
+                break;
+            }
+            let parent = a.parent().unwrap_or_default();
+            if self.status_here(d, &a)? == LocalStatus::Absent
+                && self.provider.is_populated(d, &parent)
+                && self.db.item(d.id, &a)?.is_some()
+            {
+                found = Some(a);
+            }
+            above = Some(parent);
+        }
+        Ok(found)
     }
 
     async fn reconcile_file(
@@ -796,6 +881,22 @@ impl Engine {
         } else {
             LocalStatus::Placeholder
         };
+        // Not there because a folder above it was deleted here: that folder
+        // goes to the Trash, whole. Read as "not created yet" (below), a
+        // file marked "Always keep" was downloaded again and brought the
+        // deleted folder back (machine round 20261222-021824, D-092).
+        if let (LocalStatus::Absent, false, Some(it), Some(_)) = (local, parent_populated, &item, &remote) {
+            if let Some(folder) = self.deleted_folder_above(d, p)? {
+                if it.local_state == LocalState::Downloaded {
+                    // The folder's step takes it along; nothing to wait for.
+                    self.enqueue_reconcile(d.id, &folder, 0)?;
+                    return Ok(Outcome::Done);
+                }
+                if want == Want::Download || self.pinned(d.id, p)? {
+                    return Ok(self.defer("its folder is gone here"));
+                }
+            }
+        }
         // On platforms that create placeholders on demand, "absent" in an
         // unbrowsed folder just means "not created yet".
         let local = if local == LocalStatus::Absent && !parent_populated && item.is_some() {
@@ -1089,7 +1190,7 @@ impl Engine {
                             && self.cheap_to_verify(d, &r)
                             && !self.provider.is_open(d, p)?
                             && self.verified_same(d, p, fp, &r).await?
-                            && self.provider.local_status(d, p)? == LocalStatus::File(fp)
+                            && self.status_here(d, p)? == LocalStatus::File(fp)
                         {
                             tracing::info!(
                                 "{p} in {}: touched, same content as the cloud's; not uploaded again",
@@ -1218,7 +1319,7 @@ impl Engine {
                 let mut unknown = Vec::new();
                 for e in &local_children {
                     if !children.iter().any(|c| c.path == e.path)
-                        && self.provider.local_status(d, &e.path)? != LocalStatus::Absent
+                        && self.status_here(d, &e.path)? != LocalStatus::Absent
                     {
                         unknown.push(e.path.clone());
                     }
@@ -1356,7 +1457,7 @@ impl Engine {
                 );
                 continue;
             }
-            if unsynced && self.provider.local_status(d, &op.path)? == LocalStatus::File(fp) {
+            if unsynced && self.status_here(d, &op.path)? == LocalStatus::File(fp) {
                 found.push(op.path);
             }
         }
@@ -1381,7 +1482,7 @@ impl Engine {
                 && it.local_state == LocalState::Downloaded
                 && it.synced.is_some()
                 && it.local_base == Some(fp)
-                && self.provider.local_status(d, &it.path)? == LocalStatus::Absent
+                && self.status_here(d, &it.path)? == LocalStatus::Absent
                 && !self.pending_move_out_covering(d.id, &it.path)?
             {
                 found.push(it.path);
@@ -1535,7 +1636,7 @@ impl Engine {
             return None;
         }
         let sum = file_sum_apart(self.provider.content_path(d, p)).await.ok()?;
-        (self.provider.local_status(d, p).ok()? == LocalStatus::File(fp)).then_some(sum)
+        (self.status_here(d, p).ok()? == LocalStatus::File(fp)).then_some(sum)
     }
 
     /// [`Self::sum_to_keep`] for a record already written with `synced`
@@ -1755,7 +1856,7 @@ impl Engine {
         // written, whose writer closed it just before the look above: sent
         // with those, it reads as changed afterwards and is sent again
         // (4 GB twice on Drime, 11 Dec). Look again once it holds still.
-        if self.provider.local_status(d, p)? != LocalStatus::File(fp) {
+        if self.status_here(d, p)? != LocalStatus::File(fp) {
             return Ok(self.defer("changed while it was looked at"));
         }
         // Re-stat right before writing: if the remote moved on since the
@@ -1796,7 +1897,7 @@ impl Engine {
             .stat_remote(d, p)
             .await?
             .ok_or_else(|| anyhow!("{p} is not in the cloud after uploading it"))?;
-        let after = self.provider.local_status(d, p)?;
+        let after = self.status_here(d, p)?;
         let mut it = self
             .db
             .item(d.id, p)?
@@ -2022,7 +2123,7 @@ impl Engine {
             self.db.set_conflict_source(id, fp)?;
         }
         // Upload the conflict copy as a new file.
-        if let LocalStatus::File(cfp) = self.provider.local_status(d, &copy)? {
+        if let LocalStatus::File(cfp) = self.status_here(d, &copy)? {
             if self.stat_remote(d, &copy).await?.is_none() {
                 self.upload(d, &copy, cfp, None).await?;
             }
@@ -2055,6 +2156,7 @@ impl Engine {
 
     /// Save to device. Folders: everything beneath, and new children later.
     pub async fn pin(&self, drive_id: DriveId, p: &RelPath, recursive: bool) -> Result<Outcome> {
+        self.require_folder()?;
         let d = self.drive(drive_id)?;
         let mut it = match self.db.item(d.id, p)? {
             Some(i) => i,
@@ -2100,6 +2202,7 @@ impl Engine {
     /// Remove from device. Files with unsynced edits or open files are
     /// kept; their paths are returned.
     pub fn free(&self, drive_id: DriveId, p: &RelPath, recursive: bool) -> Result<Vec<RelPath>> {
+        self.require_folder()?;
         let d = self.drive(drive_id)?;
         let targets: Vec<Item> = match self.db.item(d.id, p)? {
             Some(i) if !i.is_dir => vec![i],
@@ -2130,7 +2233,7 @@ impl Engine {
                 self.db.upsert_item(&t)?;
                 continue;
             }
-            let st = self.provider.local_status(&d, &t.path)?;
+            let st = self.status_here(&d, &t.path)?;
             let dirty = match st {
                 LocalStatus::File(fp) => t.local_base != Some(fp) || t.synced.is_none(),
                 _ => false,
@@ -2236,7 +2339,7 @@ impl Engine {
                 "rename {from} to {to} in {}: {to} is a name that is never synced; not renamed in the cloud",
                 d.display_name
             );
-            if self.provider.local_status(d, to)? != LocalStatus::Absent {
+            if self.status_here(d, to)? != LocalStatus::Absent {
                 if let Err(e) = self.provider.mark_excluded(d, to) {
                     tracing::debug!("{e:#}");
                 }
@@ -2260,8 +2363,8 @@ impl Engine {
         // steps are also a user renaming a file, deleting it and making a
         // new one under the old name (found by the property test).
         if !it.is_dir
-            && self.provider.local_status(d, to)? == LocalStatus::Absent
-            && matches!(self.provider.local_status(d, from)?, LocalStatus::File(_))
+            && self.status_here(d, to)? == LocalStatus::Absent
+            && matches!(self.status_here(d, from)?, LocalStatus::File(_))
             && self.cloud_changed_since_sync(d, from, &it).await?
         {
             self.db.log_activity(
@@ -2284,7 +2387,7 @@ impl Engine {
                 None => {
                     it.synced.is_some()
                         && !it.is_dir
-                        && matches!(self.provider.local_status(d, to)?, LocalStatus::File(fp) if it.local_base == Some(fp))
+                        && matches!(self.status_here(d, to)?, LocalStatus::File(fp) if it.local_base == Some(fp))
                 }
                 Some((synced, id)) => id == now.1 && (id.is_some() || synced == now.0),
             };
@@ -2309,7 +2412,7 @@ impl Engine {
         // file or folder, or a placeholder that stayed a placeholder. A new
         // local file that happens to sit where a cloud file appeared is not
         // that cloud file (found by the property test).
-        let to_status = self.provider.local_status(d, to)?;
+        let to_status = self.status_here(d, to)?;
         let corresponds = if it.is_dir {
             it.synced.is_some() || it.remote.as_ref().map(|r| r.is_dir).unwrap_or(false)
         } else {
@@ -2468,8 +2571,8 @@ impl Engine {
     /// stays (and is uploaded as new) and the rows now at `to` lose their
     /// baseline, so the next reconcile keeps both versions (rule 9).
     pub(crate) fn relocate_local(&self, d: &Drive, from: &RelPath, to: &RelPath) -> Result<()> {
-        let src = self.provider.local_status(d, from)?;
-        let dst = self.provider.local_status(d, to)?;
+        let src = self.status_here(d, from)?;
+        let dst = self.status_here(d, to)?;
         if src != LocalStatus::Absent && dst == LocalStatus::Absent {
             self.provider.rename_local(d, from, to)?;
             return Ok(());
@@ -2493,7 +2596,7 @@ impl Engine {
         }
         rows.sort_by_key(|r| r.path.depth());
         for mut r in rows {
-            let st = self.provider.local_status(d, &r.path)?;
+            let st = self.status_here(d, &r.path)?;
             if !r.is_dir {
                 r.synced = None;
                 r.local_base = None;
@@ -2531,7 +2634,7 @@ impl Engine {
         }
         self.db.upsert_item(&it)?;
         let parent = it.path.parent().unwrap_or_default();
-        if self.provider.is_populated(d, &parent) && self.provider.local_status(d, &it.path)? == LocalStatus::Absent {
+        if self.provider.is_populated(d, &parent) && self.status_here(d, &it.path)? == LocalStatus::Absent {
             self.provider.upsert_placeholders(d, &parent, &[it.meta()])?;
         }
         Ok(())

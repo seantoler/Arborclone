@@ -9,7 +9,7 @@ use arborclone_provider_stub::StubProvider;
 use arborclone_rclone::{MockRclone, RcloneApi};
 
 pub struct H {
-    pub tmp: tempfile::TempDir,
+    pub tmp: arborclone_testdir::TempDir,
     pub mock: MockRclone,
     pub stub: Arc<StubProvider>,
     pub eng: Arc<Engine>,
@@ -43,7 +43,7 @@ pub async fn harness_with(mock: MockRclone, db_path: Option<PathBuf>) -> H {
 }
 
 pub async fn harness_full(mock: MockRclone, db_path: Option<PathBuf>, settings: EngineSettings) -> H {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = arborclone_testdir::tempdir().unwrap();
     mock.add_remote("r");
     let stub = Arc::new(StubProvider::new(
         tmp.path().join("Arborclone"),

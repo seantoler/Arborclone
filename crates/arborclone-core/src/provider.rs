@@ -63,6 +63,11 @@ pub enum ProviderEvent {
         path: RelPath,
         recursive: bool,
     },
+    /// "Always keep on this device" taken off again. The content stays.
+    UnpinRequested {
+        drive: DriveId,
+        path: RelPath,
+    },
     /// "Remove from device" / "Free up space".
     FreeRequested {
         drive: DriveId,
@@ -126,6 +131,22 @@ pub struct LocalEntry {
     pub status: LocalStatus,
 }
 
+/// What a walk of a drive's folder found.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LocalScan {
+    pub entries: Vec<LocalEntry>,
+    /// Files and folders that are there or may be, and could not be read.
+    /// Nothing is known of them, nor of anything inside them.
+    pub unread: Vec<RelPath>,
+}
+
+impl LocalScan {
+    /// Whether nothing is known of `p`.
+    pub fn is_unread(&self, p: &RelPath) -> bool {
+        self.unread.iter().any(|u| p.starts_with(u))
+    }
+}
+
 pub trait Provider: Send + Sync {
     /// Where to record the progress of downloads the provider serves
     /// itself (Windows: a file opened from a cloud-only placeholder).
@@ -133,7 +154,18 @@ pub trait Provider: Send + Sync {
     /// The engine's records, for providers that map names on disk back to
     /// cloud names without records of their own (D-071).
     fn attach_db(&self, _db: std::sync::Arc<crate::db::Db>) {}
-    /// Create the drive's top-level folder.
+    /// Whether the Arborclone folder is there now, and is the one this
+    /// provider started with (D-092). While it is not, nothing on disk says
+    /// anything about any file, and the engine does nothing.
+    fn folder_there(&self) -> bool {
+        true
+    }
+    /// The Arborclone folder's place, for words about it.
+    fn folder_path(&self) -> PathBuf {
+        PathBuf::new()
+    }
+    /// Create the drive's top-level folder. Never the Arborclone folder
+    /// itself.
     fn register_drive(&self, drive: &Drive) -> ProviderResult<()>;
     /// Remove the drive's local folder. Never touches remote data.
     fn unregister_drive(&self, drive: &Drive) -> ProviderResult<()>;
@@ -153,7 +185,10 @@ pub trait Provider: Send + Sync {
     fn set_state(&self, drive: &Drive, path: &RelPath, state: LocalState) -> ProviderResult<()>;
     /// Whether a program has the file open (for writing, where the OS can tell).
     fn is_open(&self, drive: &Drive, path: &RelPath) -> ProviderResult<bool>;
-    /// What is on disk at `path`.
+    /// What is on disk at `path`. `Absent` only when that is certain: the
+    /// Arborclone folder is there and the system clearly answers "not
+    /// found". Anything else that keeps it from being read is an error,
+    /// [`crate::folder::FolderMissing`] when the whole folder is missing.
     fn local_status(&self, drive: &Drive, path: &RelPath) -> ProviderResult<LocalStatus>;
     /// Where a downloaded file's content lives on disk (uploads read it).
     fn content_path(&self, drive: &Drive, path: &RelPath) -> PathBuf;
@@ -176,8 +211,29 @@ pub trait Provider: Send + Sync {
     /// Create a local folder.
     fn create_dir(&self, drive: &Drive, path: &RelPath) -> ProviderResult<()>;
     /// Walk the drive's local folder (to find changes made while Arborclone
-    /// was not running, or where the OS reports none).
-    fn scan(&self, drive: &Drive) -> ProviderResult<Vec<LocalEntry>>;
+    /// was not running, or where the OS reports none). An error when any
+    /// part of it cannot be read: see [`Provider::scan_known`].
+    fn scan(&self, drive: &Drive) -> ProviderResult<Vec<LocalEntry>> {
+        let s = self.scan_known(drive)?;
+        if let Some(p) = s.unread.first() {
+            anyhow::bail!(
+                "{} in {} cannot be read now",
+                if p.is_root() { "the folder" } else { p.as_str() },
+                drive.display_name
+            );
+        }
+        Ok(s.entries)
+    }
+    /// [`Provider::scan`], with what could not be read named instead of
+    /// left out: it is neither there nor gone.
+    fn scan_known(&self, drive: &Drive) -> ProviderResult<LocalScan>;
+    /// [`Provider::scan_known`] of what is inside one folder.
+    fn scan_under(&self, drive: &Drive, dir: &RelPath) -> ProviderResult<LocalScan> {
+        let mut s = self.scan_known(drive)?;
+        s.entries.retain(|e| e.path != *dir && e.path.starts_with(dir));
+        s.unread.retain(|p| p.starts_with(dir) || dir.starts_with(p));
+        Ok(s)
+    }
     /// Whether the OS has listed this folder, so its placeholders exist and
     /// must be kept up to date. Folders never browsed are filled on demand.
     fn is_populated(&self, drive: &Drive, dir: &RelPath) -> bool;
@@ -248,4 +304,96 @@ pub struct DeletedCopy {
     pub content: PathBuf,
     /// The OS's record of it (Windows: the `$I` file), removed when taken.
     pub record: Option<PathBuf>,
+}
+
+/// Stands in while the Arborclone folder is missing at a start (D-092): it
+/// touches nothing on disk, and every question about a file is answered
+/// "the folder is missing".
+pub struct MissingFolder {
+    path: PathBuf,
+    rules: NameRules,
+}
+
+impl MissingFolder {
+    pub fn new(path: impl Into<PathBuf>, rules: NameRules) -> Self {
+        Self {
+            path: path.into(),
+            rules,
+        }
+    }
+
+    fn missing<T>(&self) -> ProviderResult<T> {
+        Err(crate::folder::FolderMissing(self.path.clone()).into())
+    }
+}
+
+impl Provider for MissingFolder {
+    fn folder_there(&self) -> bool {
+        false
+    }
+    fn folder_path(&self) -> PathBuf {
+        self.path.clone()
+    }
+    fn register_drive(&self, _: &Drive) -> ProviderResult<()> {
+        self.missing()
+    }
+    fn unregister_drive(&self, _: &Drive) -> ProviderResult<()> {
+        self.missing()
+    }
+    fn release_drive(&self, _: &Drive) -> ProviderResult<()> {
+        self.missing()
+    }
+    fn upsert_placeholders(&self, _: &Drive, _: &RelPath, _: &[ItemMeta]) -> ProviderResult<()> {
+        self.missing()
+    }
+    fn remove_local(&self, _: &Drive, _: &RelPath) -> ProviderResult<()> {
+        self.missing()
+    }
+    fn set_state(&self, _: &Drive, _: &RelPath, _: LocalState) -> ProviderResult<()> {
+        self.missing()
+    }
+    fn is_open(&self, _: &Drive, _: &RelPath) -> ProviderResult<bool> {
+        self.missing()
+    }
+    fn local_status(&self, _: &Drive, _: &RelPath) -> ProviderResult<LocalStatus> {
+        self.missing()
+    }
+    fn content_path(&self, d: &Drive, p: &RelPath) -> PathBuf {
+        let mut x = self.path.join(&d.display_name);
+        for seg in p.as_str().split('/').filter(|s| !s.is_empty()) {
+            x.push(&*crate::names::to_local(seg, self.rules));
+        }
+        x
+    }
+    fn commit_download(
+        &self,
+        _: &Drive,
+        _: &RelPath,
+        _: &Path,
+        _: &ItemMeta,
+        _: LocalStatus,
+    ) -> ProviderResult<LocalFingerprint> {
+        self.missing()
+    }
+    fn rename_local(&self, _: &Drive, _: &RelPath, _: &RelPath) -> ProviderResult<()> {
+        self.missing()
+    }
+    fn copy_local(&self, _: &Drive, _: &RelPath, _: &RelPath) -> ProviderResult<()> {
+        self.missing()
+    }
+    fn create_dir(&self, _: &Drive, _: &RelPath) -> ProviderResult<()> {
+        self.missing()
+    }
+    fn scan_known(&self, _: &Drive) -> ProviderResult<LocalScan> {
+        self.missing()
+    }
+    fn is_populated(&self, _: &Drive, _: &RelPath) -> bool {
+        false
+    }
+    fn name_rules(&self) -> NameRules {
+        self.rules
+    }
+    fn take_events(&self) -> Option<tokio::sync::mpsc::UnboundedReceiver<ProviderEvent>> {
+        None
+    }
 }

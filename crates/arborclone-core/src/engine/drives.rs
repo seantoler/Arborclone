@@ -265,6 +265,7 @@ impl Engine {
     }
 
     async fn insert_and_register(&self, mut d: Drive) -> Result<Drive> {
+        self.require_folder()?;
         d.id = self.db.insert_drive(&d)?;
         self.db.ensure_root(d.id)?;
         if let Err(e) = self.probe_drive(&mut d).await {
@@ -604,6 +605,7 @@ impl Engine {
         if d.state == DriveState::Connected {
             return Ok(d);
         }
+        self.require_folder()?;
         let root = d.root_path.clone();
         if let Some(other) = self.overlapping_drive(&d.remote_name, &root, Some(d.id)).await? {
             bail!("{}", overlap_message(&other, &root));
@@ -651,7 +653,15 @@ impl Engine {
             if r.local_state == LocalState::Trashed || r.unsyncable.is_some() {
                 continue;
             }
-            let st = self.provider.local_status(d, &r.path)?;
+            let st = match self.provider.local_status(d, &r.path) {
+                Ok(st) => st,
+                Err(e) if crate::folder::is_folder_missing(&e) => return Err(e),
+                // Cannot be read now: its own step looks again.
+                Err(_) => {
+                    self.enqueue_reconcile(d.id, &r.path, 0)?;
+                    continue;
+                }
+            };
             let parent = r.path.parent().unwrap_or_default();
             if r.is_dir {
                 match st {
@@ -892,10 +902,13 @@ impl Engine {
         let mut unsynced: Vec<RelPath> = self.db.dirty_items(id)?.into_iter().map(|i| i.path).collect();
         for op in self.db.ops_for(id)? {
             if op.kind == "reconcile" || op.kind == "move" {
-                if let Ok(LocalStatus::File(_)) = self.provider.local_status(&self.drive(id)?, &op.path) {
-                    if !unsynced.contains(&op.path) && self.local_is_dirty(id, &op.path).unwrap_or(true) {
-                        unsynced.push(op.path.clone());
-                    }
+                // A file that cannot be read now may hold a change as well.
+                let may_hold = matches!(
+                    self.provider.local_status(&self.drive(id)?, &op.path),
+                    Ok(LocalStatus::File(_)) | Err(_)
+                );
+                if may_hold && !unsynced.contains(&op.path) && self.local_is_dirty(id, &op.path).unwrap_or(true) {
+                    unsynced.push(op.path.clone());
                 }
             }
         }
@@ -938,6 +951,7 @@ impl Engine {
     /// (PLAN.md §9 rule 8). `_recover` is accepted for older callers; it is
     /// no longer needed, since nothing is removed.
     pub async fn disconnect(&self, id: DriveId, _recover: bool) -> Result<Option<PathBuf>> {
+        self.require_folder()?;
         let mut d = self.drive(id)?;
         // No new work starts on the drive; let what is running finish, so
         // nothing writes into the folder while it is released.
@@ -956,7 +970,8 @@ impl Engine {
             if it.local_state == LocalState::Trashed {
                 continue;
             }
-            if self.provider.local_status(&d, &it.path)? == LocalStatus::Absent
+            // What cannot be read now is still there: its record stays.
+            if matches!(self.provider.local_status(&d, &it.path), Ok(LocalStatus::Absent))
                 && it.local_state != LocalState::Placeholder
             {
                 if it.remote.is_none() && it.synced.is_none() {
@@ -1016,6 +1031,7 @@ impl Engine {
     /// The drive's folder was deleted by the user: disconnect, no remote
     /// calls, nothing into the trash queue (PLAN.md §3.1).
     pub fn drive_root_removed(&self, id: DriveId) -> Result<()> {
+        self.require_folder()?;
         let mut d = self.drive(id)?;
         self.db.clear_drive_state(id)?;
         let _ = self.provider.unregister_drive(&d);
@@ -1033,6 +1049,7 @@ impl Engine {
 
     /// Rename a drive's folder (display name only).
     pub fn rename_drive(&self, id: DriveId, new_name: &str) -> Result<Drive> {
+        self.require_folder()?;
         let mut d = self.drive(id)?;
         let name = sanitize_folder_name(new_name);
         if self
@@ -1217,6 +1234,11 @@ pub fn mark_released_by_uninstall(
     all.sort();
     all.dedup();
     db.set_setting(RESUME_AFTER_UNINSTALL, &serde_json::to_string(&all)?)?;
+    // The uninstall removed the Arborclone folder, left empty: the next
+    // install makes a new one, and that is not a missing folder (D-092).
+    if std::fs::symlink_metadata(root).is_err_and(|e| crate::folder::clearly_absent(&e)) {
+        crate::folder::forget_folder(db)?;
+    }
     Ok(ids)
 }
 

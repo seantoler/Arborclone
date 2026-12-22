@@ -13,7 +13,7 @@ use arborclone_rclone::config_flow::Answer;
 use arborclone_rclone::{MockRclone, RcloneApi};
 use serde_json::{json, Map, Value};
 
-fn engine(mock: &MockRclone, tmp: &tempfile::TempDir, settings: EngineSettings) -> Arc<Engine> {
+fn engine(mock: &MockRclone, tmp: &arborclone_testdir::TempDir, settings: EngineSettings) -> Arc<Engine> {
     let stub = Arc::new(StubProvider::new(
         tmp.path().join("Arborclone"),
         tmp.path().join("recycle"),
@@ -68,7 +68,7 @@ async fn add_drive(mock: &MockRclone, eng: &Engine, params: Map<String, Value>) 
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn new_google_drive_remotes_use_arborclones_client() {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = arborclone_testdir::tempdir().unwrap();
     let mock = MockRclone::new();
     let eng = engine(
         &mock,
@@ -90,7 +90,7 @@ async fn new_google_drive_remotes_use_arborclones_client() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn without_a_built_in_client_nothing_is_added() {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = arborclone_testdir::tempdir().unwrap();
     let mock = MockRclone::new();
     let eng = engine(
         &mock,
@@ -109,7 +109,7 @@ async fn without_a_built_in_client_nothing_is_added() {
 
 #[tokio::test]
 async fn a_failed_setup_does_not_show_the_secret() {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = arborclone_testdir::tempdir().unwrap();
     let mock = MockRclone::new();
     let eng = engine(
         &mock,
@@ -137,7 +137,7 @@ async fn a_failed_setup_does_not_show_the_secret() {
 
 #[tokio::test]
 async fn only_listed_remotes_are_imported() {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = arborclone_testdir::tempdir().unwrap();
     let mock = MockRclone::new();
     for r in ["gdrive-personal", "gdrive-test1", "onedrive", "onedrive-test"] {
         mock.add_remote(r);
@@ -159,7 +159,7 @@ async fn only_listed_remotes_are_imported() {
     // The others stay untouched in the rclone config, and are not hidden:
     // without the filter they would be imported as usual.
     assert_eq!(mock.list_remotes_sync().len(), 4);
-    let tmp2 = tempfile::tempdir().unwrap();
+    let tmp2 = arborclone_testdir::tempdir().unwrap();
     let all = engine(&mock, &tmp2, EngineSettings::default());
     assert_eq!(all.import_remotes().await.unwrap().len(), 4);
 }
@@ -169,7 +169,7 @@ async fn only_listed_remotes_are_imported() {
 /// rclone's retiring shared client. The user's own client still works.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn without_a_google_client_a_distribution_build_refuses_google_drive_plainly() {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = arborclone_testdir::tempdir().unwrap();
     let mock = MockRclone::new();
     let eng = engine(
         &mock,
@@ -201,7 +201,7 @@ async fn without_a_google_client_a_distribution_build_refuses_google_drive_plain
     let cfg = add_drive(&mock, &eng, own.as_object().unwrap().clone()).await;
     assert_eq!(cfg["client_id"], "own.apps.googleusercontent.com");
     // A developer build without a client keeps rclone's shared one (D-030).
-    let tmp2 = tempfile::tempdir().unwrap();
+    let tmp2 = arborclone_testdir::tempdir().unwrap();
     let dev = engine(
         &mock,
         &tmp2,
@@ -218,7 +218,7 @@ async fn without_a_google_client_a_distribution_build_refuses_google_drive_plain
 /// 10 Dec round): a plain sentence first, the technical text after
 /// "Details:".
 async fn failed_sign_in(mock: &MockRclone, kind: &str) -> (String, String) {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = arborclone_testdir::tempdir().unwrap();
     let eng = engine(mock, &tmp, EngineSettings::default());
     let approver = {
         let mock = mock.clone();

@@ -36,7 +36,9 @@ async fn call(d: &Arc<Daemon>, m: &str, p: Value) -> anyhow::Result<Value> {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn status_has_the_trays_line_while_a_file_moves() {
-    let base = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("progress-{}", std::process::id()));
+    let base = arborclone_testdir::removed_at_the_end(
+        std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("progress-{}", std::process::id())),
+    );
     let _ = std::fs::remove_dir_all(&base);
     std::fs::create_dir_all(&base).unwrap();
     // One drive set up: with none, the headline is "Not set up yet" (D-070).
@@ -83,7 +85,9 @@ async fn status_has_the_trays_line_while_a_file_moves() {
 /// even when it came and went between two looks.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn finished_transfers_are_given_once_after_the_number_asked() {
-    let base = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("finished-{}", std::process::id()));
+    let base = arborclone_testdir::removed_at_the_end(
+        std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("finished-{}", std::process::id())),
+    );
     let _ = std::fs::remove_dir_all(&base);
     std::fs::create_dir_all(&base).unwrap();
     let cloud = base.join("cloud");
@@ -126,7 +130,9 @@ async fn finished_transfers_are_given_once_after_the_number_asked() {
 /// drive and kind, with sizes.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn activity_is_filtered_by_the_service_with_sizes() {
-    let base = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("activity-{}", std::process::id()));
+    let base = arborclone_testdir::removed_at_the_end(
+        std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("activity-{}", std::process::id())),
+    );
     let _ = std::fs::remove_dir_all(&base);
     std::fs::create_dir_all(base.join("cloud")).unwrap();
     std::fs::write(
@@ -165,7 +171,9 @@ async fn activity_is_filtered_by_the_service_with_sizes() {
 /// item is; `search.place` puts one on this computer for Show in folder.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn search_answers_from_the_index_and_places_a_result() {
-    let base = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("search-{}", std::process::id()));
+    let base = arborclone_testdir::removed_at_the_end(
+        std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("search-{}", std::process::id())),
+    );
     let _ = std::fs::remove_dir_all(&base);
     std::fs::create_dir_all(base.join("cloud/Students/Winter recital")).unwrap();
     std::fs::write(base.join("cloud/Students/Winter recital/order.docx"), b"order").unwrap();

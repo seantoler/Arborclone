@@ -17,14 +17,14 @@ use arborclone_rclone::{MockRclone, RcloneApi};
 use serde_json::Map;
 
 struct W {
-    tmp: tempfile::TempDir,
+    tmp: arborclone_testdir::TempDir,
     mock: MockRclone,
     stub: Arc<StubProvider>,
     eng: Arc<Engine>,
 }
 
 fn world() -> W {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = arborclone_testdir::tempdir().unwrap();
     let mock = MockRclone::new();
     let stub = Arc::new(StubProvider::new(
         tmp.path().join("Arborclone"),

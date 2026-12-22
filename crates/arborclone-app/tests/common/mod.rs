@@ -12,7 +12,7 @@ use arborclone_core::EngineSettings;
 use arborclone_daemon::{Config, Daemon, PersonConfig, ProviderKind};
 
 pub struct D {
-    pub tmp: tempfile::TempDir,
+    pub tmp: arborclone_testdir::TempDir,
     pub daemon: Arc<Daemon>,
     pub client: Client,
     pub config: Config,
@@ -41,7 +41,7 @@ pub async fn daemon() -> D {
 pub async fn daemon_with(change: impl FnOnce(&mut Config)) -> D {
     static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = arborclone_testdir::tempdir().unwrap();
     std::fs::create_dir_all(tmp.path().join("cloud")).unwrap();
     let conf = tmp.path().join("rclone.conf");
     std::fs::write(&conf, "").unwrap();

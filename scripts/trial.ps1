@@ -21,7 +21,6 @@
 #>
 param(
     [string[]]$Remotes = @('gdrive-test1', 'gdrive-test2', 'onedrive-test', 'drime-test'),
-    [switch]$Release,
     [switch]$Reset,
     [switch]$Remove
 )
@@ -32,7 +31,7 @@ $trial = Join-Path $env:USERPROFILE '.arborclone-trial'
 $folder = Join-Path $env:USERPROFILE 'Arborclone-trial'
 $source = Join-Path $env:USERPROFILE '.arborclone-live-test\rclone.conf'
 $conf = Join-Path $trial 'rclone.conf'
-$exe = Join-Path $repo $(if ($Release) { 'target\release\Arborclone.exe' } else { 'target\debug\Arborclone.exe' })
+$exe = Join-Path $repo 'target\debug\Arborclone.exe'  # never the release app (the owner's rule of 22 Dec 2026)
 
 if ($Remove) {
     if (Get-Process Arborclone -ErrorAction SilentlyContinue) { throw 'Quit Arborclone from the tray first.' }
@@ -52,7 +51,7 @@ if ($Remove) {
     }
     return
 }
-if (-not (Test-Path $exe)) { throw "$exe is not built; run: cargo build -p arborclone-app $(if ($Release) { '--release' })" }
+if (-not (Test-Path $exe)) { throw "$exe is not built; run: cargo build -p arborclone-app" }
 if ($Reset) {
     if (Get-Process Arborclone -ErrorAction SilentlyContinue) { throw 'Quit Arborclone from the tray first.' }
     Remove-Item -Recurse -Force (Join-Path $trial 'state') -ErrorAction SilentlyContinue

@@ -1,8 +1,49 @@
 # Progress
 
-_Last updated: 2026-12-21 (service batch PR 2; branch `service-batch-2`)._
+_Last updated: 2026-12-22 (Move the Arborclone folder, PR 1 on `move-folder-1`: every check passed on the final build; pushed, waits for the owner)._
 
-## Current work: service batch PR 2, everything else in SERVICE-BATCH.md (asked 21 Dec), branch `service-batch-2`
+## Current work: Move the Arborclone folder, PR 1 of 2 (asked 22 Dec), branch `move-folder-1`
+
+The plan, the owner's decisions, changes A to N and the experiments' results: `docs/design/MOVE-FOLDER.md`. Decisions: D-092. **PR 1 only, then stop**; PR 2 (the move itself) waits for the owner and the Doop frames. No full round for PR 1: it comes once, on PR 2's final build.
+
+- [x] Experiments E1 to E6 in the test machine (`examples/move_experiments.rs`). Still open: E2c with the service running, and whether a click on Explorer's side entry opens the new place (E6).
+- [x] E4: "Always keep" on record both ways, through Disconnect and Connect (`keep_marks.rs`, seen failing first).
+- [x] A to D: a missing Arborclone folder is waited for (`missing_folder.rs` on the stub, on real Windows folders and through the service, seen failing on the old code); the message in the panel and Settings (WebDriver). The sheet is `move-folder-1`.
+- [x] Kit check 11 brings the sign-in in again; the new missing-folder check (`vm-run.ps1 -MissingFolderCheck`).
+- [x] Found on the way and fixed: a new file lost with a folder of cloud-only files deleted in the cloud (both `dec8_retest.rs`); a kept file downloaded again when its folder is deleted here (`keep_marks.rs`).
+- [x] The gap the owner asked about on 22 Dec: a drive's own folder gone between two looks made its files count as deleted (`missing_folder.rs`, three tests seen failing first; D-092). In a new commit after a4b6186: fmt, clippy; the engine and stand-in tests 358 passed, 0 failed.
+- [x] On that commit (37809db's code), through `scripts/desktop-run.ps1`: 743 passed, 0 failed, 1 ignored (the live Drime one); WebDriver 6 and the tray panel test 1, both really run; the kit's helper tests; `-Local` 56 passed, 0 failed, 4 skipped, 3 not applicable. Nothing new was left in the account; the tests' own temporary folders (hundreds in each run) were removed. The Explorer window tests were not switched on.
+- [x] The kit's missing-folder check has two more cases: R1 (real deletes: one file and a folder with 40 files, all in the Trash, nothing deleted in a cloud) and M8 (the disk goes away in the middle of deleting folders). Both passed in the run below.
+- [x] On a4b6186: fmt, clippy; workspace 740 passed, 0 failed, 1 ignored (the live Drime one); WebDriver 6 (the seventh, the tray panel, only says "passed": without `ARBORCLONE_WEBDRIVER_PANEL=1` it skips itself, and so did the 7 in the runs before; the tests that open Explorer windows skip themselves the same way without `ARBORCLONE_EXPLORER_WINDOW_TEST=1`); the kit's helper tests; `-Local` 56 passed, 0 failed, 4 skipped, 3 not applicable.
+- [x] Installer from a4b6186 (replaced by the one from 37809db, SHA-256 f0d49cad...3dec207), unsigned: SHA-256 ba9d2ff7...cc53ff4.
+- [x] **The targeted machine run on that installer: `20261222-131720`, FAILED on one check, D10c** (`-Mode Folder -Only 11 -AlsoUninstall -MissingFolderCheck`, from "Agent - Arborclone alpha.3 installed (15 Dec)"). Installer check 6 of 6 (signature left out: not signed); check 11 on all three clouds, 10 of 10; desktop checks 24 passed, 1 failed; missing-folder check R1 and M1 to M8 passed on all three clouds (M8: 36 of 120 files were deleted when the disk went away); all cleanups passed. No service asked for a slower pace. This PC's lowest free memory 6.3 GB (13:36).
+- [x] **D10c fixed** (D-093; in main since #69): the panel's page asks the app what to show once it has loaded. Three WebDriver tests seen failing first (`panel_webdriver.rs`): a notification click that starts the app, a tray click and the tray menu's Quit right after the start with a slow service, and "not running" going away by itself.
+- [x] **The kit waits for Empty Trash** (`Wait-TrashEmptied`; new result 9c, recorded before the kit removes anything). The 8-second wait was too short because Arborclone asks the cloud about every file of a deleted folder first (81 questions for 80 files). Not changed: for the owner to decide.
+- [x] **Tests remove their own temporary folders** (`arborclone-testdir`): a full run left none in `%TEMP%`, against about 370 before.
+- [x] On b0bcacf, through `scripts/desktop-run.ps1`: 751 passed, 0 failed, 1 ignored (the live Drime one); WebDriver 6 and tray panel 4, all really run; the kit's helper tests; `-Local` 57 passed, 0 failed, 1 inconclusive (2e), 4 skipped, 3 not applicable. The Explorer window tests were not switched on.
+- [x] **The machine run on the final build, `20261222-145513`: no check failed.** Installer from b0bcacf, unsigned, SHA-256 39a2df4e...2370. Installer check 6 of 6; check 11 with its cleanup 13 of 13; desktop checks 23 passed, 2 inconclusive (D10b, D10c); missing-folder check R1 and M1 to M8 on all three clouds. Lowest free memory on this PC 9.7 GB. D10b and D10c: the kit did not find the notification's x, which Windows 11 names "Move this notification to Notification Center" (kit only, aa0c646). **Repeated on the same installer, `20261222-154613`: D10, D10b and D10c passed.**
+- [ ] PR #70 and its CI; the owner merges. Its first CI run (ecea8f4) failed on Linux and macOS at clippy: an import in `folder.rs` that only Windows code uses. Fixed; the changed crates but the app's checked with clippy for Linux on this PC. The program on Windows is unchanged by it. On 4c1220a, windows-latest (push run) failed two tests: `large_file_answers` on time (see Known gaps), and `missing_folder.rs`'s unreadable-folder test, a race in the test (it noted the folders' records before they were finished; the same failure made on purpose on this PC, gone with the fix; no assertion changed).
+- [x] Temporary folders in `%TEMP%` (22 Dec, the owner's conditions, every one looked at): 22,771 deleted; 4,197 left: 4,189 less than a day old, 8 not recognized for certain.
+- [x] The owner's account cleaned on 22 Dec, after the run: seven of the eight listed items gone, the side entry in Explorer too. `.synclone-trial` kept: its sign-in named `google-drive` is not in the owner's own rclone file. Its token is not one of those in the owner's file; whether it is the same Google account cannot be told without asking Google. The owner decides.
+
+**Working rules from the owner (22 Dec), on top of those before:**
+- Never run an installer or the real app in the owner's Windows account. Installers and distribution builds run only in the test machine.
+- The owner's PC may be used for tests, as long as every run cleans up after itself (this replaced "ask first" on 22 Dec). Anything that opens windows or registers folders (the kit's `-Local`, WebDriver, the tests with real Windows folders, and so a whole `cargo test --workspace`) runs through `scripts/desktop-run.ps1`. It records the registered folders, startup entries, notification handlers, Arborclone data folders and running programs before and after, removes anything new, also when a test fails or is stopped, and its `report.txt` says so; the session's report says so too.
+- Tests and debugging scripts never register a folder under the account name "default", only under a test name the sweep recognizes (`test-<process>-...`). `desktop-run.ps1` sets one for everything it starts.
+- Each session starts with `scripts/desktop-run.ps1 -Leftovers`.
+- The owner's own rclone file and sync folder stay off limits.
+- During a machine run, this PC's free memory and its ten largest programs are recorded every 30 seconds. A run stopped for low memory is not started again; the owner is told which programs grew.
+- Nothing in the owner's account is cleaned up without a yes, and never during a run.
+
+**The earlier machine runs of 22 Dec, on earlier builds:**
+- `20261222-021824` (40ed249): installer check 6 of 6, check 11 on all three clouds. Desktop checks 20 passed, 4 failed, 1 inconclusive; missing-folder check stopped before its first case. One app fault (the kept file above; it showed in the cleanup, 9a on OneDrive). The kit's faults: D6, D10b and D10c waited for an empty Needs attention while a conflict from D9b stood in it; D10 clicked a notification still sliding in; the missing-folder check waited for a delete to reach the Trash on paused drives.
+- `20261222-034146` (8bc0455): installer check 6 of 6, check 11 on all three clouds, missing-folder cases M1 to M7 on all three clouds, desktop checks 23 passed, 0 failed, 2 inconclusive (D10b, D10c: Windows kept the notification on the screen for 120 s, as on 21 Dec). The cleanup failed (9a on Drime, then on all three after M7): the first fix for the kept file made every file of a deleted folder wait 5 seconds, so the kit never got to empty the Trash. Corrected in a4b6186.
+
+**Runs on this PC that failed or were repeated:** one full run stopped by low memory while compiling (since then `-j 3`); one cut off by a 10-minute limit; `rcd::sign_in_opens_the_page_once...` failed once on 8bc0455 (the known race in rclone, below) and passed 3 of 3 alone and in the next full run; `-Local` check 2e inconclusive once, passed in the next.
+
+**For the bug list, not changed:** on OneDrive a file that stays here cannot be uploaded again into a folder deleted in the cloud ("itemNotFound"); it stays on this computer (D-092).
+
+## Done: service batch PR 2, everything else in SERVICE-BATCH.md (asked 21 Dec); merged 21 Dec as #69 (3b0bc19)
 
 Sections 1, 2, 3.1 to 3.4 and 4 of `docs/design/SERVICE-BATCH.md`, with the decisions in it (brought-in sign-ins copied except one-copy services, as built in #68; detailed logging off after 24 hours; Empty the Trash by itself: Never, 7, 30 or 90 days; the weekly new-version check with its off switch). Also asked: what Remove does with a brought-in drive's sign-in in Arborclone's own file (removed with the last drive using it, if it is left behind; the person's file never touched); the Popular heading hidden while the search list is open; a fixed clock for the panel tests. One full round on the final build; the screenshot sheet before the push.
 
@@ -43,7 +84,8 @@ Decisions: D-091.
   - Kit check 18, found by the `-Local` run before the second push: a developer build does not ask GitHub. Not applicable only with `-Local`, a developer build and that exact answer, after the switch was seen on.
   - `ci.yml` runs the tests with `--no-fail-fast`.
 - [x] On the final code: fmt, clippy, `cargo test --workspace --no-fail-fast` 123 test programs, 712 passed, 0 failed, 1 ignored; the kit with `-Local` 56 passed, 0 failed, 4 skipped, 3 not applicable; `test-round-helpers.ps1` passed. **Short run in the test machine, `20261221-214102`** (the same installer, 8E54D96C…; checks 1 to 8, 10, 11, 13, 14, 15; no installer or desktop checks): whole clouds 85 passed, 0 failed; one folder 85 passed, 0 failed; 4 skipped and 4 not applicable in each (6a/6b outside Drime; 6b on Drime; 11).
-- [ ] CI on the second push; merge only on the owner's "yes, merge #69".
+- [x] CI on the second push (2f5240b), first attempts: every job that ran passed, macOS in the push run too (Clippy and 555 tests); the pull request run's macOS job got no runner.
+- [x] Merged on the owner's "yes, merge #69" as 3b0bc19; `service-batch-2` deleted here and on GitHub. CI on main (run 50979471989), first attempt: Ubuntu and Windows passed; macOS got no runner (the same code passed there at 2f5240b).
 
 ## Done: service batch PR 1, the sign-ins move (asked 20 Dec), D-090; merged 21 Dec as #68 (2fc76de); CI on main for 2fc76de passed (run 50752817934, all three jobs on the first attempt)
 
@@ -264,6 +306,8 @@ Two tests failed once each in a local `cargo test --workspace --no-fail-fast` on
 - `arborclone-provider-windows` `pr9_retest::files_added_from_a_kept_or_freed_folder_are_ordinary_downloads` (Layer 3, a real sync root; failed at line 41 under the full parallel run).
 - `arborclone-rclone` `rcd::sign_in_opens_the_page_once_and_ends_on_a_arborclone_page` (a real rclone; failed at lines 342 and 374 under the full parallel run). **Cause found 21 Dec** (it failed again the same way in the first full run of service batch PR 2, and passed in five runs of its binary and in the full rerun): a race in rclone v1.76.0 itself, `lib/oauthutil/oauthutil.go`. The handler for the browser's return writes its page into the buffered response and then sends the code on a channel (`s.result <- res`) before it returns; the waiting function takes the code, returns, and its `defer` calls `server.Stop()`, which calls `http.Server.Close()` and closes connections still in use. When the close wins, the page is never sent: the browser gets a dropped connection instead of the "signed in" page (the sign-in itself succeeds; the code was received). Load makes the close win more often, hence only in full runs. The test is right to fail: a person can rarely see a browser error page after signing in. Not changed; Arborclone cannot fix it without its own listener. The owner (21 Dec): not reported upstream yet.
 - `arborclone-provider-windows` `dec8_retest::files_of_a_deleted_folder_are_in_the_recycle_bin_and_cloud_only_entries_are_just_removed` (Layer 3; failed once at line 228 under the full run of 17 Dec on ui-batch-1, "being used by another process" while removing its temp cloud folder; passed alone and in the full rerun).
+
+- `dec8_retest::a_new_file_in_a_folder_deleted_in_the_cloud_stays_and_is_uploaded`: at its start `old.txt` "could not be found" (once in about 48 loops on 22 Dec, on the code before PR 1 of Move the folder as well): the test reads the file before it is shown.
 
 ## Done: 8a, a move to another drive seen as a delete first, D-081 (asked 14 Dec); merged 14 Dec as #54 (aa8427d)
 
@@ -857,6 +901,7 @@ The Windows kill-and-restart test was also checked the other way round: with the
 - **For the bug list, not being worked on yet (owner, 15 Dec): `large_file_answers` on timing in CI.** `arborclone-daemon` `the_service_answers_while_a_large_file_is_read_for_its_digest` failed once: #59's push run on eda6f87, windows-latest, 15 Dec: "the service took up to 2.3444681s to answer (asked 107 times, not reached 0 times)". The pull_request run on the same commit passed it, and so did the re-run. Not loosened. Each time it happens is noted here:
   - 15 Dec, #59 push run 49715716189 (windows-latest): 2.34 s; re-run passed.
   - 20 Dec, #66 push run 50680578924 (windows-latest): up to 2.75 s (asked 117 times, not reached 0); re-run passed.
+  - 22 Dec, #70 push run 51182421822 (windows-latest): up to 2.86 s (asked 99 times, not reached 0).
 - **CI, seen twice:** `index_100k_items_with_bounded_memory_and_fast_listing` failed on a macOS runner: the top folder of 100,000 items listed from the database in 152 ms (limit 50 ms). The re-run passed (10 to 17 ms). Unrelated to #49; watched. Each time:
   - 13 Dec, #49: 152 ms; re-run passed.
   - 20 Dec, #66 push run 50680578924 (macos-latest): 67 ms; re-run passed.

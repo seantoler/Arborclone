@@ -40,7 +40,7 @@ const COPIED: [&str; 8] = [
 ];
 
 struct W {
-    _tmp: tempfile::TempDir,
+    _tmp: arborclone_testdir::TempDir,
     dir: PathBuf,
     person: PathBuf,
     ours: PathBuf,
@@ -49,7 +49,7 @@ struct W {
 
 impl W {
     fn new() -> Self {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = arborclone_testdir::tempdir().unwrap();
         let dir = tmp.path().to_path_buf();
         let person_dir = dir.join("person-rclone");
         std::fs::create_dir_all(&person_dir).unwrap();

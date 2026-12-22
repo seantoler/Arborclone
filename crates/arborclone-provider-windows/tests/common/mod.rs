@@ -70,7 +70,7 @@ pub async fn harness_cfg(setup_cloud: impl FnOnce(&Path), tweak: impl FnOnce(&mu
     if n == 0 {
         sweep_leftovers(&tmp);
     }
-    let base = tmp.join(format!("w{tag}"));
+    let base = arborclone_testdir::removed_at_the_end(tmp.join(format!("w{tag}")));
     let _ = std::fs::remove_dir_all(&base);
     let cloud = base.join("cloud");
     let root = base.join("Arborclone");

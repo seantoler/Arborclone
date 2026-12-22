@@ -587,6 +587,8 @@ function Invoke-DriveChecks($D) {
         $items = $null
         try { $items = Wait-For { $a = @((Ask 'attention' @{}).items); if ($a.Count -ge 2) { , $a } } 120 'two items in What needs attention' } catch { }
         if (-not $items) { throw "INCONCLUSIVE: the two files are in the cloud and Arborclone lists $(@((Ask 'attention' @{}).items).Count) item(s) needing attention, so the window was not looked at" }
+        $own = @(Get-NamedItems $names).Count
+        Assert ($own -eq 2) "What needs attention lists $own of the check's own two files"
         $state = "$((Ask 'status' @{}).state)"
         Assert ($state -like '*ttention*') "with $($items.Count) items needing attention the tray says '$state'"
         # The window is looked at by a program of its own that can be
@@ -781,7 +783,7 @@ if ($close) {
             foreach ($n in $names) { [void](Invoke-Cloud @('deletefile', "$base/$n")) }
             try { [void](Ask 'sync' @{ drive_id = $D.id } 300) } catch { }
         }
-        [void](Wait-For { @((Ask 'attention' @{}).items).Count -eq 0 } 120 'What needs attention to be empty again')
+        Wait-NamesGone $names
     }
 }
 
@@ -990,7 +992,14 @@ function Invoke-NotificationCheck($D) {
             }
             if (-not $toast) { Save-Screen "D10 $name no notification"; throw "INCONCLUSIVE: no notification from Arborclone was seen in 90 s ($(@((Ask 'attention' @{}).items).Count) item(s) need attention); the pictures show the screen. Top-level windows seen meanwhile: $(@($names_seen.Keys | Sort-Object) -join ' | ')" }
             Save-Screen "D10 $name notification"
-            $q = $toast.Current.BoundingRectangle
+            # It slides in: clicked once it holds still (round
+            # 20261222-021824 clicked it on its way in, and nothing took it).
+            $q = $toast.Current.BoundingRectangle; $still = 0
+            for ($i = 0; $i -lt 20 -and $still -lt 3; $i++) {
+                Start-Sleep -Milliseconds 200
+                $now = $toast.Current.BoundingRectangle
+                if ($now -eq $q) { $still++ } else { $still = 0; $q = $now }
+            }
             [ArborcloneDesk.Win]::SetCursorPos([int]($q.X + $q.Width / 2), [int]($q.Y + $q.Height / 2)); Start-Sleep -Milliseconds 100
             [ArborcloneDesk.Win]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [ArborcloneDesk.Win]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
             Start-Sleep -Seconds 5
@@ -1013,7 +1022,7 @@ function Invoke-NotificationCheck($D) {
             foreach ($n in $names) { [void](Invoke-Cloud @('deletefile', "$base/$n")) }
             try { [void](Ask 'sync' @{ drive_id = $D.id } 300) } catch { }
         }
-        [void](Wait-For { @((Ask 'attention' @{}).items).Count -eq 0 } 120 'What needs attention to be empty again')
+        Wait-NamesGone $names
     }
 }
 
@@ -1038,11 +1047,22 @@ function New-AttentionNames($D) {
     return @{ base = $base; names = $names }
 }
 
+# The items a check made itself, by their files' names. Others may stay: a
+# conflict that Drime's website made by saving late (D9b, round
+# 20261222-021824) stays until a person marks it as done, and waiting for
+# an empty list then failed every check after it.
+function Get-NamedItems($Names) {
+    return @((Ask 'attention' @{}).items | Where-Object { $_.kind -eq 'unsyncable' -and $Names -ccontains ("$($_.path)" -split '/')[-1] })
+}
+function Wait-NamesGone($Names) {
+    [void](Wait-For { @(Get-NamedItems $Names).Count -eq 0 } 120 "$($Names -join ' and ') to be gone from What needs attention")
+}
+
 function Remove-AttentionNames($D, $made) {
     if (-not $made) { return }
     foreach ($n in $made.names) { [void](Invoke-Cloud @('deletefile', "$($made.base)/$n")) }
     try { [void](Ask 'sync' @{ drive_id = $D.id } 300) } catch { }
-    [void](Wait-For { @((Ask 'attention' @{}).items).Count -eq 0 } 120 'What needs attention to be empty again')
+    Wait-NamesGone $made.names
 }
 
 # Arborclone's notification on the screen: found, then waited out until
@@ -1059,7 +1079,7 @@ function Remove-AttentionNames($D, $made) {
 # the other: gone means none of Arborclone's on the screen for 8 s.
 function Wait-ToastGone([string]$Tag) {
     $A = [System.Windows.Automation.AutomationElement]; $T = [System.Windows.Automation.TreeScope]; $C = [System.Windows.Automation.ControlType]
-    $seen = $false; $until = (Get-Now).AddSeconds(120); $nudge = 0; $offSince = $null; $onSince = $null
+    $seen = $false; $until = (Get-Now).AddSeconds(120); $nudge = 0; $offSince = $null; $onSince = $null; $had = ''
     while ((Get-Now) -lt $until) {
         $nudge++
         $dx = if ($nudge % 2) { [uint32]4 } else { [uint32]::MaxValue - 3 }   # +4, then -4
@@ -1075,8 +1095,13 @@ function Wait-ToastGone([string]$Tag) {
                     $on = $true
                     if (-not $onSince) { $onSince = Get-Now }
                     if (((Get-Now) - $onSince).TotalSeconds -ge 20) {
-                        # Its x: the button named Dismiss or Close.
-                        $x = @($w.FindAll($T::Descendants, (New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty, $C::Button))) | Where-Object { "$($_.Current.Name)" -match '^(Dismiss|Close)' -and $_.Current.BoundingRectangle.Width -gt 0 }) | Select-Object -First 1
+                        # Its x. Windows 11 names it for what it does, "Move
+                        # this notification to Notification Center"; looked
+                        # for as Dismiss or Close only, it was never found
+                        # (round 20261222-145513).
+                        $buttons = @($w.FindAll($T::Descendants, (New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty, $C::Button))) | Where-Object { $_.Current.BoundingRectangle.Width -gt 0 })
+                        $x = $buttons | Where-Object { "$($_.Current.Name)" -match '^(Dismiss|Close|Move this notification)' -or "$($_.Current.AutomationId)" -eq 'DismissButton' } | Select-Object -First 1
+                        if (-not $x) { $had = @($buttons | ForEach-Object { "'$($_.Current.Name)' ($($_.Current.AutomationId))" }) -join ', ' }
                         if ($x) {
                             Say "  $Tag`: the notification stayed 20 s; closed with its x"
                             $q = $x.Current.BoundingRectangle
@@ -1098,7 +1123,7 @@ function Wait-ToastGone([string]$Tag) {
     # the notification centre then holds it, or says it is not there.
     if (-not $seen) { Save-Screen "$Tag no notification seen"; return }
     Save-Screen "$Tag notification still shown"
-    throw "INCONCLUSIVE: Arborclone's notification was still on the screen after 120 s, the mouse moved every half second"
+    throw "INCONCLUSIVE: Arborclone's notification was still on the screen after 120 s, the mouse moved every half second$(if ($had) { "; its buttons: $had" })"
 }
 
 # Open the notification centre (Windows key + N) and click Arborclone's

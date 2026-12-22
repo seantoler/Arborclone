@@ -1,0 +1,11 @@
+[package]
+name = "arborclone-testdir"
+description = "Temporary folders for the tests, removed when the test ends, passed or failed"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+tempfile.workspace = true

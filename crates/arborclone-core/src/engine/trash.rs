@@ -33,6 +33,13 @@ impl Engine {
         if self.db.pending_trash_covering(d.id, &it.path)?.is_some() {
             return Ok(());
         }
+        // Asked again right before it is recorded: the cloud was asked since
+        // the file was looked at, and that can take seconds. Fails while
+        // the drive's folder or the whole folder is missing (D-092).
+        if self.status_here(d, &it.path)? != LocalStatus::Absent {
+            self.enqueue_reconcile(d.id, &it.path, self.settings.debounce_ms)?;
+            return Ok(());
+        }
         let mut items = Vec::new();
         let mut downloaded = Vec::new();
         let mut size = 0;
@@ -181,6 +188,7 @@ impl Engine {
         if t.status != "pending" {
             return Ok(());
         }
+        self.require_folder()?;
         let d = self.drive(t.drive_id)?;
         let rows = self.db.subtree(d.id, &t.path)?;
         let mut rows: Vec<_> = rows;
@@ -256,6 +264,9 @@ impl Engine {
     /// Queue the entries `ids` names (see [`Self::trash_selection`]), or
     /// every pending entry, for deletion from the cloud.
     pub fn request_empty_trash_of(&self, ids: Option<&[i64]>) -> Result<TrashSummary> {
+        // Never while the folder is missing: what is in the Trash cannot
+        // be checked against it (D-092).
+        self.require_folder()?;
         let entries = match ids {
             Some(ids) => self.trash_selection(ids)?,
             None => self.trash_list()?,
@@ -310,6 +321,7 @@ impl Engine {
         if t.status != "pending" {
             return Ok(report);
         }
+        self.require_folder()?;
         let d = self.drive(t.drive_id)?;
         let snap: HashMap<RelPath, RemoteMeta> = t.snapshot.items.iter().cloned().collect();
         if !t.is_dir {
@@ -408,7 +420,7 @@ impl Engine {
         )?;
         // Restored rows for deleted files must not come back.
         for p in &unchanged {
-            if self.provider.local_status(&d, p)? != LocalStatus::Absent {
+            if self.status_here(&d, p)? != LocalStatus::Absent {
                 self.provider.remove_local(&d, p)?;
             }
             self.db.delete_item(d.id, p)?;
@@ -438,7 +450,7 @@ impl Engine {
         };
         if it.is_dir
             || it.local_state != LocalState::Placeholder
-            || self.provider.local_status(d, p)? != LocalStatus::Placeholder
+            || self.status_here(d, p)? != LocalStatus::Placeholder
             || self.db.pending_trash_covering(d.id, p)?.is_some()
         {
             // Changed again since the restore: normal sync takes over.

@@ -45,6 +45,23 @@ pub use provider::{in_sync, Hydration, WindowsProvider, WindowsProviderConfig};
 #[cfg(windows)]
 pub use win::{attributes, is_dehydrated, is_pinned, Attr};
 
+/// Whether the folder itself carries this app's sync root mark. Unlike
+/// Windows' list of sync folders, which goes by the path, the mark is on
+/// the folder: another folder made at its path has none (E1b, D-092).
+#[cfg(windows)]
+pub fn is_marked_as_ours(path: &std::path::Path) -> bool {
+    use cloud_filter::ext::FileExt;
+    use std::os::windows::fs::OpenOptionsExt;
+    const BACKUP_SEMANTICS: u32 = 0x0200_0000;
+    std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(BACKUP_SEMANTICS)
+        .open(path)
+        .ok()
+        .and_then(|f| f.sync_root_info().ok().flatten())
+        .is_some_and(|i| i.provider_name().to_string_lossy() == arborclone_core::SYNC_ROOT_PROVIDER)
+}
+
 /// Whether this Windows has the Cloud Files API (some server images do not).
 #[cfg(windows)]
 pub fn cloud_files_supported() -> bool {

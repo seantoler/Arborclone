@@ -88,6 +88,7 @@ impl Engine {
     /// List one folder live and update the index (used for folders the
     /// user opens before the crawler gets there). Returns child folders.
     pub async fn index_dir(&self, drive: &Drive, dir: &RelPath) -> Result<PollReport> {
+        self.require_folder()?;
         let mut report = PollReport::default();
         let mut missing = Vec::new();
         let pinned = self.is_pinned_path(drive.id, dir)?;
@@ -108,7 +109,7 @@ impl Engine {
     /// Crawl the whole drive and apply every difference (one poll).
     pub async fn poll_drive(&self, drive_id: DriveId) -> Result<PollReport> {
         let drive = self.drive(drive_id)?;
-        if drive.state != DriveState::Connected {
+        if drive.state != DriveState::Connected || !self.folder_there() {
             return Ok(PollReport::default());
         }
         // A drive showing one folder: if that folder is gone, hold the

@@ -351,7 +351,9 @@ async fn first_run_window_then_adding_inside_settings() {
     let default = text_ending(&c, "#folder-path", "root").await;
     assert_eq!(PathBuf::from(&default), d.root(), "the default is shown");
     shot(&c, "wizard-1-folder").await;
-    let busy = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("wd-busy-{}", std::process::id()));
+    let busy = arborclone_testdir::removed_at_the_end(
+        PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("wd-busy-{}", std::process::id())),
+    );
     std::fs::create_dir_all(&busy).unwrap();
     std::fs::write(busy.join("file.txt"), b"x").unwrap();
     std::fs::write(&pick, busy.display().to_string()).unwrap();
@@ -1722,4 +1724,161 @@ async fn screens_for_the_sheet() {
     wait_visible(&c, ".notice-title", 15).await;
     shot(&c, "panel-sign-in-not-copied").await;
     let _ = c.close().await;
+}
+
+/// The missing Arborclone folder (D-092), in Settings and in the panel:
+/// said with where it should be; Try again; the question names the file not
+/// uploaded yet; Cancel changes nothing; a new folder disconnects the
+/// drive; nothing is deleted from the cloud.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_missing_folder_is_said_and_a_new_one_only_after_the_question() {
+    if !enabled() {
+        return;
+    }
+    let mut d = daemon().await;
+    // Chosen on a first run, so a start again finds the new choice.
+    std::fs::write(d.config.state_dir.join("folder.txt"), d.root().display().to_string()).unwrap();
+    std::fs::write(d.cloud().join("plan.txt"), b"from the cloud").unwrap();
+    d.client
+        .add_drive(
+            json!({"type": "alias", "name": "Cloud", "params": {"remote": d.cloud().display().to_string()}}),
+            &mut |_| {},
+        )
+        .await
+        .unwrap();
+    d.client.ui_call("sync", json!({})).await.unwrap();
+    let id = d.client.ui_call("drive.list", json!({})).await.unwrap()[0]["id"].clone();
+    d.client
+        .ui_call("drive.pause", json!({ "drive_id": id }))
+        .await
+        .unwrap();
+    std::fs::write(d.root().join("Cloud").join("Letter.txt"), b"only here").unwrap();
+    wait_for("the new file waits", 20, || async {
+        !d.daemon.engine.db.ops(None).unwrap().is_empty()
+    })
+    .await;
+    let away = d.tmp.path().join("unplugged");
+    std::fs::rename(d.root(), &away).unwrap();
+    wait_for("the service says so", 20, || async {
+        !d.client.ui_call("status", json!({})).await.unwrap()["folder_missing"].is_null()
+    })
+    .await;
+
+    // ---- The panel.
+    let pick = d.tmp.path().join("pick.txt");
+    // Not under Temp, which is refused: that is tried first.
+    let place = arborclone_testdir::removed_at_the_end(
+        PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("new-folder-{}", std::process::id())),
+    );
+    let _ = std::fs::remove_dir_all(&place);
+    std::fs::create_dir_all(&place).unwrap();
+    let new = place.join("Arborclone");
+    std::fs::write(&pick, d.tmp.path().join("New place").display().to_string()).unwrap();
+    let driver = start_driver_with(&d, &[("ARBORCLONE_PICK_FOLDER", pick.as_os_str())]);
+    let c = session(&driver, "panel").await;
+    js(&c, "window.onPanelShown(); setPage('attention'); return true;").await;
+    wait_visible(&c, ".notice-title", 15).await;
+    assert_eq!(text(&c, ".notice-title").await, "Can't find the Arborclone folder");
+    let words = format!(
+        "It should be at {}. Syncing is paused, and nothing has been deleted.",
+        d.root().display()
+    );
+    assert_eq!(text(&c, ".notice-text").await, words);
+    assert!(!visible(&c, ".notice .dismiss").await, "it cannot be put away");
+    click(&c, ".notice-actions .button.secondary").await;
+    wait_visible(&c, "#folder-not-found", 10).await;
+    shot(&c, "panel-folder-missing").await;
+    let _ = c.close().await;
+
+    // ---- Settings.
+    let c = session(&driver, "settings").await;
+    wait_visible(&c, "#folder-missing", 15).await;
+    assert_eq!(
+        text(&c, "#folder-missing .title").await,
+        "Can't find the Arborclone folder"
+    );
+    assert_eq!(text(&c, "#folder-missing .desc").await, words);
+    shot(&c, "settings-folder-missing").await;
+    click(&c, "#folder-retry").await;
+    wait_visible(&c, "#folder-not-found", 10).await;
+    shot(&c, "settings-folder-still-missing").await;
+    click(&c, "#folder-new").await;
+    wait_visible(&c, "#dialog", 5).await;
+    assert_eq!(text(&c, "#dialog-title").await, "Start with a new folder?");
+    let said = text(&c, "#dialog").await;
+    assert!(said.contains("Nothing is deleted from a cloud."), "{said}");
+    assert!(said.contains("1 file has changes that were not uploaded yet"), "{said}");
+    assert!(said.contains("Cloud \u{203a} Letter.txt"), "{said}");
+    shot(&c, "settings-new-folder-question").await;
+    click(&c, "#dialog .dialog-buttons .button.secondary").await; // Cancel
+    assert!(!new.exists(), "Cancel makes nothing");
+    assert_eq!(
+        d.daemon.engine.drives().unwrap()[0].state,
+        arborclone_core::DriveState::Connected
+    );
+    // The panel's button opens the same question here.
+    js(&c, "window.goTo('general&ask=new_folder'); return true;").await;
+    wait_visible(&c, "#dialog", 5).await;
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    click(&c, "#dialog .dialog-buttons .button.primary").await;
+    wait_visible(&c, "#dialog .error", 10).await;
+    shot(&c, "settings-new-folder-refused").await;
+    assert_eq!(
+        d.daemon.engine.drives().unwrap()[0].state,
+        arborclone_core::DriveState::Connected,
+        "a refused place changes nothing"
+    );
+    std::fs::write(&pick, new.display().to_string()).unwrap();
+    click(&c, "#dialog .dialog-buttons .button.primary").await;
+    // The service starts again on the new folder (here, as `run_from_env`
+    // does in the program).
+    wait_for("the service starts again", 20, || async {
+        d.daemon.restart_requested()
+    })
+    .await;
+    d.daemon.shutdown();
+    let mut config = d.config.clone();
+    config.sync_root = new.clone();
+    assert_eq!(
+        std::fs::read_to_string(config.state_dir.join("folder.txt")).unwrap(),
+        new.display().to_string()
+    );
+    let t = Instant::now();
+    let next = loop {
+        match arborclone_daemon::Daemon::start(config.clone()).await {
+            Ok(n) => break n,
+            Err(e) => assert!(t.elapsed() < Duration::from_secs(20), "{e:#}"),
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    };
+    tokio::spawn(next.clone().run());
+    d.daemon = next;
+    wait_js(
+        &c,
+        "the new folder is ready",
+        "const t = document.getElementById('dialog-title'); return !!t && t.textContent === 'Your new folder is ready';",
+        30,
+    )
+    .await;
+    shot(&c, "settings-new-folder-ready").await;
+    click(&c, "#dialog .dialog-buttons .button.primary").await;
+    wait_js(
+        &c,
+        "the message is gone",
+        "return !document.getElementById('folder-missing');",
+        10,
+    )
+    .await;
+    assert_eq!(
+        d.daemon.engine.drives().unwrap()[0].state,
+        arborclone_core::DriveState::Disconnected
+    );
+    assert_eq!(std::fs::read(d.cloud().join("plan.txt")).unwrap(), b"from the cloud");
+    assert!(!d.cloud().join("Letter.txt").exists());
+    assert_eq!(
+        std::fs::read(away.join("Cloud").join("Letter.txt")).unwrap(),
+        b"only here"
+    );
+    let _ = c.close().await;
+    let _ = std::fs::remove_dir_all(&place);
 }

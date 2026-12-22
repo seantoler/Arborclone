@@ -125,7 +125,7 @@ fn no_record_no_mark_no_email_or_an_unknown_service_is_refused() {
 
 #[test]
 fn a_record_file_is_read_and_a_broken_one_counts_as_none() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = arborclone_testdir::tempdir().unwrap();
     let good = dir.path().join("good.json");
     let bad = dir.path().join("bad.json");
     std::fs::write(&bad, "{ not json").unwrap();

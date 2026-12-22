@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 
 use anyhow::{anyhow, bail, Context, Result};
-use arborclone_core::provider::{DeletedCopy, LocalEntry, NameRules, Provider, ProviderEvent};
+use arborclone_core::provider::{DeletedCopy, LocalEntry, LocalScan, NameRules, Provider, ProviderEvent};
 use arborclone_core::*;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
 
@@ -22,12 +22,18 @@ type OpenCheckHook = Box<dyn FnOnce() + Send>;
 
 pub struct StubProvider {
     root: PathBuf,
+    /// What identifies the root folder on its disk (D-092).
+    root_id: Option<String>,
+    /// Paths that cannot be read (tests), with everything inside them.
+    unreadable: Mutex<Vec<(DriveId, RelPath)>>,
     recycle: PathBuf,
     rules: NameRules,
     open: Mutex<HashSet<(DriveId, String)>>,
     /// Run once, the next time Arborclone asks whether this file is open
     /// (tests: the program writing it finishes just then).
     on_open_check: Mutex<HashMap<(DriveId, String), OpenCheckHook>>,
+    /// What happens on disk right before a path is looked at, once.
+    on_look: Mutex<HashMap<(DriveId, String), OpenCheckHook>>,
     tx: UnboundedSender<ProviderEvent>,
     rx: Mutex<Option<UnboundedReceiver<ProviderEvent>>>,
     seq: AtomicU64,
@@ -63,11 +69,14 @@ impl StubProvider {
         let _ = std::fs::create_dir_all(&root);
         let _ = std::fs::create_dir_all(&recycle);
         Self {
+            root_id: arborclone_core::folder::folder_id(&root).ok().flatten(),
+            unreadable: Mutex::new(Vec::new()),
             root,
             recycle,
             rules: NameRules::POSIX,
             open: Mutex::new(HashSet::new()),
             on_open_check: Mutex::new(HashMap::new()),
+            on_look: Mutex::new(HashMap::new()),
             tx,
             rx: Mutex::new(Some(rx)),
             seq: AtomicU64::new(0),
@@ -129,6 +138,28 @@ impl StubProvider {
         PathBuf::from(s)
     }
 
+    /// Files and folders that cannot be read from now on, as with no
+    /// permission or a failing disk (tests). Empty: all can be again.
+    pub fn set_unreadable(&self, paths: Vec<(DriveId, RelPath)>) {
+        *self.unreadable.lock().unwrap() = paths;
+    }
+
+    fn check_readable(&self, d: DriveId, p: &RelPath) -> Result<()> {
+        let g = self.unreadable.lock().unwrap();
+        if g.iter().any(|(id, u)| *id == d && p.starts_with(u)) {
+            bail!("{p} cannot be read: access is denied");
+        }
+        Ok(())
+    }
+
+    fn require_root(&self) -> Result<()> {
+        if self.folder_there() {
+            Ok(())
+        } else {
+            Err(arborclone_core::folder::FolderMissing(self.root.clone()).into())
+        }
+    }
+
     /// Mark a file as open by some program (tests).
     pub fn set_open(&self, d: DriveId, p: &RelPath, open: bool) {
         let mut g = self.open.lock().unwrap();
@@ -149,6 +180,15 @@ impl StubProvider {
     }
 
     /// Send an OS event, as Explorer / Finder would.
+    /// Run `f` the next time the engine looks at `p`, right before it does:
+    /// a folder or a disk that goes away, or comes back, at that instant.
+    pub fn when_looked_at(&self, d: DriveId, p: &RelPath, f: impl FnOnce() + Send + 'static) {
+        self.on_look
+            .lock()
+            .unwrap()
+            .insert((d, p.as_str().to_string()), Box::new(f));
+    }
+
     pub fn emit(&self, ev: ProviderEvent) {
         let _ = self.tx.send(ev);
     }
@@ -203,25 +243,47 @@ impl StubProvider {
         Ok(())
     }
 
-    fn walk(&self, d: &Drive, dir: &Path, rel: &RelPath, out: &mut Vec<LocalEntry>) -> Result<()> {
+    fn walk(&self, d: &Drive, dir: &Path, rel: &RelPath, s: &mut LocalScan) -> Result<()> {
+        use arborclone_core::folder::clearly_absent;
+        if self.check_readable(d.id, rel).is_err() {
+            s.unread.push(rel.clone());
+            return Ok(());
+        }
         let rd = match std::fs::read_dir(dir) {
             Ok(r) => r,
-            Err(_) => return Ok(()),
+            Err(e) if clearly_absent(&e) => return self.require_root(),
+            Err(_) => {
+                s.unread.push(rel.clone());
+                return Ok(());
+            }
         };
         for e in rd {
-            let e = e?;
+            let Ok(e) = e else {
+                s.unread.push(rel.clone());
+                return Ok(());
+            };
             let name = e.file_name().to_string_lossy().to_string();
+            let child = self.cloud_child(d, rel, name.strip_suffix(STUB_EXT).unwrap_or(&name));
+            if self.check_readable(d.id, &child).is_err() {
+                s.unread.push(child);
+                continue;
+            }
             let meta = match std::fs::symlink_metadata(e.path()) {
                 Ok(m) => m,
-                Err(_) => continue,
+                Err(e) if clearly_absent(&e) => continue,
+                Err(_) => {
+                    s.unread.push(child);
+                    continue;
+                }
             };
+            let out = &mut s.entries;
             if meta.is_dir() {
                 let p = self.cloud_child(d, rel, &name);
                 out.push(LocalEntry {
                     path: p.clone(),
                     status: LocalStatus::Dir,
                 });
-                self.walk(d, &e.path(), &p, out)?;
+                self.walk(d, &e.path(), &p, s)?;
             } else if let Some(base) = name.strip_suffix(STUB_EXT) {
                 let p = self.cloud_child(d, rel, base);
                 // A real file next to a stub wins.
@@ -257,7 +319,16 @@ fn copy_dir(from: &Path, to: &Path) -> Result<()> {
 }
 
 impl Provider for StubProvider {
+    fn folder_there(&self) -> bool {
+        arborclone_core::folder::is_same_folder(&self.root, self.root_id.as_deref())
+    }
+
+    fn folder_path(&self) -> PathBuf {
+        self.root.clone()
+    }
+
     fn register_drive(&self, drive: &Drive) -> Result<()> {
+        self.require_root()?;
         std::fs::create_dir_all(self.drive_dir(drive))?;
         Ok(())
     }
@@ -301,6 +372,7 @@ impl Provider for StubProvider {
     }
 
     fn upsert_placeholders(&self, drive: &Drive, parent: &RelPath, items: &[ItemMeta]) -> Result<()> {
+        self.require_root()?;
         let pdir = self.path_of(drive, parent);
         std::fs::create_dir_all(&pdir)?;
         for it in items {
@@ -356,14 +428,31 @@ impl Provider for StubProvider {
     }
 
     fn local_status(&self, drive: &Drive, path: &RelPath) -> Result<LocalStatus> {
+        let hook = self
+            .on_look
+            .lock()
+            .unwrap()
+            .remove(&(drive.id, path.as_str().to_string()));
+        if let Some(f) = hook {
+            f();
+        }
+        self.check_readable(drive.id, path)?;
         let real = self.path_of(drive, path);
         match std::fs::symlink_metadata(&real) {
             Ok(m) if m.is_dir() => return Ok(LocalStatus::Dir),
             Ok(m) if m.is_file() => return Ok(LocalStatus::File(fingerprint(&m))),
-            _ => {}
+            Ok(_) => {}
+            Err(e) if arborclone_core::folder::clearly_absent(&e) => {}
+            Err(e) => return Err(e).with_context(|| format!("looking at {path}")),
         }
         if !path.is_root() && self.stub_of(drive, path).is_file() {
             return Ok(LocalStatus::Placeholder);
+        }
+        // Gone only if the folder it was in is still the one.
+        self.require_root()?;
+        if std::fs::symlink_metadata(&real).is_ok() {
+            // The folder came back just now: look again.
+            bail!("{path} was looked at while the folder came back");
         }
         Ok(LocalStatus::Absent)
     }
@@ -392,6 +481,7 @@ impl Provider for StubProvider {
         if !ok {
             return Err(anyhow!("{path} changed locally ({now:?}, expected {expected:?})"));
         }
+        self.require_root()?;
         let real = self.path_of(drive, path);
         if let Some(p) = real.parent() {
             std::fs::create_dir_all(p)?;
@@ -434,16 +524,18 @@ impl Provider for StubProvider {
     }
 
     fn create_dir(&self, drive: &Drive, path: &RelPath) -> Result<()> {
+        self.require_root()?;
         std::fs::create_dir_all(self.path_of(drive, path))?;
         Ok(())
     }
 
-    fn scan(&self, drive: &Drive) -> Result<Vec<LocalEntry>> {
-        let mut out = Vec::new();
+    fn scan_known(&self, drive: &Drive) -> Result<LocalScan> {
+        self.require_root()?;
+        let mut out = LocalScan::default();
         self.walk(drive, &self.drive_dir(drive), &RelPath::root(), &mut out)?;
         for (d, p) in self.lingering.lock().unwrap().iter() {
-            if *d == drive.id && !out.iter().any(|e| &e.path == p) {
-                out.push(LocalEntry {
+            if *d == drive.id && !out.entries.iter().any(|e| &e.path == p) {
+                out.entries.push(LocalEntry {
                     path: p.clone(),
                     status: LocalStatus::Dir,
                 });

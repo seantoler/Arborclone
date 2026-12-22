@@ -166,6 +166,7 @@ impl Engine {
     }
 
     pub fn remove_preview(&self, id: DriveId) -> Result<RemovePreview> {
+        self.require_folder()?;
         let d = self.drive(id)?;
         let del = self.sign_ins_to_delete(&d)?;
         let folder_files = self
@@ -194,6 +195,7 @@ impl Engine {
     /// unless `keep_unsynced`: then each is copied into
     /// `Recovered\<name> <date>` first, under its path in the drive.
     pub async fn remove_drive(&self, id: DriveId, keep_unsynced: bool) -> Result<RemoveReport> {
+        self.require_folder()?;
         let mut d = self.drive(id)?;
         // No new work starts on it; what runs is let finish, so nothing
         // writes into the folder while it is taken apart.
@@ -265,7 +267,7 @@ impl Engine {
         }
         // Nothing with content may be left when the folder itself goes.
         let root = self.provider.content_path(&d, &RelPath::root());
-        if let Some(left) = first_file(&root) {
+        if let Some(left) = first_file(&root)? {
             bail!(
                 "{} is still in {}'s folder and could not be moved to the Recycle Bin; the folder was kept",
                 left.display(),
@@ -336,17 +338,24 @@ impl Engine {
     }
 }
 
-fn first_file(dir: &std::path::Path) -> Option<PathBuf> {
-    let rd = std::fs::read_dir(dir).ok()?;
-    for e in rd.flatten() {
+/// The first file left in `dir`. An error when it cannot be told: the
+/// folder is then not taken for empty.
+fn first_file(dir: &std::path::Path) -> Result<Option<PathBuf>> {
+    let rd = match std::fs::read_dir(dir) {
+        Ok(rd) => rd,
+        Err(e) if crate::folder::clearly_absent(&e) => return Ok(None),
+        Err(e) => return Err(e).with_context(|| format!("looking into {}", dir.display())),
+    };
+    for e in rd {
+        let e = e.with_context(|| format!("looking into {}", dir.display()))?;
         let p = e.path();
-        if p.is_dir() {
-            if let Some(f) = first_file(&p) {
-                return Some(f);
+        if e.file_type()?.is_dir() {
+            if let Some(f) = first_file(&p)? {
+                return Ok(Some(f));
             }
         } else {
-            return Some(p);
+            return Ok(Some(p));
         }
     }
-    None
+    Ok(None)
 }

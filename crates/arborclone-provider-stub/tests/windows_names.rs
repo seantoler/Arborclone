@@ -15,7 +15,7 @@ use arborclone_rclone::{MockRclone, RcloneApi};
 use common::*;
 
 struct W {
-    _tmp: tempfile::TempDir,
+    _tmp: arborclone_testdir::TempDir,
     mock: MockRclone,
     stub: Arc<StubProvider>,
     eng: Arc<Engine>,
@@ -23,7 +23,7 @@ struct W {
 }
 
 async fn windows_rules() -> W {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = arborclone_testdir::tempdir().unwrap();
     let mock = MockRclone::new();
     mock.add_remote("r");
     let stub = Arc::new(

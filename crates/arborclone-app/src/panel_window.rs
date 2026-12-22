@@ -75,6 +75,79 @@ impl Toggle {
     }
 }
 
+/// What the panel is asked to open at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Open {
+    Home,
+    Attention,
+    Trash,
+    Activity,
+    /// The tray menu's Quit, which asks in the panel.
+    Quit,
+}
+
+impl Open {
+    /// A notification's word, or a page of `--open=`; anything else is home.
+    pub fn from_word(word: &str) -> Self {
+        match word {
+            "attention" => Open::Attention,
+            "trash" => Open::Trash,
+            "activity" => Open::Activity,
+            _ => Open::Home,
+        }
+    }
+}
+
+/// What the app wants of the panel's page, kept here until the page asks
+/// (D-093). The page asks once it has loaded and again at each nudge. A
+/// nudge that comes before the page has loaded is lost, and costs nothing.
+#[derive(Debug, Default)]
+pub struct Wanted {
+    shown: bool,
+    shows: u64,
+    hides: u64,
+    open: Option<Open>,
+}
+
+/// The answer to the page. The counters tell it of a hide and a new show
+/// that both came between two of its questions.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct Answer {
+    pub shown: bool,
+    pub shows: u64,
+    pub hides: u64,
+    /// Given once.
+    pub open: Option<Open>,
+}
+
+impl Wanted {
+    /// The panel shows; `open` None leaves the page as it is.
+    pub fn show(&mut self, open: Option<Open>) {
+        self.shown = true;
+        self.shows += 1;
+        if open.is_some() {
+            self.open = open;
+        }
+    }
+
+    /// The panel hides: what was not opened yet is no longer wanted.
+    pub fn hide(&mut self) {
+        self.shown = false;
+        self.hides += 1;
+        self.open = None;
+    }
+
+    pub fn ask(&mut self) -> Answer {
+        Answer {
+            shown: self.shown,
+            shows: self.shows,
+            hides: self.hides,
+            open: self.open.take(),
+        }
+    }
+}
+
 /// The tray drawing (in pixels) the top bar's logo mark uses at `scale`:
 /// the drawn size nearest the mark's size, the larger on a tie; shown at
 /// exactly that many device pixels, never scaled (DESIGN.md section 12).

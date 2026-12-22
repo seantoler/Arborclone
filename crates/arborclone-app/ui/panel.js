@@ -50,6 +50,8 @@ function driveMenu(d) {
 // NoticeRow: one item on Needs attention, with its actions.
 const NOTICE_ICON = { problem: ['warning', 'danger'], conflict: ['warning', 'warn'], action: ['warning', 'warn'], info: ['help', 'muted'] };
 const openDetails = new Set();
+// "Try again" looked and the folder was still not there.
+let folderNotFound = false;
 function noticeRow(n) {
   const [ic, tone] = NOTICE_ICON[n.tone] || NOTICE_ICON.info;
   const badge = el('span', { class: `notice-icon tone-${tone}` });
@@ -59,6 +61,7 @@ function noticeRow(n) {
   if (n.meta) body.append(el('div', { class: 'meta small', text: n.meta }));
   const id = n.key || `conflict:${n.conflict_id}`;
   if (n.details && openDetails.has(id)) body.append(el('pre', { class: 'details', text: n.details }));
+  if (folderNotFound && n.actions.some((a) => a.id === 'folder_retry')) body.append(el('p', { class: 'notice-text', role: 'status', id: 'folder-not-found', text: NOT_FOUND }));
   const actions = el('div', { class: 'notice-actions' });
   n.actions.forEach((a, i) => actions.append(button(i === 0 ? 'secondary' : 'ghost', a.label, () => noticeAction(n, a.id, id))));
   if (n.actions.length) body.append(actions);
@@ -79,6 +82,8 @@ async function noticeAction(n, action, id) {
       case 'show': await invoke('panel_show_in_folder', { path: n.path }); return;
       case 'done': await rpc('conflicts.resolve', { id: n.conflict_id }); break;
       case 'sign_in': await invoke('sign_in_again', { params: { drive_id: n.drive_id } }); break;
+      case 'folder_retry': folderNotFound = !(await rpc('folder.retry')).found; break;
+      case 'folder_new': await invoke('panel_hide'); await invoke('open_window', { page: 'settings', section: 'general&ask=new_folder' }); return;
       case 'emptied': await rpc('drive.emptied_ok', { drive_id: n.drive_id }); break;
       case 'remove': await invoke('panel_drive', { driveId: n.drive_id, action: 'remove' }); return;
       default: return;
@@ -95,7 +100,7 @@ let ui = {};
 let tab = 'drives';
 let page = 'home';
 const filter = { drive_id: null, kind: null };
-let shown = true;
+let shown = false;
 let timer = null;
 
 function fail(e) {
@@ -113,6 +118,8 @@ async function refresh() {
       kind: filter.kind,
       scale: window.devicePixelRatio || 1,
     });
+    // The service is still being started: asked again in a moment.
+    if (r.starting) { showStarting(r.starting); refreshes++; soon(); return; }
     model = r.model;
     helpUrl = r.help_url;
     if (tab === 'trash') await readSettings();
@@ -122,8 +129,16 @@ async function refresh() {
   } catch (e) {
     lastError = errorText(e);
     showDown(lastError);
+    soon();
   }
   refreshes++;
+}
+
+// While nothing answers, the shown panel asks again each second.
+let again = null;
+function soon() {
+  clearTimeout(again);
+  if (shown) again = setTimeout(refresh, 1000);
 }
 
 async function readSettings() {
@@ -141,6 +156,10 @@ function showDown(text) {
   $('status').className = 'status tone-danger';
   $('status-percent').textContent = '';
   show('pause', false);
+}
+function showStarting(text) {
+  showDown(text);
+  $('status').className = 'status tone-muted';
 }
 
 // The top bar's mark: the tray's own drawing for this scaling, shown at
@@ -426,8 +445,7 @@ document.addEventListener('keydown', (e) => {
   invoke('panel_hide');
 });
 
-// The app tells the page when the panel shows and hides; it reads the
-// service every 3 s while shown.
+// The page reads the service every 3 s while the panel is shown.
 window.onPanelShown = () => {
   shown = true;
   const p = $('panel');
@@ -441,6 +459,8 @@ window.onPanelShown = () => {
 window.onPanelHidden = () => {
   shown = false;
   clearInterval(timer);
+  timer = null;
+  clearTimeout(again);
   closeMenu();
   hideTip();
   if (dialogOpen()) closeDialog();
@@ -459,4 +479,29 @@ window.onOpenTab = (t) => {
   setPage('home');
   setTab(TABS.includes(t) ? t : 'drives');
 };
+
+// What the app wants of the panel (D-093): asked for once this page has
+// loaded, and again when the app says that there is news. So a message
+// that came before the page was there is never missed. One question at a
+// time, in order.
+const OPENS = {
+  home: () => window.onOpenTab('drives'),
+  attention: () => window.onOpenAttention(),
+  trash: () => window.onOpenTab('trash'),
+  activity: () => window.onOpenTab('activity'),
+  quit: () => window.onAskQuit(),
+};
+let seen = { shows: 0, hides: 0 };
+let asking = Promise.resolve();
+window.onPanelNews = () => {
+  asking = asking.then(async () => {
+    const w = await invoke('panel_wanted');
+    if (w.hides !== seen.hides) window.onPanelHidden();
+    if (w.shown && w.shows !== seen.shows) window.onPanelShown();
+    seen = w;
+    if (w.open) OPENS[w.open]();
+  }).catch(fail);
+  return asking;
+};
 readSettings().then(refresh);
+window.onPanelNews();

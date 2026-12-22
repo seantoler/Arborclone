@@ -203,7 +203,7 @@ mod tests {
 
     #[tokio::test]
     async fn allows_the_run_remote_and_the_test_folders() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = arborclone_testdir::tempdir().unwrap();
         let mock = MockRclone::new();
         let g = guard(&mock, tmp.path());
         mock.put("run:", "a/x.txt", b"x");
@@ -222,7 +222,7 @@ mod tests {
 
     #[tokio::test]
     async fn refuses_everything_else_before_it_reaches_rclone() {
-        let tmp = tempfile::tempdir().unwrap();
+        let tmp = arborclone_testdir::tempdir().unwrap();
         let mock = MockRclone::new();
         let g = guard(&mock, tmp.path());
         mock.put("real:", "keep.txt", b"keep");

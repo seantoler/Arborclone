@@ -87,7 +87,9 @@ fn read_zip(b: &[u8]) -> std::collections::HashMap<String, Vec<u8>> {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_report_holds_logs_and_a_summary_and_nothing_private() {
-    let base = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("report-{}", std::process::id()));
+    let base = arborclone_testdir::removed_at_the_end(
+        PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("report-{}", std::process::id())),
+    );
     let _ = std::fs::remove_dir_all(&base);
     let logs = base.join("state").join("logs");
     std::fs::create_dir_all(&logs).unwrap();

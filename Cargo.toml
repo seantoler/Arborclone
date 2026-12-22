@@ -10,6 +10,7 @@ members = [
     "crates/arborclone-provider-windows",
     "crates/arborclone-provider-macos",
     "crates/arborclone-app",
+    "crates/arborclone-testdir",
 ]
 
 [workspace.package]
@@ -51,6 +52,7 @@ arborclone-core = { path = "crates/arborclone-core" }
 arborclone-rclone = { path = "crates/arborclone-rclone" }
 arborclone-daemon = { path = "crates/arborclone-daemon" }
 arborclone-provider-stub = { path = "crates/arborclone-provider-stub" }
+arborclone-testdir = { path = "crates/arborclone-testdir" }
 arborclone-provider-windows = { path = "crates/arborclone-provider-windows" }
 
 [profile.dev.package."*"]

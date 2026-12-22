@@ -43,7 +43,9 @@ async fn call(d: &Arc<Daemon>, m: &str, p: Value) -> anyhow::Result<Value> {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn rclone_version_detailed_logging_and_daily_log_files() {
-    let base = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("advanced-{}", std::process::id()));
+    let base = arborclone_testdir::removed_at_the_end(
+        PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("advanced-{}", std::process::id())),
+    );
     let _ = std::fs::remove_dir_all(&base);
     let logs = base.join("state").join("logs");
     std::fs::create_dir_all(&logs).unwrap();
@@ -102,7 +104,9 @@ async fn rclone_version_detailed_logging_and_daily_log_files() {
 /// is stored without another change in between.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn app_settings_changed_at_once_all_stay() {
-    let base = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("ui-at-once-{}", std::process::id()));
+    let base = arborclone_testdir::removed_at_the_end(
+        PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("ui-at-once-{}", std::process::id())),
+    );
     let _ = std::fs::remove_dir_all(&base);
     std::fs::create_dir_all(&base).unwrap();
     let _tmp = Tmp(base.clone());
@@ -133,7 +137,9 @@ async fn app_settings_changed_at_once_all_stay() {
 /// default, then 7, 30 or 90 days; nothing else is taken.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_trash_empties_itself_only_after_the_chosen_days() {
-    let base = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("auto-empty-{}", std::process::id()));
+    let base = arborclone_testdir::removed_at_the_end(
+        PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("auto-empty-{}", std::process::id())),
+    );
     let _ = std::fs::remove_dir_all(&base);
     std::fs::create_dir_all(&base).unwrap();
     let _tmp = Tmp(base.clone());

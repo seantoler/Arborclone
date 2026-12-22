@@ -172,7 +172,7 @@ $script:AllowedMethods = @(
     'status', 'drive.list', 'settings.get', 'activity', 'ops', 'attention', 'trash.list', 'conflicts.list',
     'sync', 'drive.pause', 'drive.resume', 'drive.remove', 'drive.connect', 'trash.restore', 'trash.empty',
     'conflicts.resolve', 'cloud.calls', 'drive.remove_preview', 'drive.remove_for_good', 'drive.emptied_ok', 'transfers',
-    'unsyncable', 'update.check', 'report.save', 'drive.web_url', 'settings.set'
+    'unsyncable', 'update.check', 'report.save', 'drive.web_url', 'settings.set', 'drive.bring_in'
 )
 
 function Say([string]$text) {
@@ -212,7 +212,14 @@ function Invoke-Rpc {
             if (-not $script:LocalMode -and -not (@($d[0].CloudFolder -split '/') -contains '_synclone-test')) { throw 'the kit removes only a drive on a folder named _synclone-test' }
             if ($Params['keep_unsynced']) { throw 'the kit never removes a drive with files not uploaded' }
         }
-        if ($Method -eq 'drive.remove' -and ($Params['forget'] -or $Params['sign_out'])) { throw 'the kit never forgets a drive or signs out' }
+        if ($Method -eq 'drive.remove') {
+            $no = Get-DisconnectRefusal $Params $script:Brought
+            if ($no) { throw $no }
+        }
+        if ($Method -eq 'drive.bring_in') {
+            $no = Get-BringInRefusal $Params['names'] $script:Removed
+            if ($no) { throw $no }
+        }
     }
     $pipe = New-Object System.IO.Pipes.NamedPipeClientStream('.', $script:PipeName, [System.IO.Pipes.PipeDirection]::InOut)
     try {
@@ -2083,6 +2090,16 @@ function Invoke-Check10 {
 # as the drive comes back with a new number. Nothing in the cloud may
 # change; its folder goes; the same name comes back, with the same account.
 $script:Removed = New-Object System.Collections.ArrayList
+# The whole-cloud drives check 11 brought in, to disconnect at once.
+$script:Brought = New-Object System.Collections.ArrayList
+
+# Arborclone's own rclone settings file and the tester's own, which Arborclone
+# only reads. Never the person's own with -Local (Get-ReportSecretFiles).
+function Get-RunRcloneFiles {
+    return @(Get-ReportSecretFiles $script:LocalMode $script:StateDir "$($script:RcloneConfigArgs[1])" $env:APPDATA)
+}
+function Get-TesterRcloneFile { return @(Get-RunRcloneFiles)[1] }
+
 function Invoke-Check11 {
     Invoke-Check -Id '11' -Title 'Remove the drive and add it again: nothing in the cloud changes, the same name and account come back' -Stages @(
         {
@@ -2103,10 +2120,24 @@ function Invoke-Check11 {
             # one-folder round.
             if (-not $script:LocalMode -and -not (@($D.CloudFolder -split '/') -contains '_synclone-test')) { $S.NotApplicable = 'a whole-cloud drive: the kit removes only a drive on a folder named _synclone-test (checked in the one-folder round)'; return }
             $p = Invoke-Rpc 'drive.remove_preview' @{ drive_id = $D.Id }
-            if ($p.deletes_sign_in) { $S.NotApplicable = 'Remove would delete the sign-in Arborclone made, and the kit cannot sign in again (covered by remove_drive.rs against a stand-in)'; return }
+            # A copy of a sign-in in the tester's own rclone file can be
+            # brought in again (D-090). That shows the whole cloud for a
+            # moment, so only in an account recorded as made for testing.
+            $S.Copy = [bool]($p.deletes_sign_in -and $p.sign_in_copy)
+            if ($S.Copy -and -not $script:LocalMode) {
+                $why = Get-ServiceTrashRefusal $D
+                if ($why) { $S.NotApplicable = "Remove takes out Arborclone's copy of the sign-in, and the kit brings it in again only on a recorded test account: $why"; return }
+            }
+            if ($p.deletes_sign_in -and -not $S.Copy) { $S.NotApplicable = 'Remove would delete the sign-in Arborclone made, and the kit cannot sign in again (covered by remove_drive.rs against a stand-in)'; return }
             Assert (@($p.unsynced).Count -eq 0) "files not uploaded: $(@($p.unsynced) -join ', ')"
             $S.Cloud = Get-CloudFiles $D ''
-            [void]$script:Removed.Add(@{ Remote = $D.Remote; Root = $D.CloudFolder; Name = $D.Name })
+            if ($S.Copy) {
+                $tester = Get-TesterRcloneFile
+                $stamp = Get-FileStamp $tester
+                Assert ([bool]$stamp) "the tester's own rclone settings file was not found"
+                Assert (Test-SignInNamed $tester $D.Remote) "the tester's own rclone settings file has no sign-in of that name"
+            }
+            [void]$script:Removed.Add(@{ Remote = $D.Remote; Root = $D.CloudFolder; Name = $D.Name; Copy = $S.Copy })
             $r = Invoke-Rpc 'drive.remove_for_good' @{ drive_id = $D.Id; keep_unsynced = $false } 600
             $S.Recycled = [int]$r.recycled
             Assert (-not [IO.Directory]::Exists($D.Folder)) "the drive's folder is still there: $($D.Folder)"
@@ -2114,9 +2145,32 @@ function Invoke-Check11 {
             $after = Get-CloudFiles $D ''
             $diff = @(Compare-Object @($S.Cloud.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" }) @($after.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" }))
             Assert ($diff.Count -eq 0) "the cloud changed: $(@($diff | ForEach-Object { "$($_.SideIndicator) $($_.InputObject)" }) -join '; ')"
+            if ($S.Copy) {
+                Assert (-not (Test-SignInNamed (Join-Path $script:StateDir 'rclone.conf') $D.Remote)) "Arborclone's copy of the sign-in is still in its own file"
+                Assert ((Get-FileStamp $tester) -eq $stamp) "Remove changed the tester's own rclone settings file"
+                $in = @(Invoke-Rpc 'drive.bring_in' @{ names = @($D.Remote) } 180)
+                foreach ($b in $in) {
+                    # A drive of the whole cloud: paused at once, then
+                    # disconnected without signing out.
+                    if ($b.drive) {
+                        [void]$script:Brought.Add([int64]$b.drive.id)
+                        [void](Invoke-Rpc 'drive.pause' @{ drive_id = $b.drive.id })
+                        [void](Invoke-Rpc 'drive.remove' @{ drive_id = $b.drive.id; forget = $true } 300)
+                    }
+                }
+                Assert ($in.Count -eq 1 -and -not $in[0].error) "the sign-in was not brought in again: $(@($in | ForEach-Object { $_.error }) -join '; ')"
+                Assert ([bool]$in[0].drive) 'bringing the sign-in in made no drive'
+                Assert (Test-SignInNamed (Join-Path $script:StateDir 'rclone.conf') $D.Remote) "the sign-in is not in Arborclone's own file again"
+            }
             $back = Invoke-Rpc 'drive.connect' @{ remote = $D.Remote; root_path = $D.CloudFolder; name = $D.Name } 300
             Assert ("$($back.name)" -eq $D.Name) "added again as '$($back.name)', not '$($D.Name)'"
             $D.Id = [int64]$back.id
+            if ($S.Copy) {
+                $S.Stamp = $stamp
+                $after = Get-CloudFiles $D ''
+                $diff = @(Compare-Object @($S.Cloud.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" }) @($after.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" }))
+                Assert ($diff.Count -eq 0) "the cloud changed while the sign-in was brought in: $(@($diff | ForEach-Object { "$($_.SideIndicator) $($_.InputObject)" }) -join '; ')"
+            }
         },
         {
             param($D, $S, $V)
@@ -2130,6 +2184,10 @@ function Invoke-Check11 {
             Wait-Until { $S.AccountAfter = "$((Get-DriveNow $D).account)"; $script:LocalMode -or $S.AccountAfter -ne '' } -TimeoutSec 60 -What 'the account to be shown again'
             Assert ($S.AccountAfter -eq $S.Account) "the account shown changed: '$($S.Account)' before, '$($S.AccountAfter)' after"
             $shown = if ($S.Account) { "signed in as $($S.Account)" } else { 'no account (rclone''s own disk)' }
+            if ($S.Copy) {
+                Assert ((Get-FileStamp (Get-TesterRcloneFile)) -eq $S.Stamp) "the tester's own rclone settings file changed"
+                $shown += "; the sign-in's copy went and was brought in again, the tester's own rclone file unchanged"
+            }
             $S.Note = "$($S.Recycled) downloaded file(s) to the Recycle Bin; cloud unchanged; back as '$($D.Name)', $shown"
         }
     )
@@ -2405,25 +2463,28 @@ function Invoke-Cleanup {
             # the Conflicts window's button does.
             foreach ($c in @(Get-OwnConflicts $d '')) { [void](Invoke-Rpc 'conflicts.resolve' @{ id = [int64]$c.id }) }
             Wait-Until { @(Get-RunOps $d '').Count -eq 0 } -TimeoutSec 120 -What 'the drive to be idle before cleaning up' -Detail { Show-Stuck $d '' }
+            $wasHere = Test-RunLocalThere $d
             Remove-RunLocal $d
             # The deletes arrive in Arborclone's Trash; "Delete selected from
-            # the cloud" on exactly those entries, until none come any more.
-            $quietSince = Get-Now
-            $rounds = 0
-            while (((Get-Now) - $quietSince).TotalSeconds -lt 8 -and $rounds -lt 12) {
-                $own = @(Get-OwnTrash $d '')
-                if ($own.Count -and @(Get-RunOps $d '').Count -eq 0) {
-                    [void](Invoke-Rpc 'trash.empty' @{ confirm = $true; ids = @($own | ForEach-Object { [int64]$_.id }) } 600)
-                    $quietSince = Get-Now
-                    $rounds++
-                }
-                Watch-Status
-                Start-Sleep -Milliseconds 700
-            }
+            # the cloud" on exactly those entries, for as long as any of it
+            # is still going on.
+            $e = Wait-TrashEmptied -Trash { Watch-Status; Get-OwnTrash $d '' } -Ops { Get-RunOps $d '' } -Empty {
+                param($Own)
+                Invoke-Rpc 'trash.empty' @{ confirm = $true; ids = @($Own | ForEach-Object { [int64]$_.id }) } 600
+            } -Again { if (Test-RunLocalThere $d) { Remove-RunLocal $d; $true } else { $false } }
+            # Recorded before the kit removes anything itself.
+            $probe = Invoke-Rclone @('lsjson', '--max-depth', '1', (Get-CloudPath $d '')) 120
+            $took = if ($null -eq $e.FirstSec) { 'nothing of it came into the Trash' } else { "in the Trash after {0:0.0} s, emptied in {1:0.0} s ({2} entries)" -f $e.FirstSec, $e.EmptySec, $e.Entries }
+            [void]$script:Notes.Add("$($d.Name): Empty Trash: $took.")
+            $done = 'Empty Trash removes the run''s folder from the cloud'
+            if (-not $e.Done) { Add-Result '9c' $d.Name 'FAIL' ((Get-Now) - $t).TotalSeconds $done "$($e.Why); $took" }
+            elseif ($probe.Code -eq 3) { Add-Result '9c' $d.Name $(if ($null -eq $e.FirstSec) { 'SKIP' } else { 'PASS' }) ((Get-Now) - $t).TotalSeconds $done $took }
+            elseif ($probe.Code -ne 0) { Add-Result '9c' $d.Name 'FAIL' ((Get-Now) - $t).TotalSeconds $done "could not ask the cloud: $(Get-LastLine $probe.Err)" }
+            elseif (-not $wasHere) { Add-Result '9c' $d.Name 'SKIP' ((Get-Now) - $t).TotalSeconds $done 'the folder was not on this PC, so nothing was deleted here' }
+            else { Add-Result '9c' $d.Name 'FAIL' ((Get-Now) - $t).TotalSeconds $done "Arborclone has nothing left to do, and the folder is still in the cloud; $took" }
             # What Arborclone did not remove (it never knew it, or kept it
             # because it changed): the run's own cloud folder is removed
             # with rclone, and Arborclone is told to look.
-            $probe = Invoke-Rclone @('lsjson', '--max-depth', '1', (Get-CloudPath $d '')) 120
             $purged = $false
             if ($probe.Code -eq 0) {
                 $was = @(try { @($probe.Out | ConvertFrom-Json) | ForEach-Object { $_.Name } } catch { })
@@ -2521,8 +2582,7 @@ function Invoke-Check14 {
             if ("$($d.account)".Length -ge 3) { [void]$look.Add(@{ Label = "the account of $($d.name)"; Text = "$($d.account)" }) }
         }
         [void]$look.Add(@{ Label = 'the tester''s Windows user name'; Text = $env:USERNAME })
-        # Never the person's own file with -Local (Get-ReportSecretFiles).
-        $files = @(Get-ReportSecretFiles $script:LocalMode $script:StateDir "$($script:RcloneConfigArgs[1])" $env:APPDATA)
+        $files = @(Get-RunRcloneFiles)
         $secrets = 0
         foreach ($f in $files) {
             if (-not (Test-Path -LiteralPath $f)) { continue }

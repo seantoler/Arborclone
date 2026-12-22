@@ -14,7 +14,7 @@ use arborclone_daemon::take_over::take_over_with;
 use arborclone_provider_windows::previous_install::Places;
 
 struct Setup {
-    _tmp: tempfile::TempDir,
+    _tmp: arborclone_testdir::TempDir,
     base: PathBuf,
     key: String,
     places: Places,
@@ -54,7 +54,7 @@ fn reg_query(key: &str, value: &str) -> Option<String> {
 }
 
 fn setup(installed: bool) -> Setup {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = arborclone_testdir::tempdir().unwrap();
     let base = tmp.path().to_path_buf();
     let key = format!(r"Software\ArborcloneTest-{}-{}", std::process::id(), rand_tag());
     let program = base.join("Programs").join("Synclone");

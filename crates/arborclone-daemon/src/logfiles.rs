@@ -135,7 +135,7 @@ mod tests {
 
     #[test]
     fn a_new_file_each_day_appending_within_the_day() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = arborclone_testdir::tempdir().unwrap();
         let start = day("2026-12-21");
         let offset = Arc::new(AtomicI64::new(0));
         let o = offset.clone();
@@ -158,7 +158,7 @@ mod tests {
 
     #[test]
     fn prune_keeps_fourteen_days_and_nothing_else_is_touched() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = arborclone_testdir::tempdir().unwrap();
         let today = day("2026-12-21");
         for d in ["2026-12-07", "2026-12-08", "2026-12-21", "2025-01-01"] {
             for stem in STEMS {

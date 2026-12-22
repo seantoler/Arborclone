@@ -4,7 +4,7 @@
 #
 # Everything is sandboxed under target\demo: its own rclone config (an
 # alias remote onto demo files), its own state dir, and its own sync root
-# registration (account "demo"), removed at the end. The user's real rclone
+# registration (account "test-<process>-demo"), removed at the end. The user's real rclone
 # config and Arborclone folder are never touched. Only Explorer's file list is
 # captured (not the navigation pane or address bar).
 #
@@ -26,7 +26,8 @@ $env:ARBORCLONE_RCLONE_CONFIG = Join-Path $base 'rclone.conf'
 $env:RCLONE_CONFIG = $env:ARBORCLONE_RCLONE_CONFIG
 $env:ARBORCLONE_RCLONE = $rclone
 $env:ARBORCLONE_PROVIDER = 'native'
-$env:ARBORCLONE_SYNC_ROOT_ACCOUNT = 'demo'
+# A test name: the test sweeps know it if this script is killed.
+$env:ARBORCLONE_SYNC_ROOT_ACCOUNT = "test-$PID-demo"
 $env:ARBORCLONE_DEBOUNCE_MS = '500'
 $env:ARBORCLONE_NO_BROWSER = '1'
 
@@ -39,7 +40,7 @@ function Invoke-Ctl {
 
 function Unregister-DemoRoot {
     $sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-    $id = "Synclone!$sid!demo"
+    $id = "Synclone!$sid!test-$PID-demo"
     $null = [Windows.Storage.Provider.StorageProviderSyncRootManager, Windows.Storage, ContentType = WindowsRuntime]
     try { [Windows.Storage.Provider.StorageProviderSyncRootManager]::Unregister($id) } catch { }
 }

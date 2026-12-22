@@ -230,7 +230,9 @@ fn only_a_distribution_build_asks_github_by_itself() {
 /// given once.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_service_checks_when_asked_and_gives_the_notice_once() {
-    let base = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("update-{}", std::process::id()));
+    let base = arborclone_testdir::removed_at_the_end(
+        std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("update-{}", std::process::id())),
+    );
     let _ = std::fs::remove_dir_all(&base);
     std::fs::create_dir_all(&base).unwrap();
     std::fs::write(base.join("rclone.conf"), "").unwrap();
@@ -282,8 +284,9 @@ async fn the_service_checks_when_asked_and_gives_the_notice_once() {
 /// A build with no address says so when asked; it never guesses one.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_build_with_no_address_says_so() {
-    let base =
-        std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("update-none-{}", std::process::id()));
+    let base = arborclone_testdir::removed_at_the_end(
+        std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("update-none-{}", std::process::id())),
+    );
     let _ = std::fs::remove_dir_all(&base);
     std::fs::create_dir_all(&base).unwrap();
     std::fs::write(base.join("rclone.conf"), "").unwrap();

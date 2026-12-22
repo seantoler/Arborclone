@@ -162,7 +162,10 @@ async fn a_kept_file_in_a_folder_deleted_here_is_not_downloaded_again() {
     // The drive's own steps wait, so that the file is looked at first.
     let d = h.eng.drive(h.d.id).unwrap();
     h.eng.set_paused(h.d.id, true).unwrap();
-    ps(&format!("Remove-Item -LiteralPath {} -Recurse -Force", q(&h.local("docs"))));
+    ps(&format!(
+        "Remove-Item -LiteralPath {} -Recurse -Force",
+        q(&h.local("docs"))
+    ));
     assert!(!h.local("docs").exists());
     h.eng
         .reconcile(&d, &rp("docs/kept.txt"), arborclone_core::engine::sync::Want::Sync)

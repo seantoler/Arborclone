@@ -591,3 +591,121 @@ remote = {}
     drop(unregister);
     let _ = std::fs::remove_dir_all(&base);
 }
+
+/// D-092 on real Windows folders: at a start with the Arborclone folder
+/// gone, with an empty one in its place (which Windows' own list, going by
+/// the path, still calls registered: E1b), and with `folder.txt` lost.
+/// Nothing is made, registered, recorded, or changed in the cloud, and it
+/// carries on by itself on the folder when that is back.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_missing_or_replaced_folder_at_a_start_is_waited_for() {
+    if !supported() {
+        return;
+    }
+    let _one = ONE_AT_A_TIME.lock().await;
+    let mut s = service(|c| {
+        std::fs::write(c.join("a.txt"), b"downloaded").unwrap();
+        std::fs::write(c.join("b.txt"), b"only in the cloud").unwrap();
+    })
+    .await;
+    let t = Instant::now();
+    while !s.local("b.txt").exists() {
+        assert!(t.elapsed() < Duration::from_secs(30), "the files never showed");
+        ps(&format!(
+            "Get-ChildItem -LiteralPath '{}' -Force | Out-Null",
+            s.local("").display()
+        ));
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    assert!(std::process::Command::new("powershell.exe")
+        .args(["-NoProfile", "-Command"])
+        .arg(format!("Get-Content -LiteralPath '{}'", s.local("a.txt").display()))
+        .output()
+        .unwrap()
+        .status
+        .success());
+    let id = s.drive().id;
+    let rel = |p: &str| RelPath::new(p).unwrap();
+    let t = Instant::now();
+    while s.d.engine.db.item(id, &rel("a.txt")).unwrap().unwrap().local_state != LocalState::Downloaded {
+        assert!(t.elapsed() < Duration::from_secs(20), "never recorded as downloaded");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let root = s.base.join("Arborclone");
+    let away = s.base.join("unplugged");
+    let account = s.d.config.sync_root_account.clone();
+    let items = |d: &Daemon| {
+        let mut v: Vec<String> = d
+            .engine
+            .db
+            .subtree(id, &RelPath::root())
+            .unwrap()
+            .iter()
+            .map(|i| format!("{i:?}"))
+            .collect();
+        v.sort();
+        v
+    };
+    let before = items(&s.d);
+    let stop = |s: &mut S| {
+        s.d.shutdown();
+        s.run.take().unwrap()
+    };
+    let run = stop(&mut s);
+    let _ = tokio::time::timeout(Duration::from_secs(30), run).await;
+    std::fs::rename(&root, &away).unwrap();
+
+    for empty_one in [false, true] {
+        if empty_one {
+            std::fs::create_dir(&root).unwrap();
+        }
+        let d = Daemon::start(config(&s.base, &root, &account)).await.unwrap();
+        s.d = d.clone();
+        s.run = Some(tokio::spawn(d.clone().run()));
+        tokio::time::sleep(Duration::from_secs(4)).await;
+        let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+        let st = d.dispatch("status", json!({}), tx).await.unwrap();
+        assert_eq!(st["folder_missing"]["path"], json!(root), "empty: {empty_one}: {st}");
+        assert_eq!(items(&d), before, "empty: {empty_one}");
+        assert!(d.engine.trash_list().unwrap().is_empty());
+        assert_eq!(d.engine.drives().unwrap()[0].state, DriveState::Connected);
+        assert!(!arborclone_provider_windows::is_marked_as_ours(&root), "not registered");
+        if empty_one {
+            assert_eq!(std::fs::read_dir(&root).unwrap().count(), 0);
+            std::fs::remove_dir(&root).unwrap();
+            // Back: it notices by itself and asks to start again on it.
+            std::fs::rename(&away, &root).unwrap();
+            let t = Instant::now();
+            while !d.restart_requested() {
+                assert!(t.elapsed() < Duration::from_secs(15), "not noticed");
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+        } else {
+            assert!(!root.exists(), "no folder is made");
+        }
+        let run = stop(&mut s);
+        let _ = tokio::time::timeout(Duration::from_secs(30), run).await;
+    }
+
+    // `folder.txt` lost, and the records of which folder it is too (as
+    // from an older version): Windows knows where it is.
+    arborclone_core::folder::forget_folder(&s.d.engine.db).unwrap();
+    let elsewhere = s.base.join("default").join("Arborclone");
+    let mut c = config(&s.base, &elsewhere, &account);
+    c.first_run = true;
+    let d = Daemon::start(c).await.unwrap();
+    assert_eq!(d.engine.provider.folder_path(), root);
+    assert!(!elsewhere.exists());
+    s.d = d.clone();
+    s.run = Some(tokio::spawn(d.clone().run()));
+    // A cloud-only file opens again: connected to Windows as before.
+    let out = std::process::Command::new("powershell.exe")
+        .args(["-NoProfile", "-Command"])
+        .arg(format!("Get-Content -LiteralPath '{}'", s.local("b.txt").display()))
+        .output()
+        .unwrap();
+    assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "only in the cloud");
+    assert!(d.engine.trash_list().unwrap().is_empty());
+    assert_eq!(s.cloud_file("a.txt").unwrap(), b"downloaded");
+    assert_eq!(s.cloud_file("b.txt").unwrap(), b"only in the cloud");
+}

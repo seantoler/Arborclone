@@ -5,6 +5,7 @@ pub mod compare;
 pub mod conflict;
 pub mod db;
 pub mod engine;
+pub mod folder;
 pub mod ignore;
 pub mod names;
 pub mod oauth;
@@ -16,7 +17,7 @@ pub mod signins;
 pub mod types;
 
 pub use engine::{Clock, Engine, EngineSettings, SystemClock, TestClock};
-pub use provider::{DeletedCopy, LocalEntry, NameRules, Provider, ProviderEvent};
+pub use provider::{DeletedCopy, LocalEntry, LocalScan, MissingFolder, NameRules, Provider, ProviderEvent};
 pub use types::*;
 
 /// What Arborclone's own Trash is called, each time (T3 of the 7 Dec

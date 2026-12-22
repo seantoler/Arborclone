@@ -5,7 +5,7 @@
 
 use std::path::{Path, PathBuf};
 
-use arborclone_core::provider::{LocalEntry, NameRules, Provider, ProviderEvent, ProviderResult};
+use arborclone_core::provider::{LocalScan, NameRules, Provider, ProviderEvent, ProviderResult};
 use arborclone_core::*;
 
 pub struct NullProvider;
@@ -61,8 +61,8 @@ impl Provider for NullProvider {
     fn create_dir(&self, _: &Drive, _: &RelPath) -> ProviderResult<()> {
         Ok(())
     }
-    fn scan(&self, _: &Drive) -> ProviderResult<Vec<LocalEntry>> {
-        Ok(Vec::new())
+    fn scan_known(&self, _: &Drive) -> ProviderResult<LocalScan> {
+        Ok(LocalScan::default())
     }
     fn is_populated(&self, _: &Drive, _: &RelPath) -> bool {
         false

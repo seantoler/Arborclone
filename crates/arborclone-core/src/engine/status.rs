@@ -98,7 +98,8 @@ impl Engine {
         status_words(&StatusFacts {
             connected: d.state == DriveState::Connected,
             needs_attention,
-            paused: d.paused,
+            // Everything waits while the Arborclone folder is missing.
+            paused: d.paused || !self.folder_there(),
             waiting: self.waiting_for_service(d.id).is_some(),
             service_type: service_type.to_string(),
             drive_name: d.display_name.clone(),

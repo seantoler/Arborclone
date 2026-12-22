@@ -564,7 +564,7 @@ fn write_in_place(p: &Path, bytes: &[u8], crash: &dyn Fn(Step), written: Step) -
 }
 
 #[cfg(windows)]
-fn rename_durable(from: &Path, to: &Path) -> Result<()> {
+pub(crate) fn rename_durable(from: &Path, to: &Path) -> Result<()> {
     use windows::core::HSTRING;
     use windows::Win32::Storage::FileSystem::{MoveFileExW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH};
     unsafe {
@@ -578,7 +578,7 @@ fn rename_durable(from: &Path, to: &Path) -> Result<()> {
 }
 
 #[cfg(not(windows))]
-fn rename_durable(from: &Path, to: &Path) -> Result<()> {
+pub(crate) fn rename_durable(from: &Path, to: &Path) -> Result<()> {
     fs::rename(from, to).with_context(|| format!("putting {} in place", to.display()))?;
     if let Some(dir) = to.parent() {
         if let Ok(d) = fs::File::open(dir) {

@@ -59,6 +59,7 @@ impl Engine {
     /// the budget; the service runs this beside the request and answers
     /// without waiting for it.
     pub async fn refresh(&self, drives: &[DriveId], budget: std::time::Duration) -> Result<RefreshReport> {
+        self.require_folder()?;
         let started = std::time::Instant::now();
         for id in drives {
             self.scan_drive(*id)?;
@@ -91,6 +92,9 @@ impl Engine {
                 break;
             }
             if r.executed == 0 {
+                if !self.folder_there() {
+                    break;
+                }
                 // Nothing ran. Steps due now are in another runner's hands
                 // (the service's loop); wait for those, not for the rest.
                 // A paused or held drive's steps wait for the drive.
@@ -171,6 +175,10 @@ impl Engine {
     /// Run every op that is due now (up to `concurrency` at a time, never
     /// two on the same path). Returns what happened.
     pub async fn run_due(&self) -> Result<RunReport> {
+        if !self.folder_there() {
+            // Every step waits for the Arborclone folder (D-092).
+            return Ok(RunReport::default());
+        }
         let now = self.now();
         let mut due = self.db.due_ops(now, 256)?;
         // Skip paused drives and duplicate paths in this batch.
@@ -276,6 +284,10 @@ impl Engine {
     pub async fn run_until_idle(&self, include_future: bool, max_rounds: usize) -> Result<RunReport> {
         let mut total = RunReport::default();
         for _ in 0..max_rounds {
+            if !self.folder_there() {
+                // Not even the times of the waiting steps change (D-092).
+                break;
+            }
             if include_future {
                 let c = self.db.lock();
                 c.execute("UPDATE ops SET not_before = 0 WHERE state = 'pending'", [])?;
@@ -341,6 +353,12 @@ impl Engine {
             Err(e) if super::cloud::is_paused(&e) => Ok(Outcome::Defer {
                 ms: 5_000,
                 why: "paused".into(),
+            }),
+            // The Arborclone folder went away while this ran (D-092): the
+            // step waits for it, and no try is counted.
+            Err(e) if crate::folder::is_folder_missing(&e) => Ok(Outcome::Defer {
+                ms: super::hold::FOLDER_WAIT_MS,
+                why: format!("{e}"),
             }),
             // The service refuses the account as a whole for now (D-055):
             // wait, without counting a try and without a line per step.
@@ -418,6 +436,7 @@ impl Engine {
     }
 
     async fn execute(&self, op: &Op) -> Result<Outcome> {
+        self.require_folder()?;
         let d = self.drive(op.drive_id)?;
         match op.kind.as_str() {
             "reconcile" => self.reconcile(&d, &op.path, Want::Sync).await,

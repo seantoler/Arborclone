@@ -12,6 +12,7 @@ pub mod bring_in;
 pub mod cloud;
 mod conflicts;
 pub mod drives;
+pub mod hold;
 pub mod hot;
 pub mod index;
 pub mod interval;
@@ -192,6 +193,8 @@ pub struct Engine {
     /// and when. Not listed again while that holds, for a day at most
     /// (D-066).
     pub(crate) closed: std::sync::Mutex<ClosedFolders>,
+    /// The Arborclone folder was found missing (see `hold`).
+    pub(crate) folder_was_missing: std::sync::atomic::AtomicBool,
     /// Files being uploaded or downloaded now, with their bytes (D-062).
     pub transfers: Arc<progress::Transfers>,
 }
@@ -232,6 +235,7 @@ impl Engine {
             about: Default::default(),
             log_hook: Default::default(),
             closed: Default::default(),
+            folder_was_missing: Default::default(),
             transfers,
         })
     }

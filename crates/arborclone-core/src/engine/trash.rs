@@ -33,6 +33,8 @@ impl Engine {
         if self.db.pending_trash_covering(d.id, &it.path)?.is_some() {
             return Ok(());
         }
+        // Nothing is a delete while the whole folder is missing (D-092).
+        self.require_folder()?;
         let mut items = Vec::new();
         let mut downloaded = Vec::new();
         let mut size = 0;
@@ -181,6 +183,7 @@ impl Engine {
         if t.status != "pending" {
             return Ok(());
         }
+        self.require_folder()?;
         let d = self.drive(t.drive_id)?;
         let rows = self.db.subtree(d.id, &t.path)?;
         let mut rows: Vec<_> = rows;
@@ -256,6 +259,9 @@ impl Engine {
     /// Queue the entries `ids` names (see [`Self::trash_selection`]), or
     /// every pending entry, for deletion from the cloud.
     pub fn request_empty_trash_of(&self, ids: Option<&[i64]>) -> Result<TrashSummary> {
+        // Never while the folder is missing: what is in the Trash cannot
+        // be checked against it (D-092).
+        self.require_folder()?;
         let entries = match ids {
             Some(ids) => self.trash_selection(ids)?,
             None => self.trash_list()?,
@@ -310,6 +316,7 @@ impl Engine {
         if t.status != "pending" {
             return Ok(report);
         }
+        self.require_folder()?;
         let d = self.drive(t.drive_id)?;
         let snap: HashMap<RelPath, RemoteMeta> = t.snapshot.items.iter().cloned().collect();
         if !t.is_dir {

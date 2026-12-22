@@ -107,6 +107,21 @@ impl Engine {
         false
     }
 
+    /// Record that the user keeps `p` on this device, or no longer does.
+    /// Nothing is downloaded or freed.
+    fn set_kept(&self, d: DriveId, p: &RelPath, kept: bool) -> Result<()> {
+        if let Some(mut it) = self.db.item(d, p)? {
+            if it.pinned != kept {
+                it.pinned = kept;
+                self.db.upsert_item(&it)?;
+            }
+            if kept {
+                self.db.clear_freed(d, p)?;
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) fn pinned(&self, d: DriveId, p: &RelPath) -> Result<bool> {
         if self.db.item(d, p)?.map(|i| i.pinned).unwrap_or(false) {
             return Ok(true);
@@ -343,6 +358,19 @@ impl Engine {
             {
                 self.enqueue_reconcile(drive, &path, 0)?;
             }
+            // A file that is here already: only the setting changes.
+            E::PinRequested {
+                drive,
+                path,
+                recursive: false,
+            } if self
+                .db
+                .item(drive, &path)?
+                .is_some_and(|i| !i.is_dir && i.local_state == LocalState::Downloaded) =>
+            {
+                self.set_kept(drive, &path, true)?;
+            }
+            E::UnpinRequested { drive, path } => self.set_kept(drive, &path, false)?,
             E::PinRequested { drive, path, recursive } => {
                 self.db.enqueue_op(
                     "pin",
@@ -355,6 +383,9 @@ impl Engine {
             E::FreeRequested { drive, path, recursive } => {
                 self.free(drive, &path, recursive)?;
             }
+            // What went away with the folder was not deleted; the scan when
+            // it is back finds every real change.
+            E::LocalCreated { .. } | E::LocalModified { .. } | E::LocalDeleted { .. } if !self.folder_there() => {}
             E::LocalCreated { drive, path } | E::LocalModified { drive, path } | E::LocalDeleted { drive, path } => {
                 self.touch_parent(drive, &path);
                 self.enqueue_reconcile(drive, &path, deb)?;
@@ -482,6 +513,9 @@ impl Engine {
                         .enqueue_op("list", drive, &path, &serde_json::json!({}), self.now())?;
                 }
             }
+            // With the whole Arborclone folder missing this says nothing
+            // about the drive's own (D-092).
+            E::DriveRootRemoved { .. } if !self.folder_there() => {}
             E::DriveRootRemoved { drive } => self.drive_folder_missing(drive)?,
             E::DriveRootRenamed { drive, new_name } => {
                 self.rename_drive(drive, &new_name)?;
@@ -569,7 +603,7 @@ impl Engine {
     /// difference (startup, and the stub provider's change detection).
     pub fn scan_drive(&self, drive_id: DriveId) -> Result<usize> {
         let d = self.drive(drive_id)?;
-        if d.state != DriveState::Connected {
+        if d.state != DriveState::Connected || !self.folder_there() {
             return Ok(0);
         }
         if self.provider.local_status(&d, &RelPath::root())? == LocalStatus::Absent {
@@ -577,10 +611,19 @@ impl Engine {
             self.drive_folder_missing(drive_id)?;
             return Ok(0);
         }
-        let entries = self.provider.scan(&d)?;
+        let scan = self.provider.scan_known(&d)?;
+        if let Some(p) = scan.unread.first() {
+            // Neither there nor gone: left as recorded (D-092).
+            tracing::warn!(
+                "{}: {} file(s) or folder(s) cannot be read now and are left as they are, {p} for one",
+                d.display_name,
+                scan.unread.len()
+            );
+        }
+        let entries = &scan.entries;
         let mut seen = std::collections::HashSet::new();
         let mut queued = 0;
-        for e in &entries {
+        for e in entries {
             seen.insert(e.path.clone());
             if e.path.is_root() {
                 continue;
@@ -643,7 +686,7 @@ impl Engine {
                 continue;
             }
             for c in self.db.children(d.id, &dir)? {
-                if c.local_state == LocalState::Trashed || c.unsyncable.is_some() {
+                if c.local_state == LocalState::Trashed || c.unsyncable.is_some() || scan.is_unread(&c.path) {
                     continue;
                 }
                 if !seen.contains(&c.path)
@@ -2055,6 +2098,7 @@ impl Engine {
 
     /// Save to device. Folders: everything beneath, and new children later.
     pub async fn pin(&self, drive_id: DriveId, p: &RelPath, recursive: bool) -> Result<Outcome> {
+        self.require_folder()?;
         let d = self.drive(drive_id)?;
         let mut it = match self.db.item(d.id, p)? {
             Some(i) => i,
@@ -2100,6 +2144,7 @@ impl Engine {
     /// Remove from device. Files with unsynced edits or open files are
     /// kept; their paths are returned.
     pub fn free(&self, drive_id: DriveId, p: &RelPath, recursive: bool) -> Result<Vec<RelPath>> {
+        self.require_folder()?;
         let d = self.drive(drive_id)?;
         let targets: Vec<Item> = match self.db.item(d.id, p)? {
             Some(i) if !i.is_dir => vec![i],

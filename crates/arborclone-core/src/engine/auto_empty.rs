@@ -50,6 +50,9 @@ impl Engine {
         let Some(days) = self.auto_empty_days()? else {
             return Ok(None);
         };
+        if !self.folder_there() {
+            return Ok(None);
+        }
         let before = self.now() - days as i64 * DAY_MS;
         let drives = self.db.drives()?;
         let ready = |id| {

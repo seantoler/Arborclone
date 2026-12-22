@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use anyhow::{anyhow, bail, Context, Result};
 use arborclone_core::db::Db;
-use arborclone_core::provider::{DeletedCopy, LocalEntry, NameRules, Provider, ProviderEvent};
+use arborclone_core::provider::{DeletedCopy, LocalEntry, LocalScan, NameRules, Provider, ProviderEvent};
 use arborclone_core::*;
 use arborclone_rclone::{Endpoint, RcClient};
 use cloud_filter::metadata::Metadata;
@@ -104,6 +104,8 @@ impl PinMark {
 /// State shared by the provider and its callbacks.
 pub(crate) struct Inner {
     pub root: PathBuf,
+    /// What identifies the Arborclone folder on its disk (D-092).
+    pub root_id: Option<String>,
     pub db: Arc<Db>,
     /// A client and runtime of the provider's own, so hydration never
     /// waits for a free engine worker (the engine itself can block one in
@@ -275,12 +277,52 @@ impl Inner {
         if here.exists() {
             return Ok(());
         }
+        self.pins.lock().unwrap().remove(&paths::key(&here));
         match self.create_info(d, meta).create(parent) {
-            Ok(_) => Ok(()),
+            Ok(_) => {
+                if !meta.is_dir {
+                    self.mark_freed_again(d, &meta.path);
+                }
+                Ok(())
+            }
             // Raced with Windows filling the folder: fine.
             Err(_) if here.exists() => Ok(()),
             Err(e) => Err(anyhow!("creating the placeholder for {}: {e}", meta.path)),
         }
+    }
+
+    /// A file the user freed inside a kept folder, shown again as a new
+    /// placeholder (Disconnect and Connect): online-only as before. With no
+    /// mark of its own it would take the folder's, and Windows would
+    /// download it (E4 of docs/design/MOVE-FOLDER.md).
+    pub fn mark_freed_again(&self, d: &Drive, p: &RelPath) {
+        if !self.db.is_freed(d.id, p).unwrap_or(false) {
+            return;
+        }
+        let full = self.path_of(d, p);
+        if win::attributes(&full).is_some_and(|a| a.dehydrated() && !a.unpinned()) {
+            if let Err(e) = self.set_pin(&full, PinState::Unpinned) {
+                tracing::info!("{p} is not marked as freed: {e:#}");
+            }
+        }
+    }
+
+    /// Whether the user keeps `p` on this device, by itself or through a
+    /// folder above it, as recorded (the same rule as the engine's).
+    fn kept(&self, d: &Drive, p: &RelPath) -> Result<bool> {
+        let pinned = |p: &RelPath| -> Result<bool> { Ok(self.db.item(d.id, p)?.is_some_and(|i| i.pinned)) };
+        if pinned(p)? {
+            return Ok(true);
+        }
+        if self.db.is_freed(d.id, p)? {
+            return Ok(false);
+        }
+        for a in p.ancestors() {
+            if pinned(&a)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// Make sure the folder `rel` exists on disk, creating any missing
@@ -328,7 +370,9 @@ impl Inner {
             }
             return Ok(());
         }
-        std::fs::create_dir_all(&self.root)?;
+        // Never the Arborclone folder itself: missing, it is waited for,
+        // and one made in its place would be taken for it (D-092).
+        self.require_root()?;
         self.create_placeholder(
             d,
             &self.root,
@@ -341,6 +385,21 @@ impl Inner {
         )
     }
 
+    /// Whether the Arborclone folder is there and is the one started with
+    /// (D-092). The path alone does not tell: Windows goes on calling a
+    /// path registered when another folder is made there (E1b).
+    pub fn root_there(&self) -> bool {
+        arborclone_core::folder::is_same_folder(&self.root, self.root_id.as_deref())
+    }
+
+    pub fn require_root(&self) -> Result<()> {
+        if self.root_there() {
+            Ok(())
+        } else {
+            Err(arborclone_core::folder::FolderMissing(self.root.clone()).into())
+        }
+    }
+
     /// Set the pin state, remembering it so the change Windows reports back
     /// is not taken for the user's.
     pub fn set_pin(&self, path: &Path, state: PinState) -> Result<()> {
@@ -351,7 +410,13 @@ impl Inner {
             _ => PinMark::None,
         };
         self.pins.lock().unwrap().insert(paths::key(path), mark);
-        let mut ph = Placeholder::open(path).with_context(|| format!("opening {}", path.display()))?;
+        let mut ph = if win::attributes(path).is_some_and(win::Attr::dehydrated) {
+            // The handle of `Placeholder::open` downloads a cloud-only file
+            // that has "always keep" from its folder, by being opened (E4).
+            win32_placeholder(path, false)?
+        } else {
+            Placeholder::open(path).with_context(|| format!("opening {}", path.display()))?
+        };
         ph.mark_pin(state, PinOptions::default())
             .with_context(|| format!("setting the pin state of {}", path.display()))?;
         drop(ph);
@@ -365,15 +430,17 @@ impl Inner {
     /// Windows copies the pin attribute along with a file, so one from a
     /// folder kept on the device (a OneDrive-backed Desktop, say) arrived
     /// as "Always keep on this device", and one from a freed folder as
-    /// "Free up space" (retest item 4, D-039).
-    pub fn settle_new_pin(&self, path: &Path) -> Result<()> {
+    /// "Free up space" (retest item 4, D-039). What the user keeps is on
+    /// record: a kept file that was released and connected again is shown
+    /// as kept (E4).
+    pub fn settle_new_pin(&self, d: &Drive, p: &RelPath, path: &Path) -> Result<()> {
         let Some(a) = win::attributes(path) else { return Ok(()) };
         let parent_kept = path
             .parent()
             .and_then(win::attributes)
             .map(win::Attr::pinned)
             .unwrap_or(false);
-        if parent_kept {
+        if parent_kept || self.kept(d, p)? {
             if !a.pinned() {
                 self.set_pin(path, PinState::Pinned)?;
             }
@@ -591,6 +658,8 @@ impl WindowsProvider {
             .build()?;
         let inner = Arc::new(Inner {
             root: root.clone(),
+            root_id: arborclone_core::folder::folder_id(&root)
+                .with_context(|| format!("looking at {}", root.display()))?,
             db,
             rc: RcClient::new(rclone),
             rt: runtime.handle().clone(),
@@ -710,13 +779,12 @@ impl WindowsProvider {
     fn remove_tree(&self, path: &Path) -> Result<()> {
         let meta = match std::fs::symlink_metadata(path) {
             Ok(m) => m,
-            Err(_) => return Ok(()),
+            Err(e) if arborclone_core::folder::clearly_absent(&e) => return Ok(()),
+            Err(e) => return Err(anyhow!(e).context(format!("looking at {}", path.display()))),
         };
         if meta.is_dir() {
-            if let Ok(rd) = std::fs::read_dir(path) {
-                for e in rd.flatten() {
-                    self.remove_tree(&e.path())?;
-                }
+            for e in std::fs::read_dir(path).with_context(|| format!("looking into {}", path.display()))? {
+                self.remove_tree(&e?.path())?;
             }
             std::fs::remove_dir(path).with_context(|| format!("removing {}", path.display()))?;
             return Ok(());
@@ -806,6 +874,14 @@ impl WindowsProvider {
 }
 
 impl Provider for WindowsProvider {
+    fn folder_there(&self) -> bool {
+        self.inner.root_there()
+    }
+
+    fn folder_path(&self) -> PathBuf {
+        self.inner.root.clone()
+    }
+
     fn attach_transfers(&self, transfers: Arc<arborclone_core::engine::progress::Transfers>) {
         let _ = self.inner.transfers.set(transfers);
     }
@@ -821,6 +897,9 @@ impl Provider for WindowsProvider {
         if dir.is_dir() {
             self.inner.unexclude_tree(&dir);
         }
+        // The marks went when it was released, not by the user's hand.
+        let inside = format!("{}\\", paths::key(&dir));
+        self.inner.pins.lock().unwrap().retain(|k, _| !k.starts_with(&inside));
         self.inner.ensure_drive_folder(drive)?;
         win::notify_shell(&dir);
         Ok(())
@@ -1042,18 +1121,31 @@ impl Provider for WindowsProvider {
 
     fn local_status(&self, drive: &Drive, path: &RelPath) -> Result<LocalStatus> {
         let full = self.path_of(drive, path);
-        Ok(match std::fs::symlink_metadata(&full) {
-            Ok(m) if m.is_dir() => LocalStatus::Dir,
-            Ok(m) => {
-                let a = win::Attr(std::os::windows::fs::MetadataExt::file_attributes(&m));
-                if a.dehydrated() {
-                    LocalStatus::Placeholder
-                } else {
-                    LocalStatus::File(paths::fingerprint(&m))
-                }
+        let there = |m: std::fs::Metadata| {
+            if m.is_dir() {
+                return LocalStatus::Dir;
             }
-            Err(_) => LocalStatus::Absent,
-        })
+            let a = win::Attr(std::os::windows::fs::MetadataExt::file_attributes(&m));
+            if a.dehydrated() {
+                LocalStatus::Placeholder
+            } else {
+                LocalStatus::File(paths::fingerprint(&m))
+            }
+        };
+        // Gone only on a clear "not found", twice, with the Arborclone
+        // folder there in between: anything else (no permission, a disk
+        // error, the folder's disk unplugged) says nothing about the file
+        // and must never look like a delete (D-092).
+        let look = || match std::fs::symlink_metadata(&full) {
+            Ok(m) => Ok(Some(there(m))),
+            Err(e) if arborclone_core::folder::clearly_absent(&e) => Ok(None),
+            Err(e) => Err(anyhow!(e).context(format!("{path} cannot be read now"))),
+        };
+        if let Some(st) = look()? {
+            return Ok(st);
+        }
+        self.inner.require_root()?;
+        Ok(look()?.unwrap_or(LocalStatus::Absent))
     }
 
     fn content_path(&self, drive: &Drive, path: &RelPath) -> PathBuf {
@@ -1095,7 +1187,8 @@ impl Provider for WindowsProvider {
 
         // An explicit "Always keep" survives a new version; nothing else
         // pins a download (retest item 5).
-        let mut keep_pinned = win::attributes(&full).map(win::Attr::pinned).unwrap_or(false);
+        let recorded = self.inner.db.item(drive.id, path)?.is_some_and(|i| i.pinned);
+        let mut keep_pinned = recorded || win::attributes(&full).map(win::Attr::pinned).unwrap_or(false);
         // Step 1: a dehydrated placeholder describing the new version.
         match win::attributes(&full) {
             None => {
@@ -1120,7 +1213,7 @@ impl Provider for WindowsProvider {
                 if a.pinned() || a.unpinned() {
                     self.inner.set_pin(&full, PinState::Unspecified)?;
                 }
-                keep_pinned = a.pinned();
+                keep_pinned = recorded || a.pinned();
                 check("before replacing it")?;
                 // Exclusive: fails, rather than dropping content, while any
                 // other program has the file open.
@@ -1209,17 +1302,32 @@ impl Provider for WindowsProvider {
         Ok(())
     }
 
-    fn scan(&self, drive: &Drive) -> Result<Vec<LocalEntry>> {
+    fn scan_known(&self, drive: &Drive) -> Result<LocalScan> {
         // Enumerating from this process never makes Windows fill a folder
         // (spike, D-021): only what is on disk is listed.
-        fn walk(p: &WindowsProvider, d: &Drive, dir: &Path, rel: &RelPath, out: &mut Vec<LocalEntry>) {
-            let Ok(rd) = std::fs::read_dir(dir) else { return };
-            for e in rd.flatten() {
+        fn walk(p: &WindowsProvider, d: &Drive, dir: &Path, rel: &RelPath, out: &mut LocalScan) {
+            let rd = match std::fs::read_dir(dir) {
+                Ok(rd) => rd,
+                // Removed since it was listed.
+                Err(e) if arborclone_core::folder::clearly_absent(&e) => return,
+                Err(_) => {
+                    out.unread.push(rel.clone());
+                    return;
+                }
+            };
+            for e in rd {
+                let Ok(e) = e else {
+                    out.unread.push(rel.clone());
+                    return;
+                };
                 let name = e.file_name().to_string_lossy().to_string();
                 // The cloud path (D-071).
                 let rp = p.inner.cloud_child(d, rel, &name);
-                let st = p.local_status(d, &rp).unwrap_or(LocalStatus::Absent);
-                out.push(LocalEntry {
+                let Ok(st) = p.local_status(d, &rp) else {
+                    out.unread.push(rp);
+                    continue;
+                };
+                out.entries.push(LocalEntry {
                     path: rp.clone(),
                     status: st,
                 });
@@ -1228,7 +1336,8 @@ impl Provider for WindowsProvider {
                 }
             }
         }
-        let mut out = Vec::new();
+        self.inner.require_root()?;
+        let mut out = LocalScan::default();
         walk(
             self,
             drive,
@@ -1332,7 +1441,7 @@ impl Provider for WindowsProvider {
                 .with_context(|| format!("marking the folder {path} as synced"))?;
                 drop(ph);
                 // A folder moved in carries the pin attribute it had.
-                self.inner.settle_new_pin(&full)?;
+                self.inner.settle_new_pin(drive, path, &full)?;
                 win::notify_shell(&full);
             }
         }
@@ -1341,7 +1450,10 @@ impl Provider for WindowsProvider {
         // settings and a new install), it came back an ordinary folder
         // without the mark (reinstall check of the alpha.3 round, 13 Dec).
         let kept = self.inner.db.item(drive.id, path)?.is_some_and(|i| i.pinned);
-        if kept && !win::attributes(&full).is_some_and(win::Attr::pinned) {
+        // Seen with the mark and now without it: the user has just taken it
+        // off, and that event is on its way.
+        let taken_off = self.inner.pins.lock().unwrap().get(&paths::key(&full)) == Some(&PinMark::Pinned);
+        if kept && !taken_off && !win::attributes(&full).is_some_and(win::Attr::pinned) {
             self.inner.set_pin(&full, PinState::Pinned)?;
         }
         Ok(())
@@ -1573,10 +1685,14 @@ fn mark_synced(
         if clean {
             opts = opts.mark_in_sync();
         }
+        // The mark it already has is not a new wish of the user's.
+        if let Some(a) = win::attributes(full) {
+            inner.pins.lock().unwrap().insert(paths::key(full), PinMark::of(a));
+        }
         ph.convert_to_placeholder(opts, None)
             .with_context(|| format!("marking {path} as synced"))?;
         drop(ph);
-        inner.settle_new_pin(full)?;
+        inner.settle_new_pin(d, path, full)?;
         tracing::debug!("{path} converted: {:?}", win::attributes(full));
     } else {
         ph.update(UpdateOptions::default().blob(&blob).mark_in_sync(), None)

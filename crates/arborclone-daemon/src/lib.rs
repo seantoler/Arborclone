@@ -4,6 +4,7 @@
 
 pub mod attention;
 pub mod awake;
+pub mod folder;
 pub mod logfiles;
 pub mod loops;
 pub mod report;
@@ -194,6 +195,27 @@ pub fn chosen_location(state_dir: &Path) -> Option<PathBuf> {
     (!s.is_empty()).then(|| PathBuf::from(s))
 }
 
+/// Write the chosen folder down, so that a crash or a full disk leaves
+/// either the old text or the new one, never none (D-092).
+pub fn write_location(state_dir: &Path, folder: &Path) -> Result<()> {
+    arborclone_core::folder::write_safely(&location_file(state_dir), folder.display().to_string().as_bytes())
+}
+
+/// How often the service looks whether the Arborclone folder is there.
+const FOLDER_LOOK: Duration = Duration::from_secs(2);
+
+pub const FOLDER_MISSING_TITLE: &str = concat!("Can't find the ", app_name!(), " folder");
+
+/// The words under [`FOLDER_MISSING_TITLE`].
+pub fn folder_missing_text(path: Option<&str>) -> String {
+    match path {
+        Some(p) => format!("It should be at {p}. Syncing is paused, and nothing has been deleted."),
+        None => {
+            format!("{APP_NAME} doesn't know where it is any more. Syncing is paused, and nothing has been deleted.")
+        }
+    }
+}
+
 /// Whether `path` can be the Arborclone folder; the folder to use, or a
 /// plain reason why not. `own`: the current folder.
 pub fn check_location(path: &Path, own: &Path) -> std::result::Result<PathBuf, String> {
@@ -339,6 +361,15 @@ pub struct Daemon {
     /// [`run_from_env`] starts again on it, in this same process.
     restart: std::sync::atomic::AtomicBool,
     restart_now: Arc<Notify>,
+    /// The Arborclone folder was missing when the service started, and
+    /// where it should be, if known (D-092).
+    missing_at_start: Option<Option<PathBuf>>,
+    /// The restart asked for is on the folder that came back, not on one
+    /// newly chosen.
+    restart_back: std::sync::atomic::AtomicBool,
+    /// What `folder.txt` said before a new folder was chosen, to go back
+    /// to if that one cannot be used.
+    folder_before: std::sync::Mutex<Option<PathBuf>>,
     /// Connections being served, to end when the service stops listening.
     conns: std::sync::Mutex<Vec<tokio::task::AbortHandle>>,
     /// When this run of the service started (ms), for dismissed items that
@@ -452,12 +483,35 @@ impl Daemon {
             config.settings.default_poll_secs = secs;
         }
         config.settings.own_rclone_file = own_file;
+        // Before anything touches the folder or Windows (D-092).
+        let found = folder::find(&config, &db)?;
         if config.first_run && !db.drives()?.is_empty() {
-            // Installed before the folder was written down, and in use: its
-            // folder is the one it has (an upgrade, not a first run).
-            std::fs::write(location_file(&config.state_dir), config.sync_root.display().to_string())?;
+            // In use, and its folder is not written down (`folder.txt`
+            // missing, empty or unreadable; or an install from before it
+            // existed): not a first run. The folder was looked up above.
+            if let folder::Found::Use(p) = &found {
+                if let Err(e) = write_location(&config.state_dir, p) {
+                    tracing::warn!("the {APP_NAME} folder is not written down: {e:#}");
+                }
+            }
             config.first_run = false;
         }
+        let missing = match found {
+            folder::Found::Use(p) => {
+                config.sync_root = p;
+                None
+            }
+            folder::Found::Missing(p) => {
+                tracing::warn!(
+                    "the {APP_NAME} folder is missing ({}): everything waits until it is back",
+                    p.as_deref()
+                        .map(|p| p.display().to_string())
+                        .unwrap_or_else(|| "place not known".into())
+                );
+                config.sync_root = p.clone().unwrap_or_default();
+                Some(p)
+            }
+        };
         if config.first_run {
             tracing::info!(
                 "first run: waiting for the {APP_NAME} folder to be chosen before connecting anything ({} suggested)",
@@ -487,6 +541,16 @@ impl Daemon {
             }
         }
         let provider: Arc<dyn Provider> = match config.provider {
+            // The folder is missing: nothing is made, registered or
+            // unregistered until it is back.
+            _ if missing.is_some() => Arc::new(MissingFolder::new(
+                &config.sync_root,
+                if cfg!(windows) {
+                    NameRules::WINDOWS
+                } else {
+                    NameRules::POSIX
+                },
+            )),
             // First run: nothing on disk and nothing registered yet; a stub
             // in the state folder stands in until the folder is chosen
             // (it never has a drive: adding one is refused meanwhile).
@@ -517,6 +581,11 @@ impl Daemon {
                 bail!("there is no native file provider for this OS yet; set ARBORCLONE_PROVIDER=stub")
             }
         };
+        if missing.is_none() && !config.first_run {
+            if let Err(e) = arborclone_core::folder::remember_folder(&db, &config.sync_root) {
+                tracing::warn!("the {APP_NAME} folder is not remembered: {e:#}");
+            }
+        }
         let api: Arc<dyn RcloneApi> = rclone.client();
         let engine = Engine::new(
             db,
@@ -558,6 +627,9 @@ impl Daemon {
             started_ms: arborclone_core::db::now_ms(),
             dismissals: Default::default(),
             ui_changes: Default::default(),
+            missing_at_start: missing,
+            restart_back: Default::default(),
+            folder_before: Default::default(),
             awake: awake::KeepAwake::new(),
             awake_now: Arc::new(Notify::new()),
             person_rclone: person,
@@ -753,7 +825,11 @@ impl Daemon {
         let mut timer = arborclone_core::engine::awake::AwakeTimer::default();
         loop {
             let on = self.engine.keep_awake_on().unwrap_or(false);
-            let busy = self.engine.busy().unwrap_or(arborclone_core::engine::awake::Busy::Idle);
+            let busy = if self.engine.folder_there() {
+                self.engine.busy().unwrap_or(arborclone_core::engine::awake::Busy::Idle)
+            } else {
+                arborclone_core::engine::awake::Busy::Idle
+            };
             self.awake.set(timer.want(on, busy, self.engine.now()));
             tokio::select! {
                 _ = tokio::time::sleep(Duration::from_secs(2)) => {}
@@ -770,14 +846,17 @@ impl Daemon {
 
     /// Run until `shutdown`: background loops plus the RPC server.
     pub async fn run(self: Arc<Self>) -> Result<()> {
+        // With the Arborclone folder missing, nothing is connected, scanned
+        // or registered: all of it waits (D-092).
+        let held = self.missing_at_start.is_some();
         // Clouds already signed in become drives once the folder is chosen.
-        if !self.config.first_run {
+        if !self.config.first_run && !held {
             if let Err(e) = self.engine.import_remotes().await {
                 tracing::warn!("could not read the rclone config: {e:#}");
             }
         }
         for d in self.engine.drives()? {
-            if d.state == DriveState::Connected {
+            if d.state == DriveState::Connected && !held {
                 let _ = self.engine.provider.register_drive(&d);
                 // Changes made while Arborclone was not running.
                 let _ = self.engine.scan_drive(d.id);
@@ -785,7 +864,7 @@ impl Daemon {
         }
         // Drives an uninstall released, keeping Arborclone's data: connect
         // them again (finding 1 of the 4 Dec retest).
-        if !self.config.first_run {
+        if !self.config.first_run && !held {
             if let Err(e) = self.engine.resume_after_uninstall().await {
                 tracing::warn!("connecting drives again after an uninstall: {e:#}");
             }
@@ -816,6 +895,10 @@ impl Daemon {
         tasks.push(tokio::spawn(async move { me.awake_loop().await }));
         let me = self.clone();
         tasks.push(tokio::spawn(async move { me.update_loop().await }));
+        if !self.config.first_run {
+            let me = self.clone();
+            tasks.push(tokio::spawn(async move { me.folder_loop().await }));
+        }
         if let Some(rx) = self.engine.provider.take_events() {
             let me = self.clone();
             tasks.push(tokio::spawn(async move { me.event_loop(rx).await }));
@@ -891,9 +974,96 @@ impl Daemon {
         self.engine.provider.disconnect();
     }
 
+    /// Start again once the answer being given is on its way: on the folder
+    /// that came back (`back`), or on one newly chosen.
+    fn restart_soon(&self, back: bool) {
+        self.restart_back.store(back, std::sync::atomic::Ordering::SeqCst);
+        self.restart.store(true, std::sync::atomic::Ordering::SeqCst);
+        let now = self.restart_now.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            now.notify_one();
+        });
+    }
+
     /// Whether `run` returned to start again on a newly chosen folder.
     pub fn restart_requested(&self) -> bool {
         self.restart.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// Whether the Arborclone folder is missing now.
+    fn folder_missing(&self) -> bool {
+        !self.config.first_run && (self.missing_at_start.is_some() || !self.engine.folder_there())
+    }
+
+    /// What to say about the missing folder, or null: where it should be
+    /// (null when not known) and the files that may not be uploaded yet.
+    fn folder_missing_json(&self) -> Result<Value> {
+        if !self.folder_missing() {
+            return Ok(Value::Null);
+        }
+        let mut unsynced = Vec::new();
+        for d in self.engine.drives()? {
+            for p in self.engine.unsynced_by_record(d.id)? {
+                unsynced.push(json!({ "drive": d.display_name, "path": p }));
+            }
+        }
+        let path = match &self.missing_at_start {
+            Some(p) => p.clone(),
+            None => Some(self.config.sync_root.clone()),
+        };
+        Ok(json!({ "path": path, "unsynced": unsynced }))
+    }
+
+    /// Whether the missing folder is back, the same one.
+    fn folder_is_back(&self) -> bool {
+        if self.missing_at_start.is_none() {
+            // With no drives there is nothing to wait for: the next start
+            // makes a new folder, if its disk is there.
+            let unused = self.engine.drives().is_ok_and(|d| d.is_empty())
+                && self.config.sync_root.parent().is_some_and(Path::is_dir);
+            return unused || self.engine.folder_there();
+        }
+        let mut c = self.config.clone();
+        // No place was known: look for one again.
+        c.first_run = matches!(self.missing_at_start, Some(None));
+        matches!(folder::find(&c, &self.engine.db), Ok(folder::Found::Use(_)))
+    }
+
+    /// Start again on the folder that came back: Windows lets go of a
+    /// folder whose disk went away, so it is connected anew.
+    fn restart_on_folder(&self) {
+        self.restart_back.store(true, std::sync::atomic::Ordering::SeqCst);
+        self.restart.store(true, std::sync::atomic::Ordering::SeqCst);
+        self.restart_now.notify_one();
+    }
+
+    /// Watch for the Arborclone folder going away and coming back (D-092).
+    async fn folder_loop(&self) {
+        let mut missing = false;
+        loop {
+            tokio::time::sleep(FOLDER_LOOK).await;
+            // Also when it was gone only between two looks here: a step
+            // may have met it, and Windows let go of it.
+            let blinked = self.engine.take_folder_was_missing();
+            if self.folder_missing() {
+                if !missing {
+                    missing = true;
+                    tracing::warn!(
+                        "the {APP_NAME} folder is not at {}: everything waits until it is back",
+                        self.config.sync_root.display()
+                    );
+                }
+                if !self.folder_is_back() {
+                    continue;
+                }
+            } else if !missing && !blinked {
+                continue;
+            }
+            tracing::info!("the {APP_NAME} folder is back; carrying on");
+            self.restart_on_folder();
+            return;
+        }
     }
 
     async fn ops_loop(&self) {
@@ -904,6 +1074,8 @@ impl Daemon {
                 Err(e) => tracing::warn!("running operations: {e:#}"),
             }
             let wait = match self.engine.db.next_op_time() {
+                // Steps wait for the missing folder; no need to ask often.
+                _ if !self.engine.folder_there() => 2_000,
                 Ok(Some(t)) => (t - self.engine.now()).clamp(50, 5_000) as u64,
                 _ => 5_000,
             };
@@ -1124,6 +1296,15 @@ impl Daemon {
                 .unwrap_or_else(|| "a cloud drive".into())
         };
         let mut items = Vec::new();
+        // The Arborclone folder itself comes before everything (D-092).
+        if self.folder_missing() {
+            let f = self.folder_missing_json()?;
+            items.push(json!({
+                "kind": "folder",
+                "title": FOLDER_MISSING_TITLE,
+                "text": folder_missing_text(f["path"].as_str()),
+            }));
+        }
         for d in &drives {
             if d.state == DriveState::Connected {
                 if let Some(why) = &d.attention {
@@ -1244,6 +1425,7 @@ impl Daemon {
                         let id = v["conflict_id"].as_i64().unwrap_or(0);
                         (format!("conflict:{id}"), false, id)
                     }
+                    "folder" => ("folder".to_string(), true, 0),
                     "sign_in" => (format!("sign_in:{}", v["remote"].as_str().unwrap_or("")), true, 0),
                     "failed" => (format!("failed:{}", v["id"]), true, 0),
                     "unsyncable" => (
@@ -1410,7 +1592,61 @@ impl Daemon {
                         None => Value::Null,
                     },
                     "sync_root": self.config.sync_root,
+                    // The Arborclone folder is missing (D-092): where it
+                    // should be and what may not be uploaded yet, or null.
+                    "folder_missing": self.folder_missing_json()?,
                 })
+            }
+            // "Try again" on the missing folder.
+            "folder.retry" => {
+                if !self.folder_missing() {
+                    return Ok(json!({ "found": true }));
+                }
+                let found = self.folder_is_back();
+                if found {
+                    self.restart_soon(true);
+                }
+                json!({ "found": found })
+            }
+            // "Start with a new folder..." after the question: every drive
+            // is disconnected, nothing is deleted from a cloud.
+            "folder.start_new" => {
+                if !self.folder_missing() {
+                    bail!("The {APP_NAME} folder is there. Nothing was changed.");
+                }
+                let path = p
+                    .get("path")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .ok_or_else(|| anyhow!("which folder?"))?;
+                // Judged like the folder of a first run: the missing one
+                // counts for nothing here.
+                let checked = match check_location(Path::new(path), &self.config.state_dir.join("not-chosen-yet")) {
+                    Ok(p) => p,
+                    Err(reason) => return Ok(json!({ "ok": false, "reason": reason })),
+                };
+                if !p.get("confirm").and_then(Value::as_bool).unwrap_or(false) {
+                    return Ok(json!({ "ok": true, "path": checked, "changed": false }));
+                }
+                if self.folder_is_back() {
+                    bail!("The {APP_NAME} folder is back. Nothing was changed.");
+                }
+                std::fs::create_dir_all(&checked).with_context(|| format!("creating {}", checked.display()))?;
+                *self.folder_before.lock().unwrap() = chosen_location(&self.config.state_dir);
+                let gone = e.give_up_folder()?;
+                // The new folder is the one from now on; the next start
+                // would hold on an empty folder it does not know.
+                arborclone_core::folder::remember_folder(&e.db, &checked)?;
+                write_location(&self.config.state_dir, &checked)?;
+                let _ = std::fs::remove_file(location_error_file(&self.config.state_dir));
+                tracing::info!(
+                    "the {APP_NAME} folder was given up; {} drive(s) disconnected, starting with {}",
+                    gone.len(),
+                    checked.display()
+                );
+                self.restart_soon(false);
+                json!({ "ok": true, "path": checked, "changed": true })
             }
             "drive.list" => {
                 let mut out = Vec::new();
@@ -2097,7 +2333,11 @@ impl Daemon {
                     self.started_ms,
                 );
                 let mut n = 0;
-                for (shown, _) in &all {
+                for (shown, item) in &all {
+                    // Nothing syncs until the folder is back: that stays.
+                    if item["kind"] == "folder" {
+                        continue;
+                    }
                     if key.is_some_and(|k| k != shown.key) || attention::hidden(&d, shown) {
                         continue;
                     }
@@ -2152,16 +2392,10 @@ impl Daemon {
                 }
                 std::fs::create_dir_all(&checked).with_context(|| format!("creating {}", checked.display()))?;
                 std::fs::create_dir_all(&self.config.state_dir)?;
-                std::fs::write(location_file(&self.config.state_dir), checked.display().to_string())?;
+                write_location(&self.config.state_dir, &checked)?;
                 let _ = std::fs::remove_file(location_error_file(&self.config.state_dir));
                 tracing::info!("the {APP_NAME} folder will be {}", checked.display());
-                // After this answer is on its way.
-                self.restart.store(true, std::sync::atomic::Ordering::SeqCst);
-                let now = self.restart_now.clone();
-                tokio::spawn(async move {
-                    tokio::time::sleep(Duration::from_millis(200)).await;
-                    now.notify_one();
-                });
+                self.restart_soon(false);
                 json!({ "ok": true, "path": checked, "changed": true })
             }
             "attention.retry" => {
@@ -2293,6 +2527,11 @@ pub fn log_to_files(logs: &Path) {
 /// Entry point used by both `arborclone-daemon` and `arborclonectl daemon`.
 pub async fn run_from_env() -> Result<()> {
     let mut moved = false;
+    // The folder to go back to when the one just chosen cannot be used.
+    let mut before: Option<PathBuf> = None;
+    // Starting on a folder that came back a moment ago (its disk plugged in
+    // again) may need more than one try.
+    let mut back_tries = 0;
     loop {
         let config = Config::from_env();
         let logs = config.state_dir.join("logs");
@@ -2306,8 +2545,20 @@ pub async fn run_from_env() -> Result<()> {
             Err(e) if moved && location_file(&state_dir).exists() => {
                 tracing::error!("{e:#}");
                 let _ = std::fs::write(location_error_file(&state_dir), plain_location_error(&e));
-                let _ = std::fs::remove_file(location_file(&state_dir));
+                match before.take() {
+                    // Not the default folder: there are drives (D-092).
+                    Some(p) => write_location(&state_dir, &p)?,
+                    None => {
+                        let _ = std::fs::remove_file(location_file(&state_dir));
+                    }
+                }
                 moved = false;
+                continue;
+            }
+            Err(e) if back_tries > 0 => {
+                back_tries -= 1;
+                tracing::warn!("starting on the {APP_NAME} folder that came back: {e:#}; trying again");
+                tokio::time::sleep(Duration::from_secs(5)).await;
                 continue;
             }
             Err(e) => return Err(e),
@@ -2320,8 +2571,15 @@ pub async fn run_from_env() -> Result<()> {
         let r = d.clone().run().await;
         ctrl_c.abort();
         if r.is_ok() && d.restart_requested() {
-            tracing::info!("starting again on the newly chosen {APP_NAME} folder");
-            moved = true;
+            let back = d.restart_back.load(std::sync::atomic::Ordering::SeqCst);
+            if back {
+                tracing::info!("starting again on the {APP_NAME} folder that is back");
+            } else {
+                tracing::info!("starting again on the newly chosen {APP_NAME} folder");
+            }
+            moved = !back;
+            back_tries = if back { 12 } else { 0 };
+            before = d.folder_before.lock().unwrap().take();
             continue;
         }
         return r;

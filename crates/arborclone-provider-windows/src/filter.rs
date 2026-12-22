@@ -697,6 +697,9 @@ impl SyncFilter for Filter {
                 std::thread::spawn(move || {
                     std::thread::sleep(Duration::from_millis(300));
                     for c in me.inner.db.children(d.id, &rel).unwrap_or_default() {
+                        if shown.contains(c.path.name()) {
+                            me.inner.mark_freed_again(&d, &c.path);
+                        }
                         if c.local_state == LocalState::Trashed
                             || c.unsyncable.is_some()
                             || shown.contains(c.path.name())
@@ -890,25 +893,52 @@ impl SyncFilter for Filter {
                         path: rel.clone(),
                     };
                     let Ok(meta) = std::fs::symlink_metadata(&path) else {
+                        // One made here later starts without a mark.
+                        inner.pins.lock().unwrap().remove(&paths::key(&path));
                         inner.emit(modified);
                         continue;
                     };
                     let a = win::Attr(std::os::windows::fs::MetadataExt::file_attributes(&meta));
                     let mark = PinMark::of(a);
-                    let prev = inner
-                        .pins
-                        .lock()
-                        .unwrap()
-                        .insert(paths::key(&path), mark)
-                        .unwrap_or_default();
+                    let seen = inner.pins.lock().unwrap().insert(paths::key(&path), mark);
+                    let prev = match seen {
+                        Some(m) => m,
+                        // Seen for the first time since the start or the
+                        // Connect, with the mark that is on record: not a new
+                        // wish. Taken for one, it brought back every file
+                        // freed inside a kept folder (E4).
+                        None if mark == PinMark::Pinned
+                            && inner.db.item(d.id, &rel).ok().flatten().is_some_and(|i| i.pinned) =>
+                        {
+                            mark
+                        }
+                        None => PinMark::None,
+                    };
                     let recursive = meta.is_dir();
                     let ev = match (prev == mark, mark) {
-                        // "Always keep on this device" on a folder, or a file not here yet.
-                        (false, PinMark::Pinned) if recursive || a.dehydrated() => Some(ProviderEvent::PinRequested {
-                            drive: d.id,
-                            path: rel,
-                            recursive,
-                        }),
+                        // "Always keep on this device". Also on a file that
+                        // is here already: not recorded, it was lost by
+                        // Disconnect and Connect (E4). Not on an ordinary
+                        // file, which may bring the mark from elsewhere
+                        // (retest item 4, D-039).
+                        (false, PinMark::Pinned) if recursive || a.reparse() => {
+                            if !recursive && !a.dehydrated() {
+                                // It may have been edited as well.
+                                inner.emit(modified.clone());
+                            }
+                            Some(ProviderEvent::PinRequested {
+                                drive: d.id,
+                                path: rel,
+                                recursive,
+                            })
+                        }
+                        // The tick taken off again; the content stays. A new
+                        // file saved over a kept one is an ordinary file and
+                        // says nothing about the setting.
+                        (false, PinMark::None) if prev == PinMark::Pinned && a.reparse() => {
+                            inner.emit(ProviderEvent::UnpinRequested { drive: d.id, path: rel });
+                            None
+                        }
                         // "Free up space".
                         (false, PinMark::Unpinned) => Some(ProviderEvent::FreeRequested {
                             drive: d.id,

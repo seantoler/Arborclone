@@ -126,18 +126,22 @@ function Assert-Message([string]$Path) {
     Need ($t -like '*Syncing is paused, and nothing has been deleted.*') "the message reads: $t"
 }
 
-# Work that waits on every drive, which is paused for it: a new file, a
-# rename and a delete.
+# Work that waits on every drive: a deleted file, in the Trash, and then,
+# with the drives paused, a new file and a rename. (A paused drive takes no
+# step, so a file deleted during the pause reaches the Trash after it.)
 function New-WaitingWork([string]$In, [string]$New, [string]$From, [string]$To, [string]$Delete) {
-    [void](Ask 'pause_all')
     foreach ($d in $script:Drives) {
         $r = Join-Path $In "$($d.name)\$runName"
         Wait-For { @(Get-ChildItem -LiteralPath $r -Force | Where-Object { $_.Name -in $From, $Delete }).Count -eq 2 } 60 "the files of $($d.name) to show"
-        [IO.File]::WriteAllText((Join-Path $r $New), "only here, for $($d.name)")
-        Rename-Item -LiteralPath (Join-Path $r $From) -NewName $To
         Remove-Item -LiteralPath (Join-Path $r $Delete)
     }
     Wait-For { @(Ask 'trash.list' | ForEach-Object { $_ } | Where-Object { $_.path -eq "$runName/$Delete" }).Count -eq $script:Drives.Count } 60 'the deleted files to be in the Trash'
+    [void](Ask 'pause_all')
+    foreach ($d in $script:Drives) {
+        $r = Join-Path $In "$($d.name)\$runName"
+        [IO.File]::WriteAllText((Join-Path $r $New), "only here, for $($d.name)")
+        Rename-Item -LiteralPath (Join-Path $r $From) -NewName $To
+    }
     Start-Sleep -Seconds 5
 }
 # The waiting work reached every cloud, and nothing else changed there: the

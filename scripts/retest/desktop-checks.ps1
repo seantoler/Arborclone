@@ -587,6 +587,8 @@ function Invoke-DriveChecks($D) {
         $items = $null
         try { $items = Wait-For { $a = @((Ask 'attention' @{}).items); if ($a.Count -ge 2) { , $a } } 120 'two items in What needs attention' } catch { }
         if (-not $items) { throw "INCONCLUSIVE: the two files are in the cloud and Arborclone lists $(@((Ask 'attention' @{}).items).Count) item(s) needing attention, so the window was not looked at" }
+        $own = @(Get-NamedItems $names).Count
+        Assert ($own -eq 2) "What needs attention lists $own of the check's own two files"
         $state = "$((Ask 'status' @{}).state)"
         Assert ($state -like '*ttention*') "with $($items.Count) items needing attention the tray says '$state'"
         # The window is looked at by a program of its own that can be
@@ -781,7 +783,7 @@ if ($close) {
             foreach ($n in $names) { [void](Invoke-Cloud @('deletefile', "$base/$n")) }
             try { [void](Ask 'sync' @{ drive_id = $D.id } 300) } catch { }
         }
-        [void](Wait-For { @((Ask 'attention' @{}).items).Count -eq 0 } 120 'What needs attention to be empty again')
+        Wait-NamesGone $names
     }
 }
 
@@ -990,7 +992,14 @@ function Invoke-NotificationCheck($D) {
             }
             if (-not $toast) { Save-Screen "D10 $name no notification"; throw "INCONCLUSIVE: no notification from Arborclone was seen in 90 s ($(@((Ask 'attention' @{}).items).Count) item(s) need attention); the pictures show the screen. Top-level windows seen meanwhile: $(@($names_seen.Keys | Sort-Object) -join ' | ')" }
             Save-Screen "D10 $name notification"
-            $q = $toast.Current.BoundingRectangle
+            # It slides in: clicked once it holds still (round
+            # 20261222-021824 clicked it on its way in, and nothing took it).
+            $q = $toast.Current.BoundingRectangle; $still = 0
+            for ($i = 0; $i -lt 20 -and $still -lt 3; $i++) {
+                Start-Sleep -Milliseconds 200
+                $now = $toast.Current.BoundingRectangle
+                if ($now -eq $q) { $still++ } else { $still = 0; $q = $now }
+            }
             [ArborcloneDesk.Win]::SetCursorPos([int]($q.X + $q.Width / 2), [int]($q.Y + $q.Height / 2)); Start-Sleep -Milliseconds 100
             [ArborcloneDesk.Win]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [ArborcloneDesk.Win]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
             Start-Sleep -Seconds 5
@@ -1013,7 +1022,7 @@ function Invoke-NotificationCheck($D) {
             foreach ($n in $names) { [void](Invoke-Cloud @('deletefile', "$base/$n")) }
             try { [void](Ask 'sync' @{ drive_id = $D.id } 300) } catch { }
         }
-        [void](Wait-For { @((Ask 'attention' @{}).items).Count -eq 0 } 120 'What needs attention to be empty again')
+        Wait-NamesGone $names
     }
 }
 
@@ -1038,11 +1047,22 @@ function New-AttentionNames($D) {
     return @{ base = $base; names = $names }
 }
 
+# The items a check made itself, by their files' names. Others may stay: a
+# conflict that Drime's website made by saving late (D9b, round
+# 20261222-021824) stays until a person marks it as done, and waiting for
+# an empty list then failed every check after it.
+function Get-NamedItems($Names) {
+    return @((Ask 'attention' @{}).items | Where-Object { $_.kind -eq 'unsyncable' -and $Names -ccontains ("$($_.path)" -split '/')[-1] })
+}
+function Wait-NamesGone($Names) {
+    [void](Wait-For { @(Get-NamedItems $Names).Count -eq 0 } 120 "$($Names -join ' and ') to be gone from What needs attention")
+}
+
 function Remove-AttentionNames($D, $made) {
     if (-not $made) { return }
     foreach ($n in $made.names) { [void](Invoke-Cloud @('deletefile', "$($made.base)/$n")) }
     try { [void](Ask 'sync' @{ drive_id = $D.id } 300) } catch { }
-    [void](Wait-For { @((Ask 'attention' @{}).items).Count -eq 0 } 120 'What needs attention to be empty again')
+    Wait-NamesGone $made.names
 }
 
 # Arborclone's notification on the screen: found, then waited out until

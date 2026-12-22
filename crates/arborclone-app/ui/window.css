@@ -41,6 +41,10 @@ h3.group-title { font-family: var(--font-display); font-weight: 600; font-size: 
 
 /* SettingRow, in a card of rows. */
 .rows { background: var(--color-surface); border: 1px solid var(--color-line); border-radius: var(--radius-lg); margin-bottom: var(--spacing-4); }
+.folder-missing { display: flex; gap: var(--spacing-3); padding: var(--spacing-4); margin-bottom: var(--spacing-4); background: var(--color-surface); border: 1px solid var(--color-line); border-radius: var(--radius-lg); }
+.folder-missing .title { font-weight: 600; }
+.folder-missing .desc { margin: 2px 0 0; color: var(--color-ink-muted); font-size: var(--text-sm); line-height: 1.45; overflow-wrap: anywhere; }
+.folder-missing-actions { display: flex; flex-wrap: wrap; gap: var(--spacing-2); margin-top: var(--spacing-3); }
 .row { display: flex; align-items: center; gap: var(--spacing-4); padding: var(--spacing-4); min-height: 64px; }
 .row + .row { border-top: 1px solid var(--color-line); }
 .row .text { flex: 1 1 auto; min-width: 0; }

@@ -61,6 +61,72 @@ const setUi = async (changes) => {
 };
 const ui = () => (settings && settings.ui) || {};
 
+// ------------------------------------------------- The folder is missing
+// The app's folder is not where it should be (D-092): said on every
+// page until it is back or a new one is chosen. The service looks by
+// itself too.
+let notFound = false;
+function folderMissing() {
+  const f = status && status.folder_missing;
+  if (!f) { notFound = false; return []; }
+  const again = button('secondary', 'Try again', async () => {
+    try { notFound = !(await rpc('folder.retry')).found; } catch (e) { fail(e); }
+    refresh();
+  });
+  again.id = 'folder-retry';
+  const fresh = button('ghost', 'Start with a new folder\u2026', askNewFolder);
+  fresh.id = 'folder-new';
+  const badge = el('span', { class: 'tone-danger' });
+  badge.append(icon('warning'));
+  return [el('div', { class: 'folder-missing', id: 'folder-missing', role: 'alert' }, badge,
+    el('div', {},
+      el('div', { class: 'title', text: `Can't find the ${APP} folder` }),
+      el('p', { class: 'desc', text: f.path
+        ? `It should be at ${f.path}. Syncing is paused, and nothing has been deleted.`
+        : `${APP} doesn't know where it is any more. Syncing is paused, and nothing has been deleted.` }),
+      ...(notFound ? [el('p', { class: 'desc', id: 'folder-not-found', role: 'status', text: NOT_FOUND })] : []),
+      el('div', { class: 'folder-missing-actions' }, again, fresh)))];
+}
+// Asks first, and names what has not been uploaded; the folder is picked
+// after that. The rules for the place are the first run's.
+function askNewFolder() {
+  const f = status && status.folder_missing;
+  if (!f) return;
+  const n = f.unsynced.length;
+  const body = n ? [
+    el('p', { id: 'folder-unsynced', text: `${plural(n, 'file has', 'files have')} changes that were not uploaded yet, only in the old folder:` }),
+    el('ul', { class: 'small', id: 'folder-unsynced-list' }, ...f.unsynced.slice(0, 8).map((u) => el('li', { text: `${u.drive} \u203a ${u.path}` })), ...(n > 8 ? [el('li', { text: `and ${n - 8} more` })] : [])),
+  ] : [];
+  openDialog({
+    title: 'Start with a new folder?',
+    lines: [
+      { text: `${APP} stops looking for the old folder and disconnects every cloud drive. You can connect them again in the new folder.` },
+      { text: 'Nothing is deleted from a cloud. The old folder is left as it is.' },
+    ],
+    body,
+    buttons: [{ label: 'Choose a folder\u2026', kind: 'primary', run: async () => {
+      const picked = await invoke('pick_folder', { start: f.path });
+      if (!picked) return 'keep';
+      // A folder that cannot be used itself (it has files in it): one
+      // with the app's name inside it, as in the first run.
+      let r = await rpc('folder.start_new', { path: picked });
+      const why = r.reason;
+      if (!r.ok) r = await rpc('folder.start_new', { path: `${picked.replace(/[\\/]+$/, '')}\\${APP}` });
+      if (!r.ok) throw new Error(why);
+      const done = await rpc('folder.start_new', { path: r.path, confirm: true });
+      if (!done.ok) throw new Error(done.reason);
+      await invoke('wait_service', { path: String(done.path) });
+      await refresh();
+      openDialog({
+        title: 'Your new folder is ready',
+        lines: [{ text: `The ${APP} folder is now ${done.path}.` }, { text: 'Connect your drives again under Cloud storage.' }],
+        buttons: [{ label: 'Close', kind: 'primary', run: () => navigate('cloud') }],
+      });
+      return 'keep';
+    } }, { label: 'Cancel' }],
+  });
+}
+
 // ----------------------------------------------------------------- General
 const POLL = [[1, 'Every minute'], [2, 'Every 2 minutes'], [5, 'Every 5 minutes'], [10, 'Every 10 minutes'], [15, 'Every 15 minutes'], [30, 'Every 30 minutes'], [60, 'Every hour']];
 async function general() {
@@ -746,8 +812,9 @@ async function render() {
   const nodes = name.startsWith('drive=') ? drivePage(Number(name.slice(6)), ask) : await (SECTIONS[name] || cloudStorage)();
   // A question asked once: drawn again later, the page does not ask again.
   if (ask) place = name;
+  if (ask === 'new_folder') setTimeout(askNewFolder);
   const top = scroller && scroller.dataset.place === name ? scroller.scrollTop : 0;
-  scroller = el('div', { class: 'scroll', id: 'page', 'data-place': name }, ...nodes);
+  scroller = el('div', { class: 'scroll', id: 'page', 'data-place': name }, ...folderMissing(), ...nodes);
   content.replaceChildren(scroller);
   scroller.scrollTop = top;
   watchFades(scroller);

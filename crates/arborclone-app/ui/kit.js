@@ -289,6 +289,9 @@ document.addEventListener('keydown', (e) => {
   }
 }, true);
 
+// "Try again" on the missing folder (D-092), in the panel and in Settings.
+const NOT_FOUND = 'Still not there. If it is on another disk, check that the disk is connected.';
+
 // ------------------------------------------------------------------- fades
 // A list that scrolls fades at the bottom while more is below, and at the
 // top once scrolled (DESIGN.md section 12).

@@ -940,3 +940,21 @@ fn search_counts_read_well_and_a_deep_item_shows_its_whole_path() {
     assert_eq!(none.summary, "No file or folder names match");
     assert!(none.files.is_empty() && none.folders.is_empty());
 }
+
+/// The missing Arborclone folder (D-092): its two buttons, and no way to
+/// put it away while nothing syncs.
+#[test]
+fn a_missing_folder_offers_try_again_and_a_new_folder_and_cannot_be_dismissed() {
+    let mut i = inputs("Attention needed", vec![drive(1, "Audiobooks", "drive")]);
+    i.attention = json!({"items": [
+        {"kind": "folder", "key": "folder", "title": "Can't find the Arborclone folder", "at": NOW,
+         "text": "It should be at D:\\Arborclone. Syncing is paused, and nothing has been deleted."},
+    ]});
+    let m = model(&i);
+    assert_eq!(m.attention_count, 1);
+    let n = &m.notices[0];
+    assert_eq!(n.title, "Can't find the Arborclone folder");
+    assert_eq!(n.key, None, "no Dismiss");
+    let labels: Vec<&str> = n.actions.iter().map(|a| a.label).collect();
+    assert_eq!(labels, ["Try again", "Start with a new folder\u{2026}"]);
+}

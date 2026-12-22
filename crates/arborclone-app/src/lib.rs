@@ -29,6 +29,9 @@ pub const UI_METHODS: &[&str] = &[
     "drive.list",
     "location.check",
     "location.set",
+    // The Arborclone folder is missing (D-092).
+    "folder.retry",
+    "folder.start_new",
     "drive.services",
     "drive.service_options",
     "drive.suggest_name",

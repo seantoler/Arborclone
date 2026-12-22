@@ -50,6 +50,8 @@ function driveMenu(d) {
 // NoticeRow: one item on Needs attention, with its actions.
 const NOTICE_ICON = { problem: ['warning', 'danger'], conflict: ['warning', 'warn'], action: ['warning', 'warn'], info: ['help', 'muted'] };
 const openDetails = new Set();
+// "Try again" looked and the folder was still not there.
+let folderNotFound = false;
 function noticeRow(n) {
   const [ic, tone] = NOTICE_ICON[n.tone] || NOTICE_ICON.info;
   const badge = el('span', { class: `notice-icon tone-${tone}` });
@@ -59,6 +61,7 @@ function noticeRow(n) {
   if (n.meta) body.append(el('div', { class: 'meta small', text: n.meta }));
   const id = n.key || `conflict:${n.conflict_id}`;
   if (n.details && openDetails.has(id)) body.append(el('pre', { class: 'details', text: n.details }));
+  if (folderNotFound && n.actions.some((a) => a.id === 'folder_retry')) body.append(el('p', { class: 'notice-text', role: 'status', id: 'folder-not-found', text: NOT_FOUND }));
   const actions = el('div', { class: 'notice-actions' });
   n.actions.forEach((a, i) => actions.append(button(i === 0 ? 'secondary' : 'ghost', a.label, () => noticeAction(n, a.id, id))));
   if (n.actions.length) body.append(actions);
@@ -79,6 +82,8 @@ async function noticeAction(n, action, id) {
       case 'show': await invoke('panel_show_in_folder', { path: n.path }); return;
       case 'done': await rpc('conflicts.resolve', { id: n.conflict_id }); break;
       case 'sign_in': await invoke('sign_in_again', { params: { drive_id: n.drive_id } }); break;
+      case 'folder_retry': folderNotFound = !(await rpc('folder.retry')).found; break;
+      case 'folder_new': await invoke('panel_hide'); await invoke('open_window', { page: 'settings', section: 'general&ask=new_folder' }); return;
       case 'emptied': await rpc('drive.emptied_ok', { drive_id: n.drive_id }); break;
       case 'remove': await invoke('panel_drive', { driveId: n.drive_id, action: 'remove' }); return;
       default: return;

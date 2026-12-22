@@ -33,6 +33,7 @@ fn a_drive_and_its_questions_open_on_the_drives_page_in_settings() {
         ("drive=3", "settings.html#drive=3"),
         ("drive=3&ask=disconnect", "settings.html#drive=3&ask=disconnect"),
         ("drive=3&ask=remove", "settings.html#drive=3&ask=remove"),
+        ("general&ask=new_folder", "settings.html#general&ask=new_folder"),
     ] {
         let w = window_for("settings", Some(at), false, None).unwrap();
         assert_eq!((w.label, w.url.as_str()), ("settings", url));

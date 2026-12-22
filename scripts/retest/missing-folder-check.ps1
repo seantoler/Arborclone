@@ -24,6 +24,14 @@
       (Windows lets nobody rename the folder of a running Arborclone, E1.)
   M7  The disk comes back: the waiting work is done.
 
+  M8  The disk goes away while folders are being deleted: only what was
+      really deleted is in Arborclone's Trash.
+
+  First of all, real deletes, with everything in place:
+  R1  One file, and a folder with 40 files (to the Recycle Bin, as Explorer
+      does): all of it in Arborclone's Trash, nothing deleted in a cloud.
+  The cleanup at the end empties the Trash and looks that it is gone.
+
   The other disk is a virtual one that vm-run.ps1 makes in the machine,
   with a task each to detach and attach it (they need administrator rights,
   which this script does not have). Arborclone ends on that disk, so this
@@ -38,6 +46,9 @@ $script:OutDir = Join-Path $OutRoot "arborclone-missing-folder-check-$($script:S
 $script:Report = Join-Path $script:OutDir 'report.txt'
 $script:Bad = 0
 $runName = "_retest-$($script:Stamp)"
+# The real deletes have a run folder of their own, so that the M cases also
+# show that nothing of it changes in a cloud before Empty Trash.
+$realName = "_retest-$((Get-Date).AddSeconds(1).ToString('yyyyMMdd-HHmmss'))"
 $program = Join-Path $env:LOCALAPPDATA 'Programs\Arborclone'
 $state = Join-Path $env:LOCALAPPDATA 'Arborclone'
 
@@ -164,6 +175,9 @@ function Assert-WorkDone($Before, [string]$From, [string]$To, [string[]]$Names) 
         Need ($was -and $was -ceq (& $id $script:Now[$d.name] $To)) "$To is not the file that was $From in the cloud of $($d.name)"
     }
 }
+# The paths in Arborclone's Trash of one drive, and whether they cover one.
+function Get-TrashPaths($D) { return @(Ask 'trash.list' | ForEach-Object { $_ } | Where-Object { $_.drive_id -eq $D.id } | ForEach-Object { "$($_.path)" }) }
+function Test-Covered([string[]]$Trash, [string]$Path) { return [bool]@($Trash | Where-Object { $Path -ceq $_ -or $Path.StartsWith("$_/", [StringComparison]::Ordinal) }).Count }
 function Set-OtherDisk([string]$What) {
     & schtasks.exe /run /tn "arborclone-kit-disk-$What" | Out-Null
     Need ($LASTEXITCODE -eq 0) "the task that should $What the disk did not start"
@@ -193,6 +207,38 @@ try {
     }
     Wait-For { $c = Get-Clouds; -not @($script:Drives | Where-Object { @($c[$_.name] -split "`n" | Where-Object { $_ -like "$runName/*.txt;*" }).Count -ne 3 }).Count } 240 'the first files to reach every cloud'
     Wait-For { -not @(Ask 'ops' | ForEach-Object { $_ } | Where-Object { $_.state -ne 'done' }).Count } 120 'the first steps to end'
+
+    Invoke-Check 'R1' 'real deletes, one file and a folder with 40 files: in the Trash, nothing deleted in a cloud' {
+        $many = @(1..40 | ForEach-Object { 'file {0:00}.txt' -f $_ })
+        foreach ($d in $script:Drives) {
+            $r = Join-Path $root "$($d.name)\$realName"
+            foreach ($f in 'many', 'second') {
+                [void](New-Item -ItemType Directory (Join-Path $r $f))
+                foreach ($n in $many) { [IO.File]::WriteAllText((Join-Path $r "$f\$n"), "$f, $n on $($d.name)") }
+            }
+            [IO.File]::WriteAllText((Join-Path $r 'one.txt'), "one on $($d.name)")
+        }
+        $files = { param($c) @($c -split "`n" | Where-Object { $_ -like "$realName/*.txt;*" }).Count }
+        Wait-For { $c = Get-Clouds; -not @($script:Drives | Where-Object { (& $files $c[$_.name]) -ne 81 }).Count } 900 'the 81 files to reach every cloud'
+        Wait-For { -not @(Ask 'ops' | ForEach-Object { $_ } | Where-Object { $_.state -ne 'done' }).Count } 180 'the steps to end'
+        $before = Get-Clouds
+        Add-Type -AssemblyName Microsoft.VisualBasic
+        foreach ($d in $script:Drives) {
+            $r = Join-Path $root "$($d.name)\$realName"
+            Remove-Item -LiteralPath (Join-Path $r 'one.txt')
+            [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory((Join-Path $r 'many'), 'OnlyErrorDialogs', 'SendToRecycleBin')
+        }
+        $want = @('one.txt') + @($many | ForEach-Object { "many/$_" })
+        Wait-For { -not @($script:Drives | Where-Object { $t = Get-TrashPaths $_; @($want | Where-Object { -not (Test-Covered $t "$realName/$_") }).Count }).Count } 180 'every deleted file to be in the Trash'
+        Wait-For { -not @(Ask 'ops' | ForEach-Object { $_ } | Where-Object { $_.state -ne 'done' }).Count } 180 'the steps after the deletes to end'
+        foreach ($d in $script:Drives) {
+            $r = Join-Path $root "$($d.name)\$realName"; $t = Get-TrashPaths $d
+            Need (-not (Test-Path -LiteralPath (Join-Path $r 'many')) -and -not (Test-Path -LiteralPath (Join-Path $r 'one.txt'))) "something deleted came back on $($d.name)"
+            Need (@(Get-ChildItem -LiteralPath (Join-Path $r 'second') -Force).Count -eq 40) "the folder next to it is not whole on $($d.name)"
+            Need (-not @($many | Where-Object { Test-Covered $t "$realName/second/$_" }).Count) "a file that was not deleted is in the Trash of $($d.name)"
+        }
+        Assert-SameClouds $before 'after the real deletes'
+    }
 
     New-WaitingWork $root 'not uploaded.txt' 'to rename.txt' 'renamed.txt' 'to delete.txt'
     $clouds = Get-Clouds
@@ -293,6 +339,48 @@ try {
         Set-OtherDisk 'attach'
         Wait-For { $null -eq (Ask 'status').folder_missing } 90 'the folder to be found'
         Assert-WorkDone $script:late 'renamed.txt' 'renamed again.txt' @('kept.txt', 'late.txt', 'not uploaded.txt', 'renamed again.txt', 'to delete.txt')
+    }
+    Invoke-Check 'M8' 'the disk goes away while folders are being deleted: only what was deleted is in the Trash' {
+        $many = @(1..40 | ForEach-Object { 'file {0:00}.txt' -f $_ })
+        $dir = { param($d) Join-Path $script:New "$($d.name)\$realName\second" }
+        foreach ($d in $script:Drives) { $p = & $dir $d; Wait-For { @(Get-ChildItem -LiteralPath $p -Force).Count -eq 40 } 120 "the 40 files of $($d.name) to show" }
+        $before = Get-Clouds
+        & schtasks.exe /run /tn 'arborclone-kit-disk-detach' | Out-Null
+        Need ($LASTEXITCODE -eq 0) 'the task that should detach the disk did not start'
+        # One file at a time, a moment apart, until the disk is gone.
+        $gone = 0
+        :all foreach ($n in $many) {
+            foreach ($d in $script:Drives) {
+                try { [IO.File]::Delete((Join-Path (& $dir $d) $n)) } catch { break all }
+                if (-not (Test-Path -LiteralPath $OtherDisk)) { break all }
+                $gone++
+            }
+            Start-Sleep -Milliseconds 100
+        }
+        Wait-For { -not (Test-Path -LiteralPath $OtherDisk) } 60 'the disk to go away'
+        Say "$gone of $(40 * $script:Drives.Count) files were deleted when the disk went away"
+        Need ($gone -gt 0 -and $gone -lt 40 * $script:Drives.Count) "the disk did not go away in the middle ($gone files deleted)"
+        Assert-Message $script:New
+        Start-Sleep -Seconds 15
+        Assert-SameClouds $before 'with the disk gone in the middle of a delete'
+        Set-OtherDisk 'attach'
+        Wait-For { $null -eq (Ask 'status').folder_missing } 90 'the folder to be found'
+        $script:Wrong = ''
+        try {
+            Wait-For {
+                $bad = @()
+                foreach ($d in $script:Drives) {
+                    $t = Get-TrashPaths $d; $p = & $dir $d
+                    foreach ($n in $many) {
+                        $here = Test-Path -LiteralPath (Join-Path $p $n); $in = Test-Covered $t "$realName/second/$n"
+                        if ($here -eq $in) { $bad += "$($d.name) ${n}: here $here, in the Trash $in" }
+                    }
+                }
+                $script:Wrong = "$($bad.Count) wrong, first: $($bad | Select-Object -First 3)"
+                -not $bad.Count -and -not @(Ask 'ops' | ForEach-Object { $_ } | Where-Object { $_.state -ne 'done' }).Count
+            } 180 'exactly the deleted files to be in the Trash'
+        } catch { throw "$($_.Exception.Message); $($script:Wrong)" }
+        Assert-SameClouds $before 'after the disk came back'
     }
     Say "Removing the run folders (retest.ps1 -CleanUpEarlierRuns)"
     $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'retest.ps1'), '-CleanUpEarlierRuns')

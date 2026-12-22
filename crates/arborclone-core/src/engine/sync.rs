@@ -326,7 +326,7 @@ impl Engine {
             && !(item.is_dir && self.holds_more_than_recorded(d, &item.path, &subtree)?)
         {
             // Placeholders only (rule 6 for placeholders): drop them.
-            if self.provider.local_status(d, &item.path)? != LocalStatus::Absent {
+            if self.status_here(d, &item.path)? != LocalStatus::Absent {
                 self.provider.remove_local(d, &item.path)?;
             }
             self.db.delete_subtree(d.id, &item.path)?;
@@ -557,7 +557,7 @@ impl Engine {
         explicit: Option<bool>,
     ) -> Result<()> {
         let d = self.drive(drive)?;
-        let local = self.provider.local_status(&d, p)?;
+        let local = self.status_here(&d, p)?;
         let item = self.db.item(drive, p)?;
         let matches = match (&item, local) {
             (Some(it), LocalStatus::File(fp)) => {
@@ -765,7 +765,7 @@ impl Engine {
             return Ok(Outcome::Done);
         }
         if self.ignore.is_ignored(p.name()) {
-            if self.provider.local_status(d, p)? != LocalStatus::Absent {
+            if self.status_here(d, p)? != LocalStatus::Absent {
                 // Never synced: no sync status for it (retest bug 3).
                 if let Err(e) = self.provider.mark_excluded(d, p) {
                     tracing::debug!("{e:#}");
@@ -794,7 +794,7 @@ impl Engine {
         if item.as_ref().map(|i| i.unsyncable.is_some()).unwrap_or(false) {
             return Ok(Outcome::Done);
         }
-        let local = self.provider.local_status(d, p)?;
+        let local = self.status_here(d, p)?;
         if let Some(t) = self.db.pending_trash_covering(d.id, p)? {
             if &t.path == p && !t.is_dir && matches!(local, LocalStatus::File(_)) {
                 // Deleted, then a file was saved under the same name again
@@ -825,7 +825,7 @@ impl Engine {
             // what is there now decides, and a file that is gone needs
             // nothing (F6 of the 5 Dec retest: "Failed: uploading New Text
             // Document.txt ... object not found", and "Attention needed").
-            let now = self.provider.local_status(d, p)?;
+            let now = self.status_here(d, p)?;
             if now != local {
                 tracing::info!(
                     "{p} in {} changed or went away while it was being synced ({now:?}); looking again: {e:#}",
@@ -851,7 +851,7 @@ impl Engine {
                 break;
             }
             let parent = a.parent().unwrap_or_default();
-            if self.provider.local_status(d, &a)? == LocalStatus::Absent
+            if self.status_here(d, &a)? == LocalStatus::Absent
                 && self.provider.is_populated(d, &parent)
                 && self.db.item(d.id, &a)?.is_some()
             {
@@ -1190,7 +1190,7 @@ impl Engine {
                             && self.cheap_to_verify(d, &r)
                             && !self.provider.is_open(d, p)?
                             && self.verified_same(d, p, fp, &r).await?
-                            && self.provider.local_status(d, p)? == LocalStatus::File(fp)
+                            && self.status_here(d, p)? == LocalStatus::File(fp)
                         {
                             tracing::info!(
                                 "{p} in {}: touched, same content as the cloud's; not uploaded again",
@@ -1319,7 +1319,7 @@ impl Engine {
                 let mut unknown = Vec::new();
                 for e in &local_children {
                     if !children.iter().any(|c| c.path == e.path)
-                        && self.provider.local_status(d, &e.path)? != LocalStatus::Absent
+                        && self.status_here(d, &e.path)? != LocalStatus::Absent
                     {
                         unknown.push(e.path.clone());
                     }
@@ -1457,7 +1457,7 @@ impl Engine {
                 );
                 continue;
             }
-            if unsynced && self.provider.local_status(d, &op.path)? == LocalStatus::File(fp) {
+            if unsynced && self.status_here(d, &op.path)? == LocalStatus::File(fp) {
                 found.push(op.path);
             }
         }
@@ -1482,7 +1482,7 @@ impl Engine {
                 && it.local_state == LocalState::Downloaded
                 && it.synced.is_some()
                 && it.local_base == Some(fp)
-                && self.provider.local_status(d, &it.path)? == LocalStatus::Absent
+                && self.status_here(d, &it.path)? == LocalStatus::Absent
                 && !self.pending_move_out_covering(d.id, &it.path)?
             {
                 found.push(it.path);
@@ -1636,7 +1636,7 @@ impl Engine {
             return None;
         }
         let sum = file_sum_apart(self.provider.content_path(d, p)).await.ok()?;
-        (self.provider.local_status(d, p).ok()? == LocalStatus::File(fp)).then_some(sum)
+        (self.status_here(d, p).ok()? == LocalStatus::File(fp)).then_some(sum)
     }
 
     /// [`Self::sum_to_keep`] for a record already written with `synced`
@@ -1856,7 +1856,7 @@ impl Engine {
         // written, whose writer closed it just before the look above: sent
         // with those, it reads as changed afterwards and is sent again
         // (4 GB twice on Drime, 11 Dec). Look again once it holds still.
-        if self.provider.local_status(d, p)? != LocalStatus::File(fp) {
+        if self.status_here(d, p)? != LocalStatus::File(fp) {
             return Ok(self.defer("changed while it was looked at"));
         }
         // Re-stat right before writing: if the remote moved on since the
@@ -1897,7 +1897,7 @@ impl Engine {
             .stat_remote(d, p)
             .await?
             .ok_or_else(|| anyhow!("{p} is not in the cloud after uploading it"))?;
-        let after = self.provider.local_status(d, p)?;
+        let after = self.status_here(d, p)?;
         let mut it = self
             .db
             .item(d.id, p)?
@@ -2123,7 +2123,7 @@ impl Engine {
             self.db.set_conflict_source(id, fp)?;
         }
         // Upload the conflict copy as a new file.
-        if let LocalStatus::File(cfp) = self.provider.local_status(d, &copy)? {
+        if let LocalStatus::File(cfp) = self.status_here(d, &copy)? {
             if self.stat_remote(d, &copy).await?.is_none() {
                 self.upload(d, &copy, cfp, None).await?;
             }
@@ -2233,7 +2233,7 @@ impl Engine {
                 self.db.upsert_item(&t)?;
                 continue;
             }
-            let st = self.provider.local_status(&d, &t.path)?;
+            let st = self.status_here(&d, &t.path)?;
             let dirty = match st {
                 LocalStatus::File(fp) => t.local_base != Some(fp) || t.synced.is_none(),
                 _ => false,
@@ -2339,7 +2339,7 @@ impl Engine {
                 "rename {from} to {to} in {}: {to} is a name that is never synced; not renamed in the cloud",
                 d.display_name
             );
-            if self.provider.local_status(d, to)? != LocalStatus::Absent {
+            if self.status_here(d, to)? != LocalStatus::Absent {
                 if let Err(e) = self.provider.mark_excluded(d, to) {
                     tracing::debug!("{e:#}");
                 }
@@ -2363,8 +2363,8 @@ impl Engine {
         // steps are also a user renaming a file, deleting it and making a
         // new one under the old name (found by the property test).
         if !it.is_dir
-            && self.provider.local_status(d, to)? == LocalStatus::Absent
-            && matches!(self.provider.local_status(d, from)?, LocalStatus::File(_))
+            && self.status_here(d, to)? == LocalStatus::Absent
+            && matches!(self.status_here(d, from)?, LocalStatus::File(_))
             && self.cloud_changed_since_sync(d, from, &it).await?
         {
             self.db.log_activity(
@@ -2387,7 +2387,7 @@ impl Engine {
                 None => {
                     it.synced.is_some()
                         && !it.is_dir
-                        && matches!(self.provider.local_status(d, to)?, LocalStatus::File(fp) if it.local_base == Some(fp))
+                        && matches!(self.status_here(d, to)?, LocalStatus::File(fp) if it.local_base == Some(fp))
                 }
                 Some((synced, id)) => id == now.1 && (id.is_some() || synced == now.0),
             };
@@ -2412,7 +2412,7 @@ impl Engine {
         // file or folder, or a placeholder that stayed a placeholder. A new
         // local file that happens to sit where a cloud file appeared is not
         // that cloud file (found by the property test).
-        let to_status = self.provider.local_status(d, to)?;
+        let to_status = self.status_here(d, to)?;
         let corresponds = if it.is_dir {
             it.synced.is_some() || it.remote.as_ref().map(|r| r.is_dir).unwrap_or(false)
         } else {
@@ -2571,8 +2571,8 @@ impl Engine {
     /// stays (and is uploaded as new) and the rows now at `to` lose their
     /// baseline, so the next reconcile keeps both versions (rule 9).
     pub(crate) fn relocate_local(&self, d: &Drive, from: &RelPath, to: &RelPath) -> Result<()> {
-        let src = self.provider.local_status(d, from)?;
-        let dst = self.provider.local_status(d, to)?;
+        let src = self.status_here(d, from)?;
+        let dst = self.status_here(d, to)?;
         if src != LocalStatus::Absent && dst == LocalStatus::Absent {
             self.provider.rename_local(d, from, to)?;
             return Ok(());
@@ -2596,7 +2596,7 @@ impl Engine {
         }
         rows.sort_by_key(|r| r.path.depth());
         for mut r in rows {
-            let st = self.provider.local_status(d, &r.path)?;
+            let st = self.status_here(d, &r.path)?;
             if !r.is_dir {
                 r.synced = None;
                 r.local_base = None;
@@ -2634,7 +2634,7 @@ impl Engine {
         }
         self.db.upsert_item(&it)?;
         let parent = it.path.parent().unwrap_or_default();
-        if self.provider.is_populated(d, &parent) && self.provider.local_status(d, &it.path)? == LocalStatus::Absent {
+        if self.provider.is_populated(d, &parent) && self.status_here(d, &it.path)? == LocalStatus::Absent {
             self.provider.upsert_placeholders(d, &parent, &[it.meta()])?;
         }
         Ok(())

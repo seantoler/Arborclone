@@ -32,6 +32,8 @@ pub struct StubProvider {
     /// Run once, the next time Arborclone asks whether this file is open
     /// (tests: the program writing it finishes just then).
     on_open_check: Mutex<HashMap<(DriveId, String), OpenCheckHook>>,
+    /// What happens on disk right before a path is looked at, once.
+    on_look: Mutex<HashMap<(DriveId, String), OpenCheckHook>>,
     tx: UnboundedSender<ProviderEvent>,
     rx: Mutex<Option<UnboundedReceiver<ProviderEvent>>>,
     seq: AtomicU64,
@@ -74,6 +76,7 @@ impl StubProvider {
             rules: NameRules::POSIX,
             open: Mutex::new(HashSet::new()),
             on_open_check: Mutex::new(HashMap::new()),
+            on_look: Mutex::new(HashMap::new()),
             tx,
             rx: Mutex::new(Some(rx)),
             seq: AtomicU64::new(0),
@@ -177,6 +180,15 @@ impl StubProvider {
     }
 
     /// Send an OS event, as Explorer / Finder would.
+    /// Run `f` the next time the engine looks at `p`, right before it does:
+    /// a folder or a disk that goes away, or comes back, at that instant.
+    pub fn when_looked_at(&self, d: DriveId, p: &RelPath, f: impl FnOnce() + Send + 'static) {
+        self.on_look
+            .lock()
+            .unwrap()
+            .insert((d, p.as_str().to_string()), Box::new(f));
+    }
+
     pub fn emit(&self, ev: ProviderEvent) {
         let _ = self.tx.send(ev);
     }
@@ -416,6 +428,14 @@ impl Provider for StubProvider {
     }
 
     fn local_status(&self, drive: &Drive, path: &RelPath) -> Result<LocalStatus> {
+        let hook = self
+            .on_look
+            .lock()
+            .unwrap()
+            .remove(&(drive.id, path.as_str().to_string()));
+        if let Some(f) = hook {
+            f();
+        }
         self.check_readable(drive.id, path)?;
         let real = self.path_of(drive, path);
         match std::fs::symlink_metadata(&real) {

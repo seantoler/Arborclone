@@ -33,8 +33,13 @@ impl Engine {
         if self.db.pending_trash_covering(d.id, &it.path)?.is_some() {
             return Ok(());
         }
-        // Nothing is a delete while the whole folder is missing (D-092).
-        self.require_folder()?;
+        // Asked again right before it is recorded: the cloud was asked since
+        // the file was looked at, and that can take seconds. Fails while
+        // the drive's folder or the whole folder is missing (D-092).
+        if self.status_here(d, &it.path)? != LocalStatus::Absent {
+            self.enqueue_reconcile(d.id, &it.path, self.settings.debounce_ms)?;
+            return Ok(());
+        }
         let mut items = Vec::new();
         let mut downloaded = Vec::new();
         let mut size = 0;
@@ -415,7 +420,7 @@ impl Engine {
         )?;
         // Restored rows for deleted files must not come back.
         for p in &unchanged {
-            if self.provider.local_status(&d, p)? != LocalStatus::Absent {
+            if self.status_here(&d, p)? != LocalStatus::Absent {
                 self.provider.remove_local(&d, p)?;
             }
             self.db.delete_item(d.id, p)?;
@@ -445,7 +450,7 @@ impl Engine {
         };
         if it.is_dir
             || it.local_state != LocalState::Placeholder
-            || self.provider.local_status(d, p)? != LocalStatus::Placeholder
+            || self.status_here(d, p)? != LocalStatus::Placeholder
             || self.db.pending_trash_covering(d.id, p)?.is_some()
         {
             // Changed again since the restore: normal sync takes over.

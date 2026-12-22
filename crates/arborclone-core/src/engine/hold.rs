@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use anyhow::Result;
 
 use super::Engine;
-use crate::folder::FolderMissing;
+use crate::folder::{DriveFolderMissing, FolderMissing};
 use crate::types::*;
 
 /// How long a step that met the missing folder waits before the next look.
@@ -42,6 +42,26 @@ impl Engine {
         } else {
             Err(FolderMissing(self.folder_path()).into())
         }
+    }
+
+    /// What is on disk at `p`, for anything that decides about a file by it.
+    /// `Absent` only when the drive's folder and the Arborclone folder were
+    /// both there *after* the system said "not found", and the file, looked
+    /// at once more, was still not: "path not found" is also what a folder
+    /// or a disk that has just gone away answers, and checking it before
+    /// the look leaves a gap (22 Dec, D-092).
+    pub(crate) fn status_here(&self, d: &Drive, p: &RelPath) -> Result<LocalStatus> {
+        for _ in 0..2 {
+            let st = self.provider.local_status(d, p)?;
+            if st != LocalStatus::Absent || p.is_root() {
+                return Ok(st);
+            }
+            if self.provider.local_status(d, &RelPath::root())? == LocalStatus::Absent {
+                return Err(DriveFolderMissing(d.display_name.clone()).into());
+            }
+            self.require_folder()?;
+        }
+        Ok(LocalStatus::Absent)
     }
 
     /// Files of a drive that may hold changes not in the cloud yet, by the

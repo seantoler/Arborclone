@@ -43,7 +43,7 @@ impl Engine {
     /// `p` left drive `d`. Its cloud original stays; show it as a
     /// placeholder again. Makes no remote calls.
     pub(crate) fn moved_out(&self, d: &Drive, p: &RelPath) -> Result<Outcome> {
-        if self.provider.local_status(d, p)? != LocalStatus::Absent {
+        if self.status_here(d, p)? != LocalStatus::Absent {
             // Still here: the move did not happen (or was undone).
             self.enqueue_reconcile(d.id, p, 0)?;
             return Ok(Outcome::Done);
@@ -112,8 +112,7 @@ impl Engine {
             r.pinned = false;
             self.db.upsert_item(&r)?;
             let parent = r.path.parent().unwrap_or_default();
-            if self.provider.is_populated(d, &parent) && self.provider.local_status(d, &r.path)? == LocalStatus::Absent
-            {
+            if self.provider.is_populated(d, &parent) && self.status_here(d, &r.path)? == LocalStatus::Absent {
                 self.provider.upsert_placeholders(d, &parent, &[r.meta()])?;
             }
         }
@@ -149,7 +148,7 @@ impl Engine {
         if src.state != DriveState::Connected {
             return self.reconcile_tree(d, to);
         }
-        let here = self.provider.local_status(d, to)?;
+        let here = self.status_here(d, to)?;
         if here == LocalStatus::Absent {
             return Ok(Outcome::Done);
         }
@@ -179,7 +178,7 @@ impl Engine {
                 continue;
             }
             let Some(dest) = r.path.rebase(from, to) else { continue };
-            let local = self.provider.local_status(d, &dest)?;
+            let local = self.status_here(d, &dest)?;
             let parent = dest.parent().unwrap_or_default();
             let parent_populated = self.provider.is_populated(d, &parent);
             // A placeholder, or nothing on disk yet (inside a folder Windows

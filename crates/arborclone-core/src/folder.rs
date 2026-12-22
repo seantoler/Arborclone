@@ -36,6 +36,24 @@ pub fn is_folder_missing(e: &anyhow::Error) -> bool {
     e.downcast_ref::<FolderMissing>().is_some()
 }
 
+/// The drive's own folder is gone, or was for a moment: "not found" for a
+/// file in it says nothing about that file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DriveFolderMissing(pub String);
+
+impl fmt::Display for DriveFolderMissing {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "the folder of {} is not there now", self.0)
+    }
+}
+
+impl std::error::Error for DriveFolderMissing {}
+
+/// Whether `e` says that a drive's own folder is missing.
+pub fn is_drive_folder_missing(e: &anyhow::Error) -> bool {
+    e.downcast_ref::<DriveFolderMissing>().is_some()
+}
+
 /// Whether `e`, from looking at a path, clearly says that nothing is there.
 /// Anything else (no permission, a disk error, a network that went away)
 /// says nothing about the file.

@@ -152,8 +152,15 @@ impl Engine {
             return Ok(false);
         }
         let d = self.drive(op.drive_id)?;
-        if d.state != DriveState::Connected || self.provider.local_status(&d, &op.path)? != LocalStatus::Absent {
+        if d.state != DriveState::Connected {
             return Ok(false);
+        }
+        match self.status_here(&d, &op.path) {
+            Ok(LocalStatus::Absent) => {}
+            // The step itself waits for the folder, and has it looked for.
+            Err(e) if crate::folder::is_drive_folder_missing(&e) => return Ok(false),
+            Ok(_) => return Ok(false),
+            Err(e) => return Err(e),
         }
         match self.db.item(d.id, &op.path)? {
             None => Ok(true),
@@ -360,6 +367,15 @@ impl Engine {
                 ms: super::hold::FOLDER_WAIT_MS,
                 why: format!("{e}"),
             }),
+            // The drive's own folder went away while this ran: the check
+            // that is queued finds it back, or disconnects the drive.
+            Err(e) if crate::folder::is_drive_folder_missing(&e) => {
+                self.drive_folder_missing(op.drive_id)?;
+                Ok(Outcome::Defer {
+                    ms: super::drives::ROOT_CHECK_DELAY_MS + 500,
+                    why: format!("{e}"),
+                })
+            }
             // The service refuses the account as a whole for now (D-055):
             // wait, without counting a try and without a line per step.
             // The drive says so once; the step runs when it answers again.

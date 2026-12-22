@@ -298,3 +298,157 @@ async fn giving_the_folder_up_disconnects_and_deletes_nothing() {
     assert_eq!(h.mock.calls().len(), calls, "no cloud is asked anything");
     assert_eq!(h.remote("docs/gone.txt").unwrap(), b"docs/gone.txt");
 }
+
+/// Four downloaded files in a folder, and what is on record of them.
+async fn four_files() -> H {
+    let h = harness().await;
+    let all = ["docs/a.txt", "docs/b.txt", "docs/c.txt", "docs/d.txt"];
+    for p in all {
+        h.put(p, p.as_bytes());
+    }
+    h.sync().await;
+    for p in all {
+        h.open(p).await;
+    }
+    h.sync().await;
+    h
+}
+
+fn deleted(h: &H, p: &str) {
+    h.eng
+        .handle_event(ProviderEvent::LocalDeleted {
+            drive: h.d.id,
+            path: rp(p),
+        })
+        .unwrap();
+}
+
+/// Run `f` at the worst instant: a step has found the drive's folder there
+/// and is about to look at `p`.
+fn between_the_folder_and(h: &H, p: &str, f: impl FnOnce() + Send + 'static) {
+    let (id, stub, p) = (h.d.id, h.stub.clone(), rp(p));
+    h.stub
+        .when_looked_at(id, &RelPath::root(), move || stub.when_looked_at(id, &p, f));
+}
+
+fn in_trash(h: &H) -> Vec<String> {
+    let mut v: Vec<String> = h
+        .eng
+        .db
+        .trash(None)
+        .unwrap()
+        .into_iter()
+        .map(|t| t.path.to_string())
+        .collect();
+    v.sort();
+    v
+}
+
+async fn all_four_are_kept(h: &H) {
+    h.sync().await;
+    h.sync().await;
+    assert_eq!(h.eng.drive(h.d.id).unwrap().state, DriveState::Connected);
+    assert!(in_trash(h).is_empty(), "{:?}", in_trash(h));
+    for p in ["docs/a.txt", "docs/b.txt", "docs/c.txt", "docs/d.txt"] {
+        assert_eq!(h.remote(p).unwrap(), p.as_bytes(), "{p} in the cloud");
+        assert_eq!(std::fs::read(h.local(p)).unwrap(), p.as_bytes(), "{p} here");
+    }
+}
+
+/// The drive's folder is there when a step begins and gone when it looks at
+/// the file: "path not found" for the file is then no delete.
+#[tokio::test]
+async fn the_drives_folder_going_away_between_two_looks_is_no_delete() {
+    let h = four_files().await;
+    let (dir, away) = (h.stub.drive_dir(&h.d), h.tmp.path().join("drive away"));
+    let writes = h.mock.remote_write_calls();
+    for p in ["docs/a.txt", "docs"] {
+        let (from, to) = (dir.clone(), away.clone());
+        deleted(&h, p);
+        between_the_folder_and(&h, p, move || std::fs::rename(from, to).unwrap());
+        h.clock.advance(5_000);
+        let _ = h.eng.run_due().await;
+        assert!(away.exists(), "the folder went away while {p} was looked at");
+        assert!(in_trash(&h).is_empty(), "{p}: {:?}", in_trash(&h));
+        std::fs::rename(&away, &dir).unwrap();
+        h.clock.advance(10_000);
+        h.sync().await;
+    }
+    assert_eq!(h.mock.remote_write_calls(), writes, "{:?}", h.mock.calls());
+    all_four_are_kept(&h).await;
+}
+
+/// Gone when the file is looked at, back when the folder is checked: the
+/// check alone would confirm a delete that never was. The file is looked
+/// at again after it.
+#[tokio::test]
+async fn the_drives_folder_back_before_it_is_checked_is_no_delete() {
+    let h = four_files().await;
+    let (dir, away) = (h.stub.drive_dir(&h.d), h.tmp.path().join("drive away"));
+    let (id, stub) = (h.d.id, h.stub.clone());
+    deleted(&h, "docs/a.txt");
+    between_the_folder_and(&h, "docs/a.txt", move || {
+        std::fs::rename(&dir, &away).unwrap();
+        stub.when_looked_at(id, &RelPath::root(), move || std::fs::rename(&away, &dir).unwrap());
+    });
+    h.clock.advance(5_000);
+    let _ = h.eng.run_due().await;
+    assert!(in_trash(&h).is_empty(), "{:?}", in_trash(&h));
+    // Had the step not looked again, the folder would still be away.
+    let _ = h.stub.local_status(&h.d, &RelPath::root());
+    all_four_are_kept(&h).await;
+}
+
+/// A folder is being deleted, two of its four files are gone, and the disk
+/// (the whole Arborclone folder) goes away: only the two were deleted.
+#[tokio::test]
+async fn the_disk_going_away_while_a_folder_is_being_deleted_deletes_nothing_more() {
+    for drive_only in [false, true] {
+        let h = four_files().await;
+        let from = if drive_only {
+            h.stub.drive_dir(&h.d)
+        } else {
+            h.stub.root().to_path_buf()
+        };
+        let away = h.tmp.path().join("unplugged");
+        std::fs::remove_file(h.local("docs/a.txt")).unwrap();
+        std::fs::remove_file(h.local("docs/b.txt")).unwrap();
+        let writes = h.mock.remote_write_calls();
+        let (f, t) = (from.clone(), away.clone());
+        for p in ["docs/a.txt", "docs/b.txt"] {
+            deleted(&h, p);
+        }
+        h.clock.advance(5_000);
+        let _ = h.eng.run_due().await;
+        assert_eq!(in_trash(&h), ["docs/a.txt", "docs/b.txt"], "the real deletes");
+        deleted(&h, "docs/c.txt");
+        between_the_folder_and(&h, "docs/c.txt", move || std::fs::rename(f, t).unwrap());
+        h.clock.advance(5_000);
+        let _ = h.eng.run_due().await;
+        for p in ["docs/d.txt", "docs"] {
+            deleted(&h, p);
+        }
+        h.clock.advance(1_500);
+        let _ = h.eng.run_due().await;
+        assert!(away.exists(), "it went away while the folder was being deleted");
+        for p in in_trash(&h) {
+            assert!(
+                p == "docs/a.txt" || p == "docs/b.txt",
+                "{p} was never deleted (drive_only: {drive_only})"
+            );
+        }
+        std::fs::rename(&away, &from).unwrap();
+        h.clock.advance(10 * 60_000);
+        h.sync().await;
+        h.sync().await;
+        assert_eq!(h.eng.drive(h.d.id).unwrap().state, DriveState::Connected);
+        assert_eq!(in_trash(&h), ["docs/a.txt", "docs/b.txt"], "the real deletes");
+        for p in ["docs/a.txt", "docs/b.txt", "docs/c.txt", "docs/d.txt"] {
+            assert_eq!(h.remote(p).unwrap(), p.as_bytes(), "{p} in the cloud");
+        }
+        for p in ["docs/c.txt", "docs/d.txt"] {
+            assert_eq!(std::fs::read(h.local(p)).unwrap(), p.as_bytes(), "{p} here");
+        }
+        assert_eq!(h.mock.remote_write_calls(), writes, "{:?}", h.mock.calls());
+    }
+}

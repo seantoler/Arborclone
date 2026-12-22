@@ -11,10 +11,19 @@ The plan, the owner's decisions, changes A to N and the experiments' results: `d
 - [x] A to D: a missing Arborclone folder is waited for (`missing_folder.rs` on the stub, on real Windows folders and through the service, seen failing on the old code); the message in the panel and Settings (WebDriver). The sheet is `move-folder-1`.
 - [x] Kit check 11 brings the sign-in in again; the new missing-folder check (`vm-run.ps1 -MissingFolderCheck`).
 - [x] Found on the way and fixed: a new file lost with a folder of cloud-only files deleted in the cloud (both `dec8_retest.rs`); a kept file downloaded again when its folder is deleted here (`keep_marks.rs`).
+- [x] The gap the owner asked about on 22 Dec: a drive's own folder gone between two looks made its files count as deleted (`missing_folder.rs`, three tests seen failing first; D-092). In a new commit after a4b6186: fmt, clippy; the engine and stand-in tests 358 passed, 0 failed.
+- [ ] **On that commit, still to run: every test that opens windows or registers folders** (the real-folder tests, the service and app tests, WebDriver, the kit's `-Local`). The owner is asked first.
+- [x] The kit's missing-folder check has two more cases: R1 (real deletes: one file and a folder with 40 files, all in the Trash, nothing deleted in a cloud) and M8 (the disk goes away in the middle of deleting folders). Not run yet.
 - [x] On a4b6186: fmt, clippy; workspace 740 passed, 0 failed, 1 ignored (the live Drime one); WebDriver 7; the kit's helper tests; `-Local` 56 passed, 0 failed, 4 skipped, 3 not applicable.
-- [x] Installer from a4b6186, unsigned: SHA-256 ba9d2ff7...cc53ff4.
+- [x] Installer from a4b6186 (replaced by the one from the new commit), unsigned: SHA-256 ba9d2ff7...cc53ff4.
 - [ ] **The targeted machine run on that installer** (`-Mode Folder -Only 11 -AlsoUninstall -MissingFolderCheck`, from "Agent - Arborclone alpha.3 installed (15 Dec)"). `20261222-050240` was stopped 10 seconds in, during the snapshot restore, when this PC was low on memory: nothing was checked.
 - [ ] Push once, the PR, CI.
+
+**Working rules from the owner (22 Dec), on top of those before:**
+- Never run an installer or the real app in the owner's Windows account. Installers and distribution builds run only in the test machine.
+- Until it is settled where the desktop tests run, ask the owner before running anything on this PC that opens windows or registers folders: the kit's `-Local`, WebDriver, the tests with real Windows folders, and so a whole `cargo test --workspace`.
+- During a machine run, this PC's free memory and its ten largest programs are recorded every 30 seconds. A run stopped for low memory is not started again; the owner is told which programs grew.
+- Nothing in the owner's account is cleaned up without a yes, and never during a run.
 
 **The earlier machine runs of 22 Dec, on earlier builds:**
 - `20261222-021824` (40ed249): installer check 6 of 6, check 11 on all three clouds. Desktop checks 20 passed, 4 failed, 1 inconclusive; missing-folder check stopped before its first case. One app fault (the kept file above; it showed in the cleanup, 9a on OneDrive). The kit's faults: D6, D10b and D10c waited for an empty Needs attention while a conflict from D9b stood in it; D10 clicked a notification still sliding in; the missing-folder check waited for a delete to reach the Trash on paused drives.

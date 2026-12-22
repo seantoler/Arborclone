@@ -1,8 +1,15 @@
 # Progress
 
-_Last updated: 2026-12-21 (service batch PR 2; branch `service-batch-2`)._
+_Last updated: 2026-12-21 (#69 merged; the plan for Move the Arborclone folder, local branch `move-folder`)._
 
-## Current work: service batch PR 2, everything else in SERVICE-BATCH.md (asked 21 Dec), branch `service-batch-2`
+## Current work: Move the Arborclone folder, step 0: a plan only (asked 21 Dec), local branch `move-folder`, not pushed
+
+- [x] The plan, with the experiments, the questions for the owner, and the fix for kit check 11: `docs/design/MOVE-FOLDER.md`. No code.
+- [ ] The owner's answers. Nothing starts before them.
+- **For the bug list, from reading the code, not tried:** "Always keep" on a single file may be lost by Disconnect and Connect (plan, E4); an Arborclone folder that is gone at a start is made again empty and every drive is disconnected, its records dropped (plan, part 2).
+- **Kit check 11 has not run on a real cloud since 20 Dec** (`20261220-215641`, passed on all three): since #69 Remove takes Arborclone's copy of the sign-in, and the check steps aside.
+
+## Done: service batch PR 2, everything else in SERVICE-BATCH.md (asked 21 Dec); merged 21 Dec as #69 (3b0bc19)
 
 Sections 1, 2, 3.1 to 3.4 and 4 of `docs/design/SERVICE-BATCH.md`, with the decisions in it (brought-in sign-ins copied except one-copy services, as built in #68; detailed logging off after 24 hours; Empty the Trash by itself: Never, 7, 30 or 90 days; the weekly new-version check with its off switch). Also asked: what Remove does with a brought-in drive's sign-in in Arborclone's own file (removed with the last drive using it, if it is left behind; the person's file never touched); the Popular heading hidden while the search list is open; a fixed clock for the panel tests. One full round on the final build; the screenshot sheet before the push.
 
@@ -43,7 +50,8 @@ Decisions: D-091.
   - Kit check 18, found by the `-Local` run before the second push: a developer build does not ask GitHub. Not applicable only with `-Local`, a developer build and that exact answer, after the switch was seen on.
   - `ci.yml` runs the tests with `--no-fail-fast`.
 - [x] On the final code: fmt, clippy, `cargo test --workspace --no-fail-fast` 123 test programs, 712 passed, 0 failed, 1 ignored; the kit with `-Local` 56 passed, 0 failed, 4 skipped, 3 not applicable; `test-round-helpers.ps1` passed. **Short run in the test machine, `20261221-214102`** (the same installer, 8E54D96C…; checks 1 to 8, 10, 11, 13, 14, 15; no installer or desktop checks): whole clouds 85 passed, 0 failed; one folder 85 passed, 0 failed; 4 skipped and 4 not applicable in each (6a/6b outside Drime; 6b on Drime; 11).
-- [ ] CI on the second push; merge only on the owner's "yes, merge #69".
+- [x] CI on the second push (2f5240b), first attempts: every job that ran passed, macOS in the push run too (Clippy and 555 tests); the pull request run's macOS job got no runner.
+- [x] Merged on the owner's "yes, merge #69" as 3b0bc19; `service-batch-2` deleted here and on GitHub. CI on main (run 50979471989), first attempt: Ubuntu and Windows passed; macOS got no runner (the same code passed there at 2f5240b).
 
 ## Done: service batch PR 1, the sign-ins move (asked 20 Dec), D-090; merged 21 Dec as #68 (2fc76de); CI on main for 2fc76de passed (run 50752817934, all three jobs on the first attempt)
 

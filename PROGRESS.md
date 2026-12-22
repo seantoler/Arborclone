@@ -1,6 +1,6 @@
 # Progress
 
-_Last updated: 2026-12-22 (Move the Arborclone folder, PR 1 on `move-folder-1`; the machine run on the final build is still to do)._
+_Last updated: 2026-12-22 (Move the Arborclone folder, PR 1 on `move-folder-1`; the machine run failed on D10c; not pushed)._
 
 ## Current work: Move the Arborclone folder, PR 1 of 2 (asked 22 Dec), branch `move-folder-1`
 
@@ -12,12 +12,15 @@ The plan, the owner's decisions, changes A to N and the experiments' results: `d
 - [x] Kit check 11 brings the sign-in in again; the new missing-folder check (`vm-run.ps1 -MissingFolderCheck`).
 - [x] Found on the way and fixed: a new file lost with a folder of cloud-only files deleted in the cloud (both `dec8_retest.rs`); a kept file downloaded again when its folder is deleted here (`keep_marks.rs`).
 - [x] The gap the owner asked about on 22 Dec: a drive's own folder gone between two looks made its files count as deleted (`missing_folder.rs`, three tests seen failing first; D-092). In a new commit after a4b6186: fmt, clippy; the engine and stand-in tests 358 passed, 0 failed.
-- [ ] **On that commit, still to run: every test that opens windows or registers folders** (the real-folder tests, the service and app tests, WebDriver, the kit's `-Local`). The owner is asked first.
-- [x] The kit's missing-folder check has two more cases: R1 (real deletes: one file and a folder with 40 files, all in the Trash, nothing deleted in a cloud) and M8 (the disk goes away in the middle of deleting folders). Not run yet.
+- [x] On that commit (37809db's code), through `scripts/desktop-run.ps1`: 743 passed, 0 failed, 1 ignored (the live Drime one); WebDriver 6 and the tray panel test 1, both really run; the kit's helper tests; `-Local` 56 passed, 0 failed, 4 skipped, 3 not applicable. Nothing new was left in the account; the tests' own temporary folders (hundreds in each run) were removed. The Explorer window tests were not switched on.
+- [x] The kit's missing-folder check has two more cases: R1 (real deletes: one file and a folder with 40 files, all in the Trash, nothing deleted in a cloud) and M8 (the disk goes away in the middle of deleting folders). Both passed in the run below.
 - [x] On a4b6186: fmt, clippy; workspace 740 passed, 0 failed, 1 ignored (the live Drime one); WebDriver 6 (the seventh, the tray panel, only says "passed": without `ARBORCLONE_WEBDRIVER_PANEL=1` it skips itself, and so did the 7 in the runs before; the tests that open Explorer windows skip themselves the same way without `ARBORCLONE_EXPLORER_WINDOW_TEST=1`); the kit's helper tests; `-Local` 56 passed, 0 failed, 4 skipped, 3 not applicable.
 - [x] Installer from a4b6186 (replaced by the one from 37809db, SHA-256 f0d49cad...3dec207), unsigned: SHA-256 ba9d2ff7...cc53ff4.
-- [ ] **The targeted machine run on that installer** (`-Mode Folder -Only 11 -AlsoUninstall -MissingFolderCheck`, from "Agent - Arborclone alpha.3 installed (15 Dec)"). `20261222-050240` was stopped 10 seconds in, during the snapshot restore, when this PC was low on memory: nothing was checked.
-- [ ] Push once, the PR, CI.
+- [x] **The targeted machine run on that installer: `20261222-131720`, FAILED on one check, D10c** (`-Mode Folder -Only 11 -AlsoUninstall -MissingFolderCheck`, from "Agent - Arborclone alpha.3 installed (15 Dec)"). Installer check 6 of 6 (signature left out: not signed); check 11 on all three clouds, 10 of 10; desktop checks 24 passed, 1 failed; missing-folder check R1 and M1 to M8 passed on all three clouds (M8: 36 of 120 files were deleted when the disk went away); all cleanups passed. No service asked for a slower pace. This PC's lowest free memory 6.3 GB (13:36).
+- [ ] **D10c, an app fault, already in main since #69, not fixed yet:** a click on a notification that has to start Arborclone opens the panel at home, saying for good that the background service is not running. Read in the code, no failing test yet: `panel_gui.rs` `show_then` evals `window.onPanelShown && ...` and `window.onOpenAttention && ...` without waiting for the panel's page to load, so both are dropped; without `onPanelShown` the 3-second refresh never starts and the page keeps its first answer. No file is at risk. In every run before, D10c was inconclusive.
+- [ ] **A kit fault found in the same run:** the cleanup (`Invoke-Cleanup`) waits 8 s for deletes to reach the Trash. On Drime and OneDrive the 80-file folder arrived after 9 to 10 s, so the kit never asked for Empty Trash there and removed the cloud folder itself. Empty Trash on that folder is proven on Google Drive only.
+- [ ] Push once, the PR, CI: waits for the owner's word on D10c.
+- [x] The owner's account cleaned on 22 Dec, after the run: seven of the eight listed items gone, the side entry in Explorer too. `.synclone-trial` kept: its sign-in named `google-drive` is not in the owner's own rclone file. Not touched, the owner is asked: about 27,000 temporary folders (`%TEMP%\.tmp??????`, about 0.8 GB) left by test runs since 27 Nov.
 
 **Working rules from the owner (22 Dec), on top of those before:**
 - Never run an installer or the real app in the owner's Windows account. Installers and distribution builds run only in the test machine.

@@ -1,16 +1,28 @@
 # Progress
 
-_Last updated: 2026-12-21 (#69 merged; the plan for Move the Arborclone folder, local branch `move-folder`)._
+_Last updated: 2026-12-22 (Move the Arborclone folder, PR 1 on `move-folder-1`; the machine run on the final build is still to do)._
 
-## Current work: Move the Arborclone folder, step 0: a plan only (asked 21 Dec), local branch `move-folder`, not pushed
+## Current work: Move the Arborclone folder, PR 1 of 2 (asked 22 Dec), branch `move-folder-1`
 
-- [x] The plan, with the experiments, the questions for the owner, and the fix for kit check 11: `docs/design/MOVE-FOLDER.md`. No code.
-- [x] The owner's answers and changes A to N (22 Dec), in the plan. Two pull requests; **PR 1 only, on `move-folder-1`, then stop**: experiments E1 to E6, E4, changes A to D, kit check 11.
-- **Start here in a new session:** [docs/design/MOVE-FOLDER.md](docs/design/MOVE-FOLDER.md), its last part first ("For the session that builds it": how sure each part is, where the code is, the traps). Proposed order, once agreed: experiments E1 to E6, then the first PR (E4, the missing-folder rule), then the move. The plan puts check 11 in the same batch but not yet in either PR.
-- **Working rules from the owner:** push only when asked, and merge only on "yes, merge #N"; no tag or publishing without being asked; tests and `-Local` runs never open the owner's own rclone file; the failing test first; a failure is explained, not re-run away; a macOS job that got no runner is not a failure; the test machine is off during builds and full tests, and no build during a round; it is shut down or restarted from inside only.
-- **State at the handover (21 Dec):** test machine off, nothing running. Two untracked screenshot folders are left as they are: `crates/arborclone-app/target/sb2-sheet/` and `service-batch-2-sheet/`. The second worktree (`service-batch`) has no commit that is not in main.
-- **For the bug list, from reading the code, not tried:** "Always keep" on a single file may be lost by Disconnect and Connect (plan, E4); an Arborclone folder that is gone at a start is made again empty and every drive is disconnected, its records dropped (plan, part 2).
-- **Kit check 11 has not run on a real cloud since 20 Dec** (`20261220-215641`, passed on all three): since #69 Remove takes Arborclone's copy of the sign-in, and the check steps aside.
+The plan, the owner's decisions, changes A to N and the experiments' results: `docs/design/MOVE-FOLDER.md`. Decisions: D-092. **PR 1 only, then stop**; PR 2 (the move itself) waits for the owner and the Doop frames. No full round for PR 1: it comes once, on PR 2's final build.
+
+- [x] Experiments E1 to E6 in the test machine (`examples/move_experiments.rs`). Still open: E2c with the service running, and whether a click on Explorer's side entry opens the new place (E6).
+- [x] E4: "Always keep" on record both ways, through Disconnect and Connect (`keep_marks.rs`, seen failing first).
+- [x] A to D: a missing Arborclone folder is waited for (`missing_folder.rs` on the stub, on real Windows folders and through the service, seen failing on the old code); the message in the panel and Settings (WebDriver). The sheet is `move-folder-1`.
+- [x] Kit check 11 brings the sign-in in again; the new missing-folder check (`vm-run.ps1 -MissingFolderCheck`).
+- [x] Found on the way and fixed: a new file lost with a folder of cloud-only files deleted in the cloud (both `dec8_retest.rs`); a kept file downloaded again when its folder is deleted here (`keep_marks.rs`).
+- [x] On a4b6186: fmt, clippy; workspace 740 passed, 0 failed, 1 ignored (the live Drime one); WebDriver 7; the kit's helper tests; `-Local` 56 passed, 0 failed, 4 skipped, 3 not applicable.
+- [x] Installer from a4b6186, unsigned: SHA-256 ba9d2ff7...cc53ff4.
+- [ ] **The targeted machine run on that installer** (`-Mode Folder -Only 11 -AlsoUninstall -MissingFolderCheck`, from "Agent - Arborclone alpha.3 installed (15 Dec)"). `20261222-050240` was stopped 10 seconds in, during the snapshot restore, when this PC was low on memory: nothing was checked.
+- [ ] Push once, the PR, CI.
+
+**The earlier machine runs of 22 Dec, on earlier builds:**
+- `20261222-021824` (40ed249): installer check 6 of 6, check 11 on all three clouds. Desktop checks 20 passed, 4 failed, 1 inconclusive; missing-folder check stopped before its first case. One app fault (the kept file above; it showed in the cleanup, 9a on OneDrive). The kit's faults: D6, D10b and D10c waited for an empty Needs attention while a conflict from D9b stood in it; D10 clicked a notification still sliding in; the missing-folder check waited for a delete to reach the Trash on paused drives.
+- `20261222-034146` (8bc0455): installer check 6 of 6, check 11 on all three clouds, missing-folder cases M1 to M7 on all three clouds, desktop checks 23 passed, 0 failed, 2 inconclusive (D10b, D10c: Windows kept the notification on the screen for 120 s, as on 21 Dec). The cleanup failed (9a on Drime, then on all three after M7): the first fix for the kept file made every file of a deleted folder wait 5 seconds, so the kit never got to empty the Trash. Corrected in a4b6186.
+
+**Runs on this PC that failed or were repeated:** one full run stopped by low memory while compiling (since then `-j 3`); one cut off by a 10-minute limit; `rcd::sign_in_opens_the_page_once...` failed once on 8bc0455 (the known race in rclone, below) and passed 3 of 3 alone and in the next full run; `-Local` check 2e inconclusive once, passed in the next.
+
+**For the bug list, not changed:** on OneDrive a file that stays here cannot be uploaded again into a folder deleted in the cloud ("itemNotFound"); it stays on this computer (D-092).
 
 ## Done: service batch PR 2, everything else in SERVICE-BATCH.md (asked 21 Dec); merged 21 Dec as #69 (3b0bc19)
 
@@ -275,6 +287,8 @@ Two tests failed once each in a local `cargo test --workspace --no-fail-fast` on
 - `arborclone-provider-windows` `pr9_retest::files_added_from_a_kept_or_freed_folder_are_ordinary_downloads` (Layer 3, a real sync root; failed at line 41 under the full parallel run).
 - `arborclone-rclone` `rcd::sign_in_opens_the_page_once_and_ends_on_a_arborclone_page` (a real rclone; failed at lines 342 and 374 under the full parallel run). **Cause found 21 Dec** (it failed again the same way in the first full run of service batch PR 2, and passed in five runs of its binary and in the full rerun): a race in rclone v1.76.0 itself, `lib/oauthutil/oauthutil.go`. The handler for the browser's return writes its page into the buffered response and then sends the code on a channel (`s.result <- res`) before it returns; the waiting function takes the code, returns, and its `defer` calls `server.Stop()`, which calls `http.Server.Close()` and closes connections still in use. When the close wins, the page is never sent: the browser gets a dropped connection instead of the "signed in" page (the sign-in itself succeeds; the code was received). Load makes the close win more often, hence only in full runs. The test is right to fail: a person can rarely see a browser error page after signing in. Not changed; Arborclone cannot fix it without its own listener. The owner (21 Dec): not reported upstream yet.
 - `arborclone-provider-windows` `dec8_retest::files_of_a_deleted_folder_are_in_the_recycle_bin_and_cloud_only_entries_are_just_removed` (Layer 3; failed once at line 228 under the full run of 17 Dec on ui-batch-1, "being used by another process" while removing its temp cloud folder; passed alone and in the full rerun).
+
+- `dec8_retest::a_new_file_in_a_folder_deleted_in_the_cloud_stays_and_is_uploaded`: at its start `old.txt` "could not be found" (once in about 48 loops on 22 Dec, on the code before PR 1 of Move the folder as well): the test reads the file before it is shown.
 
 ## Done: 8a, a move to another drive seen as a delete first, D-081 (asked 14 Dec); merged 14 Dec as #54 (aa8427d)
 

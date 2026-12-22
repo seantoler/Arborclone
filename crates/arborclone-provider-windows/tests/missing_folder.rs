@@ -39,6 +39,22 @@ async fn with_downloads() -> H {
     })
     .await;
     wait_for("nothing left to do", 30, || h.eng.db.ops(None).unwrap().is_empty()).await;
+    // A folder's own record is finished by whichever look comes next. On a
+    // slow computer that was the test's own, after it had noted the records
+    // (CI, 22 Dec): each folder is looked at here, and waited for.
+    let folders = ["docs", "shut", "shut/deep"];
+    for p in folders {
+        h.eng
+            .handle_event(ProviderEvent::LocalModified {
+                drive: h.d.id,
+                path: rp(p),
+            })
+            .unwrap();
+    }
+    wait_for("the folders' records finished", 30, || {
+        folders.iter().all(|p| h.item(p).is_some_and(|i| i.synced.is_some())) && h.eng.db.ops(None).unwrap().is_empty()
+    })
+    .await;
     h
 }
 

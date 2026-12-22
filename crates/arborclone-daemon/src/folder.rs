@@ -11,7 +11,9 @@ use arborclone_core::engine::drives::RESUME_AFTER_UNINSTALL;
 use arborclone_core::folder::{is_same_folder, known_folder};
 use arborclone_core::*;
 
-use crate::{Config, ProviderKind};
+use crate::Config;
+#[cfg(windows)]
+use crate::ProviderKind;
 
 /// What a start found.
 #[derive(Debug, Clone, PartialEq, Eq)]

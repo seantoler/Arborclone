@@ -185,6 +185,112 @@ try {
         Need (-not $r.Ok) 'it said yes with 6 GB free for 13 needed'
         Need ($said[-1] -like '*6.0 GB free*' -and $said[-1] -like '*13.0 GB*') "the last line does not say free and needed: $($said[-1])"
     }
+
+    # Check 15's folder ID from rclone's listing: the one entry named, not
+    # every entry's (round 20261221-144158).
+    Check 'kit: a folder''s ID is read from a listing of several' {
+        . (Join-Path $PSScriptRoot 'kit-helpers.ps1')
+        $lines = @('[', '{"Path":"other","Name":"other","IsDir":true,"ID":"id-other"},', '{"Path":"_synclone-test","Name":"_synclone-test","IsDir":true,"ID":"id-wanted"},', '{"Path":"_Synclone-test","Name":"_Synclone-test","IsDir":true,"ID":"id-case"}', ']')
+        $id = Get-ListedId $lines '_synclone-test'
+        Need ($id -ceq 'id-wanted') "it read '$id'"
+        $one = Get-ListedId '[{"Path":"a","Name":"a","IsDir":true,"ID":"id-a"}]' 'a'
+        Need ($one -ceq 'id-a') "one entry: it read '$one'"
+        $none = Get-ListedId '[]' 'a'
+        Need ($none -eq '') "nothing listed: it read '$none'"
+    }
+
+    Check 'kit: a folder without an ID is not applicable only for the kit''s local drives' {
+        . (Join-Path $PSScriptRoot 'kit-helpers.ps1')
+        $noId = @('[', '{"Path":"_synclone-test","Name":"_synclone-test","IsDir":true},', '{"Path":"b","Name":"b","IsDir":true}', ']')
+        $a = Get-FolderIdAnswer $noId '_synclone-test' $true
+        Need ($a.Status -eq 'N/A') "local, no ID: $($a.Status)"
+        $a = Get-FolderIdAnswer $noId '_synclone-test' $false
+        Need ($a.Status -eq 'FAIL' -and $a.Why -like 'no ID for*') "a real cloud, no ID: $($a.Status) $($a.Why)"
+        foreach ($local in $true, $false) {
+            $a = Get-FolderIdAnswer $noId 'not there' $local
+            Need ($a.Status -eq 'FAIL') "not listed (local: $local): $($a.Status)"
+            $a = Get-FolderIdAnswer '[{"Path":"a","Name":"a","IsDir":true,"ID":"id-a"}]' 'a' $local
+            Need ($a.Status -eq 'ID' -and $a.Id -ceq 'id-a') "an ID (local: $local): $($a.Status) '$($a.Id)'"
+        }
+    }
+
+    Check 'kit: check 14 tells every place a name is in, and never a secret' {
+        . (Join-Path $PSScriptRoot 'kit-helpers.ps1')
+        $texts = @{
+            'summary.json' = "{`r`n  ""trash_auto_empty_days"": null,`r`n  ""note"": ""an Empty one, empty""`r`n}"
+            'daemon-1.log' = "first`nempty`nlast SECRETabc"
+            'daemon-2.log' = 'nothing here'
+        }
+        $f = Find-InReport $texts @(@{ Label = 'the name'; Text = 'empty'; Name = $true }, @{ Label = 'a token'; Text = 'SECRETabc' }, @{ Label = 'another'; Text = 'qzx-nothing-written'; Name = $true })
+        Need ($f.Count -eq 3) "it told $($f.Count): $($f -join ' | ')"
+        Need ($f[0] -ceq 'the name is in daemon-1.log, 1 place(s): line 2') "the log: $($f[0])"
+        Need ($f[1] -ceq 'the name is in summary.json, 3 place(s): line 2 (the field "trash_auto_empty_days"), line 3, line 3') "the summary: $($f[1])"
+        Need ($f[2] -ceq 'a token is in daemon-1.log, 1 place(s): line 3') "the token: $($f[2])"
+        Need (($f -join ' ') -notlike '*SECRETabc*') 'it told the secret'
+        $none = Find-InReport $texts @(@{ Label = 'x'; Text = 'qzx' })
+        Need ($none.Count -eq 0) "nothing there: $($none -join ' | ')"
+    }
+
+    Check 'kit: -Local reads only the run''s own rclone files; a round reads the tester''s own too' {
+        . (Join-Path $PSScriptRoot 'kit-helpers.ps1')
+        $f = @(Get-ReportSecretFiles $true 'C:\run\state' 'C:\run\rclone.conf' 'C:\person\Roaming')
+        Need (($f -join '|') -ceq 'C:\run\state\rclone.conf|C:\run\rclone.conf') "-Local: $($f -join '|')"
+        $f = @(Get-ReportSecretFiles $false 'C:\app' 'C:\temp\kit.conf' 'C:\person\Roaming')
+        Need (($f -join '|') -ceq 'C:\app\rclone.conf|C:\person\Roaming\rclone\rclone.conf') "a round: $($f -join '|')"
+        $said = ''
+        try { [void](Get-ReportSecretFiles $true 'C:\run\state' '' 'C:\person\Roaming') } catch { $said = "$($_.Exception.Message)" }
+        Need ($said -like '*without its own rclone file*') "-Local without its file: '$said'"
+        # The person's folder is named nowhere else in retest.ps1.
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot 'retest.ps1'), [ref]$null, [ref]$null)
+        $uses = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.VariableExpressionAst] -and $n.VariablePath.UserPath -in 'env:APPDATA', 'env:USERPROFILE' }, $true))
+        Need ($uses.Count -eq 1) "retest.ps1 names the person's folder $($uses.Count) times"
+        Need ($uses[0].Parent -is [System.Management.Automation.Language.CommandAst] -and $uses[0].Parent.GetCommandName() -eq 'Get-ReportSecretFiles') 'retest.ps1 uses the person''s folder outside Get-ReportSecretFiles'
+    }
+
+    Check 'kit: check 18 is not applicable only for a developer build under -Local with that exact answer' {
+        . (Join-Path $PSScriptRoot 'kit-helpers.ps1')
+        $exact = 'update.check: checking for a new version is not part of this build'
+        $no = { throw $exact }
+        $a = Get-UpdateAnswer $true $no $true $false
+        Need ($a.Status -eq 'N/A') "a developer build under -Local: $($a.Status)"
+        # What it says, or the answer it threw on.
+        $try = { param($On, $Ask, $Local, $Installed) try { (Get-UpdateAnswer $On $Ask $Local $Installed).Status } catch { "threw: $($_.Exception.Message)" } }
+        foreach ($c in @(@($true, $true), @($false, $false), @($false, $true))) {
+            $s = & $try $true $no $c[0] $c[1]
+            Need ($s -ceq "threw: $exact") "that answer, local $($c[0]), installed $($c[1]): $s"
+        }
+        foreach ($other in 'update.check: GitHub answered 403 Forbidden', "$exact.", 'checking for a new version is not part of this build') {
+            $s = & $try $true { throw $other } $true $false
+            Need ($s -ceq "threw: $other") "another error: $s"
+        }
+        # The switch comes first: off (or unknown), it fails and nothing is asked.
+        foreach ($off in $false, $null) {
+            $asked = @{ n = 0 }
+            $s = & $try $off { $asked.n++; throw $exact } $true $false
+            Need ($s -like 'threw: the new-version switch is not on*' -and $asked.n -eq 0) "the switch '$off': $s, asked $($asked.n)"
+        }
+        $a = Get-UpdateAnswer $true { @{ latest = $true } } $true $true
+        Need ($a.Status -eq 'ANSWER' -and $a.Reply.latest) "an answer: $($a.Status)"
+    }
+
+    # Every service call retest.ps1 makes is in its own list of calls, which
+    # refuses anything else (the first round of service batch PR 2, 21 Dec:
+    # checks 14 and 15 were refused there, as 'the kit does not call ...').
+    Check 'kit: every call retest.ps1 makes is in its list of allowed calls' {
+        $errs = $null
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot 'retest.ps1'), [ref]$null, [ref]$errs)
+        Need ($errs.Count -eq 0) "retest.ps1 does not parse: $($errs[0])"
+        $list = $ast.Find({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and "$($n.Left)" -eq '$script:AllowedMethods' }, $true)
+        Need ([bool]$list) 'retest.ps1 has no $script:AllowedMethods'
+        $allowed = @($list.Right.FindAll({ param($n) $n -is [System.Management.Automation.Language.StringConstantExpressionAst] }, $true) | ForEach-Object Value)
+        # A call marked -Setup (making the kit's own local drives) is not
+        # checked against the list, by design.
+        $calls = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Invoke-Rpc' -and -not @($n.CommandElements | Where-Object { $_ -is [System.Management.Automation.Language.CommandParameterAst] -and $_.ParameterName -eq 'Setup' }).Count }, $true) |
+                ForEach-Object { $_.CommandElements[1] } | Where-Object { $_ -is [System.Management.Automation.Language.StringConstantExpressionAst] } | ForEach-Object Value | Sort-Object -Unique)
+        Need ($calls.Count -gt 10) "found only $($calls.Count) calls: the search is wrong"
+        $missing = @($calls | Where-Object { $allowed -notcontains $_ })
+        Need ($missing.Count -eq 0) "called but not allowed: $($missing -join ', ')"
+    }
 } finally {
     foreach ($p in $started) { try { if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue } } catch { } }
     Start-Sleep -Seconds 1

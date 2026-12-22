@@ -108,6 +108,8 @@ pub(crate) fn on_click(app: &AppHandle, icon: Rect) {
 pub(crate) fn show_page(app: &AppHandle, page: &str) {
     match page {
         "attention" => show_then(app, "window.onOpenAttention && window.onOpenAttention()"),
+        "trash" => show_then(app, "window.onOpenTab && window.onOpenTab('trash')"),
+        "activity" => show_then(app, "window.onOpenTab && window.onOpenTab('activity')"),
         _ => show(app),
     }
 }
@@ -212,6 +214,24 @@ fn place(app: &AppHandle, w: &WebviewWindow) {
     let _ = w.set_position(PhysicalPosition::new(x, y));
 }
 
+/// Now and the time zone for the panel's times. Development builds take
+/// a fixed "now in ms,minutes east of UTC" from `ARBORCLONE_PANEL_CLOCK`,
+/// so the panel's tests show the same times on any machine.
+fn panel_clock(utc_offset_min: i32) -> Clock {
+    let fixed = arborclone_core::dev_env_os("ARBORCLONE_PANEL_CLOCK").and_then(|v| {
+        let v = v.to_string_lossy().to_string();
+        let (now, off) = v.split_once(',')?;
+        Some(Clock {
+            now_ms: now.trim().parse().ok()?,
+            utc_offset_min: off.trim().parse().ok()?,
+        })
+    });
+    fixed.unwrap_or(Clock {
+        now_ms: now_ms(),
+        utc_offset_min,
+    })
+}
+
 // ---------------------------------------------------------------- commands
 
 /// Everything the panel shows, worked out from the service's answers.
@@ -223,17 +243,10 @@ pub(crate) async fn panel_state(
     kind: Option<String>,
     scale: f64,
 ) -> Result<Value, String> {
-    let inputs = panel::gather(&state.client)
+    let inputs = panel::gather(&state.client, drive_id)
         .await
         .map_err(|e| arborclone_app::window_error(&e))?;
-    let model = panel::model(
-        &inputs,
-        &Clock {
-            now_ms: now_ms(),
-            utc_offset_min,
-        },
-        &Filter { drive_id, kind },
-    );
+    let model = panel::model(&inputs, &panel_clock(utc_offset_min), &Filter { drive_id, kind });
     // The logo mark: the tray's own drawing for this scaling (DESIGN.md
     // section 12, item 9).
     let px = pw::mark_px(if scale.is_finite() && scale > 0.0 { scale } else { 1.0 });
@@ -288,6 +301,66 @@ pub(crate) async fn panel_show_in_folder(app: AppHandle, path: String) -> Result
         use tauri_plugin_opener::OpenerExt;
         app.opener().reveal_item_in_dir(path).map_err(|e| e.to_string())
     }
+}
+
+/// Search of file and folder names (SERVICE-BATCH 3.1), from the
+/// service's index: no cloud call.
+#[tauri::command]
+pub(crate) async fn panel_search(state: State<'_, Arc<AppState>>, q: String) -> Result<Value, String> {
+    let hits = state
+        .client
+        .ui_call("search", json!({ "q": q, "limit": 50 }))
+        .await
+        .map_err(|e| arborclone_app::window_error(&e))?;
+    Ok(json!(panel::search_rows(&hits)))
+}
+
+/// A search result's place on this computer: the service makes the
+/// placeholders on its path (nothing is downloaded) and says where.
+async fn place_result(state: &AppState, drive_id: i64, path: &str) -> Result<String, String> {
+    let r = state
+        .client
+        .ui_call("search.place", json!({ "drive_id": drive_id, "path": path }))
+        .await
+        .map_err(|e| arborclone_app::window_error(&e))?;
+    r["local_path"]
+        .as_str()
+        .map(str::to_string)
+        .ok_or_else(|| "the service did not say where it is".to_string())
+}
+
+/// A click on a search result: Explorer on its folder, the result selected.
+#[tauri::command]
+pub(crate) async fn panel_show_result(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+    drive_id: i64,
+    path: String,
+) -> Result<(), String> {
+    let local = place_result(&state, drive_id, &path).await?;
+    panel_show_in_folder(app, local).await
+}
+
+/// A double click on a search result: a folder opens in Explorer, a file
+/// in its program (which downloads it, as opening it in Explorer does).
+#[tauri::command]
+pub(crate) async fn panel_open_result(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+    drive_id: i64,
+    path: String,
+    is_dir: bool,
+) -> Result<(), String> {
+    let local = place_result(&state, drive_id, &path).await?;
+    if is_dir {
+        return panel_open_folder(app, local).await;
+    }
+    hide_now(&app, false);
+    if arborclone_core::dev_env_os("ARBORCLONE_NO_OPEN").is_some() {
+        return Ok(());
+    }
+    use tauri_plugin_opener::OpenerExt;
+    app.opener().open_path(local, None::<&str>).map_err(|e| e.to_string())
 }
 
 /// A drive's ••• menu: Refresh, Pause, Resume, Connect again, Details…,

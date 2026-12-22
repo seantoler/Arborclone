@@ -106,6 +106,7 @@ dependencies = [
  "arborclone-daemon",
  "arborclone-provider-windows",
  "arborclone-rclone",
+ "dirs 6.0.0",
  "fantoccini",
  "serde",
  "serde_json",
@@ -123,6 +124,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "windows",
+ "windows-core",
 ]
 
 [[package]]
@@ -173,12 +175,18 @@ dependencies = [
  "arborclone-rclone",
  "chrono",
  "dirs 6.0.0",
+ "flate2",
+ "rand 0.8.8",
+ "regex",
+ "reqwest 0.12.28",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tempfile",
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "windows",
 ]
 
 [[package]]

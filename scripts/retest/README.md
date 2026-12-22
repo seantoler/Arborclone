@@ -34,6 +34,7 @@ Each check ends as one of:
 | `PASS` | What the check is about happened, and Arborclone did the right thing. |
 | `FAIL` | Something went wrong; the lines under it say what. |
 | `INCONCLUSIVE` | Nothing went wrong, but what the check is about did not happen in this run, so it shows nothing either way. Counted on its own in the `RESULT` line, never as passed. Check 2e (a file renamed while its upload runs) when the upload was not running at the rename; check 6a when Drime did not move the file's time by itself. Run again; for 6a a longer `-DrimeWaitMinutes` may catch it. |
+| `N/A` | The check does not apply in this run (no room for the large file, for example); the reason says why. Never counted as passed. Only with `-Local`: check 15 for a folder without an ID (a folder on a disk has none), and check 18 for a developer build (only a build for users asks GitHub). Against a real cloud both fail instead, and so does check 18 on an installed copy. |
 | `SKIP` | Not run here (wrong kind of drive, `-Local`, an option). |
 
 ## The installer check

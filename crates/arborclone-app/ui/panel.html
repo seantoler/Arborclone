@@ -25,6 +25,16 @@
 
   <!-- The home page: the three tabs, or the not-set-up card. -->
   <section id="home" class="page">
+    <!-- Search of file and folder names (SERVICE-BATCH 3.1): typing puts
+         the results in place of the tabs and lists. -->
+    <div class="panel-search hidden" id="search-box" role="search">
+      <label class="field search-field">
+        <input type="search" id="search" placeholder="Search your files" aria-label="Search your files" autocomplete="off" spellcheck="false" aria-controls="results">
+        <button class="icon-button search-clear hidden" id="search-clear" data-icon="x" data-tip="Clear" aria-label="Clear the search"></button>
+      </label>
+      <p class="sr-only" id="search-summary" aria-live="polite"></p>
+    </div>
+    <div class="scroll hidden" id="results"></div>
     <div class="tabs" role="tablist" id="tabs">
       <button class="tab" role="tab" id="tab-drives" aria-selected="true">Cloud drives</button>
       <button class="tab" role="tab" id="tab-activity" aria-selected="false">All activity</button>

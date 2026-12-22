@@ -21,6 +21,9 @@ pub const EVERY_MS: i64 = 500;
 /// A finished transfer stays listed this long, at 100 %, so a short one is
 /// seen to finish rather than vanish.
 pub const DONE_KEPT_MS: i64 = 5_000;
+/// Finished transfers are kept this long for the app's notifications
+/// (SERVICE-BATCH 1.2), which asks for what came after the last it saw.
+pub const FINISHED_KEPT_MS: i64 = 10 * 60_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -58,6 +61,20 @@ pub struct Transfer {
     pub by: Option<String>,
 }
 
+/// A transfer that ended, numbered in the order they ended.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct Finished {
+    pub n: u64,
+    pub drive_id: DriveId,
+    pub drive: String,
+    pub name: String,
+    pub direction: Direction,
+    pub size: u64,
+    /// Whether all bytes arrived; `false` for one that failed or stopped.
+    pub ok: bool,
+    pub at: i64,
+}
+
 fn percent(done: u64, total: u64) -> u8 {
     if total == 0 {
         0
@@ -74,6 +91,9 @@ pub struct Transfers {
     map: Mutex<BTreeMap<u64, Transfer>>,
     /// Updates taken, for the tests of the throttle.
     taken: AtomicU64,
+    /// Transfers that ended, for [`Transfers::finished_after`].
+    ended: Mutex<std::collections::VecDeque<Finished>>,
+    ended_seq: AtomicU64,
 }
 
 impl std::fmt::Debug for Transfers {
@@ -89,6 +109,8 @@ impl Transfers {
             seq: AtomicU64::new(1),
             map: Mutex::new(BTreeMap::new()),
             taken: AtomicU64::new(0),
+            ended: Mutex::new(Default::default()),
+            ended_seq: AtomicU64::new(0),
         })
     }
 
@@ -158,6 +180,21 @@ impl Transfers {
 
     fn finish(&self, id: u64, ok: bool) {
         let mut map = self.map.lock().unwrap();
+        if let Some(t) = map.get(&id) {
+            let now = self.clock.now_ms();
+            let mut ended = self.ended.lock().unwrap();
+            ended.retain(|f| now - f.at < FINISHED_KEPT_MS);
+            ended.push_back(Finished {
+                n: self.ended_seq.fetch_add(1, Ordering::SeqCst) + 1,
+                drive_id: t.drive_id,
+                drive: t.drive.clone(),
+                name: t.name.clone(),
+                direction: t.direction,
+                size: if ok && t.total == 0 { t.done } else { t.total },
+                ok,
+                at: now,
+            });
+        }
         if ok {
             if let Some(t) = map.get_mut(&id) {
                 if t.total == 0 {
@@ -180,6 +217,20 @@ impl Transfers {
         let mut map = self.map.lock().unwrap();
         map.retain(|_, t| t.state == TransferState::Running || now - t.updated_at < DONE_KEPT_MS);
         map.values().cloned().collect()
+    }
+
+    /// Transfers that ended after number `after`, oldest first, with the
+    /// last number given so far. Without `after` (the app starting), none:
+    /// only the number to ask after from then on. Each is kept 10 minutes.
+    pub fn finished_after(&self, after: Option<u64>) -> (Vec<Finished>, u64) {
+        let now = self.clock.now_ms();
+        let mut ended = self.ended.lock().unwrap();
+        ended.retain(|f| now - f.at < FINISHED_KEPT_MS);
+        let last = self.ended_seq.load(Ordering::SeqCst);
+        let Some(after) = after else {
+            return (Vec::new(), last);
+        };
+        (ended.iter().filter(|f| f.n > after).cloned().collect(), last)
     }
 
     /// Progress updates taken so far (the throttle's tests).
@@ -291,6 +342,53 @@ mod tests {
 
     fn p(s: &str) -> RelPath {
         RelPath::new(s).unwrap()
+    }
+
+    #[test]
+    fn a_transfer_ending_between_two_looks_is_told_once() {
+        let (c, t) = setup();
+        let (none, start) = t.finished_after(None);
+        assert!(none.is_empty(), "nothing at the start");
+        let h = t.start(1, "Drime", &p("a/Audiobook.m4b"), Direction::Upload, 4_000, None);
+        h.update(2_000, 4_000);
+        let (got, last) = t.finished_after(Some(start));
+        assert!(got.is_empty() && last == start, "still running");
+        h.finished();
+        // It went from the in-progress list 5 s later, but stays here.
+        c.advance(DONE_KEPT_MS * 3);
+        assert!(t.list().is_empty());
+        let (got, last) = t.finished_after(Some(start));
+        assert_eq!(got.len(), 1, "{got:?}");
+        assert_eq!(
+            (got[0].name.as_str(), got[0].size, got[0].ok, got[0].direction),
+            ("Audiobook.m4b", 4_000, true, Direction::Upload)
+        );
+        let (again, same) = t.finished_after(Some(last));
+        assert!(again.is_empty() && same == last, "once");
+    }
+
+    #[test]
+    fn quick_ones_keep_their_numbers_and_a_failed_one_says_so() {
+        let (c, t) = setup();
+        let (_, start) = t.finished_after(None);
+        for name in ["a.bin", "b.bin", "c.bin"] {
+            t.start(2, "OneDrive", &p(name), Direction::Download, 10, None)
+                .finished();
+        }
+        drop(t.start(2, "OneDrive", &p("d.bin"), Direction::Download, 10, None));
+        let (got, last) = t.finished_after(Some(start));
+        let ns: Vec<u64> = got.iter().map(|f| f.n).collect();
+        assert_eq!(ns, [start + 1, start + 2, start + 3, start + 4]);
+        assert_eq!(last, start + 4);
+        assert!(!got[3].ok, "the one that failed");
+        // Ten minutes on, they are gone; the numbers go on.
+        c.advance(FINISHED_KEPT_MS);
+        let (gone, last2) = t.finished_after(Some(start));
+        assert!(gone.is_empty());
+        assert_eq!(last2, last);
+        t.start(2, "OneDrive", &p("e.bin"), Direction::Download, 10, None)
+            .finished();
+        assert_eq!(t.finished_after(Some(last)).0[0].n, last + 1);
     }
 
     #[test]

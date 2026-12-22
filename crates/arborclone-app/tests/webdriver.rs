@@ -133,6 +133,46 @@ async fn session(driver: &Driver, page: &str) -> Wd {
     }
 }
 
+/// A stand-in for GitHub's list of releases (SERVICE-BATCH 3.4): answers
+/// `body` to every request. Its address, for the service's config.
+async fn github_standin(body: std::sync::Arc<std::sync::Mutex<String>>) -> String {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!(
+        "http://{}/repos/seantoler/Arborclone/releases?per_page=10",
+        l.local_addr().unwrap()
+    );
+    tokio::spawn(async move {
+        while let Ok((mut c, _)) = l.accept().await {
+            let mut buf = Vec::new();
+            let mut b = [0u8; 4096];
+            while !buf.windows(4).any(|w| w == b"\r\n\r\n") {
+                match c.read(&mut b).await {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => buf.extend_from_slice(&b[..n]),
+                }
+            }
+            let body = body.lock().unwrap().clone();
+            let r = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = c.write_all(r.as_bytes()).await;
+        }
+    });
+    url
+}
+
+fn releases_json(tags: &[&str]) -> String {
+    serde_json::to_string(
+        &tags
+            .iter()
+            .map(|t| json!({ "tag_name": t, "html_url": format!("https://github.com/seantoler/Arborclone/releases/tag/{t}"), "prerelease": t.contains('-'), "draft": false }))
+            .collect::<Vec<_>>(),
+    )
+    .unwrap()
+}
+
 async fn visible(c: &Wd, css: &str) -> bool {
     match c.find(Locator::Css(css)).await {
         Ok(e) => e.is_displayed().await.unwrap_or(false),
@@ -363,8 +403,58 @@ async fn first_run_window_then_adding_inside_settings() {
         "Next waits for a choice"
     );
     shot(&c, "wizard-2-cloud").await;
+    assert!(
+        visible(&c, "#popular-title").await,
+        "the Popular heading over the tiles"
+    );
+    // The list is for what the field says now (the owner's sheet review of
+    // 21 Dec: "drive" listed Drime, Dropbox and Pixeldrain). The services
+    // are asked for on the first letters typed; an answer that comes late
+    // must not put back the list for "dr" over the one for "drive".
+    js(
+        &c,
+        "const w = window.chrome.webview; const inner = w.postMessage.bind(w); window.__heldBack = 0;
+         const slow = (m) => {
+           if (String(m).includes('drive.services') && window.__heldBack++ === 0) { setTimeout(() => inner(m), 1000); return; }
+           inner(m);
+         };
+         w.postMessage = slow;
+         window.__restoreSend = () => { try { w.postMessage = inner; } catch (e) {} };
+         const s = document.getElementById('service-search');
+         s.value = 'dr'; s.dispatchEvent(new Event('input'));
+         s.value = 'drive'; s.dispatchEvent(new Event('input'));
+         return window.__heldBack;",
+    )
+    .await;
+    wait_visible(&c, "#service-list", 10).await;
+    tokio::time::sleep(std::time::Duration::from_millis(2000)).await;
+    let names = js(
+        &c,
+        "window.__restoreSend(); return [...document.querySelectorAll('#service-list .service-option')].map((o) => o.lastElementChild.textContent);",
+    )
+    .await;
+    let held = js(&c, "return window.__heldBack;").await;
+    assert!(
+        held.as_u64().unwrap_or(0) >= 1,
+        "the first answer could not be held back: {held}"
+    );
+    let names: Vec<String> = serde_json::from_value(names).unwrap();
+    assert!(names.len() > 3, "{names:?}");
+    for n in &names {
+        assert!(
+            n.to_lowercase().contains("drive"),
+            "\u{201c}drive\u{201d} lists {n}: {names:?}"
+        );
+    }
+    type_into(&c, "#service-search", "").await;
     type_into(&c, "#service-search", "drive").await;
     wait_visible(&c, "#service-list", 10).await;
+    // The owner's follow-up of 20 Dec: no Popular heading just under the
+    // open list.
+    assert!(
+        !visible(&c, "#popular-title").await,
+        "Popular hidden while the list is open"
+    );
     let found = js(
         &c,
         "return [...document.querySelectorAll('#service-list .service-option')].map((o) => o.dataset.type);",
@@ -388,6 +478,16 @@ async fn first_run_window_then_adding_inside_settings() {
         )
         .await,
         json!(true)
+    );
+    let names = js(
+        &c,
+        "return [...document.querySelectorAll('#service-list .service-option')].map((o) => o.lastElementChild.textContent);",
+    )
+    .await;
+    let names: Vec<String> = serde_json::from_value(names).unwrap();
+    assert!(
+        names.iter().all(|n| n.to_lowercase().contains("drive")),
+        "in the picture: {names:?}"
     );
     shot(&c, "wizard-2-cloud-search").await;
     // Found by the name shown only: not by rclone's type or description.
@@ -418,6 +518,16 @@ async fn first_run_window_then_adding_inside_settings() {
     assert!(tall.as_f64().unwrap() <= 300.5, "the search list is {tall} px tall");
     shot(&c, "wizard-2-cloud-search-scrolls").await;
     type_into(&c, "#service-search", "").await;
+    js(
+        &c,
+        "const s = document.getElementById('service-search'); s.dispatchEvent(new Event('input')); return true;",
+    )
+    .await;
+    wait_visible(&c, "#popular-title", 10).await;
+    assert!(
+        !visible(&c, "#service-list").await,
+        "the list closes with the search empty"
+    );
     click(&c, "#tiles .service-tile[data-provider='AWS']").await;
     assert_eq!(
         js(&c, "return document.querySelector('#tiles .service-tile[data-provider=\"AWS\"]').getAttribute('aria-pressed');").await,
@@ -628,6 +738,141 @@ async fn first_run_window_then_adding_inside_settings() {
     let _ = c.close().await;
 }
 
+/// A stand-in for Backblaze B2 on this computer: it answers the sign-in
+/// and lists one empty bucket, so a B2 drive can be made with no account.
+async fn b2_standin() -> String {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", l.local_addr().unwrap());
+    let url = base.clone();
+    tokio::spawn(async move {
+        while let Ok((mut c, _)) = l.accept().await {
+            let base = base.clone();
+            tokio::spawn(async move {
+                let mut buf = Vec::new();
+                let mut b = [0u8; 4096];
+                loop {
+                    // One request: its head, then as much body as it says.
+                    let head = loop {
+                        if let Some(i) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                            break Some(i + 4);
+                        }
+                        match c.read(&mut b).await {
+                            Ok(0) | Err(_) => break None,
+                            Ok(n) => buf.extend_from_slice(&b[..n]),
+                        }
+                    };
+                    let Some(head) = head else { return };
+                    let text = String::from_utf8_lossy(&buf[..head]).to_string();
+                    let len: usize = text
+                        .lines()
+                        .find_map(|l| {
+                            l.to_ascii_lowercase()
+                                .strip_prefix("content-length:")
+                                .map(|v| v.trim().parse().unwrap_or(0))
+                        })
+                        .unwrap_or(0);
+                    while buf.len() < head + len {
+                        match c.read(&mut b).await {
+                            Ok(0) | Err(_) => return,
+                            Ok(n) => buf.extend_from_slice(&b[..n]),
+                        }
+                    }
+                    buf.drain(..head + len);
+                    let path = text.split_whitespace().nth(1).unwrap_or("").to_string();
+                    let caps = json!(["listBuckets", "listFiles", "readFiles", "writeFiles", "deleteFiles"]);
+                    let body = if path.ends_with("b2_authorize_account") {
+                        Some(json!({
+                            "accountId": "acc", "authorizationToken": "tok",
+                            "apiInfo": {"storageApi": {
+                                "apiUrl": base, "downloadUrl": base, "s3ApiUrl": base, "infoType": "storageApi",
+                                "absoluteMinimumPartSize": 5000000, "recommendedPartSize": 100000000,
+                                "capabilities": caps, "namePrefix": null, "bucketId": null, "bucketName": null,
+                                "allowed": {"buckets": null, "capabilities": caps, "namePrefix": null},
+                            }},
+                        }))
+                    } else if path.ends_with("b2_list_buckets") {
+                        Some(
+                            json!({"buckets": [{"accountId": "acc", "bucketId": "b1", "bucketName": "photos", "bucketType": "allPrivate"}]}),
+                        )
+                    } else if path.contains("b2_list_file") {
+                        Some(json!({"files": [], "nextFileName": null, "nextFileId": null}))
+                    } else {
+                        None
+                    };
+                    let (status, body) = match body {
+                        Some(b) => ("200 OK", b.to_string()),
+                        None => (
+                            "404 Not Found",
+                            json!({"status": 404, "code": "not_found", "message": "not in the stand-in"}).to_string(),
+                        ),
+                    };
+                    let r = format!(
+                        "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+                        body.len()
+                    );
+                    if c.write_all(r.as_bytes()).await.is_err() {
+                        return;
+                    }
+                }
+            });
+        }
+    });
+    url
+}
+
+/// Backblaze B2 by its own name and logo in Settings (SERVICE-BATCH 2.6;
+/// the owner's sheet review of 21 Dec), with a stand-in on this computer
+/// for B2 itself: no account, nothing sent anywhere else.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_backblaze_b2_drive_is_named_in_cloud_storage() {
+    if !enabled() {
+        return;
+    }
+    let b2 = b2_standin().await;
+    let d = daemon().await;
+    d.client
+        .add_drive(
+            json!({"type": "b2", "params": {"account": "test", "key": "test", "endpoint": b2}}),
+            &mut |_| {},
+        )
+        .await
+        .unwrap();
+    d.client.ui_call("sync", json!({})).await.unwrap();
+    let listed = d.client.ui_call("drive.list", json!({})).await.unwrap();
+    assert_eq!(listed[0]["service"], json!("Backblaze B2"), "{listed}");
+    let driver = start_driver(&d);
+    let c = session(&driver, "settings").await;
+    wait_visible(&c, "#drive-rows", 15).await;
+    assert_eq!(text(&c, "#drive-rows .drive-row .title").await, "Backblaze B2");
+    wait_js(
+        &c,
+        "B2's own logo",
+        "const i = document.querySelector('#drive-rows .drive-row img.logo-tile'); return !!i && i.getAttribute('src') === 'logos/backblaze.svg' && i.naturalWidth > 0;",
+        15,
+    )
+    .await;
+    wait_js(
+        &c,
+        "up to date",
+        "return document.querySelector('#drive-rows .status-line').textContent.startsWith('Up to date');",
+        30,
+    )
+    .await;
+    shot(&c, "settings-cloud-storage-b2").await;
+    // Its page says the name too, never rclone's "b2".
+    click(&c, "#drive-rows .open-drive").await;
+    wait_visible(&c, ".crumbs", 15).await;
+    let page = page_text(&c).await;
+    assert!(page.contains("Backblaze B2"), "{page}");
+    assert!(
+        !page.replace("Backblaze B2", "").to_lowercase().contains("b2"),
+        "rclone's own word for it shows: {page}"
+    );
+    shot(&c, "settings-drive-page-b2").await;
+    c.close().await.unwrap();
+}
+
 /// Settings (UI batch 2): opens at 780 x 640 and never resizes itself; the
 /// person may resize it and the size is kept. Six sections; each drive's
 /// page; Rename, Disconnect (busy while it works: retest item 7) and Remove
@@ -637,9 +882,16 @@ async fn settings_window_through_webdriver() {
     if !enabled() {
         return;
     }
-    // A throwaway file stands for the person's own rclone settings (D-090).
+    // A throwaway file stands for the person's own rclone settings (D-090),
+    // a stand-in for GitHub's releases (SERVICE-BATCH 3.4).
+    let releases = std::sync::Arc::new(std::sync::Mutex::new(releases_json(&[&format!(
+        "v{}",
+        env!("CARGO_PKG_VERSION")
+    )])));
+    let gh = github_standin(releases.clone()).await;
     let d = common::daemon_with(|c| {
         c.person_rclone_config = PersonConfig::Path(c.state_dir.parent().unwrap().join("person.conf"));
+        c.update_url = Some(gh.clone());
     })
     .await;
     std::fs::write(d.cloud().join("a.txt"), b"a").unwrap();
@@ -659,7 +911,9 @@ async fn settings_window_through_webdriver() {
         ids.push(added["id"].as_i64().unwrap());
     }
     d.client.ui_call("sync", json!({})).await.unwrap();
-    let driver = start_driver(&d);
+    // Where Save report's dialog "saves" (SERVICE-BATCH 1.7).
+    let report = d.tmp.path().join("saved report.zip");
+    let driver = start_driver_with(&d, &[("ARBORCLONE_SAVE_FILE", report.as_os_str())]);
     let c = session(&driver, "settings").await;
     wait_visible(&c, "#drive-rows", 15).await;
     assert_eq!(js(&c, "return [innerWidth, innerHeight];").await, json!([780, 640]));
@@ -706,10 +960,43 @@ async fn settings_window_through_webdriver() {
             "Arborclone folder",
             "Check each cloud for changes",
             "Files that never upload",
-            "Ask before emptying the Trash"
+            "Ask before emptying the Trash",
+            "Empty the Trash by itself"
         ])
     );
+    // Empty the Trash by itself (SERVICE-BATCH 3.2): Never first, and the
+    // default; the frame's words.
+    let empty = js(
+        &c,
+        "const s = document.getElementById('auto-empty'); return [s.value, [...s.options].map((o) => o.textContent)];",
+    )
+    .await;
+    assert_eq!(
+        empty,
+        json!(["never", ["Never", "After 7 days", "After 30 days", "After 90 days"]])
+    );
+    let page = text(&c, "#page").await;
+    assert!(
+        page.contains("Off unless you choose a time. Files in Arborclone's Trash are then deleted from the cloud after waiting that long."),
+        "{page}"
+    );
     shot(&c, "settings-general").await;
+    js(
+        &c,
+        "document.getElementById('auto-empty').scrollIntoView({block: 'center'}); return true;",
+    )
+    .await;
+    shot(&c, "settings-general-auto-empty").await;
+    js(&c, "const s = document.getElementById('auto-empty'); s.value = '30'; s.dispatchEvent(new Event('change')); return true;").await;
+    wait_for("30 days kept", 10, || async {
+        d.client.ui_call("settings.get", json!({})).await.unwrap()["trash_auto_empty_days"] == json!(30)
+    })
+    .await;
+    js(&c, "const s = document.getElementById('auto-empty'); s.value = 'never'; s.dispatchEvent(new Event('change')); return true;").await;
+    wait_for("Never kept", 10, || async {
+        d.client.ui_call("settings.get", json!({})).await.unwrap()["trash_auto_empty_days"].is_null()
+    })
+    .await;
     // Ask before emptying: on by default, and kept in the service.
     assert_eq!(
         js(&c, "return document.getElementById('ask-before-empty').checked;").await,
@@ -741,7 +1028,6 @@ async fn settings_window_through_webdriver() {
     // ---- Network: both limits make one rate for rclone.
     click(&c, ".nav-item[data-section='network']").await;
     wait_visible(&c, "#upload-speed", 10).await;
-    shot(&c, "settings-network").await;
     js(&c, "const s = document.getElementById('upload-speed'); s.value = '1M'; s.dispatchEvent(new Event('change')); return true;").await;
     wait_for("upload limit", 10, || async {
         d.client.ui_call("settings.get", json!({})).await.unwrap()["bandwidth_limit"] == json!("1M:off")
@@ -757,6 +1043,27 @@ async fn settings_window_through_webdriver() {
         d.client.ui_call("settings.get", json!({})).await.unwrap()["bandwidth_limit"] == json!("off")
     })
     .await;
+    // Keep this computer awake while syncing (SERVICE-BATCH 1.3): off, in a
+    // group of its own; turned on, the service keeps it.
+    assert_eq!(
+        js(&c, "return document.getElementById('keep-awake').checked;").await,
+        json!(false)
+    );
+    let page = text(&c, "#page").await;
+    assert!(
+        page.contains("Keep this computer awake while syncing\nStops the computer from sleeping until uploads and downloads finish."),
+        "{page}"
+    );
+    assert_eq!(
+        js(&c, "return document.getElementById('keep-awake').closest('.rows') !== document.getElementById('upload-speed').closest('.rows');").await,
+        json!(true)
+    );
+    shot(&c, "settings-network").await;
+    click(&c, "#keep-awake").await;
+    wait_for("keep awake kept", 10, || async {
+        d.client.ui_call("settings.get", json!({})).await.unwrap()["keep_awake"] == json!(true)
+    })
+    .await;
 
     // ---- Notifications: Windows sound or none.
     click(&c, ".nav-item[data-section='notifications']").await;
@@ -767,7 +1074,43 @@ async fn settings_window_through_webdriver() {
     )
     .await;
     assert_eq!(sounds, json!(["Windows sound", "None"]));
+    // Transfers finishing (SERVICE-BATCH 1.2): large ones on, bigger than
+    // 1 GB; every one off.
+    let state = js(
+        &c,
+        "return ['notify-large', 'notify-every'].map((id) => document.getElementById(id).checked).concat([document.getElementById('large-bytes').value, [...document.querySelectorAll('#large-bytes option')].map((o) => o.textContent)]);",
+    )
+    .await;
+    assert_eq!(
+        state,
+        json!([true, false, "1073741824", ["100 MB", "500 MB", "1 GB", "5 GB", "10 GB"]])
+    );
+    // A new version is available (SERVICE-BATCH 3.4): on by default, the
+    // frame's words; the switch is the service's.
+    let page = text(&c, "#page").await;
+    assert!(page.contains("A new version is available"), "{page}");
+    assert!(page.contains("Once for each new version."), "{page}");
+    assert_eq!(
+        js(&c, "return document.getElementById('notify-updates').checked;").await,
+        json!(true)
+    );
     shot(&c, "settings-notifications").await;
+    click(&c, "#notify-updates").await;
+    wait_for("update check off", 10, || async {
+        d.client.ui_call("settings.get", json!({})).await.unwrap()["update_check"] == json!(false)
+    })
+    .await;
+    click(&c, "#notify-updates").await;
+    wait_for("update check on", 10, || async {
+        d.client.ui_call("settings.get", json!({})).await.unwrap()["update_check"] == json!(true)
+    })
+    .await;
+    js(&c, "const s = document.getElementById('large-bytes'); s.value = String(500 * 1024 * 1024); s.dispatchEvent(new Event('change')); document.getElementById('notify-every').click(); return true;").await;
+    wait_for("transfer notices kept", 10, || async {
+        let ui = d.client.ui_call("settings.get", json!({})).await.unwrap()["ui"].clone();
+        ui["large_bytes"] == json!(524288000) && ui["notify_every"] == json!(true)
+    })
+    .await;
     js(&c, "const s = document.getElementById('sound'); s.value = 'none'; s.dispatchEvent(new Event('change')); return true;").await;
     wait_for("sound kept", 10, || async {
         d.client.ui_call("settings.get", json!({})).await.unwrap()["ui"]["sound"] == json!("none")
@@ -784,7 +1127,53 @@ async fn settings_window_through_webdriver() {
         "{page}"
     );
     assert!(!page.contains("shares rclone's settings file"), "{page}");
+    // The rclone version, the 14 days, and Detailed logging, off by itself
+    // after 24 hours (SERVICE-BATCH 1.6).
+    assert!(page.contains("its own copy of rclone, version 1.76.0,"), "{page}");
+    assert!(page.contains("Kept on this computer for 14 days."), "{page}");
+    assert!(page.contains("It turns itself off after 24 hours."), "{page}");
+    assert_eq!(
+        js(&c, "return document.getElementById('detailed-logging').checked;").await,
+        json!(false)
+    );
     shot(&c, "settings-advanced").await;
+    // Save a report: a zip where the dialog said, nothing private in it
+    // (the service's test reads it through).
+    assert!(page.contains("No passwords, sign-ins or file contents"), "{page}");
+    click(&c, "#save-report").await;
+    wait_for("the report", 30, || async { report.exists() }).await;
+    let zip = std::fs::read(&report).unwrap();
+    assert_eq!(&zip[..2], b"PK", "a zip");
+    let raw = String::from_utf8_lossy(&zip);
+    assert!(
+        !raw.contains("[Cloud]") && !raw.contains("rclone.conf\u{0}"),
+        "no rclone file"
+    );
+    wait_js(
+        &c,
+        "the button back",
+        "return document.getElementById('save-report').textContent === 'Save report\\u2026';",
+        10,
+    )
+    .await;
+    click(&c, "#detailed-logging").await;
+    wait_for("detailed logging on", 10, || async {
+        d.client.ui_call("settings.get", json!({})).await.unwrap()["detailed_logging"] == json!(true)
+    })
+    .await;
+    wait_js(
+        &c,
+        "the time it turns itself off",
+        "return document.getElementById('detailed-logging-hint').textContent.includes('It turns itself off at ');",
+        10,
+    )
+    .await;
+    shot(&c, "settings-advanced-detailed-logging-on").await;
+    click(&c, "#detailed-logging").await;
+    wait_for("detailed logging off", 10, || async {
+        d.client.ui_call("settings.get", json!({})).await.unwrap()["detailed_logging"] == json!(false)
+    })
+    .await;
 
     // Cloud drives from your own rclone setup (D-090): a sign-in to tick,
     // and Box, which is listed without a box and with why.
@@ -838,6 +1227,33 @@ async fn settings_window_through_webdriver() {
         person_text,
         "the person's file is only read"
     );
+    // Remove on a brought-in drive: Arborclone's copy of the sign-in goes,
+    // the person's stays (service batch PR 2).
+    let theirs_id = d
+        .client
+        .ui_call("drive.list", json!({}))
+        .await
+        .unwrap()
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|x| x["name"] == "theirs")
+        .unwrap()["id"]
+        .as_i64()
+        .unwrap();
+    js(
+        &c,
+        &format!("window.goTo('drive={theirs_id}&ask=remove'); return true;"),
+    )
+    .await;
+    wait_visible(&c, "#dialog", 10).await;
+    let said = text(&c, "#dialog").await;
+    assert!(
+        said.contains("also deletes its copy of the sign-in to the cloud, which no other drive uses. The sign-in in your own rclone settings stays."),
+        "{said}"
+    );
+    shot(&c, "remove-a-brought-in-drive").await;
+    click(&c, "#dialog .dialog-buttons .button.secondary").await;
     click(&c, ".nav-item[data-section='about']").await;
     wait_visible(&c, "#view-licenses", 10).await;
     assert_eq!(
@@ -849,7 +1265,32 @@ async fn settings_window_through_webdriver() {
         json!("img/app-icon.png"),
         "the app icon (panel_assets checks the picture)"
     );
+    // Check for updates (SERVICE-BATCH 3.4): asks at once.
+    assert_eq!(text(&c, "#check-updates").await, "Check for updates");
+    click(&c, "#check-updates").await;
+    wait_js(
+        &c,
+        "the latest version",
+        "return document.getElementById('update-line').textContent === 'You have the latest version';",
+        10,
+    )
+    .await;
     shot(&c, "settings-about").await;
+    *releases.lock().unwrap() = releases_json(&["v99.0.0-alpha.1"]);
+    click(&c, "#check-updates").await;
+    wait_js(
+        &c,
+        "the new version named",
+        "return document.getElementById('update-line').textContent.startsWith('Arborclone 99.0.0-alpha.1 is available');",
+        10,
+    )
+    .await;
+    assert_eq!(text(&c, "#update-open").await, "Open its page");
+    shot(&c, "settings-about-new-version").await;
+    // Shown again when About opens anew, from what the service found.
+    click(&c, ".nav-item[data-section='general']").await;
+    click(&c, ".nav-item[data-section='about']").await;
+    wait_visible(&c, "#update-open", 10).await;
     click(&c, "#view-licenses").await;
     wait_visible(&c, "#built-with", 10).await;
     let built = js(
@@ -874,7 +1315,56 @@ async fn settings_window_through_webdriver() {
         js(&c, "return document.getElementById('page-crumbs').textContent;").await,
         json!("Cloud storage/Cloud")
     );
+    // "checked … ago" and Cloud storage used (service batch 1.4): the
+    // drive is a folder on this disk, whose size rclone reports.
+    assert!(
+        text(&c, "#drive-checked")
+            .await
+            .trim_start()
+            .starts_with("\u{b7} checked "),
+        "the time of the last full look"
+    );
+    wait_visible(&c, "#storage-row", 15).await;
+    let figure = text(&c, "#storage-figure").await;
+    let size_like = |t: &str| {
+        let (n, u) = t.split_once(' ').unwrap_or(("", ""));
+        n.parse::<f64>().is_ok() && ["bytes", "KB", "MB", "GB", "TB", "PB"].contains(&u)
+    };
+    let (used, total) = figure.split_once(" of ").unwrap_or(("", ""));
+    assert!(size_like(used) && size_like(total), "{figure}");
+    // Open on the web (SERVICE-BATCH 1.1): a folder on this computer has
+    // no page, so no button.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(!visible(&c, "#drive-web").await, "no page, no button");
     shot(&c, "settings-drive-page").await;
+    // Check for changes, per drive (service batch 1.5): Same as General
+    // first; a drive's own value; and back.
+    let opts = js(
+        &c,
+        "return [...document.querySelectorAll('#drive-interval option')].map((o) => o.textContent);",
+    )
+    .await;
+    assert_eq!(opts[0], json!("Same as General"), "{opts}");
+    assert_eq!(
+        js(&c, "return document.getElementById('drive-interval').value;").await,
+        json!("general")
+    );
+    let interval = |v: &'static str| {
+        let c = c.clone();
+        async move {
+            js(&c, &format!("const s = document.getElementById('drive-interval'); s.value = '{v}'; s.dispatchEvent(new Event('change')); return true;")).await;
+        }
+    };
+    interval("2").await;
+    wait_for("its own interval", 10, || async {
+        d.client.ui_call("drive.list", json!({})).await.unwrap()[0]["interval_minutes"] == json!(2)
+    })
+    .await;
+    interval("general").await;
+    wait_for("Same as General again", 10, || async {
+        d.client.ui_call("drive.list", json!({})).await.unwrap()[0]["interval_minutes"].is_null()
+    })
+    .await;
     click(&c, "#drive-rename").await;
     wait_visible(&c, "#dialog input", 5).await;
     let lines = js(
@@ -899,6 +1389,48 @@ async fn settings_window_through_webdriver() {
         d.client.ui_call("drive.list", json!({})).await.unwrap()[0]["name"] == json!("Renamed")
     })
     .await;
+    assert_eq!(text_ending(&c, "#drive-title", "Renamed").await, "Renamed");
+    // An older refresh that finishes after a newer one does not put back
+    // what it read (the 5-second refresh read the name before a rename and
+    // answered after it, so Disconnect asked about the old name).
+    js(
+        &c,
+        "const orig = window.rpc; let slow = true; \
+         window.rpc = (m, p) => { \
+           const r = orig(m, p); \
+           if (m !== 'drive.list' || !slow) return r; \
+           slow = false; \
+           return r.then((v) => new Promise((ok) => setTimeout(() => ok(v), 1500))); \
+         }; \
+         window.__older = refresh(); return true;",
+    )
+    .await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    d.client
+        .ui_call("drive.rename", json!({"drive_id": ids[0], "new_name": "Renamed again"}))
+        .await
+        .unwrap();
+    js(&c, "refresh(); return true;").await;
+    assert_eq!(text_ending(&c, "#drive-title", "Renamed again").await, "Renamed again");
+    // Read the moment the older one is done, before the next timed refresh.
+    let after = c
+        .execute_async(
+            "const done = arguments[arguments.length - 1]; \
+             window.__older.then(() => done(document.getElementById('drive-title').textContent), (e) => done(String(e)));",
+            vec![],
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        after,
+        json!("Renamed again"),
+        "the older refresh, answered last, put the old name back"
+    );
+    d.client
+        .ui_call("drive.rename", json!({"drive_id": ids[0], "new_name": "Renamed"}))
+        .await
+        .unwrap();
+    js(&c, "refresh(); return true;").await;
     assert_eq!(text_ending(&c, "#drive-title", "Renamed").await, "Renamed");
 
     // ---- Remove: what really happens, asked from outside (the panel's
@@ -931,6 +1463,32 @@ async fn settings_window_through_webdriver() {
     assert_eq!(order, json!(["Remove", "Cancel"]));
     shot(&c, "remove-a-drive").await;
     click(&c, "#dialog .dialog-buttons .button.secondary").await;
+
+    // A drive whose page is known (as the service keeps it once found):
+    // the button, with that page.
+    d.daemon
+        .engine
+        .db
+        .set_setting(
+            &format!("web_url:{}", ids[0]),
+            "https://drive.google.com/drive/my-drive",
+        )
+        .unwrap();
+    js(&c, "refresh(); return true;").await;
+    click(&c, ".nav-item[data-section='cloud']").await;
+    click(&c, &format!("#drive-rows .open-drive[data-drive='{}']", ids[0])).await;
+    wait_visible(&c, "#drive-web", 10).await;
+    assert_eq!(
+        js(&c, "return document.getElementById('drive-web').dataset.url;").await,
+        json!("https://drive.google.com/drive/my-drive")
+    );
+    let order = js(
+        &c,
+        "return [...document.querySelectorAll('.actions-line .button')].map((b) => b.textContent);",
+    )
+    .await;
+    assert_eq!(order[1], json!("Open on the web"), "{order}");
+    shot(&c, "settings-drive-page-open-on-the-web").await;
 
     // ---- Disconnect: busy while it works, then says it is done.
     click(&c, ".nav-item[data-section='cloud']").await;

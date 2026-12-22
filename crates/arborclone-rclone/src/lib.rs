@@ -19,7 +19,7 @@ pub mod types;
 pub use account::AccountName;
 pub use api::{join_remote, split_remote, RcloneApi, REMOTE_WRITE_CALLS};
 pub use client::{Endpoint, RcClient};
-pub use daemon::{DaemonConfig, DaemonState, RcloneDaemon};
+pub use daemon::{DaemonConfig, DaemonState, LogSink, RcloneDaemon};
 pub use error::{ErrorKind, RcloneError, Result};
 pub use mock::{Addressed, MockOneDrive, MockRclone};
 pub use test_root::TestRoot;

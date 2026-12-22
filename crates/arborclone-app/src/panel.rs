@@ -1,17 +1,14 @@
 //! The tray panel's view (UI batch 1, D-087): everything the panel shows,
-//! worked out here from the service's existing answers (`status`,
-//! `drive.list`, `attention`, `conflicts.list`, `activity`, `ops`), so the
-//! page only draws it and every rule is tested without a window.
+//! worked out here from the service's answers (`status`, `drive.list`,
+//! `attention`, `activity`, `ops`), so the page only draws it and every
+//! rule is tested without a window.
 //!
-//! Nothing here changes the service or what it does; the service batch
-//! will move some of these rules into the service (search, one Needs
-//! attention item per conflict, the time and drive on every item, per-drive
-//! status words).
+//! The service gives each drive's status words and one Needs attention
+//! item per conflict, with when, which drive and which service on every
+//! item (SERVICE-BATCH 2.1 to 2.3); the panel shows them.
 
 use serde::Serialize;
 use serde_json::Value;
-
-use arborclone_core::APP_NAME;
 
 /// The service's answers the panel is built from, as the service sent them.
 #[derive(Debug, Clone, Default)]
@@ -19,9 +16,11 @@ pub struct Inputs {
     pub status: Value,
     pub drives: Value,
     pub attention: Value,
-    pub conflicts: Value,
+    /// All activity: the newest rows, of the drive chosen in its filter.
     pub activity: Value,
-    pub ops: Value,
+    /// Each drive's newest files, for its open card (SERVICE-BATCH 2.4):
+    /// asked of the service by drive, so a quiet drive still has its own.
+    pub latest: Value,
     /// `trash.list` (UI batch 2: the Trash tab).
     pub trash: Value,
 }
@@ -108,8 +107,7 @@ pub struct Action {
 /// One item on Needs attention (NoticeRow).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Notice {
-    /// For dismissing (`attention.dismiss`); none for conflict rows, which
-    /// are marked done instead (batch 1 stopgap, D-087).
+    /// For dismissing (`attention.dismiss`), one conflict at a time too.
     pub key: Option<String>,
     /// `problem`, `conflict`, `action` or `info`.
     pub tone: &'static str,
@@ -168,17 +166,28 @@ pub const RECENT_PER_DRIVE: usize = 3;
 /// How many activity rows the panel reads: All activity shows them by day.
 pub const ACTIVITY_LIMIT: u64 = 200;
 
-/// Ask the service everything the panel shows, in one go (read-only calls).
-pub async fn gather(client: &crate::Client) -> anyhow::Result<Inputs> {
+/// Rows asked for each drive's card: more than it shows, as some rows
+/// (checks, connections) are not about a file.
+pub const LATEST_ASKED: u64 = 10;
+
+/// Ask the service everything the panel shows, in one go (read-only
+/// calls). All activity is asked for the drive chosen in its filter.
+pub async fn gather(client: &crate::Client, drive_id: Option<i64>) -> anyhow::Result<Inputs> {
     use serde_json::json;
     // The status says whether the service is there at all.
     let status = client.call("status", json!({})).await?;
-    let (drives, attention, conflicts, activity, ops, trash) = tokio::join!(
+    let mut ask = json!({ "limit": ACTIVITY_LIMIT });
+    if let Some(d) = drive_id {
+        ask["drive_id"] = json!(d);
+    }
+    let (drives, attention, activity, latest, trash) = tokio::join!(
         client.call("drive.list", json!({})),
         client.call("attention", json!({})),
-        client.call("conflicts.list", json!({})),
-        client.call("activity", json!({ "limit": ACTIVITY_LIMIT })),
-        client.call("ops", json!({})),
+        client.call("activity", ask),
+        client.call(
+            "activity",
+            json!({ "per_drive": LATEST_ASKED, "files_only": true, "limit": 1000 })
+        ),
         client.call("trash.list", json!({})),
     );
     let or_empty = |r: anyhow::Result<Value>, empty: Value| r.unwrap_or(empty);
@@ -186,9 +195,8 @@ pub async fn gather(client: &crate::Client) -> anyhow::Result<Inputs> {
         status,
         drives: or_empty(drives, json!([])),
         attention: or_empty(attention, json!({ "items": [] })),
-        conflicts: or_empty(conflicts, json!([])),
         activity: or_empty(activity, json!([])),
-        ops: or_empty(ops, json!([])),
+        latest: or_empty(latest, json!([])),
         trash: or_empty(trash, json!([])),
     })
 }
@@ -214,112 +222,31 @@ pub fn model(i: &Inputs, clock: &Clock, filter: &Filter) -> Model {
         .as_array()
         .map(|a| a.iter().filter(|t| t["state"] == "running").collect())
         .unwrap_or_default();
-    let ops: Vec<&Value> = i.ops.as_array().map(|a| a.iter().collect()).unwrap_or_default();
 
     let notices = if set_up { notices(i, clock) } else { Vec::new() };
-    let attention_items: Vec<&Value> = i.attention["items"]
-        .as_array()
-        .map(|a| a.iter().collect())
-        .unwrap_or_default();
-    let conflicts_shown = attention_items.iter().any(|a| a["kind"] == "conflicts");
-
-    // Which drives have an open item (DESIGN.md section 12, item 7).
-    let needs = |d: &Value| -> bool {
-        let id = d["id"].as_i64().unwrap_or(-1);
-        let remote = d["remote"].as_str().unwrap_or("");
-        attention_items.iter().any(|a| match a["kind"].as_str().unwrap_or("") {
-            "sign_in" => a["remote"].as_str() == Some(remote) || a["drive_id"].as_i64() == Some(id),
-            "failed" => {
-                let op = a["id"].as_i64();
-                ops.iter()
-                    .any(|o| o["id"].as_i64() == op && o["drive_id"].as_i64() == Some(id))
-            }
-            "conflicts" => false,
-            _ => a["drive_id"].as_i64() == Some(id),
-        }) || (conflicts_shown
-            && i.conflicts
-                .as_array()
-                .is_some_and(|c| c.iter().any(|c| c["drive_id"].as_i64() == Some(id))))
-    };
 
     let mut drives = Vec::new();
     for d in &drives_json {
         let id = d["id"].as_i64().unwrap_or(0);
         let name = d["name"].as_str().unwrap_or("").to_string();
-        let kind = d["type"].as_str().unwrap_or("");
+        // The service the files are really in, through any alias or other
+        // wrapper (SERVICE-BATCH 2.5); a service that does not say keeps
+        // the rclone type.
+        let kind = d["service_type"].as_str().or(d["type"].as_str()).unwrap_or("");
         let connected = d["state"] == "connected";
         let paused = d["paused"].as_bool().unwrap_or(false);
         let mine: Vec<&&Value> = transfers
             .iter()
             .filter(|t| t["drive_id"].as_i64() == Some(id))
             .collect();
-        let ups = mine.iter().filter(|t| t["direction"] == "upload").count();
-        let downs = mine.len() - ups;
-        let steps = ops
-            .iter()
-            .filter(|o| {
-                o["drive_id"].as_i64() == Some(id) && matches!(o["state"].as_str(), Some("pending" | "running"))
-            })
-            .count();
-        let status = if !connected {
-            Status {
-                text: "Disconnected".into(),
-                tone: "hollow",
-            }
-        } else if needs(d) {
-            Status {
-                text: "Needs attention".into(),
-                tone: "warn",
-            }
-        } else if paused {
-            Status {
-                text: "Paused".into(),
-                tone: "muted",
-            }
-        } else if d["waiting"].is_string() {
-            // A grey dot: nothing is moving (DESIGN.md section 12, the
-            // more drive states frame).
-            Status {
-                // A branded service by its name; an unbranded one (WebDAV,
-                // SFTP) by the drive's own name, "Waiting for Home NAS".
-                text: format!(
-                    "Waiting for {}",
-                    if logo_for(kind).is_some() {
-                        service_title(kind)
-                    } else {
-                        name.clone()
-                    }
-                ),
-                tone: "muted",
-            }
-        } else if ups > 0 && downs == 0 {
-            Status {
-                text: format!("Uploading {}", count(ups, "file")),
-                tone: "info",
-            }
-        } else if downs > 0 && ups == 0 {
-            Status {
-                text: format!("Downloading {}", count(downs, "file")),
-                tone: "info",
-            }
-        } else if ups + downs > 0 {
-            Status {
-                text: format!("Syncing {}", count(ups + downs, "file")),
-                tone: "info",
-            }
-        } else if steps > 0 {
-            Status {
-                text: format!("Syncing {}", count(steps, "item")),
-                tone: "info",
-            }
-        } else {
-            Status {
-                text: "Up to date".into(),
-                tone: "ok",
-            }
+        // The service's words for what the drive is doing (SERVICE-BATCH
+        // 2.1), in the colour DESIGN.md section 10 gives them.
+        let status = Status {
+            text: d["status_text"].as_str().unwrap_or("").to_string(),
+            tone: tone_for(d["status"].as_str().unwrap_or("")),
         };
         let mut recent: Vec<FileRow> = mine.iter().map(|t| moving_row(t, None)).collect();
-        for a in activity_rows(i) {
+        for a in activity_rows(&i.latest, &i.drives) {
             if recent.len() >= RECENT_PER_DRIVE {
                 break;
             }
@@ -356,7 +283,7 @@ pub fn model(i: &Inputs, clock: &Clock, filter: &Filter) -> Model {
         .map(|t| moving_row(t, t["drive"].as_str()))
         .collect();
     let mut groups: Vec<Group> = Vec::new();
-    for a in activity_rows(i) {
+    for a in activity_rows(&i.activity, &i.drives) {
         if !keep(a.drive_id, &a.name) {
             continue;
         }
@@ -476,14 +403,9 @@ pub fn model(i: &Inputs, clock: &Clock, filter: &Filter) -> Model {
     }
 }
 
-/// A service's name for the panel: the service's own, and the two it has
-/// no name for yet (service batch) as their logos name them.
+/// A service's name for the panel: the service's own.
 fn service_title(kind: &str) -> String {
-    match kind {
-        "koofr" => "Koofr".to_string(),
-        "b2" => "Backblaze B2".to_string(),
-        _ => arborclone_core::engine::drives::service_name(kind).to_string(),
-    }
+    arborclone_core::engine::drives::service_name(kind).to_string()
 }
 
 fn count(n: usize, what: &str) -> String {
@@ -536,12 +458,14 @@ struct Done {
     name: String,
     verb: String,
     mark: &'static str,
+    /// The file's size, as the service logged it (none for a folder).
+    size: Option<u64>,
 }
 
 /// The activity rows about files, newest first, each with what happened.
-fn activity_rows(i: &Inputs) -> Vec<Done> {
+fn activity_rows(list: &Value, drives: &Value) -> Vec<Done> {
     let mut out: Vec<Done> = Vec::new();
-    for a in i.activity.as_array().into_iter().flatten() {
+    for a in list.as_array().into_iter().flatten() {
         let path = a["path"].as_str().unwrap_or("");
         if path.is_empty() {
             continue;
@@ -571,7 +495,7 @@ fn activity_rows(i: &Inputs) -> Vec<Done> {
                 "free" => "Removed from this device".to_string(),
                 "remove" => "Deleted in the cloud".to_string(),
                 "move" => match a["drive_id"].as_i64().and_then(|id| {
-                    i.drives
+                    drives
                         .as_array()
                         .and_then(|d| d.iter().find(|d| d["id"].as_i64() == Some(id)))
                         .and_then(|d| d["name"].as_str())
@@ -594,6 +518,11 @@ fn activity_rows(i: &Inputs) -> Vec<Done> {
             name: last_segment(path).to_string(),
             verb,
             mark,
+            size: if a["is_dir"].as_bool().unwrap_or(false) {
+                None
+            } else {
+                a["size"].as_u64()
+            },
         });
     }
     // Newest first by time (the service lists by entry, which is nearly so).
@@ -603,6 +532,10 @@ fn activity_rows(i: &Inputs) -> Vec<Done> {
 
 fn finished_row(a: &Done, clock: &Clock, drive: Option<&str>) -> FileRow {
     let mut meta = format!("{} · {}", a.verb, when(a.at, clock));
+    // Its size, where the service gave one (SERVICE-BATCH 2.4).
+    if let Some(n) = a.size {
+        meta.push_str(&format!(" · {}", size_text(n)));
+    }
     if let Some(d) = drive.filter(|d| !d.is_empty()) {
         meta.push_str(&format!(" · {d}"));
     }
@@ -727,44 +660,41 @@ fn civil(days: i64) -> (i64, i64, i64) {
 /// Needs attention's rows: the service's items as they are, except that the
 /// grouped conflicts item becomes one row per conflict from `conflicts.list`
 /// (batch 1 stopgap, D-087).
+/// The colour of a drive's status word (DESIGN.md section 10).
+pub fn tone_for(status: &str) -> &'static str {
+    match status {
+        "disconnected" => "hollow",
+        "attention" => "warn",
+        "paused" | "waiting" => "muted",
+        "uploading" | "downloading" | "syncing" => "info",
+        "up_to_date" => "ok",
+        _ => "muted",
+    }
+}
+
+/// An item's meta line, "Google Drive · Audiobooks · 7:37 PM": the
+/// service, the drive (once, when its name already starts with the
+/// service's) and when it was first seen.
+fn notice_meta(a: &Value, clock: &Clock) -> Option<String> {
+    let mut parts: Vec<String> = Vec::new();
+    let service = a["service"].as_str().unwrap_or("");
+    let drive = a["drive"].as_str().unwrap_or("");
+    if !service.is_empty() && drive != service && !drive.starts_with(&format!("{service} \u{b7}")) {
+        parts.push(service.to_string());
+    }
+    if !drive.is_empty() {
+        parts.push(drive.to_string());
+    }
+    if let Some(at) = a["at"].as_i64().filter(|t| *t > 0) {
+        parts.push(clock_time(at, clock));
+    }
+    (!parts.is_empty()).then(|| parts.join(" \u{b7} "))
+}
+
 fn notices(i: &Inputs, clock: &Clock) -> Vec<Notice> {
     let mut out = Vec::new();
     for a in i.attention["items"].as_array().into_iter().flatten() {
         let kind = a["kind"].as_str().unwrap_or("");
-        if kind == "conflicts" {
-            for c in i.conflicts.as_array().into_iter().flatten() {
-                let path = c["path"].as_str().unwrap_or("");
-                let drive = c["drive"].as_str().unwrap_or("");
-                let at = c["detected_at"].as_i64().unwrap_or(0);
-                out.push(Notice {
-                    key: None,
-                    tone: "conflict",
-                    title: format!("\u{201c}{}\u{201d} changed in two places", last_segment(path)),
-                    text: format!("{APP_NAME} kept both versions. Yours is saved next to it as a conflict copy."),
-                    meta: Some(if drive.is_empty() {
-                        clock_time(at, clock)
-                    } else {
-                        format!("{drive} · {}", clock_time(at, clock))
-                    }),
-                    details: None,
-                    actions: vec![
-                        Action {
-                            id: "show",
-                            label: "Show in folder",
-                        },
-                        Action {
-                            id: "done",
-                            label: "Mark as done",
-                        },
-                    ],
-                    op_id: None,
-                    conflict_id: c["id"].as_i64(),
-                    drive_id: c["drive_id"].as_i64(),
-                    path: c["copy_local_path"].as_str().map(str::to_string),
-                });
-            }
-            continue;
-        }
         let (tone, actions): (&'static str, Vec<Action>) = match kind {
             "failed" => {
                 let mut v = vec![Action {
@@ -780,6 +710,28 @@ fn notices(i: &Inputs, clock: &Clock) -> Vec<Notice> {
                 ("problem", v)
             }
             "drive" => ("problem", vec![]),
+            // One per conflict (SERVICE-BATCH 2.2): the copy beside it,
+            // and Mark as done.
+            "conflict" => (
+                "conflict",
+                vec![
+                    Action {
+                        id: "show",
+                        label: "Show in folder",
+                    },
+                    Action {
+                        id: "done",
+                        label: "Mark as done",
+                    },
+                ],
+            ),
+            "unsyncable" if a["local_path"].is_string() => (
+                "info",
+                vec![Action {
+                    id: "show",
+                    label: "Show in folder",
+                }],
+            ),
             "sign_in" => (
                 "action",
                 vec![Action {
@@ -807,16 +759,115 @@ fn notices(i: &Inputs, clock: &Clock) -> Vec<Notice> {
             tone,
             title: a["title"].as_str().unwrap_or("").to_string(),
             text: a["text"].as_str().unwrap_or("").to_string(),
-            meta: None,
+            meta: notice_meta(a, clock),
             details: a["details"].as_str().map(str::to_string),
             actions,
             op_id: (kind == "failed").then(|| a["id"].as_i64()).flatten(),
-            conflict_id: None,
+            conflict_id: a["conflict_id"].as_i64(),
             drive_id: a["drive_id"].as_i64(),
-            path: None,
+            path: a["local_path"].as_str().map(str::to_string),
         });
     }
     out
+}
+
+/// One search result (SERVICE-BATCH 3.1): a FileRow with what Show in
+/// folder and Open need.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SearchRow {
+    pub name: String,
+    pub chip: String,
+    /// As FileRow's; `folder` for a folder.
+    pub kind: &'static str,
+    /// Folder or not, on this computer or cloud only, the size of a file
+    /// that is not here, and where it is.
+    pub meta: String,
+    /// `local` (on this computer), `cloud` (cloud only) or `problem`.
+    pub mark: &'static str,
+    pub drive_id: i64,
+    pub path: String,
+    pub is_dir: bool,
+}
+
+/// Search results grouped as the frame shows them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Default)]
+pub struct SearchView {
+    pub folders: Vec<SearchRow>,
+    pub files: Vec<SearchRow>,
+    /// How many, on how many drives: read out to a screen reader, not
+    /// shown (DESIGN.md section 12: no sentences around the results).
+    pub summary: String,
+}
+
+/// The service's `search` answer as rows, in its order within each group.
+pub fn search_rows(hits: &Value) -> SearchView {
+    let mut v = SearchView::default();
+    let list = hits.as_array().cloned().unwrap_or_default();
+    let mut drives = std::collections::HashSet::new();
+    for h in &list {
+        let drive_id = h["drive_id"].as_i64().unwrap_or(0);
+        drives.insert(drive_id);
+        let path = h["path"].as_str().unwrap_or("").to_string();
+        let name = h["name"]
+            .as_str()
+            .map(str::to_string)
+            .unwrap_or_else(|| last_segment(&path).to_string());
+        let is_dir = h["is_dir"].as_bool().unwrap_or(false);
+        let here = h["on_computer"].as_bool().unwrap_or(false);
+        // Where: the drive as Needs attention names it, then the folders
+        // above the item.
+        let service = h["service"].as_str().unwrap_or("");
+        let drive = h["drive"].as_str().unwrap_or("");
+        let mut place = if !service.is_empty() && drive != service && !drive.starts_with(&format!("{service} \u{b7}")) {
+            format!("{service} \u{b7} {drive}")
+        } else {
+            drive.to_string()
+        };
+        if let Some((parent, _)) = path.rsplit_once('/') {
+            for f in parent.split('/') {
+                place.push_str(" \u{203a} ");
+                place.push_str(f);
+            }
+        }
+        let meta = match (is_dir, here) {
+            (true, true) => format!("Folder \u{b7} on this computer \u{b7} {place}"),
+            (true, false) => format!("Folder \u{b7} cloud only \u{b7} {place}"),
+            (false, true) => format!("On this computer \u{b7} {place}"),
+            (false, false) => match h["size"].as_u64() {
+                Some(n) => format!("Cloud only \u{b7} {} \u{b7} {place}", size_text(n)),
+                None => format!("Cloud only \u{b7} {place}"),
+            },
+        };
+        let row = SearchRow {
+            chip: if is_dir { String::new() } else { chip(&name) },
+            kind: if is_dir { "folder" } else { file_kind(&name) },
+            meta,
+            mark: if h["problem"].as_bool().unwrap_or(false) {
+                "problem"
+            } else if here {
+                "local"
+            } else {
+                "cloud"
+            },
+            drive_id,
+            path,
+            is_dir,
+            name,
+        };
+        if is_dir {
+            v.folders.push(row);
+        } else {
+            v.files.push(row);
+        }
+    }
+    let n = list.len();
+    let m = drives.len();
+    v.summary = match n {
+        0 => "No file or folder names match".to_string(),
+        1 => "1 file or folder on 1 drive".to_string(),
+        _ => format!("{n} files and folders on {m} drive{}", if m == 1 { "" } else { "s" }),
+    };
+    v
 }
 
 /// A file's type for its chip and the type filter, from its name.

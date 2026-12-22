@@ -36,6 +36,9 @@ pub trait RcloneApi: Send + Sync {
     async fn version(&self) -> Result<VersionInfo>;
     /// Set the bandwidth limit, e.g. `"off"`, `"10M"`, `"1M:2M"`.
     async fn bwlimit(&self, rate: &str) -> Result<()>;
+    /// rclone's log level from now on (`options/set`): DEBUG for detailed
+    /// logging, INFO otherwise.
+    async fn set_log_level(&self, level: &str) -> Result<()>;
     async fn stats(&self, group: Option<&str>) -> Result<Stats>;
 
     // ---- config ----

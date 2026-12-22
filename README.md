@@ -121,7 +121,7 @@ The folder becomes an ordinary folder again. Files that were downloaded stay; cl
 
 Please open an issue at <https://github.com/seantoler/Arborclone/issues>. Say what you did, what you expected and what happened, and include your Windows version (Settings, then System, then About) and Arborclone's version (Settings in the tray menu).
 
-Logs are in `%LOCALAPPDATA%\Arborclone\logs` (`daemon.log` and `rclone.log`). They stay on your computer: Arborclone sends no telemetry. They contain file and folder names, so look through them before attaching them.
+Logs are in `%LOCALAPPDATA%\Arborclone\logs`, one file a day for Arborclone (`daemon-YYYY-MM-DD.log`) and one for rclone (`rclone-YYYY-MM-DD.log`), kept for 14 days. Settings › Advanced › Detailed logging records more for 24 hours, then turns itself off. They stay on your computer: Arborclone sends no telemetry. They contain file and folder names, so look through them before attaching them; or use Settings › Advanced › **Save report…**, which saves one zip with the last 3 days of logs and a summary, with names of files and folders replaced by codes, accounts and e-mail addresses masked and tokens removed (never the rclone settings file).
 
 ## Building from source
 

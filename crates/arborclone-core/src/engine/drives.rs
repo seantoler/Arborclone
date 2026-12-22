@@ -80,6 +80,9 @@ pub fn service_name(kind: &str) -> &str {
         "pcloud" => "pCloud",
         "mega" => "MEGA",
         "protondrive" => "Proton Drive",
+        "koofr" => "Koofr",
+        "b2" => "Backblaze B2",
+        "local" => "A folder on this computer",
         "s3" => "S3",
         "sftp" => "SFTP",
         "webdav" => "WebDAV",
@@ -255,7 +258,8 @@ impl Engine {
             hash_type: None,
             time_tolerance_ns: 1_000_000_000,
             keeps_mod_times: true,
-            poll_interval_secs: self.settings.default_poll_secs,
+            // General's value now, which may have changed since the start.
+            poll_interval_secs: self.general_poll_secs().unwrap_or(self.settings.default_poll_secs),
             attention: None,
         }
     }
@@ -786,6 +790,28 @@ impl Engine {
         }
     }
 
+    /// The rclone type of the service a drive's files are really in: its
+    /// own type, or for a drive on an alias, crypt or other wrapper, the
+    /// type at the end of the chain (`local` for a folder on this
+    /// computer). A chain that does not end (sign-ins naming each other)
+    /// keeps the drive's own type.
+    pub async fn service_type(&self, d: &Drive) -> String {
+        if !WRAPPERS.contains(&d.provider_type.as_str()) {
+            return d.provider_type.clone();
+        }
+        let u = self.underlying(&d.remote_name, &d.root_path).await;
+        if u.storage == "local:" {
+            return "local".into();
+        }
+        match self.api.config_get(u.storage.trim_end_matches(':')).await {
+            Ok(cfg) => match cfg.get("type").and_then(Value::as_str) {
+                Some(k) if !k.is_empty() && !WRAPPERS.contains(&k) => k.to_string(),
+                _ => d.provider_type.clone(),
+            },
+            Err(_) => d.provider_type.clone(),
+        }
+    }
+
     /// A connected drive (other than `except`) that already syncs `root`
     /// of `remote`, part of it, or a folder around it.
     pub async fn overlapping_drive(&self, remote: &str, root: &str, except: Option<DriveId>) -> Result<Option<Drive>> {
@@ -875,6 +901,20 @@ impl Engine {
         }
         unsynced.sort();
         Ok(PendingWork { unsynced })
+    }
+
+    /// Whether a failed step was taking a change from this computer to the
+    /// cloud: a sync of a file here that differs from what was last
+    /// synced (SERVICE-BATCH 2.3, the frame's "Could not upload").
+    pub fn failed_is_upload(&self, op: &crate::db::Op) -> bool {
+        op.kind == "reconcile"
+            && !op.path.is_root()
+            && self
+                .drive(op.drive_id)
+                .ok()
+                .and_then(|d| self.provider.local_status(&d, &op.path).ok())
+                .is_some_and(|s| matches!(s, LocalStatus::File(_)))
+            && self.local_is_dirty(op.drive_id, &op.path).unwrap_or(false)
     }
 
     fn local_is_dirty(&self, id: DriveId, path: &RelPath) -> Result<bool> {

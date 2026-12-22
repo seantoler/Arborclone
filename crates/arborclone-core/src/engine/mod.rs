@@ -6,18 +6,26 @@
 //! - `ops`: the durable op journal runner.
 
 pub mod account;
+pub mod auto_empty;
+pub mod awake;
 pub mod bring_in;
 pub mod cloud;
 mod conflicts;
 pub mod drives;
 pub mod hot;
 pub mod index;
+pub mod interval;
+pub mod logging;
 pub mod moves;
 pub mod ops;
 pub mod progress;
 pub mod remove;
+pub mod search;
+pub mod status;
+pub mod storage;
 pub mod sync;
 pub mod trash;
+pub mod web;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicI64, Ordering};
@@ -92,6 +100,10 @@ pub struct EngineSettings {
     /// Import only these rclone remotes as drives (`ARBORCLONE_ONLY_REMOTES`);
     /// `None` imports every remote (PLAN.md §1.1).
     pub only_remotes: Option<Vec<String>>,
+    /// Arborclone's own rclone file, when rclone runs on it and it is not
+    /// the person's (D-090): only then may Remove delete a copy of the
+    /// person's sign-in from it. `None` deletes no such copy.
+    pub own_rclone_file: Option<std::path::PathBuf>,
     /// Hot folders (D-031): seconds between listings of open or recently
     /// used folders. `None`: the service's default (20 s for Google Drive
     /// and OneDrive, 30 s otherwise); `Some(0)` turns it off.
@@ -119,6 +131,7 @@ impl Default for EngineSettings {
             google_client: crate::oauth::built_in_google(),
             google_needs_own_client: crate::DISTRIBUTION,
             only_remotes: None,
+            own_rclone_file: None,
             hot_poll_secs: None,
             hot_max_folders: None,
             hot_ttl_secs: 600,
@@ -169,6 +182,11 @@ pub struct Engine {
     /// their old path: the cloud may show the item at neither name, or,
     /// on Drime, at a temporary one (D-080).
     pub(crate) renaming: std::sync::Mutex<std::collections::HashSet<(crate::types::DriveId, String)>>,
+    /// Each drive's storage figures and when they were asked (1.4).
+    /// The service's own log level, switched with detailed logging.
+    pub(crate) log_hook: std::sync::Mutex<Option<logging::LogHook>>,
+    pub(crate) about:
+        std::sync::Mutex<std::collections::HashMap<crate::types::DriveId, (i64, arborclone_rclone::About)>>,
     /// Folders the cloud would not list (OneDrive's locked Personal
     /// Vault): what the cloud reported of the folder then (size, time),
     /// and when. Not listed again while that holds, for a day at most
@@ -211,6 +229,8 @@ impl Engine {
             refused: Default::default(),
             came_in: Default::default(),
             renaming: Default::default(),
+            about: Default::default(),
+            log_hook: Default::default(),
             closed: Default::default(),
             transfers,
         })

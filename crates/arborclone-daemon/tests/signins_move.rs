@@ -305,3 +305,127 @@ async fn the_persons_rclone_file_is_never_written_after_the_move() {
         "the person's rclone folder: same files, sizes and times"
     );
 }
+
+/// Arborclone's sections, by name.
+fn ours_names(ours: &Path) -> Vec<String> {
+    RcloneFile::parse(&std::fs::read(ours).unwrap()).unwrap().names()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn removing_the_last_drive_on_a_copied_sign_in_takes_the_copy_out_of_arborclones_file_only() {
+    let tmp = Tmp::new("remove-copy");
+    let base = tmp.0.clone();
+    let cloud = |n: &str| {
+        let p = base.join("clouds").join(n);
+        std::fs::create_dir_all(&p).unwrap();
+        p
+    };
+    let (moved, theirs, wrapbase) = (cloud("moved"), cloud("theirs"), cloud("wrapbase"));
+    for d in ["a", "b"] {
+        std::fs::create_dir_all(theirs.join(d)).unwrap();
+    }
+    for d in ["sub", "other"] {
+        std::fs::create_dir_all(wrapbase.join(d)).unwrap();
+    }
+    let person_dir = base.join("person-rclone");
+    std::fs::create_dir_all(&person_dir).unwrap();
+    let person = person_dir.join("rclone.conf");
+    let original = format!(
+        "[moved]\ntype = alias\nremote = {}\n\n[theirs]\ntype = alias\nremote = {}\n\n\
+         [base]\ntype = alias\nremote = {}\n\n[wrap]\ntype = alias\nremote = base:sub\n",
+        moved.display(),
+        theirs.display(),
+        wrapbase.display()
+    );
+    std::fs::write(&person, &original).unwrap();
+    // Before the upgrade: a drive the person brought in ("moved"), which
+    // the move copies into Arborclone's file.
+    std::fs::create_dir_all(base.join("state")).unwrap();
+    {
+        let db = Db::open(&base.join("state").join("state.db")).unwrap();
+        db.insert_drive(&drive("moved", "alias", true)).unwrap();
+    }
+    let d = started(&base, &person).await;
+    let ours = base.join("state").join("rclone.conf");
+    assert!(ours_names(&ours).contains(&"moved".to_string()));
+    let frozen_bytes = std::fs::read(&person).unwrap();
+    let frozen = listing(&person_dir);
+
+    // Brought in from Settings > Advanced: "wrap" (with "base", which it
+    // wraps) and "theirs".
+    let r = call(&d, "drive.bring_in", json!({"names": ["wrap", "theirs"]}))
+        .await
+        .unwrap();
+    let wrap_id = r[0]["drive"]["id"].as_i64().unwrap();
+    let theirs_whole = r[1]["drive"]["id"].as_i64().unwrap();
+    // Two folders of "theirs" instead of the whole cloud, and a folder of
+    // "base" next to the one "wrap" shows.
+    call(&d, "drive.remove", json!({"drive_id": theirs_whole, "forget": true}))
+        .await
+        .unwrap();
+    let ta = call(&d, "drive.connect", json!({"remote": "theirs:a", "name": "A"}))
+        .await
+        .unwrap()["id"]
+        .as_i64()
+        .unwrap();
+    let tb = call(&d, "drive.connect", json!({"remote": "theirs:b", "name": "B"}))
+        .await
+        .unwrap()["id"]
+        .as_i64()
+        .unwrap();
+    let other = call(&d, "drive.connect", json!({"remote": "base:other", "name": "Other"}))
+        .await
+        .unwrap()["id"]
+        .as_i64()
+        .unwrap();
+    let moved_id = d.engine.db.drive_by_remote("moved").unwrap().unwrap().id;
+    let remove = |id: i64| {
+        let d = d.clone();
+        async move {
+            let p = call(&d, "drive.remove_preview", json!({"drive_id": id})).await.unwrap();
+            let r = call(
+                &d,
+                "drive.remove_for_good",
+                json!({"drive_id": id, "keep_unsynced": false}),
+            )
+            .await
+            .unwrap();
+            assert_eq!(
+                p["deletes_sign_in"], r["deleted_sign_in"],
+                "the preview says what Remove does"
+            );
+            (p, r)
+        }
+    };
+
+    // Another drive still uses the sign-in: it stays.
+    let (p, _) = remove(ta).await;
+    assert_eq!(p["deletes_sign_in"], false, "{p}");
+    assert!(ours_names(&ours).contains(&"theirs".to_string()));
+    // The last one: Arborclone's copy goes, and the preview says it is a copy.
+    let (p, _) = remove(tb).await;
+    assert_eq!(p["deletes_sign_in"], true, "{p}");
+    assert_eq!(p["sign_in_copy"], true, "{p}");
+    assert!(!ours_names(&ours).contains(&"theirs".to_string()));
+    // A wrapping sign-in goes; what it wraps stays while a drive uses it.
+    remove(wrap_id).await;
+    let names = ours_names(&ours);
+    assert!(
+        !names.contains(&"wrap".to_string()) && names.contains(&"base".to_string()),
+        "{names:?}"
+    );
+    remove(other).await;
+    assert!(!ours_names(&ours).contains(&"base".to_string()));
+    // The copy the move made goes the same way.
+    let (p, _) = remove(moved_id).await;
+    assert_eq!(p["sign_in_copy"], true, "{p}");
+    assert!(!ours_names(&ours).contains(&"moved".to_string()));
+
+    stopped(d).await;
+    assert_eq!(
+        std::fs::read(&person).unwrap(),
+        frozen_bytes,
+        "the person's file, byte for byte"
+    );
+    assert_eq!(listing(&person_dir), frozen, "the person's rclone folder");
+}

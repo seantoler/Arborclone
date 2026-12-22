@@ -63,6 +63,8 @@ pub async fn daemon_with(change: impl FnOnce(&mut Config)) -> D {
         provider: ProviderKind::Stub,
         sync_root_account: "test-unused".into(),
         first_run: false,
+        // No new-version check unless a test names a stand-in.
+        update_url: None,
         settings: EngineSettings {
             debounce_ms: 200,
             ..Default::default()

@@ -15,6 +15,11 @@ path = "src/bin/arborclone-daemon.rs"
 chrono.workspace = true
 anyhow.workspace = true
 dirs.workspace = true
+flate2.workspace = true
+rand.workspace = true
+regex.workspace = true
+reqwest = { workspace = true, features = ["rustls-tls"] }
+sha2.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 arborclone-core.workspace = true
@@ -26,6 +31,10 @@ tracing-subscriber.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 arborclone-provider-windows.workspace = true
+windows = { workspace = true, features = ["Win32_System_Power"] }
 
 [dev-dependencies]
 tempfile.workspace = true
+
+[target.'cfg(windows)'.dev-dependencies]
+windows = { workspace = true, features = ["Win32_System_Power"] }

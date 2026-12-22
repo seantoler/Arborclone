@@ -25,6 +25,10 @@
         Back button (the old window's Close) and the bell are in view, and
         both items are named (the window "What needs attention" was
         removed in UI batch 2)
+    D10b, D10c Once, on the first drive (SERVICE-BATCH 3.3): the same
+        notification clicked in the notification centre after it has
+        gone from the screen, with Arborclone running (b) and after it
+        was quit through the panel (c).
     D10 Once, on the first drive: a click on the "needs attention"
         notification opens the tray panel on its Needs attention page.
     D9  Drime only: an edit saved in the website's own editor (worked in
@@ -153,7 +157,10 @@ function Add-Result([string]$Id, [string]$Drive, [string]$Status, [double]$Secon
 # What Arborclone's own log said since a moment: its warnings, shortened.
 function Get-LogWarnings([datetime]$Since, [int]$Max = 4) {
     try {
-        $log = Join-Path "$((Ask 'settings.get' @{}).state_dir)" 'logs\daemon.log'
+        # The day's file since the service batch (daemon-YYYY-MM-DD.log);
+        # daemon.log before it.
+        $logs = Join-Path "$((Ask 'settings.get' @{}).state_dir)" 'logs'
+        $log = (Get-ChildItem -LiteralPath $logs -Filter 'daemon*.log' -File | Sort-Object LastWriteTimeUtc | Select-Object -Last 1).FullName
         $fs = [IO.File]::Open($log, 'Open', 'Read', 'ReadWrite,Delete')
         try {
             if ($fs.Length -gt 400KB) { [void]$fs.Seek(-400KB, 'End') }
@@ -267,7 +274,7 @@ function Close-ExplorerWindows {
 # Keys go in as a keyboard's would (SendKeys is refused in a session
 # started by a scheduled task). Names: SHIFT+F10, APPS, ESC, ENTER.
 function Send-Key([string]$Key) {
-    $codes = @{ 'ESC' = 0x1B; 'ENTER' = 0x0D; 'RIGHT' = 0x27; 'DOWN' = 0x28; 'APPS' = 0x5D; 'F10' = 0x79; 'SHIFT' = 0x10; 'ALT' = 0x12; 'CTRL' = 0x11; 'END' = 0x23; 'BACK' = 8; 'S' = 0x53; 'W' = 0x57 }
+    $codes = @{ 'WIN' = 0x5B; 'N' = 0x4E; 'ESC' = 0x1B; 'ENTER' = 0x0D; 'RIGHT' = 0x27; 'DOWN' = 0x28; 'APPS' = 0x5D; 'F10' = 0x79; 'SHIFT' = 0x10; 'ALT' = 0x12; 'CTRL' = 0x11; 'END' = 0x23; 'BACK' = 8; 'S' = 0x53; 'W' = 0x57 }
     $parts = @($Key -split '\+')
     foreach ($k in $parts) { [ArborcloneDesk.Win]::keybd_event([byte]$codes[$k], 0, 0, [UIntPtr]::Zero) }
     [array]::Reverse($parts)
@@ -1010,6 +1017,216 @@ function Invoke-NotificationCheck($D) {
     }
 }
 
+# D10b and D10c (SERVICE-BATCH 3.3): the "needs attention" notification,
+# gone from the screen to the notification centre, clicked there. Windows
+# hands the click to Arborclone's notification class: the running app
+# (b), or Arborclone started for it after it was quit through the panel
+# (c). Either way the tray panel must open on its Needs attention page.
+function New-AttentionNames($D) {
+    $tmp = Join-Path ([IO.Path]::GetTempPath()) "arborclone-note-$($script:Stamp).txt"
+    [IO.File]::WriteAllText($tmp, 'a name Windows cannot hold')
+    $base = "$($D.remote):$(if ("$($D.cloud_folder)".Trim('/')) { "$("$($D.cloud_folder)".Trim('/'))/" })$($script:Folder)"
+    $names = $null
+    foreach ($pair in @(@('con.txt', 'prn.txt'), @('note?.txt', "note$([char]0xFF1F).txt"))) {
+        $made = 0
+        foreach ($n in $pair) { if ((Invoke-Cloud @('copyto', $tmp, "$base/$n")) -eq 0) { $made++ } }
+        if ($made -eq 2) { $names = $pair; break }
+        foreach ($n in $pair) { [void](Invoke-Cloud @('deletefile', "$base/$n")) }
+    }
+    Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
+    if (-not $names) { throw 'SKIP: this cloud takes none of the names that need attention here' }
+    return @{ base = $base; names = $names }
+}
+
+function Remove-AttentionNames($D, $made) {
+    if (-not $made) { return }
+    foreach ($n in $made.names) { [void](Invoke-Cloud @('deletefile', "$($made.base)/$n")) }
+    try { [void](Ask 'sync' @{ drive_id = $D.id } 300) } catch { }
+    [void](Wait-For { @((Ask 'attention' @{}).items).Count -eq 0 } 120 'What needs attention to be empty again')
+}
+
+# Arborclone's notification on the screen: found, then waited out until
+# Windows has moved it to the notification centre. Windows keeps a
+# notification on the screen while nobody uses the computer (round
+# 20261221-130705: still there after 90 s), so the mouse moves a little
+# meanwhile, as a hand on it would; nothing is clicked. Moved as input
+# (mouse_event): a pointer only put elsewhere (SetCursorPos) is not use of
+# the computer to Windows (round 20261221-144158). Windows still kept it
+# on the test machine's screen for 120 s (round 20261221-150408), so one
+# shown for 20 s is closed with its own x, as a person does with a
+# notification that stays; Windows then keeps it in the notification
+# centre. Two items need attention, so two notifications come one after
+# the other: gone means none of Arborclone's on the screen for 8 s.
+function Wait-ToastGone([string]$Tag) {
+    $A = [System.Windows.Automation.AutomationElement]; $T = [System.Windows.Automation.TreeScope]; $C = [System.Windows.Automation.ControlType]
+    $seen = $false; $until = (Get-Now).AddSeconds(120); $nudge = 0; $offSince = $null; $onSince = $null
+    while ((Get-Now) -lt $until) {
+        $nudge++
+        $dx = if ($nudge % 2) { [uint32]4 } else { [uint32]::MaxValue - 3 }   # +4, then -4
+        [ArborcloneDesk.Win]::mouse_event(1, $dx, 0, 0, [UIntPtr]::Zero)
+        $on = $false; $h = [IntPtr]::Zero
+        try {
+            while ($true) {
+                $h = [ArborcloneDesk.Win]::FindWindowEx([IntPtr]::Zero, $h, 'Windows.UI.Core.CoreWindow', 'New notification')
+                if ($h -eq [IntPtr]::Zero) { break }
+                if (-not [ArborcloneDesk.Win]::IsWindowVisible($h)) { continue }
+                $w = $A::FromHandle($h)
+                if (@($w.FindAll($T::Descendants, [System.Windows.Automation.Condition]::TrueCondition) | Where-Object { "$($_.Current.Name)" -like '*Arborclone*' }).Count) {
+                    $on = $true
+                    if (-not $onSince) { $onSince = Get-Now }
+                    if (((Get-Now) - $onSince).TotalSeconds -ge 20) {
+                        # Its x: the button named Dismiss or Close.
+                        $x = @($w.FindAll($T::Descendants, (New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty, $C::Button))) | Where-Object { "$($_.Current.Name)" -match '^(Dismiss|Close)' -and $_.Current.BoundingRectangle.Width -gt 0 }) | Select-Object -First 1
+                        if ($x) {
+                            Say "  $Tag`: the notification stayed 20 s; closed with its x"
+                            $q = $x.Current.BoundingRectangle
+                            [ArborcloneDesk.Win]::SetCursorPos([int]($q.X + $q.Width / 2), [int]($q.Y + $q.Height / 2)); Start-Sleep -Milliseconds 100
+                            [ArborcloneDesk.Win]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [ArborcloneDesk.Win]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+                            [ArborcloneDesk.Win]::SetCursorPos(300, 400)
+                            $onSince = $null; Start-Sleep -Seconds 1
+                        }
+                    }
+                }
+            }
+        } catch { }
+        if ($on -and -not $seen) { $seen = $true; Save-Screen "$Tag notification" }
+        if ($on) { $offSince = $null } elseif ($seen -and -not $offSince) { $offSince = Get-Now }
+        if ($offSince -and ((Get-Now) - $offSince).TotalSeconds -ge 8) { return }
+        Start-Sleep -Milliseconds 500
+    }
+    # Not seen: it may have come and gone while the sync was asked for;
+    # the notification centre then holds it, or says it is not there.
+    if (-not $seen) { Save-Screen "$Tag no notification seen"; return }
+    Save-Screen "$Tag notification still shown"
+    throw "INCONCLUSIVE: Arborclone's notification was still on the screen after 120 s, the mouse moved every half second"
+}
+
+# Open the notification centre (Windows key + N) and click Arborclone's
+# newest notification in it, on its text.
+function Invoke-FromNotificationCentre([string]$Tag) {
+    $A = [System.Windows.Automation.AutomationElement]; $T = [System.Windows.Automation.TreeScope]; $C = [System.Windows.Automation.ControlType]
+    Send-Key 'WIN+N'
+    $hit = $null; $until = (Get-Now).AddSeconds(20); $names = @{}
+    while (-not $hit -and (Get-Now) -lt $until) {
+        Start-Sleep -Milliseconds 700
+        try {
+            $h = [IntPtr]::Zero
+            while (-not $hit) {
+                # Any title: PowerShell would pass $null as an empty title.
+                $h = [ArborcloneDesk.Win]::FindWindowEx([IntPtr]::Zero, $h, 'Windows.UI.Core.CoreWindow', [NullString]::Value)
+                if ($h -eq [IntPtr]::Zero) { break }
+                if (-not [ArborcloneDesk.Win]::IsWindowVisible($h)) { continue }
+                $w = $A::FromHandle($h)
+                $names["$($w.Current.Name)"] = 1
+                # A notification is a list item that names the app and says
+                # more than its name (the app's group heading says only it).
+                $hit = @($w.FindAll($T::Descendants, (New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty, $C::ListItem))) | Where-Object {
+                        "$($_.Current.Name)" -like '*Arborclone*' -and "$($_.Current.Name)" -ne 'Arborclone' -and $_.Current.BoundingRectangle.Width -gt 0 -and -not $_.Current.IsOffscreen }) | Select-Object -First 1
+            }
+        } catch { }
+    }
+    if (-not $hit) {
+        Save-Screen "$Tag notification centre"
+        Send-Key 'ESC'
+        throw "INCONCLUSIVE: no notification from Arborclone in the notification centre; windows seen: $(@($names.Keys | Sort-Object) -join ' | ')"
+    }
+    Save-Screen "$Tag notification centre"
+    $q = $hit.Current.BoundingRectangle
+    [ArborcloneDesk.Win]::SetCursorPos([int]($q.X + $q.Width / 2), [int]($q.Y + $q.Height / 2)); Start-Sleep -Milliseconds 100
+    [ArborcloneDesk.Win]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [ArborcloneDesk.Win]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+}
+
+# The tray panel open on its Needs attention page (its Back button shown),
+# within $Seconds: what is shown instead, if not.
+function Assert-PanelOnAttention([string]$Tag, [int]$Seconds) {
+    $A = [System.Windows.Automation.AutomationElement]; $T = [System.Windows.Automation.TreeScope]
+    $until = (Get-Now).AddSeconds($Seconds); $what = ''
+    while ((Get-Now) -lt $until) {
+        Start-Sleep -Seconds 1
+        try {
+            $me = @(Get-Process Arborclone -ErrorAction SilentlyContinue | ForEach-Object Id)
+            $shown = @($A::RootElement.FindAll($T::Children, [System.Windows.Automation.Condition]::TrueCondition) | Where-Object { $me -contains $_.Current.ProcessId -and [ArborcloneDesk.Win]::IsWindowVisible([IntPtr]$_.Current.NativeWindowHandle) })
+            $what = @($shown | ForEach-Object { "'$($_.Current.Name)'" }) -join ', '
+            $panel = $shown | Where-Object { "$($_.Current.Name)" -eq 'Arborclone' } | Select-Object -First 1
+            if ($panel) {
+                $back = $panel.FindFirst($T::Descendants, (New-Object System.Windows.Automation.PropertyCondition($A::AutomationIdProperty, 'back')))
+                if ($back -and "$($back.Current.Name)" -eq 'Back' -and -not $back.Current.IsOffscreen) { Save-Screen "$Tag after the click"; return }
+            }
+        } catch { }
+    }
+    Save-Screen "$Tag after the click"
+    throw "the click did not open the tray panel on its Needs attention page in $Seconds s; the app's windows shown: $(if ($what) { $what } else { 'none' })"
+}
+
+# Quit Arborclone as a person does: its tray panel, More, Quit Arborclone…,
+# then the question's Quit Arborclone. Waits for the app and its service
+# to end.
+function Invoke-QuitThroughPanel([string]$Tag) {
+    $A = [System.Windows.Automation.AutomationElement]; $T = [System.Windows.Automation.TreeScope]
+    $exe = (Get-Process Arborclone | Select-Object -First 1).Path
+    $click = { param($e) $q = $e.Current.BoundingRectangle
+        [ArborcloneDesk.Win]::SetCursorPos([int]($q.X + $q.Width / 2), [int]($q.Y + $q.Height / 2)); Start-Sleep -Milliseconds 100
+        [ArborcloneDesk.Win]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [ArborcloneDesk.Win]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 700 }
+    $find = { param([string]$by, [string]$value)
+        $me = @(Get-Process Arborclone -ErrorAction SilentlyContinue | ForEach-Object Id)
+        $panel = @($A::RootElement.FindAll($T::Children, [System.Windows.Automation.Condition]::TrueCondition) | Where-Object { $me -contains $_.Current.ProcessId -and "$($_.Current.Name)" -eq 'Arborclone' -and [ArborcloneDesk.Win]::IsWindowVisible([IntPtr]$_.Current.NativeWindowHandle) }) | Select-Object -First 1
+        if (-not $panel) { return $null }
+        $prop = if ($by -eq 'id') { $A::AutomationIdProperty } else { $A::NameProperty }
+        @($panel.FindAll($T::Descendants, (New-Object System.Windows.Automation.PropertyCondition($prop, $value))) | Where-Object { -not $_.Current.IsOffscreen }) | Select-Object -First 1 }
+    Start-Process $exe -ArgumentList '--open', 'panel'
+    $more = $null; $until = (Get-Now).AddSeconds(20)
+    while (-not $more -and (Get-Now) -lt $until) { Start-Sleep -Milliseconds 500; try { $more = & $find 'id' 'more' } catch { } }
+    if (-not $more) { Save-Screen "$Tag no panel"; throw 'INCONCLUSIVE: the tray panel did not open to quit Arborclone' }
+    & $click $more
+    $item = $null; $until = (Get-Now).AddSeconds(10)
+    while (-not $item -and (Get-Now) -lt $until) { try { $item = & $find 'name' "Quit Arborclone$([char]0x2026)" } catch { }; if (-not $item) { Start-Sleep -Milliseconds 300 } }
+    if (-not $item) { Save-Screen "$Tag no quit"; throw 'INCONCLUSIVE: the panel''s More menu has no Quit Arborclone…' }
+    & $click $item
+    $yes = $null; $until = (Get-Now).AddSeconds(10)
+    while (-not $yes -and (Get-Now) -lt $until) { try { $yes = & $find 'name' 'Quit Arborclone' } catch { }; if (-not $yes) { Start-Sleep -Milliseconds 300 } }
+    if (-not $yes) { Save-Screen "$Tag no question"; throw 'INCONCLUSIVE: the panel did not ask before quitting' }
+    Save-Screen "$Tag quit question"
+    & $click $yes
+    [void](Wait-For { -not (Get-Process Arborclone -ErrorAction SilentlyContinue) } 60 'Arborclone and its service to end after Quit')
+}
+
+function Invoke-NotificationCentreChecks($D) {
+    $name = "$($D.name)"
+    Invoke-Check 'D10b' $name 'A click on the "needs attention" notification in the notification centre opens the tray panel on its Needs attention page (Arborclone running)' {
+        $made = $null
+        try {
+            Send-Key 'ESC'
+            $made = New-AttentionNames $D
+            [void](Ask 'sync' @{ drive_id = $D.id } 300)
+            Wait-ToastGone "D10b $name"
+            Invoke-FromNotificationCentre "D10b $name"
+            Assert-PanelOnAttention "D10b $name" 15
+        } finally {
+            Send-Key 'ESC'
+            Remove-AttentionNames $D $made
+        }
+    }
+    Invoke-Check 'D10c' $name 'A click on the "needs attention" notification in the notification centre starts Arborclone on its Needs attention page (Arborclone quit)' {
+        $made = $null
+        try {
+            Send-Key 'ESC'
+            $made = New-AttentionNames $D
+            [void](Ask 'sync' @{ drive_id = $D.id } 300)
+            Wait-ToastGone "D10c $name"
+            $script:AppExe = (Get-Process Arborclone | Select-Object -First 1).Path
+            Invoke-QuitThroughPanel "D10c $name"
+            Invoke-FromNotificationCentre "D10c $name"
+            # Windows starts Arborclone for the click; it starts its service.
+            Assert-PanelOnAttention "D10c $name" 60
+        } finally {
+            Send-Key 'ESC'
+            if (-not (Get-Process Arborclone -ErrorAction SilentlyContinue) -and $script:AppExe) { Start-Process $script:AppExe -ArgumentList '--background' }
+            [void](Wait-For { try { [void](Ask 'status' @{} 10); $true } catch { $false } } 120 'the service to answer again')
+            Remove-AttentionNames $D $made
+        }
+    }
+}
+
 function Invoke-MachineChecks {
     Invoke-Check 'D7' '' 'Windows Security''s protection history has nothing about Arborclone' {
         $found = @()
@@ -1063,7 +1280,7 @@ try {
     } else { $checked = $mine }
 
     foreach ($d in $checked) { Invoke-DriveChecks $d; if ("$($d.type)" -eq 'drime') { Invoke-DrimeChecks $d } }
-    if (@($checked).Count) { Invoke-NotificationCheck @($checked)[0] }
+    if (@($checked).Count) { Invoke-NotificationCheck @($checked)[0]; Invoke-NotificationCentreChecks @($checked)[0] }
     Invoke-MachineChecks
 } catch {
     Add-Result '' '' 'FAIL' 0 'The desktop checks could not run' "$($_.Exception.Message)"

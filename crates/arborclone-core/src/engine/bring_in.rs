@@ -225,6 +225,8 @@ impl Engine {
                 let _ = self.api.config_delete(&n).await;
                 anyhow::bail!("\u{201c}{n}\u{201d} did not copy as it is; nothing was added.");
             }
+            // A copy of the person's: Remove may take it out again.
+            crate::signins::note_copied(&self.db, std::slice::from_ref(&n))?;
         }
         // Chosen by the person: no longer left out.
         let hidden: Vec<String> = self

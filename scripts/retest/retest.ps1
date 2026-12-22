@@ -163,6 +163,7 @@ $script:LocalMode = [bool]$Local
 $script:RcloneConfigArgs = @()
 $script:LocalService = $null
 . (Join-Path $PSScriptRoot 'test-accounts.ps1')
+. (Join-Path $PSScriptRoot 'kit-helpers.ps1')
 $script:TestAccountRecord = Read-TestAccountRecord $TestAccounts
 
 # The service's calls this kit makes: reading, and what the tray and its
@@ -171,7 +172,7 @@ $script:AllowedMethods = @(
     'status', 'drive.list', 'settings.get', 'activity', 'ops', 'attention', 'trash.list', 'conflicts.list',
     'sync', 'drive.pause', 'drive.resume', 'drive.remove', 'drive.connect', 'trash.restore', 'trash.empty',
     'conflicts.resolve', 'cloud.calls', 'drive.remove_preview', 'drive.remove_for_good', 'drive.emptied_ok', 'transfers',
-    'unsyncable'
+    'unsyncable', 'update.check', 'report.save', 'drive.web_url', 'settings.set'
 )
 
 function Say([string]$text) {
@@ -185,6 +186,12 @@ function Invoke-Rpc {
     param([string]$Method, $Params = @{}, [int]$TimeoutSec = 180, [switch]$Setup)
     if (-not $Setup) {
         if ($script:AllowedMethods -notcontains $Method) { throw "the kit does not call '$Method'" }
+        # Of the settings, only Keep this computer awake (check 16), put
+        # back as it was afterwards.
+        if ($Method -eq 'settings.set') {
+            $keys = @($Params.Keys)
+            if ($keys.Count -ne 1 -or $keys[0] -ne 'keep_awake') { throw "the kit sets no setting but keep_awake (asked: $($keys -join ', '))" }
+        }
         if ($Method -eq 'trash.empty') {
             # Never the whole Trash: only entries of this run, by ID.
             $ids = @($Params['ids'])
@@ -672,7 +679,18 @@ function Show-Stuck($D, [string]$Rel) {
 # ---------------------------------------------------------------------
 # The service's log, for the lines a failure quotes.
 
-function Get-LogPath { return (Join-Path $script:StateDir 'logs\daemon.log') }
+# Since the service batch the service writes a file a day
+# (daemon-YYYY-MM-DD.log, by this computer's date) and daemon.log only
+# holds what it said before that file was open; earlier versions wrote
+# everything to daemon.log. So: today's file, else the newest one.
+function Get-LogPath {
+    $logs = Join-Path $script:StateDir 'logs'
+    $today = Join-Path $logs "daemon-$((Get-Date).ToString('yyyy-MM-dd')).log"
+    if (Test-Path -LiteralPath $today) { return $today }
+    $newest = Get-ChildItem -LiteralPath $logs -Filter 'daemon*.log' -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTimeUtc | Select-Object -Last 1
+    if ($newest) { return $newest.FullName }
+    return (Join-Path $logs 'daemon.log')
+}
 
 function Get-LogLength {
     $p = Get-LogPath
@@ -1105,11 +1123,16 @@ function Invoke-Preflight {
     $script:TrashBefore = @(@(Invoke-Rpc 'trash.list') | ForEach-Object { [int64]$_.id })
 }
 
+# The file of check 1 that stays empty. Check 14 looks for its name in a
+# saved report, so it is no word Arborclone uses: "empty" was found in the
+# setting "trash_auto_empty_days" (CI, 21 Dec).
+$script:EmptyFile = 'qzx-nothing-written.txt'
+
 # 1. New > Text Document, sync, free, read back.
 function Invoke-Check1 {
     $big = New-Bytes (3 * 1024 * 1024 + 517) 11
     $variants = @(
-        @{ Key = 'a'; Name = 'New file left empty: synced, freed, read back'; File = 'empty.txt'; Bytes = (New-Object byte[] 0); Late = $false }
+        @{ Key = 'a'; Name = 'New file left empty: synced, freed, read back'; File = $script:EmptyFile; Bytes = (New-Object byte[] 0); Late = $false }
         @{ Key = 'b'; Name = 'New text file, empty then written: freed and read back, bytes identical'; File = 'New Text Document.txt'; Bytes = (Text "A small file made the way New > Text Document does.`r`n"); Late = $false }
         @{ Key = 'c'; Name = 'New file of 3 MB, empty then written: freed and read back, bytes identical'; File = 'three-megabytes.bin'; Bytes = $big; Late = $false }
         @{ Key = 'd'; Name = 'File first synced while empty, then written: freed and read back, bytes identical'; File = 'synced-empty-first.txt'; Bytes = (Text "Written after the empty file had already been synced.`r`n"); Late = $true }
@@ -1647,6 +1670,67 @@ function Get-TransferPercent($D, [string]$Name, [string]$Direction) {
     return $null
 }
 
+# Check 16 (SERVICE-BATCH 1.3): Keep this computer awake, during check 12's
+# large upload. Two readings, neither needing an administrator: the
+# service's own (`keep_awake_held` in status, Windows' record of its
+# thread's request) and the system's state from CallNtPowerInformation,
+# which shows it unless another program already holds the same request.
+function Get-SystemAwake {
+    if (-not ('ArborcloneKit.Power' -as [type])) {
+        Add-Type -Namespace ArborcloneKit -Name Power -MemberDefinition '[DllImport("powrprof.dll")] public static extern uint CallNtPowerInformation(int level, System.IntPtr inBuf, uint inLen, out uint outBuf, uint outLen);'
+    }
+    $v = [uint32]0
+    [void][ArborcloneKit.Power]::CallNtPowerInformation(16, [IntPtr]::Zero, 0, [ref]$v, 4)
+    return (($v -band 1) -ne 0)
+}
+
+function Start-AwakeWatch {
+    $w = @{ Prev = $false; Others = (Get-SystemAwake); Held = $false; System = $false; Readings = 0; Started = $false }
+    try {
+        $w.Prev = [bool](Invoke-Rpc 'settings.get').keep_awake
+        [void](Invoke-Rpc 'settings.set' @{ keep_awake = $true })
+        $w.Started = $true
+    } catch { $w.Error = "could not turn the switch on: $($_.Exception.Message)" }
+    return $w
+}
+
+function Update-AwakeWatch($W) {
+    if (-not $W.Started) { return }
+    try {
+        $W.Readings++
+        if ([bool](Invoke-Rpc 'status').keep_awake_held) { $W.Held = $true }
+        if (Get-SystemAwake) { $W.System = $true }
+    } catch { }
+}
+
+function Complete-AwakeWatch($D, $W, [double]$UploadSecs) {
+    if (-not (Test-Wanted '16')) { Stop-AwakeWatch $W; return }
+    $title = 'Keep this computer awake: held while the large upload runs, let go within a minute after'
+    $t = Get-Now
+    try {
+        if ($W.Error) { throw $W.Error }
+        Assert $W.Held "the service did not hold the request during the upload ($($W.Readings) readings over $([int]$UploadSecs) s)"
+        Assert $W.System "Windows' system state did not show the request during the upload"
+        $at = Get-Now
+        Wait-Until { -not [bool](Invoke-Rpc 'status').keep_awake_held } -TimeoutSec 60 -What 'the service to let go of the request after the upload'
+        $let = [int]((Get-Now) - $at).TotalSeconds
+        $sys = if ($W.Others) { 'another program held the same request before the check, so the system state cannot show it going' } else {
+            Wait-Until { -not (Get-SystemAwake) } -TimeoutSec 10 -What "Windows' system state to show the request gone"
+            'the system state too'
+        }
+        Add-Result '16' $D.Name 'PASS' ((Get-Now) - $t).TotalSeconds $title "held in $($W.Readings) readings; let go $let s after the upload; $sys"
+    } catch {
+        Add-Result '16' $D.Name 'FAIL' ((Get-Now) - $t).TotalSeconds $title (Get-ErrorText $_)
+    } finally { Stop-AwakeWatch $W }
+}
+
+function Stop-AwakeWatch($W) {
+    if ($W.Started) {
+        try { [void](Invoke-Rpc 'settings.set' @{ keep_awake = $W.Prev }) } catch { }
+        $W.Started = $false
+    }
+}
+
 function Invoke-Check12 {
     if (-not $LargeFile -and $LargeFileMB -le 0) { return }
     if (-not (Test-Wanted '12')) { return }
@@ -1662,6 +1746,7 @@ function Invoke-Check12 {
         $back = Join-Path $script:OutDir "large copied back $($d.Id).bin"
         # This drive's own: never the readings of the drive before.
         $readings = $null
+        $awake = $null
         try {
             # Free space first: here, the file, its copy back and room to spare.
             $vol = New-Object IO.DriveInfo ([IO.Path]::GetPathRoot($d.Folder))
@@ -1692,15 +1777,18 @@ function Invoke-Check12 {
             $savedAt = Get-Now
             # Uploaded: timed, with what the service says on the way.
             $upSeen = New-Object System.Collections.ArrayList
+            $awake = Start-AwakeWatch
             $until = (Get-Now).AddSeconds([Math]::Max(900, $mb * 3) * $script:Scale)
             while (@(Get-Act $d $rel 'upload' $mark).Count -lt 1) {
                 if ((Get-Now) -gt $until) { throw "no ""Uploaded"" entry for $rel after $([int]((Get-Now) - $savedAt).TotalSeconds) s" }
                 $pc = Get-TransferPercent $d 'large.bin' 'upload'
                 if ($null -ne $pc -and ($upSeen.Count -eq 0 -or $upSeen[$upSeen.Count - 1] -ne $pc)) { [void]$upSeen.Add($pc) }
+                Update-AwakeWatch $awake
                 Start-Sleep -Seconds 2
             }
             $up = @(Get-Act $d $rel 'upload' $mark)[0]
             $upSecs = [Math]::Max(0.1, ([DateTimeOffset]::FromUnixTimeMilliseconds([int64]$up.at).LocalDateTime - $savedAt).TotalSeconds)
+            Complete-AwakeWatch $d $awake $upSecs
             Wait-Until { (Get-CloudFiles $d 'c12')['large.bin'] -eq $size } -TimeoutSec 120 -What "$rel in the cloud with $size bytes" -Detail { Show-Cloud $d 'c12' } -EveryMs 2000
             for ($i = 1; $i -lt $upSeen.Count; $i++) { Assert ($upSeen[$i] -ge $upSeen[$i - 1]) "the upload's progress went backwards: $($upSeen -join ', ')" }
             Assert (@($upSeen | Where-Object { $_ -gt 100 }).Count -eq 0) "the upload's progress passed 100: $($upSeen -join ', ')"
@@ -1806,6 +1894,8 @@ function Invoke-Check12 {
             Add-Result '12' $d.Name 'FAIL' ((Get-Now) - $t0).TotalSeconds $title "$($_.Exception.Message)$seenText" (Get-FailureContext $d $mark $logFrom 'c12')
         } finally {
             Remove-Item -LiteralPath $back -Force -ErrorAction SilentlyContinue
+            # The switch back as it was, whatever happened.
+            if ($awake) { Stop-AwakeWatch $awake }
         }
     }
 }
@@ -2390,6 +2480,171 @@ function Confirm-KitEmptied {
     }
 }
 
+# Check 14 (SERVICE-BATCH 1.7): Save a report, then look through it for
+# what must never be in one: the run folder's names and the names of the
+# files the run made, the tester's names and the clouds' accounts, and every
+# token, key and password in Arborclone's rclone file and the tester's own.
+# The secrets are read only to compare, and none is ever printed: a find is
+# told by where it was found, not what it was.
+function Invoke-Check14 {
+    if (-not (Test-Wanted '14')) { return }
+    $t = Get-Now
+    $title = 'Save a report: the run''s names, the accounts and the tokens are not in it'
+    $tmp = Join-Path $script:OutDir 'tmp'
+    $zip = Join-Path $tmp 'report-check.zip'
+    $open = Join-Path $tmp 'report-check'
+    try {
+        New-Item -ItemType Directory -Force -Path $tmp | Out-Null
+        $r = Invoke-Rpc 'report.save' @{ path = $zip }
+        Assert (Test-Path -LiteralPath $zip) "no report at $zip ($r)"
+        Expand-Archive -LiteralPath $zip -DestinationPath $open -Force
+        $entries = @(Get-ChildItem -LiteralPath $open -Recurse -File)
+        Assert (@($entries | Where-Object { $_.Name -eq 'summary.json' }).Count -eq 1) 'no summary.json in the report'
+        Assert (@($entries | Where-Object { $_.Name -like 'daemon-*.log' }).Count -ge 1) 'no log of the service in the report'
+        Assert (@($entries | Where-Object { $_.Name -like '*.conf' }).Count -eq 0) 'an rclone file is in the report'
+        $texts = @{}
+        foreach ($e in $entries) { $texts[$e.FullName.Substring($open.Length + 1)] = [IO.File]::ReadAllText($e.FullName) }
+        # What to look for: label (printed) and text (never printed).
+        $look = New-Object System.Collections.ArrayList
+        [void]$look.Add(@{ Label = "the run folder's name $($script:RunName)"; Text = $script:RunName })
+        $words = @{}
+        foreach ($d in $script:AllDrives) {
+            if (-not (Test-Path -LiteralPath $d.RunLocal)) { continue }
+            foreach ($i in @(Get-ChildItem -LiteralPath $d.RunLocal -Recurse -Force -ErrorAction SilentlyContinue)) {
+                $stem = [IO.Path]::GetFileNameWithoutExtension($i.Name)
+                # Long enough, and not something a code could be.
+                if ($stem.Length -ge 5 -and $stem -notmatch '^[0-9a-f-]+$') { $words[$stem] = $true }
+            }
+        }
+        foreach ($w in $words.Keys) { [void]$look.Add(@{ Label = "the name ""$w"" made by this run"; Text = $w; Name = $true }) }
+        foreach ($d in @(Invoke-Rpc 'drive.list')) {
+            if ("$($d.account)".Length -ge 3) { [void]$look.Add(@{ Label = "the account of $($d.name)"; Text = "$($d.account)" }) }
+        }
+        [void]$look.Add(@{ Label = 'the tester''s Windows user name'; Text = $env:USERNAME })
+        # Never the person's own file with -Local (Get-ReportSecretFiles).
+        $files = @(Get-ReportSecretFiles $script:LocalMode $script:StateDir "$($script:RcloneConfigArgs[1])" $env:APPDATA)
+        $secrets = 0
+        foreach ($f in $files) {
+            if (-not (Test-Path -LiteralPath $f)) { continue }
+            $section = ''
+            foreach ($line in [IO.File]::ReadAllLines($f)) {
+                if ($line -match '^\s*\[(.+)\]\s*$') { $section = $Matches[1]; continue }
+                if ($line -notmatch '^\s*([A-Za-z_]+)\s*=\s*(.+?)\s*$') { continue }
+                $key = $Matches[1]; $value = $Matches[2]
+                if ($key -notmatch '(?i)token|pass|secret|key|client_id') { continue }
+                $parts = @($value)
+                if ($value.StartsWith('{')) {
+                    $parts = @([regex]::Matches($value, '"(access_token|refresh_token|id_token)"\s*:\s*"([^"]+)"') | ForEach-Object { $_.Groups[2].Value })
+                }
+                foreach ($v in $parts) {
+                    if ($v.Length -lt 12) { continue }
+                    $secrets++
+                    [void]$look.Add(@{ Label = "a $key of [$section] in $(Split-Path (Split-Path $f -Parent) -Leaf)\rclone.conf"; Text = $v })
+                    # Its first 16 characters too: a token cut short in a log.
+                    if ($v.Length -gt 24) { [void]$look.Add(@{ Label = "the start of a $key of [$section]"; Text = $v.Substring(0, 16) }) }
+                }
+            }
+        }
+        # Every place, not the first only.
+        $found = Find-InReport $texts $look
+        Assert ($found.Count -eq 0) ($found -join '; ')
+        $emptyOne = if ($words.ContainsKey([IO.Path]::GetFileNameWithoutExtension($script:EmptyFile))) { 'the empty file''s among them' } else { 'the empty file was not made in this run' }
+        Add-Result '14' '(all drives)' 'PASS' ((Get-Now) - $t).TotalSeconds $title "$($entries.Count) file(s); looked for $($look.Count) things, $($words.Count) of them names this run made ($emptyOne), $secrets of them secrets; none found"
+    } catch {
+        Add-Result '14' '(all drives)' 'FAIL' ((Get-Now) - $t).TotalSeconds $title (Get-ErrorText $_)
+    } finally {
+        Remove-Item -LiteralPath $zip -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $open -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
+# Check 15 (SERVICE-BATCH 1.1): Open on the web. The address Arborclone
+# gives for each drive has the form checked on 21 Dec (D-091), and for a
+# one-folder drive it names the folder's own ID, read here through the
+# kit's rclone. No browser is opened.
+# Check 17 (SERVICE-BATCH 3.2): with the default, Never, the Trash never
+# empties itself: the setting is Never and no activity row of the round
+# says it emptied by itself. Deleting is the kit's own Empty Trash, by ID.
+function Invoke-Check17 {
+    if (-not (Test-Wanted '17')) { return }
+    $title = 'Empty the Trash by itself: Never by default, and nothing emptied by itself in the round'
+    $t = Get-Now
+    try {
+        $days = (Invoke-Rpc 'settings.get').trash_auto_empty_days
+        Assert ($null -eq $days) "the Trash empties itself after $days days, not Never"
+        $rows = @(@(Invoke-Rpc 'activity' @{ limit = 5000 }) | Where-Object { $_ -and [int64]$_.id -gt $script:ActivityAtStart -and "$($_.message) $($_.line)" -match 'by itself' })
+        Assert ($rows.Count -eq 0) "the Trash emptied itself: $((@($rows | ForEach-Object { $_.message })) -join ' / ')"
+        Add-Result '17' '(all drives)' 'PASS' ((Get-Now) - $t).TotalSeconds $title 'Never; no row of the round says the Trash emptied itself'
+    } catch {
+        Add-Result '17' '(all drives)' 'FAIL' ((Get-Now) - $t).TotalSeconds $title (Get-ErrorText $_)
+    }
+}
+
+# Check 18 (SERVICE-BATCH 3.4): Check for updates against the real GitHub
+# (one read of its public list of releases, no account). The switch is on
+# by default; the answer names this build as the latest or a newer one by
+# its release page on GitHub.
+function Invoke-Check18 {
+    if (-not (Test-Wanted '18')) { return }
+    $title = 'Check for updates asks GitHub and gets an answer'
+    $t = Get-Now
+    try {
+        $answer = Get-UpdateAnswer (Invoke-Rpc 'settings.get').update_check { Invoke-Rpc 'update.check' @{} 60 } $script:LocalMode ([bool]$InstalledCopy)
+        if ($answer.Status -eq 'N/A') {
+            Add-Result '18' '(all drives)' 'N/A' ((Get-Now) - $t).TotalSeconds $title $answer.Why
+            return
+        }
+        $r = $answer.Reply
+        if ($r.latest) {
+            Add-Result '18' '(all drives)' 'PASS' ((Get-Now) - $t).TotalSeconds $title 'GitHub answered: this is the latest version'
+        } else {
+            Assert ("$($r.url)" -like 'https://github.com/seantoler/Arborclone/releases/tag/*') "a newer version without its release page: $($r | ConvertTo-Json -Compress)"
+            Add-Result '18' '(all drives)' 'PASS' ((Get-Now) - $t).TotalSeconds $title "GitHub answered: $($r.version) is newer ($($r.url))"
+        }
+    } catch {
+        Add-Result '18' '(all drives)' 'FAIL' ((Get-Now) - $t).TotalSeconds $title (Get-ErrorText $_)
+    }
+}
+
+function Invoke-Check15 {
+    if (-not (Test-Wanted '15')) { return }
+    $title = 'Open on the web: the address names the drive''s own folder (or the service''s page)'
+    foreach ($d in $script:AllDrives) {
+        $t = Get-Now
+        try {
+            $url = "$((Invoke-Rpc 'drive.web_url' @{ drive_id = $d.Id }).url)"
+            $pages = @{ drive = 'https://drive.google.com/drive/my-drive'; onedrive = 'https://onedrive.live.com/'; drime = 'https://app.drime.cloud/drive' }
+            if (-not $d.CloudFolder -or $d.Type -eq 'drime') {
+                $want = $pages[$d.Type]
+                $how = if ($d.CloudFolder) { 'Drime gives no folder address: its drive page' } else { 'the whole cloud: the service''s page' }
+            } else {
+                $parent = if ($d.CloudFolder.Contains('/')) { $d.CloudFolder.Substring(0, $d.CloudFolder.LastIndexOf('/')) } else { '' }
+                $leaf = Split-Path $d.CloudFolder -Leaf
+                $r = Invoke-Rclone @('lsjson', '--dirs-only', '--max-depth', '1', "$($d.Remote):$parent") 120
+                Assert ($r.Code -eq 0) "could not list the folder around $($d.CloudFolder): $(Get-LastLine $r.Err)"
+                $answer = Get-FolderIdAnswer $r.Out $leaf $script:LocalMode
+                if ($answer.Status -eq 'N/A') {
+                    Assert (-not $url) "it gave '$url' for a local test folder, which has no page"
+                    Add-Result '15' $d.Name 'N/A' ((Get-Now) - $t).TotalSeconds $title $answer.Why
+                    continue
+                }
+                Assert ($answer.Status -eq 'ID') $answer.Why
+                $id = $answer.Id
+                $want = switch ($d.Type) {
+                    'drive' { "https://drive.google.com/drive/folders/$id" }
+                    'onedrive' { $dr, $it = $id -split '#', 2; "https://onedrive.live.com?cid=$($dr.ToLowerInvariant())&id=$it" }
+                    default { $null }
+                }
+                $how = "the folder's ID $id"
+            }
+            Assert ($url -ceq "$want") "it gave '$url', expected '$want'"
+            Add-Result '15' $d.Name 'PASS' ((Get-Now) - $t).TotalSeconds $title "$url ($how)"
+        } catch {
+            Add-Result '15' $d.Name 'FAIL' ((Get-Now) - $t).TotalSeconds $title (Get-ErrorText $_)
+        }
+    }
+}
+
 function Invoke-FinalStatus {
     $t = Get-Now
     $title = 'At the end: "Up to date", nothing needing attention'
@@ -2622,6 +2877,7 @@ try {
     Say "Run folder: $($script:RunName) in each drive. Report: $($script:OutDir)"
     Invoke-Preflight
     $script:CallsBefore = Get-ServiceCalls
+    $script:ActivityAtStart = Get-ActivityMark
     Start-Check6
     Invoke-Check1
     Invoke-Check2
@@ -2638,6 +2894,11 @@ try {
     # downloaded files (6a's among them) in the Recycle Bin, and 6a would
     # then read a new placeholder showing Drime's own time (D-073).
     Invoke-Check11
+    # With the run's files still there to look for.
+    Invoke-Check14
+    Invoke-Check15
+    Invoke-Check17
+    Invoke-Check18
 } catch {
     Add-Result '-' '(the kit)' 'FAIL' 0 'The run stopped early' (Get-ErrorText $_)
 } finally {

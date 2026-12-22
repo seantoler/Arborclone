@@ -60,6 +60,8 @@ struct Inner {
     next_id: u64,
     oauth: Option<(String, OAuthOutcome)>,
     bwlimit: String,
+    /// The last `set_log_level`, "INFO" at first.
+    log_level: String,
     clock_offset_secs: i64,
     latency_ms: u64,
     /// Calls that do their work and then report an error anyway (a
@@ -142,6 +144,8 @@ pub struct MockRclone {
     /// others; D-050). Drime mode implies it. Unlike Drime, nothing else
     /// moves a file's time and writing over a file keeps its ID.
     pub own_times: bool,
+    /// The service reports no total size for the account (`about`).
+    pub no_total: bool,
 }
 
 impl Default for MockRclone {
@@ -239,6 +243,7 @@ impl MockRclone {
         Self {
             inner: Arc::new(Mutex::new(Inner {
                 bwlimit: "off".into(),
+                log_level: "INFO".into(),
                 ..Default::default()
             })),
             with_ids: true,
@@ -246,12 +251,19 @@ impl MockRclone {
             like_drime: false,
             no_hashes: false,
             own_times: false,
+            no_total: false,
         }
     }
 
     /// See [`MockRclone::no_hashes`].
     pub fn without_hashes(mut self) -> Self {
         self.no_hashes = true;
+        self
+    }
+
+    /// See [`MockRclone::no_total`].
+    pub fn with_no_total(mut self) -> Self {
+        self.no_total = true;
         self
     }
 
@@ -338,6 +350,19 @@ impl MockRclone {
     /// `{"type": "alias", "remote": "r:Work"}`). It stores nothing itself.
     pub fn add_remote_with(&self, name: &str, settings: Map<String, Value>) {
         self.inner.lock().unwrap().config.insert(name.to_string(), settings);
+    }
+
+    /// Add a remote of the type in `settings` that stores files itself
+    /// (a stand-in for a cloud service: `{"type": "drive"}`).
+    pub fn add_remote_typed(&self, name: &str, settings: Map<String, Value>) {
+        let mut g = self.inner.lock().unwrap();
+        g.config.insert(name.to_string(), settings);
+        g.stores.entry(format!("{name}:")).or_default();
+    }
+
+    /// The ID of a folder in a remote's store.
+    pub fn dir_id_of(&self, fs: &str, path: &str) -> Option<String> {
+        self.store(fs).dirs.get(path.trim_matches('/')).cloned()
     }
 
     // ---- direct access to remote contents (the "other device") ----
@@ -960,6 +985,10 @@ impl MockRclone {
         }
     }
 
+    pub fn log_level(&self) -> String {
+        self.inner.lock().unwrap().log_level.clone()
+    }
+
     pub fn bwlimit_value(&self) -> String {
         self.inner.lock().unwrap().bwlimit.clone()
     }
@@ -1105,6 +1134,12 @@ impl RcloneApi for MockRclone {
     async fn bwlimit(&self, rate: &str) -> Result<()> {
         self.enter("core/bwlimit")?;
         self.inner.lock().unwrap().bwlimit = rate.to_string();
+        Ok(())
+    }
+
+    async fn set_log_level(&self, level: &str) -> Result<()> {
+        self.enter("options/set")?;
+        self.inner.lock().unwrap().log_level = level.to_string();
         Ok(())
     }
 
@@ -1493,6 +1528,12 @@ impl RcloneApi for MockRclone {
         self.note("operations/about", fs, "");
         self.enter("operations/about")?;
         let used: i64 = self.store(fs).files.values().map(|o| o.data.len() as i64).sum();
+        if self.no_total {
+            return Ok(About {
+                used: Some(used),
+                ..Default::default()
+            });
+        }
         Ok(About {
             total: Some(1 << 40),
             used: Some(used),

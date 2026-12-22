@@ -115,6 +115,7 @@ impl Engine {
         // drive instead of reading its absence as deleted files (D-034).
         if !self.check_root(drive.id).await? {
             self.db.set_last_poll(drive.id, self.now())?;
+            self.note_checked(drive.id)?;
             return Ok(PollReport::default());
         }
         let drive = self.drive(drive_id)?;
@@ -146,6 +147,7 @@ impl Engine {
         self.apply_missing(&drive, missing, &mut report).await?;
         self.note_cloud_contents(&drive, held)?;
         self.db.set_last_poll(drive.id, self.now())?;
+        self.note_checked(drive.id)?;
         if report.changes() > 0 {
             self.db.log_activity(
                 Some(drive.id),

@@ -15,6 +15,7 @@ path = "src/main.rs"
 
 [dependencies]
 anyhow.workspace = true
+dirs.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 arborclone-core.workspace = true
@@ -37,7 +38,8 @@ tauri-plugin-single-instance = "2"
 arborclone-provider-windows.workspace = true
 # The notifications, shown with a click handler (the plugin drops clicks).
 tauri-winrt-notification = "0.8"
-windows = { workspace = true, features = ["Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse", "Win32_System_Threading", "Win32_System_Registry", "Win32_UI_HiDpi", "Win32_Graphics_Gdi", "Win32_Foundation", "Win32_System_LibraryLoader", "Win32_Storage_FileSystem"] }
+windows = { workspace = true, features = ["Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse", "Win32_System_Threading", "Win32_System_Registry", "Win32_UI_HiDpi", "Win32_Graphics_Gdi", "Win32_Foundation", "Win32_System_LibraryLoader", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_UI_Notifications", "Win32_UI_Shell", "Win32_UI_Shell_PropertiesSystem", "Win32_Storage_EnhancedStorage", "UI_Notifications", "Data_Xml_Dom"] }
+windows-core = "0.62"
 
 [target.'cfg(any(windows, target_os = "macos"))'.build-dependencies]
 tauri-build = { version = "2", features = [] }

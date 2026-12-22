@@ -150,12 +150,13 @@ menu.addEventListener('keydown', (e) => {
 });
 
 // ------------------------------------------------------------ components
-const MARKS = { up: ['up_arrow', 'info'], down: ['down_arrow', 'info'], ok: ['check', 'ok'], problem: ['warning', 'danger'], retry: ['retry', 'info'] };
-const MARK_NAMES = { up: 'Uploading', down: 'Downloading', ok: 'Done', problem: 'Problem', retry: 'Will try again' };
+const MARKS = { up: ['up_arrow', 'info'], down: ['down_arrow', 'info'], ok: ['check', 'ok'], problem: ['warning', 'danger'], retry: ['retry', 'info'], local: ['check', 'ok'], cloud: ['cloud', 'muted'] };
+const MARK_NAMES = { up: 'Uploading', down: 'Downloading', ok: 'Done', problem: 'Problem', retry: 'Will try again', local: 'On this computer', cloud: 'Cloud only' };
 
 // FileRow: type chip, name, what happened, state mark.
 function fileRow(f) {
   const chip = el('span', { class: `chip kind-${f.kind}`, text: f.chip || '' });
+  if (f.kind === 'folder') chip.append(icon('folder'));
   const text = el('div', { class: 'file-text' },
     el('div', { class: 'file-name', text: f.name, title: f.name }),
     el('div', { class: 'meta', text: f.meta }));

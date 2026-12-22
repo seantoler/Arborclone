@@ -3,9 +3,13 @@
 //! CLI and, later, the tray app (PLAN.md §2.1).
 
 pub mod attention;
+pub mod awake;
+pub mod logfiles;
 pub mod loops;
+pub mod report;
 pub mod rpc;
 pub mod take_over;
+pub mod update;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -63,6 +67,10 @@ pub struct Config {
     /// first run: [`Daemon::start`] writes the file for it.
     pub first_run: bool,
     pub settings: EngineSettings,
+    /// Where the new-version check asks (SERVICE-BATCH 3.4): GitHub's list
+    /// of releases in a distribution build; in any other build none (no
+    /// test ever asks GitHub) unless `ARBORCLONE_UPDATE_URL` names one.
+    pub update_url: Option<String>,
 }
 
 /// Where the person's own rclone settings file is (D-090).
@@ -143,6 +151,11 @@ impl Config {
                 .unwrap_or_else(|| DEFAULT_SYNC_ROOT_ACCOUNT.to_string()),
             first_run,
             settings,
+            update_url: if arborclone_core::DISTRIBUTION {
+                Some(update::RELEASES_URL.to_string())
+            } else {
+                arborclone_core::dev_env("ARBORCLONE_UPDATE_URL")
+            },
         }
     }
 }
@@ -333,9 +346,20 @@ pub struct Daemon {
     started_ms: i64,
     /// One change to the dismissed items at a time.
     dismissals: std::sync::Mutex<()>,
+    /// One change to the app's own settings at a time: each is read,
+    /// merged and written whole, and two at once lost one (21 Dec).
+    ui_changes: std::sync::Mutex<()>,
+    /// Keep this computer awake while syncing (SERVICE-BATCH 1.3), and a
+    /// nudge to decide again at once (a pause, the switch).
+    awake: awake::KeepAwake,
+    awake_now: Arc<Notify>,
+    /// The new-version check (SERVICE-BATCH 3.4); none without an address.
+    updates: Option<update::Updates>,
     /// The person's own rclone settings file, read for "Cloud drives from
     /// your own rclone setup" (D-090); never written.
     person_rclone: Option<PathBuf>,
+    /// The service's and rclone's daily log files (SERVICE-BATCH 1.6).
+    logs: PathBuf,
 }
 
 impl Daemon {
@@ -388,12 +412,32 @@ impl Daemon {
                 );
             }
         }
+        // Remove may delete Arborclone's copies of the person's sign-ins
+        // only from Arborclone's own file, and only while rclone runs on it.
+        let own_file = match &uses {
+            arborclone_core::signins::Use::Ours
+                if !person
+                    .as_deref()
+                    .is_some_and(|p| arborclone_core::signins::same_path(p, &ours)) =>
+            {
+                Some(ours.clone())
+            }
+            _ => None,
+        };
         let mut rc = DaemonConfig::new(rclone_bin);
         rc.config_file = Some(match uses {
             arborclone_core::signins::Use::Ours => ours.clone(),
             arborclone_core::signins::Use::Person(p) => p,
         });
-        rc.log_file = Some(config.state_dir.join("logs").join("rclone.log"));
+        // rclone's log goes into its own daily files, kept for 14 days
+        // (SERVICE-BATCH 1.6); older ones go now and once a day.
+        let logs = config.state_dir.join("logs");
+        for gone in logfiles::prune(&logs, chrono::Local::now().date_naive(), std::time::SystemTime::now()) {
+            tracing::info!("removed a log file older than 14 days: {}", gone.display());
+        }
+        let rclone_log = Arc::new(logfiles::DailyLog::new(&logs, "rclone"));
+        rc.log_sink = Some(arborclone_rclone::LogSink::new(move |l: &str| rclone_log.line(l)));
+        let rclone_detailed = rc.detailed.clone();
         rc.extra_args = config.rclone_args.clone();
         let rclone = RcloneDaemon::start(rc).await.context("starting rclone")?;
         // Settings saved from the app.
@@ -407,6 +451,7 @@ impl Daemon {
         if let Some(secs) = db.setting("poll_interval_secs")?.and_then(|s| s.parse().ok()) {
             config.settings.default_poll_secs = secs;
         }
+        config.settings.own_rclone_file = own_file;
         if config.first_run && !db.drives()?.is_empty() {
             // Installed before the folder was written down, and in use: its
             // folder is the one it has (an upgrade, not a first run).
@@ -481,12 +526,27 @@ impl Daemon {
             config.settings.clone(),
             config.state_dir.clone(),
         );
+        // Detailed logging: the service's own filter and the level rclone
+        // starts at after a crash follow the switch; on at the start if it
+        // was on before (until its 24 hours are up).
+        engine.set_log_hook(move |on| {
+            set_detailed_logging(on);
+            rclone_detailed.store(on, std::sync::atomic::Ordering::SeqCst);
+        });
+        if let Err(e) = engine.start_detailed_logging().await {
+            tracing::warn!("setting the log level: {e:#}");
+        }
         let n = engine.recover()?;
         if n > 0 {
             tracing::info!("resuming {n} operation(s) interrupted by a restart");
         }
         let (stop, _) = tokio::sync::watch::channel(false);
+        let updates = config
+            .update_url
+            .clone()
+            .map(|u| update::Updates::new(u, env!("CARGO_PKG_VERSION")));
         Ok(Arc::new(Self {
+            updates,
             engine,
             rclone,
             config,
@@ -497,8 +557,215 @@ impl Daemon {
             conns: Default::default(),
             started_ms: arborclone_core::db::now_ms(),
             dismissals: Default::default(),
+            ui_changes: Default::default(),
+            awake: awake::KeepAwake::new(),
+            awake_now: Arc::new(Notify::new()),
             person_rclone: person,
+            logs,
         }))
+    }
+
+    /// The report (SERVICE-BATCH 1.7): the last 3 days of logs, a summary
+    /// of the database and the versions, every name coded and every secret
+    /// removed (see `report`). Written beside the target, then renamed over
+    /// it, so a half-written report is never left under the chosen name.
+    async fn save_report(&self, to: &Path) -> Result<Value> {
+        let e = &self.engine;
+        let drives = e.drives()?;
+        let mut known = e.db.known_paths()?;
+        known.extend(drives.iter().map(|d| d.display_name.clone()));
+        let accounts: Vec<String> = drives.iter().filter_map(|d| e.account_of(d)).map(|a| a.name).collect();
+        let remotes: Vec<String> = drives.iter().map(|d| d.remote_name.clone()).collect();
+        // A key for this report only: the codes cannot be looked up from
+        // outside it.
+        let key: [u8; 16] = rand::random();
+        let mut r = report::Redactor::new(
+            dirs::home_dir().as_deref(),
+            &self.config.sync_root,
+            &remotes,
+            &known,
+            &accounts,
+            key,
+        );
+        let summary = self.report_summary(&mut r, &drives).await?;
+        let logs = report::recent_logs(&self.logs, chrono::Local::now().date_naive(), 3);
+        let part = to.with_file_name(format!(
+            "{}.{}-new",
+            to.file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+            APP_ID
+        ));
+        let mut write = || -> Result<()> {
+            let f = std::fs::File::create(&part).with_context(|| format!("writing {}", to.display()))?;
+            let mut z = report::Zip::new(std::io::BufWriter::new(f));
+            z.add("README.txt", |w| w.write_all(report_readme().as_bytes()))?;
+            z.add("summary.json", |w| {
+                w.write_all(serde_json::to_string_pretty(&summary).unwrap_or_default().as_bytes())
+            })?;
+            for l in &logs {
+                let name = l
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                z.add(&format!("logs/{name}"), |w| report::redact_file(&mut r, l, w))?;
+            }
+            let f = z.finish()?.into_inner().map_err(|e| e.into_error())?;
+            f.sync_all()?;
+            drop(f);
+            std::fs::rename(&part, to).with_context(|| format!("writing {}", to.display()))?;
+            Ok(())
+        };
+        if let Err(err) = write() {
+            let _ = std::fs::remove_file(&part);
+            return Err(err);
+        }
+        tracing::info!("saved a report for troubleshooting ({} log file(s))", logs.len());
+        Ok(json!({ "path": to.display().to_string(), "logs": logs.len() }))
+    }
+
+    async fn report_summary(&self, r: &mut report::Redactor, drives: &[Drive]) -> Result<Value> {
+        let e = &self.engine;
+        let ops = e.db.ops(None)?;
+        let mut ds = Vec::new();
+        for d in drives {
+            let service_type = e.service_type(d).await;
+            let mine = |state: &str| ops.iter().filter(|o| o.drive_id == d.id && o.state == state).count();
+            ds.push(json!({
+                "id": d.id,
+                "name": r.path(&d.display_name),
+                "service": service_name(&service_type),
+                "mode": if d.root_path.is_empty() { "whole" } else { "folder" },
+                "state": d.state,
+                "paused": d.paused,
+                "items": e.db.count_items(d.id)?,
+                "steps_waiting": mine("pending"),
+                "steps_failed": mine("failed"),
+                "attention": d.attention.as_deref().map(|a| r.line(a)),
+                "interval_minutes": d.poll_interval_secs / 60,
+            }));
+        }
+        let steps: Vec<Value> = ops
+            .iter()
+            .filter(|o| o.state == "pending" || o.state == "failed")
+            .take(500)
+            .map(|o| {
+                json!({
+                    "kind": o.kind,
+                    "drive_id": o.drive_id,
+                    "path": r.path(o.path.as_str()),
+                    "state": o.state,
+                    "attempts": o.attempts,
+                    "error": o.last_error.as_deref().map(|x| r.line(x)),
+                })
+            })
+            .collect();
+        let attention: Vec<Value> = self
+            .attention_items()
+            .await?
+            .into_iter()
+            .map(|(_, v)| redact_json(r, v, None))
+            .collect();
+        let mut settings = self.settings_json()?;
+        if let Some(o) = settings.as_object_mut() {
+            let n = o.get("ignore").and_then(Value::as_array).map(|a| a.len()).unwrap_or(0);
+            o.insert("ignore".into(), json!(format!("{n} pattern(s) of the person's own")));
+        }
+        Ok(json!({
+            "made_at": chrono::Local::now().to_rfc3339(),
+            "arborclone": VERSION,
+            "rclone": self.rclone_version(),
+            "windows": report::windows_version(),
+            "drives": ds,
+            "steps": steps,
+            "attention": attention,
+            "settings": redact_json(r, settings, None),
+        }))
+    }
+
+    /// rclone's version as it gave it at its last start, without the "v".
+    fn rclone_version(&self) -> Option<String> {
+        match self.rclone.state() {
+            arborclone_rclone::DaemonState::Running { version, .. } => {
+                Some(version.trim_start_matches('v').to_string())
+            }
+            _ => None,
+        }
+    }
+
+    /// Once a minute: detailed logging off after its 24 hours; once a day,
+    /// log files older than 14 days removed (SERVICE-BATCH 1.6).
+    /// The weekly new-version check (SERVICE-BATCH 3.4): a minute after
+    /// start (at once is the first start after an install, when no check
+    /// was ever made), then each hour asks whether a week has passed. A
+    /// failure is logged and waits for next week's turn; it is never an
+    /// attention item.
+    async fn update_loop(self: Arc<Self>) {
+        let Some(u) = &self.updates else { return };
+        let mut stop = self.stop.subscribe();
+        let mut wait = Duration::from_secs(60);
+        loop {
+            tokio::select! {
+                _ = tokio::time::sleep(wait) => {}
+                _ = stop.changed() => return,
+            }
+            wait = Duration::from_secs(60 * 60);
+            match u.tick(&self.engine.db, self.engine.now()).await {
+                None => {}
+                Some(Ok(o)) => match o.found {
+                    Some(f) => tracing::info!("a new version is available: {} ({})", f.version, f.url),
+                    None => tracing::info!("checked for a new version: this is the latest"),
+                },
+                Some(Err(e)) => tracing::info!("checking for a new version: {e:#}; next week's turn tries again"),
+            }
+        }
+    }
+
+    async fn housekeeping_loop(self: Arc<Self>) {
+        let mut pruned = chrono::Local::now().date_naive();
+        let mut emptied_at = std::time::Instant::now();
+        loop {
+            tokio::time::sleep(Duration::from_secs(60)).await;
+            // Empty the Trash by itself, once an hour (SERVICE-BATCH 3.2);
+            // with Never, the pass returns at once.
+            if emptied_at.elapsed() >= Duration::from_secs(60 * 60) {
+                emptied_at = std::time::Instant::now();
+                if let Err(e) = self.engine.auto_empty_pass().await {
+                    tracing::warn!("emptying the Trash by itself: {e:#}");
+                }
+            }
+            if let Err(e) = self.engine.detailed_logging_due().await {
+                tracing::warn!("turning detailed logging off: {e:#}");
+            }
+            let today = chrono::Local::now().date_naive();
+            if today != pruned {
+                pruned = today;
+                for gone in logfiles::prune(&self.logs, today, std::time::SystemTime::now()) {
+                    tracing::info!("removed a log file older than 14 days: {}", gone.display());
+                }
+            }
+        }
+    }
+
+    /// Keep this computer awake while there is work (SERVICE-BATCH 1.3):
+    /// decided every 2 s, and at once after a pause or the switch.
+    async fn awake_loop(self: Arc<Self>) {
+        let mut timer = arborclone_core::engine::awake::AwakeTimer::default();
+        loop {
+            let on = self.engine.keep_awake_on().unwrap_or(false);
+            let busy = self.engine.busy().unwrap_or(arborclone_core::engine::awake::Busy::Idle);
+            self.awake.set(timer.want(on, busy, self.engine.now()));
+            tokio::select! {
+                _ = tokio::time::sleep(Duration::from_secs(2)) => {}
+                _ = self.awake_now.notified() => {}
+            }
+        }
+    }
+
+    /// Windows' record of the service's stay-awake request, and how many
+    /// changes have been handled (the layer 3 test).
+    pub fn keep_awake_record(&self) -> (u32, u32) {
+        (self.awake.record(), self.awake.handled())
     }
 
     /// Run until `shutdown`: background loops plus the RPC server.
@@ -543,6 +810,12 @@ impl Daemon {
         )));
         let me = self.clone();
         tasks.push(tokio::spawn(async move { me.scan_loop().await }));
+        let me = self.clone();
+        tasks.push(tokio::spawn(async move { me.housekeeping_loop().await }));
+        let me = self.clone();
+        tasks.push(tokio::spawn(async move { me.awake_loop().await }));
+        let me = self.clone();
+        tasks.push(tokio::spawn(async move { me.update_loop().await }));
         if let Some(rx) = self.engine.provider.take_events() {
             let me = self.clone();
             tasks.push(tokio::spawn(async move { me.event_loop(rx).await }));
@@ -558,6 +831,7 @@ impl Daemon {
             t.abort();
         }
         self.hang_up().await;
+        self.awake.stop();
         // Let go of the Arborclone folder first: a service started next (or
         // this one, on a newly chosen folder) can take it over at once.
         self.release();
@@ -772,6 +1046,18 @@ impl Daemon {
         Ok(json!({
             "bandwidth_limit": db.setting("bandwidth_limit")?.unwrap_or_else(|| "off".into()),
             "poll_minutes": poll / 60,
+            // Detailed logging (SERVICE-BATCH 1.6), off by itself at
+            // `detailed_logging_until` (ms).
+            "detailed_logging": self.engine.detailed_logging_until()?.is_some(),
+            // Network: keep this computer awake while syncing (1.3).
+            "keep_awake": self.engine.keep_awake_on()?,
+            // Notifications: a new version is available (3.4), on by
+            // default; off, nothing is ever asked.
+            "update_check": update::Updates::is_on(&self.engine.db)?,
+            // General: empty the Trash by itself after 7, 30 or 90 days, or
+            // null for Never (3.2).
+            "trash_auto_empty_days": self.engine.auto_empty_days()?,
+            "detailed_logging_until": self.engine.detailed_logging_until()?,
             "ignore": ignore,
             "builtin_ignore": arborclone_core::ignore::DEFAULT_PATTERNS,
             "sync_root": self.config.sync_root,
@@ -819,20 +1105,32 @@ impl Daemon {
         RelPath::new(s).ok_or_else(|| anyhow!("invalid path {s:?}"))
     }
 
-    /// Every item of "What needs attention", with what dismissing needs to
-    /// know of it (D-072).
-    fn attention_items(&self) -> Result<Vec<(attention::Shown, Value)>> {
+    /// Every item of "What needs attention", with the record dismissals
+    /// keep of it. Each carries `at` (when first seen; a conflict, when it
+    /// was found), `drive_id`, `drive` and `service` (SERVICE-BATCH 2.3);
+    /// titles leave the drive to the meta line.
+    async fn attention_items(&self) -> Result<Vec<(attention::Shown, Value)>> {
         let e = &self.engine;
-        let names = self.drive_names()?;
-        let name = |id: DriveId| names.get(&id).cloned().unwrap_or_else(|| "a cloud drive".into());
+        let drives = e.drives()?;
+        let mut services: std::collections::HashMap<DriveId, String> = Default::default();
+        for d in &drives {
+            services.insert(d.id, service_name(&e.service_type(d).await).to_string());
+        }
+        let name = |id: DriveId| {
+            drives
+                .iter()
+                .find(|d| d.id == id)
+                .map(|d| d.display_name.clone())
+                .unwrap_or_else(|| "a cloud drive".into())
+        };
         let mut items = Vec::new();
-        for d in e.drives()? {
+        for d in &drives {
             if d.state == DriveState::Connected {
                 if let Some(why) = &d.attention {
                     items.push(json!({
                         "kind": "drive",
                         "drive_id": d.id,
-                        "title": format!("{} is not syncing", d.display_name),
+                        "title": "Syncing has stopped",
                         "text": why,
                     }));
                 }
@@ -840,31 +1138,31 @@ impl Daemon {
         }
         // A sign-in that works and sees nothing at all where the
         // drive held files (D-061).
-        for d in e.drives()? {
-            if let Some(held) = e.shows_nothing(&d).ok().flatten() {
+        for d in &drives {
+            if let Some(held) = e.shows_nothing(d).ok().flatten() {
                 let service = service_name(&d.provider_type);
-                let who = e.account_of(&d).map(|a| format!(" as {}", a.name)).unwrap_or_default();
+                let who = e.account_of(d).map(|a| format!(" as {}", a.name)).unwrap_or_default();
                 let place = if d.root_path.is_empty() {
                     format!("in {service}")
                 } else {
                     format!("in the folder \u{201c}{}\u{201d} of {service}", d.root_path)
                 };
                 items.push(json!({
-                            "kind": "empty",
-                            "drive_id": d.id,
-                            "title": format!("{} shows nothing in the cloud", d.display_name),
-                            "text": format!(
-                                "{APP_NAME} is signed in to {service}{who} and finds nothing at all {place}, where there {}. Nothing was deleted from {service}. If you emptied it yourself, choose \u{201c}I emptied it\u{201d}. If you expected your files here, this may be another account than the one you meant: remove {} and add it again, signing in to the right account.",
-                                if held == 1 { "was 1 file".to_string() } else { format!("were {held} files") },
-                                d.display_name
-                            ),
-                        }));
+                    "kind": "empty",
+                    "drive_id": d.id,
+                    "title": "Nothing shows in the cloud",
+                    "text": format!(
+                        "{APP_NAME} is signed in to {service}{who} and finds nothing at all {place}, where there {}. Nothing was deleted from {service}. If you emptied it yourself, choose \u{201c}I emptied it\u{201d}. If you expected your files here, this may be another account than the one you meant: remove {} and add it again, signing in to the right account.",
+                        if held == 1 { "was 1 file".to_string() } else { format!("were {held} files") },
+                        d.display_name
+                    ),
+                }));
             }
         }
         // A sign-in that has to be made again: one item per
         // sign-in, whatever number of folders is connected on it.
         let mut asked: Vec<String> = Vec::new();
-        for d in e.drives()? {
+        for d in &drives {
             if d.state != DriveState::Connected || asked.contains(&d.remote_name) {
                 continue;
             }
@@ -876,53 +1174,76 @@ impl Daemon {
                     "kind": "sign_in",
                     "drive_id": d.id,
                     "remote": d.remote_name,
-                    "service": service,
                     "title": format!("Sign in to {service} again"),
                     "text": text,
                 }));
             }
         }
         for op in e.failed_steps()? {
-            let what = arborclone_core::engine::ops::failed_action(&op.kind);
-            let shown = if op.path.is_root() {
-                name(op.drive_id)
+            let upload = e.failed_is_upload(&op);
+            let what = if upload {
+                "upload"
             } else {
-                op.path.to_string()
+                arborclone_core::engine::ops::failed_action(&op.kind)
+            };
+            let title = if op.path.is_root() {
+                format!("Could not {what} this cloud drive")
+            } else {
+                format!("Could not {what} \u{201c}{}\u{201d}", op.path.name())
             };
             items.push(json!({
-                        "kind": "failed",
-                        "id": op.id,
-                        "title": format!("Could not {what} \u{201c}{shown}\u{201d} in {}", name(op.drive_id)),
-                        "text": concat!(app_name!(), " tried several times and stopped. Nothing was deleted. Try again, for example once you are back online."),
-                        "details": op.last_error,
-                    }));
+                "kind": "failed",
+                "id": op.id,
+                "drive_id": op.drive_id,
+                "path": op.path,
+                "title": title,
+                "text": if upload {
+                    concat!(app_name!(), " tried several times and stopped. It is still on this computer; try again once you are back online.")
+                } else {
+                    concat!(app_name!(), " tried several times and stopped. Nothing was deleted. Try again, for example once you are back online.")
+                },
+                "details": op.last_error,
+            }));
         }
-        let conflicts = e.open_conflicts()?.len();
-        if conflicts > 0 {
+        // One item per conflict (SERVICE-BATCH 2.2), with what Show in
+        // folder selects: the copy kept beside the file.
+        for c in e.open_conflicts()? {
+            let copy = drives
+                .iter()
+                .find(|d| d.id == c.drive_id)
+                .map(|d| e.provider.content_path(d, &c.conflict_copy_path));
             items.push(json!({
-                        "kind": "conflicts",
-                        "title": format!("{conflicts} file{} changed in two places", if conflicts == 1 { "" } else { "s" }),
-                        "text": concat!("These files changed on this computer and in the cloud at the same time. ", app_name!(), " kept both versions. Open Conflicts to see them, and mark each one done when you have checked it."),
-                    }));
+                "kind": "conflict",
+                "conflict_id": c.id,
+                "drive_id": c.drive_id,
+                "path": c.path,
+                "local_path": copy,
+                "at": c.detected_at,
+                "title": format!("\u{201c}{}\u{201d} changed in two places", c.path.name()),
+                "text": concat!(app_name!(), " kept both versions. Yours is saved next to it as a conflict copy."),
+            }));
         }
-        for d in e.drives()? {
+        for d in &drives {
             for i in e.db.unsyncable_items(d.id)? {
                 items.push(json!({
                     "kind": "unsyncable",
                     "drive_id": d.id,
                     "path": i.path,
-                    "title": format!("\u{201c}{}\u{201d} in {} is not synced", i.path, d.display_name),
+                    "local_path": e.provider.content_path(d, &i.path),
+                    "title": format!("\u{201c}{}\u{201d} is not synced", i.path.name()),
                     "text": i.unsyncable,
                 }));
             }
         }
-        let newest_conflict = e.open_conflicts()?.iter().map(|c| c.id).max().unwrap_or(0);
-        Ok(items
+        let mut out: Vec<(attention::Shown, Value)> = items
             .into_iter()
             .map(|mut v| {
                 let kind = v["kind"].as_str().unwrap_or("").to_string();
                 let (key, ongoing, upto) = match kind.as_str() {
-                    "conflicts" => ("conflicts".to_string(), false, newest_conflict),
+                    "conflict" => {
+                        let id = v["conflict_id"].as_i64().unwrap_or(0);
+                        (format!("conflict:{id}"), false, id)
+                    }
                     "sign_in" => (format!("sign_in:{}", v["remote"].as_str().unwrap_or("")), true, 0),
                     "failed" => (format!("failed:{}", v["id"]), true, 0),
                     "unsyncable" => (
@@ -933,14 +1254,38 @@ impl Daemon {
                     other => (format!("{other}:{}", v["drive_id"]), true, 0),
                 };
                 v["key"] = json!(key);
+                if let Some(id) = v["drive_id"].as_i64() {
+                    v["drive"] = json!(name(id));
+                    v["service"] = json!(services.get(&id));
+                }
                 (attention::Shown { key, ongoing, upto }, v)
             })
-            .collect())
+            .collect();
+        // When each was first seen, kept beside the dismissals.
+        let _one = self.dismissals.lock().unwrap();
+        let mut seen: attention::FirstSeen =
+            e.db.setting(attention::FIRST_SEEN)?
+                .and_then(|s| serde_json::from_str(&s).ok())
+                .unwrap_or_default();
+        let keys: Vec<String> = out
+            .iter()
+            .filter(|(_, v)| v["at"].is_null())
+            .map(|(s, _)| s.key.clone())
+            .collect();
+        if attention::note_first_seen(&mut seen, &keys, arborclone_core::db::now_ms()) {
+            e.db.set_setting(attention::FIRST_SEEN, &serde_json::to_string(&seen)?)?;
+        }
+        for (s, v) in &mut out {
+            if v["at"].is_null() {
+                v["at"] = json!(seen.get(&s.key));
+            }
+        }
+        Ok(out)
     }
 
     /// The items to show, and how many dismissed ones are still going on.
-    fn attention_view(&self) -> Result<(Vec<Value>, usize)> {
-        let all = self.attention_items()?;
+    async fn attention_view(&self) -> Result<(Vec<Value>, usize)> {
+        let all = self.attention_items().await?;
         let e = &self.engine;
         let _one = self.dismissals.lock().unwrap();
         let mut d = attention::parse(e.db.setting(attention::SETTING)?.as_deref());
@@ -1020,7 +1365,7 @@ impl Daemon {
                 // Something needs the user: an item shown in "What needs
                 // attention", or a problem still going on, dismissed or not.
                 // Conflicts dismissed stay quiet until a new one (D-072).
-                let (shown, _) = self.attention_view()?;
+                let (shown, _) = self.attention_view().await?;
                 let state = headline_state(
                     self.config.first_run || drives.is_empty(),
                     !shown.is_empty() || failed > 0 || unsyncable > 0 || held > 0 || sign_in > 0 || empty > 0,
@@ -1048,16 +1393,45 @@ impl Daemon {
                     "transfers": e.transfers.list(),
                     "transfer_line": e.transfers.summary(),
                     "rclone": format!("{:?}", self.rclone.state()),
+                    // For Advanced's rclone line (SERVICE-BATCH 1.6): as
+                    // rclone gave it when it started, without the "v".
+                    "rclone_version": self.rclone_version(),
+                    // Windows holds the service's request to stay awake
+                    // (SERVICE-BATCH 1.3; read by the kit's check 16).
+                    "keep_awake_held": self.awake.record() & 1 != 0,
+                    // A new version found and not noticed yet, and the one
+                    // found at all, for About (3.4).
+                    "update_notice": match &self.updates {
+                        Some(u) => json!(u.notice(&e.db)?),
+                        None => Value::Null,
+                    },
+                    "update_found": match &self.updates {
+                        Some(u) => json!(u.found(&e.db)?),
+                        None => Value::Null,
+                    },
                     "sync_root": self.config.sync_root,
                 })
             }
             "drive.list" => {
                 let mut out = Vec::new();
-                for d in e.drives()? {
+                // Drives with an item shown in What needs attention: by
+                // the item's drive, or for a sign-in, every drive on it.
+                let (shown, _) = self.attention_view().await?;
+                let drives = e.drives()?;
+                let needs = |d: &Drive| shown.iter().any(|a| attention::marks_drive(a, d.id, &d.remote_name));
+                for d in drives.iter().cloned() {
+                    // The service the files are really in, through any
+                    // alias or other wrapper (SERVICE-BATCH 2.5).
+                    let service_type = e.service_type(&d).await;
+                    // What it is doing, in words (SERVICE-BATCH 2.1).
+                    let status = e.drive_status(&d, needs(&d), &service_type);
                     out.push(json!({
+                        "status": status.key,
+                        "status_text": status.text,
                         "id": d.id,
                         "name": d.display_name,
-                        "service": arborclone_core::engine::drives::service_name(&d.provider_type),
+                        "service": arborclone_core::engine::drives::service_name(&service_type),
+                        "service_type": service_type,
                         "remote": d.remote_name,
                         "type": d.provider_type,
                         "state": d.state,
@@ -1080,9 +1454,111 @@ impl Daemon {
                         // names it, or null (D-061).
                         "account": e.account_of(&d).map(|a| a.name),
                         "account_kind": e.account_of(&d).map(|a| a.kind),
+                        // When the drive was last looked at in full, or
+                        // null (SERVICE-BATCH 1.4).
+                        "last_checked_at": e.last_checked(d.id)?,
+                        // Its own check interval in minutes, or null for
+                        // "Same as General" (SERVICE-BATCH 1.5).
+                        "interval_minutes": e.drive_interval(d.id)?,
+                        // Its page on the web when known without asking the
+                        // cloud; drive.web_url finds it (SERVICE-BATCH 1.1).
+                        "web_url": e.web_url_known(d.id)?,
                     }));
                 }
                 Value::Array(out)
+            }
+            // Storage used (SERVICE-BATCH 1.4): asked at most once every
+            // 10 minutes per drive; what the service does not report is null.
+            // A drive's own check interval in minutes, or null for "Same as
+            // General" (SERVICE-BATCH 1.5).
+            "drive.set_interval" => {
+                let d = self.drive_arg(&p)?;
+                let minutes = p.get("minutes").and_then(Value::as_i64);
+                e.set_drive_interval(d.id, minutes)?;
+                json!({"minutes": e.drive_interval(d.id)?, "poll_minutes": e.drive(d.id)?.poll_interval_secs / 60})
+            }
+            // Save a report for troubleshooting (SERVICE-BATCH 1.7): one
+            // zip where the person chose, sent nowhere.
+            "report.save" => {
+                let to = p
+                    .get("path")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.trim().is_empty())
+                    .ok_or_else(|| anyhow!("where should the report go?"))?;
+                self.save_report(Path::new(to)).await?
+            }
+            // A drive's page on its service's website, or null (1.1).
+            // Check for updates in About (SERVICE-BATCH 3.4): asked by the
+            // person, so it asks at once, the switch on or off.
+            "update.check" => {
+                let Some(u) = &self.updates else {
+                    bail!("checking for a new version is not part of this build");
+                };
+                let o = u.check(&e.db, e.now()).await?;
+                json!({
+                    "latest": o.found.is_none(),
+                    "version": o.found.as_ref().map(|f| f.version.clone()),
+                    "url": o.found.as_ref().map(|f| f.url.clone()),
+                })
+            }
+            // The notice for a new version was given.
+            "update.noted" => {
+                let v = p
+                    .get("version")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| anyhow!("which version?"))?;
+                update::Updates::noted(&e.db, v)?;
+                json!({})
+            }
+            "drive.web_url" => {
+                let d = self.drive_arg(&p)?;
+                json!({ "url": e.web_url(d.id).await? })
+            }
+            // Search of names (SERVICE-BATCH 3.1): the index only, no
+            // cloud call. Each result with its drive's name and service.
+            "search" => {
+                let q = p
+                    .get("q")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| anyhow!("what to look for?"))?;
+                let limit = p.get("limit").and_then(Value::as_u64).unwrap_or(50) as usize;
+                let hits = e.search(q, limit)?;
+                let mut drives: std::collections::HashMap<i64, (String, String)> = std::collections::HashMap::new();
+                let mut out = Vec::with_capacity(hits.len());
+                for h in hits {
+                    let (drive, service) = match drives.entry(h.drive_id) {
+                        std::collections::hash_map::Entry::Occupied(o) => o.into_mut(),
+                        std::collections::hash_map::Entry::Vacant(slot) => {
+                            let d = e.drive(h.drive_id)?;
+                            let st = e.service_type(&d).await;
+                            let service = arborclone_core::engine::drives::service_name(&st).to_string();
+                            slot.insert((d.display_name, service))
+                        }
+                    };
+                    let mut v = serde_json::to_value(&h)?;
+                    v["drive"] = json!(drive);
+                    v["service"] = json!(service);
+                    out.push(v);
+                }
+                Value::Array(out)
+            }
+            // Show in folder and Open on a result: the item and the folders
+            // on its path as placeholders (nothing downloaded), and where.
+            "search.place" => {
+                let d = self.drive_arg(&p)?;
+                let path = p
+                    .get("path")
+                    .and_then(Value::as_str)
+                    .and_then(RelPath::new)
+                    .ok_or_else(|| anyhow!("which item?"))?;
+                let e2 = e.clone();
+                let local = tokio::task::spawn_blocking(move || e2.place(d.id, &path)).await??;
+                json!({ "local_path": local })
+            }
+            "drive.about" => {
+                let d = self.drive_arg(&p)?;
+                let a = e.drive_about(d.id).await?;
+                json!({"total": a.total, "used": a.used, "free": a.free})
             }
             "drive.services" => {
                 let provs = e.api.config_providers().await?;
@@ -1286,12 +1762,14 @@ impl Daemon {
             "drive.pause" | "drive.resume" => {
                 let d = self.drive_arg(&p)?;
                 e.set_paused(d.id, method == "drive.pause")?;
+                self.awake_now.notify_one();
                 json!({"name": d.display_name, "paused": method == "drive.pause"})
             }
             "pause_all" | "resume_all" => {
                 for d in e.drives()? {
                     e.set_paused(d.id, method == "pause_all")?;
                 }
+                self.awake_now.notify_one();
                 json!({"paused": method == "pause_all"})
             }
             "ls" => {
@@ -1425,13 +1903,30 @@ impl Daemon {
                     e.api.bwlimit(rate).await?;
                     e.db.set_setting("bandwidth_limit", rate)?;
                 }
+                if let Some(v) = p.get("trash_auto_empty_days") {
+                    let days = match v {
+                        Value::Null => None,
+                        v => Some(
+                            v.as_u64()
+                                .and_then(|d| u32::try_from(d).ok())
+                                .ok_or_else(|| anyhow!("the Trash empties itself after a number of days"))?,
+                        ),
+                    };
+                    e.set_auto_empty_days(days)?;
+                }
+                if let Some(on) = p.get("update_check").and_then(Value::as_bool) {
+                    update::Updates::set_on(&e.db, on)?;
+                }
+                if let Some(on) = p.get("keep_awake").and_then(Value::as_bool) {
+                    e.set_keep_awake(on)?;
+                    self.awake_now.notify_one();
+                }
+                if let Some(on) = p.get("detailed_logging").and_then(Value::as_bool) {
+                    e.set_detailed_logging(on).await?;
+                }
                 if let Some(mins) = p.get("poll_minutes").and_then(Value::as_i64) {
-                    let secs = mins.clamp(1, 24 * 60) * 60;
-                    e.db.set_setting("poll_interval_secs", &secs.to_string())?;
-                    for mut d in e.drives()? {
-                        d.poll_interval_secs = secs;
-                        e.db.update_drive(&d)?;
-                    }
+                    // Only the drives that follow General (SERVICE-BATCH 1.5).
+                    e.set_general_interval(mins)?;
                 }
                 if let Some(list) = p.get("ignore").and_then(Value::as_array) {
                     let pats: Vec<String> = list
@@ -1444,6 +1939,7 @@ impl Daemon {
                     e.db.set_setting("extra_ignore", &serde_json::to_string(&pats)?)?;
                 }
                 if let Some(changes) = p.get("ui") {
+                    let _one = self.ui_changes.lock().unwrap();
                     let mut ui = ui_settings(e.db.setting(UI_SETTINGS)?.as_deref());
                     merge_ui_settings(&mut ui, changes)?;
                     e.db.set_setting(UI_SETTINGS, &serde_json::to_string(&ui)?)?;
@@ -1535,13 +2031,30 @@ impl Daemon {
             // for the test kit's account of a round (D-055).
             "cloud.calls" => serde_json::to_value(e.api.calls_by_remote())?,
             "transfers" => serde_json::to_value(e.transfers.list())?,
+            // What finished after number `after` (none when not given:
+            // the app starting), for its notifications (SERVICE-BATCH 1.2).
+            "transfers.finished" => {
+                let (items, last) = e.transfers.finished_after(p.get("after").and_then(Value::as_u64));
+                json!({ "items": items, "last": last })
+            }
             "activity" => {
-                let n = p.get("limit").and_then(Value::as_u64).unwrap_or(200) as usize;
+                // Filtered by the service (SERVICE-BATCH 2.4): one drive,
+                // some kinds, files only, or each drive's newest few.
+                let q = arborclone_core::db::ActivityQuery {
+                    drive_id: p.get("drive_id").and_then(Value::as_i64),
+                    kinds: p
+                        .get("kinds")
+                        .and_then(Value::as_array)
+                        .map(|k| k.iter().filter_map(Value::as_str).map(str::to_string).collect()),
+                    files_only: p.get("files_only").and_then(Value::as_bool).unwrap_or(false),
+                    per_drive: p.get("per_drive").and_then(Value::as_u64).map(|n| n.min(100) as usize),
+                    limit: p.get("limit").and_then(Value::as_u64).unwrap_or(200).min(5_000) as usize,
+                };
                 // Each line names its cloud drive: two drives can both have
                 // a "Deck Photos" folder (N7 of the 6 Dec retest).
                 let names = self.drive_names()?;
                 let mut list = Vec::new();
-                for a in e.db.activity(n)? {
+                for a in e.db.activity_query(&q)? {
                     let drive = a.drive_id.and_then(|id| names.get(&id).cloned());
                     let line = arborclone_core::activity_line(drive.as_deref(), &a.message);
                     let mut v = serde_json::to_value(&a)?;
@@ -1563,7 +2076,7 @@ impl Daemon {
             // What "Attention needed" is about, in plain words (bug 9 of
             // the alpha.1 trial: the tray said so and nothing more).
             "attention" => {
-                let (items, still) = self.attention_view()?;
+                let (items, still) = self.attention_view().await?;
                 json!({ "items": items, "dismissed_still_going_on": still })
             }
             // Hide an item of "What needs attention" (D-072). Nothing else
@@ -1573,7 +2086,7 @@ impl Daemon {
                 if method == "attention.dismiss" && key.is_none() {
                     bail!("which item?");
                 }
-                let all = self.attention_items()?;
+                let all = self.attention_items().await?;
                 let _one = self.dismissals.lock().unwrap();
                 let mut d = attention::parse(e.db.setting(attention::SETTING)?.as_deref());
                 let now = arborclone_core::db::now_ms();
@@ -1673,12 +2186,108 @@ async fn write_line<W: AsyncWrite + Unpin>(w: &tokio::sync::Mutex<W>, v: &Value)
     g.flush().await
 }
 
-/// Log to stderr (RUST_LOG controls the level; default info).
+/// What the report's README says.
+fn report_readme() -> String {
+    format!(
+        "A report for troubleshooting {APP_NAME} {VERSION}, saved on this computer.\r\n\r\n\
+         summary.json: the versions, the cloud drives (by number and service), the steps waiting or failed,\r\n\
+         what needs attention and the settings. logs: the last 3 days of {APP_NAME}'s and rclone's logs.\r\n\r\n\
+         Nothing in it was sent anywhere. Names of files and folders are short codes (the same name has the\r\n\
+         same code throughout this report), your folder is %USERPROFILE%, the {APP_NAME} folder is\r\n\
+         <{APP_NAME} folder>, accounts and e-mail addresses are masked, and tokens and passwords are removed.\r\n\
+         The rclone settings file is never included.\r\n"
+    )
+}
+
+/// Every text in `v` through the redactor; paths as paths.
+fn redact_json(r: &mut report::Redactor, v: Value, key: Option<&str>) -> Value {
+    const PATHS: &[&str] = &["path", "local_path", "conflict_copy_path", "cloud_folder", "root_path"];
+    match v {
+        Value::String(s) => {
+            let absolute = s.contains(":\\") || s.starts_with('/') || s.starts_with('\\');
+            Value::String(if key.is_some_and(|k| PATHS.contains(&k)) && !absolute {
+                r.path(&s)
+            } else {
+                r.line(&s)
+            })
+        }
+        Value::Array(a) => Value::Array(a.into_iter().map(|x| redact_json(r, x, key)).collect()),
+        Value::Object(o) => Value::Object(
+            o.into_iter()
+                .map(|(k, x)| {
+                    let x = redact_json(r, x, Some(&k));
+                    (k, x)
+                })
+                .collect(),
+        ),
+        other => other,
+    }
+}
+
+type FilterHandle = tracing_subscriber::reload::Handle<tracing_subscriber::EnvFilter, tracing_subscriber::Registry>;
+static LOG_FILTER: std::sync::OnceLock<FilterHandle> = std::sync::OnceLock::new();
+static LOG_FILE: std::sync::OnceLock<Arc<logfiles::DailyLog>> = std::sync::OnceLock::new();
+
+/// The service's log filter: RUST_LOG, or info; with detailed logging,
+/// debug for Arborclone's own code (SERVICE-BATCH 1.6).
+fn log_filter(detailed: bool) -> tracing_subscriber::EnvFilter {
+    if detailed {
+        return tracing_subscriber::EnvFilter::new(
+            "info,arborclone_core=debug,arborclone_daemon=debug,arborclone_rclone=debug,\
+             arborclone_provider_windows=debug,arborclone_provider_stub=debug,arborclone_app=debug",
+        );
+    }
+    tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into())
+}
+
+/// Detailed logging for the service's own log, without a restart.
+pub fn set_detailed_logging(on: bool) {
+    if let Some(h) = LOG_FILTER.get() {
+        let _ = h.reload(log_filter(on));
+    }
+}
+
+/// Where a log line goes: the day's file once [`log_to_files`] was
+/// called, stderr before that (and in the command-line tools).
+struct LogWriter;
+
+impl std::io::Write for LogWriter {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        match LOG_FILE.get() {
+            Some(f) => f.write_bytes(buf),
+            None => std::io::stderr().write_all(buf)?,
+        }
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// Log to stderr (RUST_LOG controls the level; default info) until
+/// [`log_to_files`].
 pub fn init_logging() {
-    let _ = tracing_subscriber::fmt()
-        .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
-        .with_writer(std::io::stderr)
-        .try_init();
+    use tracing_subscriber::layer::SubscriberExt;
+    use tracing_subscriber::util::SubscriberInitExt;
+    let (filter, handle) = tracing_subscriber::reload::Layer::new(log_filter(false));
+    if tracing_subscriber::registry()
+        .with(filter)
+        .with(
+            tracing_subscriber::fmt::layer()
+                .with_ansi(false)
+                .with_writer(|| LogWriter),
+        )
+        .try_init()
+        .is_ok()
+    {
+        let _ = LOG_FILTER.set(handle);
+    }
+}
+
+/// From now on the service's log goes into `daemon-YYYY-MM-DD.log` in
+/// `logs`, kept for 14 days (SERVICE-BATCH 1.6).
+pub fn log_to_files(logs: &Path) {
+    let _ = LOG_FILE.set(Arc::new(logfiles::DailyLog::new(logs, "daemon")));
 }
 
 /// Entry point used by both `arborclone-daemon` and `arborclonectl daemon`.
@@ -1688,6 +2297,7 @@ pub async fn run_from_env() -> Result<()> {
         let config = Config::from_env();
         let logs = config.state_dir.join("logs");
         std::fs::create_dir_all(&logs)?;
+        log_to_files(&logs);
         let state_dir = config.state_dir.clone();
         let d = match Daemon::start(config).await {
             Ok(d) => d,

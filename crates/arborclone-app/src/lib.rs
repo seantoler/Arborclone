@@ -11,6 +11,7 @@ pub mod disk;
 pub mod notify;
 pub mod panel;
 pub mod panel_window;
+pub mod toast;
 pub mod tray;
 pub mod tray_icons;
 pub mod uninstall;
@@ -45,6 +46,17 @@ pub const UI_METHODS: &[&str] = &[
     "drive.rename",
     "drive.bring_in_candidates",
     "drive.bring_in",
+    "drive.about",
+    "drive.set_interval",
+    "report.save",
+    "drive.web_url",
+    // The panel's search (SERVICE-BATCH 3.1).
+    "search",
+    "search.place",
+    // The new-version check (SERVICE-BATCH 3.4).
+    "update.check",
+    "update.noted",
+    "transfers.finished",
     "pause_all",
     "resume_all",
     "sync",

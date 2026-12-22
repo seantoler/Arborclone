@@ -31,6 +31,26 @@ const RESTART_DELAYS: [Duration; 4] = [
     Duration::from_secs(60),
 ];
 
+/// Where rclone's log lines go when there is no `log_file`: the service
+/// keeps them in its own daily files (SERVICE-BATCH.md 1.6).
+#[derive(Clone)]
+pub struct LogSink(std::sync::Arc<dyn Fn(&str) + Send + Sync>);
+
+impl LogSink {
+    pub fn new(f: impl Fn(&str) + Send + Sync + 'static) -> Self {
+        Self(std::sync::Arc::new(f))
+    }
+    pub fn line(&self, l: &str) {
+        (self.0)(l)
+    }
+}
+
+impl std::fmt::Debug for LogSink {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("LogSink")
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct DaemonConfig {
     pub rclone: PathBuf,
@@ -38,6 +58,12 @@ pub struct DaemonConfig {
     /// user's existing config in place (PLAN.md §2.5). Tests always set it.
     pub config_file: Option<PathBuf>,
     pub log_file: Option<PathBuf>,
+    /// rclone's log lines, one call per line, when `log_file` is `None`.
+    pub log_sink: Option<LogSink>,
+    /// Detailed logging: rclone starts (and starts again after a crash) at
+    /// DEBUG while this is set, at INFO otherwise. The running rclone is
+    /// changed with `set_log_level`.
+    pub detailed: std::sync::Arc<std::sync::atomic::AtomicBool>,
     /// Extra flags, e.g. `--bwlimit`.
     pub extra_args: Vec<String>,
     /// Restart rclone when it exits on its own.
@@ -50,6 +76,8 @@ impl DaemonConfig {
             rclone: rclone.into(),
             config_file: None,
             log_file: None,
+            log_sink: None,
+            detailed: Default::default(),
             extra_args: Vec::new(),
             restart: true,
         }
@@ -170,7 +198,11 @@ impl RcloneDaemon {
             // No one can type a config password: fail instead of waiting.
             .arg("--ask-password=false")
             .arg("--log-level")
-            .arg("INFO");
+            .arg(if self.cfg.detailed.load(std::sync::atomic::Ordering::SeqCst) {
+                "DEBUG"
+            } else {
+                "INFO"
+            });
         if let Some(cfg) = &self.cfg.config_file {
             cmd.arg("--config").arg(cfg);
         }
@@ -191,7 +223,13 @@ impl RcloneDaemon {
         if self.cfg.config_file.is_some() {
             cmd.env_remove("RCLONE_CONFIG");
         }
-        cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+        cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(
+            if self.cfg.log_file.is_none() && self.cfg.log_sink.is_some() {
+                Stdio::piped()
+            } else {
+                Stdio::null()
+            },
+        );
         cmd.kill_on_drop(true);
         #[cfg(windows)]
         {
@@ -223,6 +261,16 @@ impl RcloneDaemon {
             )
         })?;
         let pid = child.id().unwrap_or(0);
+        if let (Some(err), Some(sink)) = (child.stderr.take(), self.cfg.log_sink.clone()) {
+            // rclone's log, line by line, until it exits.
+            tokio::spawn(async move {
+                use tokio::io::AsyncBufReadExt;
+                let mut lines = tokio::io::BufReader::new(err).lines();
+                while let Ok(Some(l)) = lines.next_line().await {
+                    sink.line(&l);
+                }
+            });
+        }
         #[cfg(windows)]
         if let Some(h) = child.raw_handle() {
             // Die with the daemon even if it is killed (D-004).

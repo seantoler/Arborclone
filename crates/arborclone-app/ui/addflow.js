@@ -247,17 +247,23 @@ function addFlow(root, opts) {
 
   // ---- 2. Cloud: search and the Popular tiles.
   async function loadServices() {
-    if (st.services) return st.services;
-    const all = await rpc('drive.services', { advanced: await invoke('advanced_mode') });
-    const list = [];
-    for (const s of all) {
-      if (NOT_YET.includes(s.type)) continue;
-      if (s.type === 's3') list.push({ type: 's3', name: 'Amazon S3', provider: 'AWS' });
-      list.push({ type: s.type, name: NAMES[s.type] || (s.name !== s.type ? s.name : s.description) || s.type, description: s.description });
+    // Asked once, however fast the letters come; asked again after a
+    // failure.
+    if (!st.services) {
+      st.services = (async () => {
+        const all = await rpc('drive.services', { advanced: await invoke('advanced_mode') });
+        const list = [];
+        for (const s of all) {
+          if (NOT_YET.includes(s.type)) continue;
+          if (s.type === 's3') list.push({ type: 's3', name: 'Amazon S3', provider: 'AWS' });
+          list.push({ type: s.type, name: NAMES[s.type] || (s.name !== s.type ? s.name : s.description) || s.type, description: s.description });
+        }
+        list.sort((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }));
+        return list;
+      })();
+      st.services.catch(() => { st.services = null; });
     }
-    list.sort((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }));
-    st.services = list;
-    return list;
+    return st.services;
   }
   const samePick = (a, b) => a && b && a.type === b.type && (a.provider || '') === (b.provider || '');
   function showCloud() {
@@ -266,6 +272,9 @@ function addFlow(root, opts) {
     const results = el('div', { class: 'service-list scroll hidden', id: 'service-list', role: 'listbox' });
     watchFades(results);
     const tiles = el('div', { class: 'tiles', id: 'tiles' });
+    // Hidden while the search list is open, so no heading sits just under
+    // it (the owner's follow-up of 20 Dec).
+    const popular = el('p', { class: 'popular-title', id: 'popular-title', text: 'Popular' });
     const err = errorLine('cloud-error');
     for (const p of POPULAR) {
       const t = el('button', { class: 'service-tile', 'data-type': p.type, 'data-provider': p.provider || '', 'aria-pressed': String(samePick(st.pick, p)) });
@@ -283,11 +292,16 @@ function addFlow(root, opts) {
       for (const o of results.children) o.setAttribute('aria-pressed', String(samePick(p, { type: o.dataset.type, provider: o.dataset.provider || undefined })));
       next.disabled = false;
     }
+    const closeList = () => { results.classList.add('hidden'); popular.classList.remove('hidden'); };
     async function render() {
-      const q = search.value.trim().toLowerCase();
-      if (!q) { results.classList.add('hidden'); return; }
+      if (!search.value.trim()) { closeList(); return; }
       let all;
       try { all = await loadServices(); } catch (e) { failText(err, e); return; }
+      // What the field says now: the services may arrive after more has
+      // been typed, and a late answer must not list for the earlier
+      // letters (the owner's sheet review, 21 Dec).
+      const q = search.value.trim().toLowerCase();
+      if (!q) { closeList(); return; }
       // By the name shown only (the owner's sheet review, 19 Dec).
       const hits = all.filter((s) => s.name.toLowerCase().includes(q));
       results.replaceChildren(...(hits.length
@@ -300,6 +314,7 @@ function addFlow(root, opts) {
         })
         : [el('p', { class: 'empty', text: 'No service matches.' })]));
       results.classList.remove('hidden');
+      popular.classList.add('hidden');
       results.scrollTop = 0;
       updateFades(results);
     }
@@ -307,7 +322,7 @@ function addFlow(root, opts) {
     search.onkeydown = (e) => { if (e.key === 'Escape' && search.value) { search.value = ''; render(); e.stopPropagation(); } };
     body.replaceChildren(
       ...titled('Which cloud do you want to add?', `Pick a popular one, or search every service ${APP} can connect to.`),
-      searchBox, results, el('p', { class: 'popular-title', text: 'Popular' }), tiles, err,
+      searchBox, results, popular, tiles, err,
     );
     setButtons(st.folderStep ? [back('folder')] : firstLeft(), [next]);
     // Google Drive needs the app's own Google sign-in (D-036).

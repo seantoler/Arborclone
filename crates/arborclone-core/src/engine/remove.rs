@@ -33,9 +33,13 @@ pub struct RemovePreview {
     pub unsynced: Vec<RelPath>,
     /// The drive's entries waiting in Arborclone's Trash.
     pub trash: usize,
-    /// Whether the sign-in is deleted too (Arborclone made it and nothing
-    /// else uses it).
+    /// Whether the sign-in is deleted too: nothing else uses it, and
+    /// Arborclone made it, or it is Arborclone's copy of the person's
+    /// (D-090).
     pub deletes_sign_in: bool,
+    /// The sign-in deleted is Arborclone's copy of one in the person's own
+    /// rclone settings, which keep theirs.
+    pub sign_in_copy: bool,
 }
 
 /// What removing did.
@@ -87,13 +91,54 @@ impl Engine {
         Ok(())
     }
 
-    fn deletes_sign_in(&self, d: &Drive) -> Result<bool> {
+    /// The sign-ins removing `d` deletes, and whether they are copies of
+    /// the person's. One Arborclone made goes with the last drive using
+    /// it, as before. A copy of the person's goes too, with whatever it
+    /// wraps that no other drive needs, but only from Arborclone's own
+    /// file while rclone runs on it: the person's file is never written.
+    fn sign_ins_to_delete(&self, d: &Drive) -> Result<(Vec<String>, bool)> {
         let others = self
             .db
             .drives_on_remote(&d.remote_name)?
             .into_iter()
             .any(|o| o.id != d.id);
-        Ok(!others && !d.imported && self.created_remotes()?.contains(&d.remote_name))
+        if others {
+            return Ok((Vec::new(), false));
+        }
+        let created = self.created_remotes()?;
+        if !d.imported && created.contains(&d.remote_name) {
+            return Ok((vec![d.remote_name.clone()], false));
+        }
+        let copied = crate::signins::copied_remotes(&self.db);
+        if !copied.contains(&d.remote_name) {
+            return Ok((Vec::new(), false));
+        }
+        let Some(ours) = &self.settings.own_rclone_file else {
+            return Ok((Vec::new(), false));
+        };
+        let Ok(bytes) = std::fs::read(ours) else {
+            return Ok((Vec::new(), false));
+        };
+        let f = crate::rclone_file::RcloneFile::parse(&bytes)?;
+        if f.section(&d.remote_name).is_none() {
+            return Ok((Vec::new(), false));
+        }
+        let staying: Vec<String> = self
+            .db
+            .drives()?
+            .into_iter()
+            .filter(|o| o.id != d.id)
+            .map(|o| o.remote_name)
+            .collect();
+        let needed = f.closure(&staying);
+        // The drive's own sign-in first, then what it wraps.
+        let mut out = vec![d.remote_name.clone()];
+        for n in f.closure(std::slice::from_ref(&d.remote_name)) {
+            if n != d.remote_name && copied.contains(&n) && !created.contains(&n) && !needed.contains(&n) {
+                out.push(n);
+            }
+        }
+        Ok((out, true))
     }
 
     /// Files in the drive's folder whose content is not in the cloud: an
@@ -122,6 +167,7 @@ impl Engine {
 
     pub fn remove_preview(&self, id: DriveId) -> Result<RemovePreview> {
         let d = self.drive(id)?;
+        let del = self.sign_ins_to_delete(&d)?;
         let folder_files = self
             .provider
             .scan(&d)?
@@ -139,7 +185,8 @@ impl Engine {
                 .iter()
                 .filter(|t| t.drive_id == id)
                 .count(),
-            deletes_sign_in: self.deletes_sign_in(&d)?,
+            deletes_sign_in: !del.0.is_empty(),
+            sign_in_copy: !del.0.is_empty() && del.1,
         })
     }
 
@@ -232,18 +279,24 @@ impl Engine {
             .iter()
             .filter(|t| t.drive_id == id)
             .count();
-        let deleted_sign_in = self.deletes_sign_in(&d)?;
+        let (delete, _) = self.sign_ins_to_delete(&d)?;
+        let deleted_sign_in = !delete.is_empty();
         self.db.clear_drive_state(id)?;
         self.db.delete_drive(id)?;
         // Drive numbers are used again by the next drive added: nothing
         // kept under this one may carry over to it.
         self.db.set_setting(&super::account::emptied_key(id), "")?;
+        self.forget_storage(id)?;
+        self.forget_web_url(id)?;
         self.hold_is_over(id);
         self.forget_account_of(&d)?;
         if deleted_sign_in {
-            // A change to rclone's configuration on this computer only.
-            self.api.config_delete(&d.remote_name).await?;
-            self.forget_created_remote(&d.remote_name)?;
+            // A change to Arborclone's rclone file on this computer only.
+            for n in &delete {
+                self.api.config_delete(n).await?;
+                self.forget_created_remote(n)?;
+            }
+            crate::signins::forget_copied(&self.db, &delete)?;
         } else {
             // Kept, and kept from coming back as a whole-cloud drive at the
             // next start; it can be chosen again in Add cloud storage.

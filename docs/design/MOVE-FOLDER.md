@@ -137,3 +137,48 @@ With this, CI's installed copy runs check 11 too. Tests for the guards and the r
 4. **The missing screens in part 6:** will you draw them, or shall I build them in the approved style and show you a sheet?
 5. **A second volume in the test machine:** may the kit split the machine's own disk inside each run? Nothing new in D:\VM, and the snapshot undoes it.
 6. **A real power cut:** your rule is to shut the machine down only from inside. May I cut its power for this one test, on a restored snapshot? Otherwise I end only Arborclone's programs, which doesn't show what Windows had not yet written to disk.
+
+No answers yet (21 Dec). My suggestions are not decisions.
+
+## For the session that builds it
+
+### How sure each part is
+
+**Sure, from Microsoft's pages** (read 21 Dec: `CfUnregisterSyncRoot`, `CfRegisterSyncRoot`, `CfRevertPlaceholder`, "Build a cloud sync engine"): the first two points under "Known" in part 1. They do not say what happens when a registered folder is renamed or moved, or registered at another path, or when a cloud-only file is moved or copied to another volume.
+
+**Sure, from the code or tests that pass today:** the other "Known" points, and the refusals marked "already refused".
+
+**From reading the code only, never tried:** E4; the missing-folder gap; Restore not finding the old copy in the Recycle Bin.
+
+**Guesses:** E1, E2, E5, E6; that a copy keeps file times exactly enough for the records; that a folder on another disk is open to other people on the PC (it depends on that disk's rights); the 1 GB or 5 % margin, which is my choice; the older OneDrive token in check 11.
+
+**Design, not built or tested:** everything in parts 2 to 6 not named above.
+
+### Where things are
+
+- `arborclone-daemon/src/lib.rs`: `location.check`, `location.set` (refuses once a drive exists; writes `folder.txt`, restarts the service in the same process), `Daemon::start` (`move.json` must be read before the provider starts).
+- `arborclone-provider-windows/src/provider.rs`, `start()`: makes the folder if it is missing (the gap in part 2); if the ID is registered elsewhere it unregisters that, trying for 15 s, removes the old folder only if empty, and registers the new one.
+- `arborclone-provider-windows/src/location.rs`: `Facts` and `judge`, the refusals. Our own folder does not count there as another cloud's, so "inside the present folder" needs its own refusal.
+- `arborclone-provider-windows/src/uninstall.rs`: `release_folder` removes cloud-only files and makes the rest ordinary.
+- `arborclone-core/src/engine/drives.rs`: `disconnect`, `reconnect`, `resume`, `drive_folder_missing`, `drive_root_removed`. `sync.rs`: `scan_drive`. `auto_empty.rs`: the Trash emptying itself.
+- E4: `set_state` and `mark_synced` convert a file and then call `settle_new_pin`; only `mark_dir_synced` puts "Always keep" back from the records, and only for folders.
+
+### Traps found while reading
+
+- `disconnect` clears the drive's waiting steps (`clear_ops`). The move must keep them, so it can't simply call it.
+- `reconnect` asks the cloud whether a one-folder drive's folder is still there, so it fails offline. The move needs its own way back that asks nothing.
+- `reconnect` drops the drive's records when its folder is absent. Never call it on a folder not yet in place.
+- `scan_drive` takes a known file that is not on disk for one deleted here. It must not run before step 7 passes.
+- Files are matched by size and time (`local_base`): a copy with another time looks edited and would be uploaded.
+
+### Tests to build on
+
+`previous_name.rs`, `reinstall.rs`, `remove_drive.rs` and `alpha1_retest.rs` (`starting_on_a_newly_chosen_folder_moves_the_registration`) in the Windows provider; `take_over_data.rs` and `signins_move.rs` (a stop at every point, in a child process) in the core; `windows_service.rs` and `first_run.rs` in the daemon.
+
+### Kit check 11, in the kit's terms
+
+- In `scripts/retest/retest.ps1`. `drive.remove_preview` answers `sign_in_copy`: true is the case to go on with.
+- The kit's guard needs `drive.bring_in` in `$script:AllowedMethods`, only for sign-ins of drives in `$script:Removed`, and `drive.remove` for the whole-cloud drive just made. `drive.remove` is Disconnect and keeps the sign-in.
+- `drive.bring_in` refuses the one-copy services (Box, Jottacloud, Proton Drive, iCloud Drive) and a name that is already a drive.
+- The kit lists the cloud through its own throwaway copy (`$script:KitConfig`), so it can still look after Remove.
+- With `-Local`, only the run's own throwaway file is read, never the person's.

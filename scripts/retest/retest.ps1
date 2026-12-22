@@ -1123,11 +1123,16 @@ function Invoke-Preflight {
     $script:TrashBefore = @(@(Invoke-Rpc 'trash.list') | ForEach-Object { [int64]$_.id })
 }
 
+# The file of check 1 that stays empty. Check 14 looks for its name in a
+# saved report, so it is no word Arborclone uses: "empty" was found in the
+# setting "trash_auto_empty_days" (CI, 21 Dec).
+$script:EmptyFile = 'qzx-nothing-written.txt'
+
 # 1. New > Text Document, sync, free, read back.
 function Invoke-Check1 {
     $big = New-Bytes (3 * 1024 * 1024 + 517) 11
     $variants = @(
-        @{ Key = 'a'; Name = 'New file left empty: synced, freed, read back'; File = 'empty.txt'; Bytes = (New-Object byte[] 0); Late = $false }
+        @{ Key = 'a'; Name = 'New file left empty: synced, freed, read back'; File = $script:EmptyFile; Bytes = (New-Object byte[] 0); Late = $false }
         @{ Key = 'b'; Name = 'New text file, empty then written: freed and read back, bytes identical'; File = 'New Text Document.txt'; Bytes = (Text "A small file made the way New > Text Document does.`r`n"); Late = $false }
         @{ Key = 'c'; Name = 'New file of 3 MB, empty then written: freed and read back, bytes identical'; File = 'three-megabytes.bin'; Bytes = $big; Late = $false }
         @{ Key = 'd'; Name = 'File first synced while empty, then written: freed and read back, bytes identical'; File = 'synced-empty-first.txt'; Bytes = (Text "Written after the empty file had already been synced.`r`n"); Late = $true }
@@ -2511,12 +2516,13 @@ function Invoke-Check14 {
                 if ($stem.Length -ge 5 -and $stem -notmatch '^[0-9a-f-]+$') { $words[$stem] = $true }
             }
         }
-        foreach ($w in $words.Keys) { [void]$look.Add(@{ Label = "the name ""$w"" made by this run"; Text = $w }) }
+        foreach ($w in $words.Keys) { [void]$look.Add(@{ Label = "the name ""$w"" made by this run"; Text = $w; Name = $true }) }
         foreach ($d in @(Invoke-Rpc 'drive.list')) {
             if ("$($d.account)".Length -ge 3) { [void]$look.Add(@{ Label = "the account of $($d.name)"; Text = "$($d.account)" }) }
         }
         [void]$look.Add(@{ Label = 'the tester''s Windows user name'; Text = $env:USERNAME })
-        $files = @((Join-Path $script:StateDir 'rclone.conf'), (Join-Path $env:APPDATA 'rclone\rclone.conf'))
+        # Never the person's own file with -Local (Get-ReportSecretFiles).
+        $files = @(Get-ReportSecretFiles $script:LocalMode $script:StateDir "$($script:RcloneConfigArgs[1])" $env:APPDATA)
         $secrets = 0
         foreach ($f in $files) {
             if (-not (Test-Path -LiteralPath $f)) { continue }
@@ -2539,14 +2545,11 @@ function Invoke-Check14 {
                 }
             }
         }
-        $found = @()
-        foreach ($l in $look) {
-            foreach ($k in $texts.Keys) {
-                if ($texts[$k].IndexOf($l.Text, [StringComparison]::OrdinalIgnoreCase) -ge 0) { $found += "$($l.Label) is in $k"; break }
-            }
-        }
-        Assert ($found.Count -eq 0) (($found | Select-Object -First 6) -join '; ')
-        Add-Result '14' '(all drives)' 'PASS' ((Get-Now) - $t).TotalSeconds $title "$($entries.Count) file(s); looked for $($look.Count) things, $secrets of them secrets; none found"
+        # Every place, not the first only.
+        $found = Find-InReport $texts $look
+        Assert ($found.Count -eq 0) ($found -join '; ')
+        $emptyOne = if ($words.ContainsKey([IO.Path]::GetFileNameWithoutExtension($script:EmptyFile))) { 'the empty file''s among them' } else { 'the empty file was not made in this run' }
+        Add-Result '14' '(all drives)' 'PASS' ((Get-Now) - $t).TotalSeconds $title "$($entries.Count) file(s); looked for $($look.Count) things, $($words.Count) of them names this run made ($emptyOne), $secrets of them secrets; none found"
     } catch {
         Add-Result '14' '(all drives)' 'FAIL' ((Get-Now) - $t).TotalSeconds $title (Get-ErrorText $_)
     } finally {
@@ -2586,8 +2589,12 @@ function Invoke-Check18 {
     $title = 'Check for updates asks GitHub and gets an answer'
     $t = Get-Now
     try {
-        Assert ((Invoke-Rpc 'settings.get').update_check -eq $true) 'the new-version switch is not on by default'
-        $r = Invoke-Rpc 'update.check' @{} 60
+        $answer = Get-UpdateAnswer (Invoke-Rpc 'settings.get').update_check { Invoke-Rpc 'update.check' @{} 60 } $script:LocalMode ([bool]$InstalledCopy)
+        if ($answer.Status -eq 'N/A') {
+            Add-Result '18' '(all drives)' 'N/A' ((Get-Now) - $t).TotalSeconds $title $answer.Why
+            return
+        }
+        $r = $answer.Reply
         if ($r.latest) {
             Add-Result '18' '(all drives)' 'PASS' ((Get-Now) - $t).TotalSeconds $title 'GitHub answered: this is the latest version'
         } else {
@@ -2615,8 +2622,14 @@ function Invoke-Check15 {
                 $leaf = Split-Path $d.CloudFolder -Leaf
                 $r = Invoke-Rclone @('lsjson', '--dirs-only', '--max-depth', '1', "$($d.Remote):$parent") 120
                 Assert ($r.Code -eq 0) "could not list the folder around $($d.CloudFolder): $(Get-LastLine $r.Err)"
-                $id = Get-ListedId $r.Out $leaf
-                Assert ([bool]$id) "no ID for $($d.CloudFolder) in the listing"
+                $answer = Get-FolderIdAnswer $r.Out $leaf $script:LocalMode
+                if ($answer.Status -eq 'N/A') {
+                    Assert (-not $url) "it gave '$url' for a local test folder, which has no page"
+                    Add-Result '15' $d.Name 'N/A' ((Get-Now) - $t).TotalSeconds $title $answer.Why
+                    continue
+                }
+                Assert ($answer.Status -eq 'ID') $answer.Why
+                $id = $answer.Id
                 $want = switch ($d.Type) {
                     'drive' { "https://drive.google.com/drive/folders/$id" }
                     'onedrive' { $dr, $it = $id -split '#', 2; "https://onedrive.live.com?cid=$($dr.ToLowerInvariant())&id=$it" }

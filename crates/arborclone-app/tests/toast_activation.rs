@@ -1,7 +1,8 @@
 //! Layer 3 (SERVICE-BATCH 3.3): Windows hands a notification click to the
 //! class Arborclone serves, through `INotificationActivationCallback`, with
-//! no click needed; only the page words reach the app. Its own class and
-//! app ID, never Arborclone's, so an installed copy is not touched.
+//! no click needed; only the page words reach the app. Each test has its own
+//! class and app ID (they run at the same time, and one removes its keys),
+//! never Arborclone's, so an installed copy is not touched.
 #![cfg(windows)]
 
 use std::sync::{Arc, Mutex};
@@ -13,23 +14,26 @@ use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CLSCTX_LOCAL
 use windows::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_SZ};
 use windows::Win32::UI::Notifications::INotificationActivationCallback;
 
-/// This test's class, made for it.
-const TEST_CLSID: u128 = 0x5b1f0c3e_2a47_4d6b_9e2f_7c0d81a4b6e9;
-const TEST_CLSID_TEXT: &str = "{5B1F0C3E-2A47-4D6B-9E2F-7C0D81A4B6E9}";
-const TEST_AUMID: &str = "app.arborclone.test.toast-activation";
+/// The served class, made for the click test.
+const CLICK_CLSID: u128 = 0x5b1f0c3e_2a47_4d6b_9e2f_7c0d81a4b6e9;
+const CLICK_AUMID: &str = "app.arborclone.test.toast-activation";
+
+/// The registered and removed class, made for the registration test.
+const REGISTER_CLSID_TEXT: &str = "{C4E7A9D2-6B18-4F35-8D90-2E5B7A13F6C8}";
+const REGISTER_AUMID: &str = "app.arborclone.test.toast-registration";
 
 #[test]
 fn windows_hands_a_click_to_the_class_and_only_page_words_pass() {
     let got: Arc<Mutex<Vec<Target>>> = Default::default();
     let g = got.clone();
-    toast::serve(TEST_CLSID, move |t| g.lock().unwrap().push(t)).expect("the class is served");
+    toast::serve(CLICK_CLSID, move |t| g.lock().unwrap().push(t)).expect("the class is served");
 
     unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.ok().unwrap();
     // Through COM's class table, as Windows does for a click.
     let cb: INotificationActivationCallback =
-        unsafe { CoCreateInstance(&GUID::from_u128(TEST_CLSID), None, CLSCTX_LOCAL_SERVER) }
+        unsafe { CoCreateInstance(&GUID::from_u128(CLICK_CLSID), None, CLSCTX_LOCAL_SERVER) }
             .expect("Windows finds the class");
-    let aumid = HSTRING::from(TEST_AUMID);
+    let aumid = HSTRING::from(CLICK_AUMID);
     for words in [
         "attention",
         "trash",
@@ -87,21 +91,21 @@ fn read(key: &str, name: &str) -> Option<String> {
 #[test]
 fn the_registration_is_written_for_the_person_and_removed_whole() {
     let exe = std::env::current_exe().unwrap();
-    let _ = toast::unregister(TEST_CLSID_TEXT, TEST_AUMID);
-    toast::register(TEST_CLSID_TEXT, &exe, TEST_AUMID).unwrap();
-    let class = format!(r"Software\Classes\CLSID\{TEST_CLSID_TEXT}");
-    let app = format!(r"Software\Classes\AppUserModelId\{TEST_AUMID}");
+    let _ = toast::unregister(REGISTER_CLSID_TEXT, REGISTER_AUMID);
+    toast::register(REGISTER_CLSID_TEXT, &exe, REGISTER_AUMID).unwrap();
+    let class = format!(r"Software\Classes\CLSID\{REGISTER_CLSID_TEXT}");
+    let app = format!(r"Software\Classes\AppUserModelId\{REGISTER_AUMID}");
     assert_eq!(
         read(&format!(r"{class}\LocalServer32"), ""),
         Some(format!("\"{}\"", exe.display()))
     );
-    assert_eq!(read(&app, "CustomActivator").as_deref(), Some(TEST_CLSID_TEXT));
+    assert_eq!(read(&app, "CustomActivator").as_deref(), Some(REGISTER_CLSID_TEXT));
     assert_eq!(read(&app, "DisplayName").as_deref(), Some("Arborclone"));
     // Again (each start) is the same.
-    toast::register(TEST_CLSID_TEXT, &exe, TEST_AUMID).unwrap();
-    toast::unregister(TEST_CLSID_TEXT, TEST_AUMID).unwrap();
+    toast::register(REGISTER_CLSID_TEXT, &exe, REGISTER_AUMID).unwrap();
+    toast::unregister(REGISTER_CLSID_TEXT, REGISTER_AUMID).unwrap();
     assert_eq!(read(&format!(r"{class}\LocalServer32"), ""), None);
     assert_eq!(read(&app, "CustomActivator"), None);
     // Nothing there: not an error (an uninstall after a failed install).
-    toast::unregister(TEST_CLSID_TEXT, TEST_AUMID).unwrap();
+    toast::unregister(REGISTER_CLSID_TEXT, REGISTER_AUMID).unwrap();
 }

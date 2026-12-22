@@ -79,6 +79,28 @@ async fn rc_is_unreachable_without_credentials() {
     d.shutdown().await;
 }
 
+/// Kill rclone and wait until it has really been restarted: another process
+/// ID, and it answers. Right after the kill the supervisor still says
+/// "running" (it looks every 200 ms), so `wait_running` alone returns before
+/// anything was restarted (CI on Ubuntu, 21 Dec).
+async fn kill_and_wait_for_a_new_rclone(d: &RcloneDaemon) {
+    let old = d.pid().await.expect("rclone runs before the kill");
+    d.kill_for_test().await;
+    let t = std::time::Instant::now();
+    loop {
+        let new = d.pid().await.filter(|p| *p != old);
+        if new.is_some() && d.client().version().await.is_ok() {
+            return;
+        }
+        assert!(
+            t.elapsed() < Duration::from_secs(30),
+            "no new rclone that answers: it was process {old}, now {new:?}, {:?}",
+            d.state()
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
 #[tokio::test]
 async fn restarts_after_crash_and_shuts_down_cleanly() {
     let dir = tempfile::tempdir().unwrap();
@@ -533,8 +555,7 @@ async fn log_level_changes_live_and_lines_reach_the_sink() {
         lines.lock().unwrap()
     );
     // A crash: the restarted rclone starts at DEBUG.
-    d.kill_for_test().await;
-    assert!(d.wait_running(Duration::from_secs(20)).await, "restarted");
+    kill_and_wait_for_a_new_rclone(&d).await;
     let before = debug_lines();
     c.list(&fs, "", &ListOpts::default()).await.unwrap();
     let t = std::time::Instant::now();

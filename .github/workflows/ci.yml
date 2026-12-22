@@ -43,7 +43,8 @@ jobs:
         # run in property-nightly.yml, which never blocks a merge (D-028).
         env:
           ARBORCLONE_PROPTEST_SEED: fixed
-        run: cargo test --workspace -- --nocapture
+        # Every test program runs, so one failure does not hide later ones.
+        run: cargo test --workspace --no-fail-fast -- --nocapture
       - name: arborclonectl --version
         run: cargo run -q -p arborclone-cli -- --version
       # D-087: the weekly logo check's own tests (no network).

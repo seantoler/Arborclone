@@ -562,7 +562,9 @@ fn notify(app: &AppHandle, ui: &Value, body: &str, _target: Target) {
 }
 
 /// Where a click on a notification goes: the panel at its page or tab, or
-/// Settings > About for a new version.
+/// Settings > About for a new version. Only Windows hands Arborclone the
+/// click; the other systems' notifications have no such call.
+#[cfg(windows)]
 fn open_target(app: &AppHandle, target: Target) {
     match target {
         Target::About => open_page(app, "settings", Some("about")),

@@ -65,9 +65,9 @@
   Passed to retest.ps1: also check 12, a large file there and back.
 
 .PARAMETER MissingFolderCheck
-  Last, missing-folder-check.ps1 (D-092): the Arborclone folder gone while
-  running and at a start, an empty one in its place, a new one started
-  with, and folder.txt lost. It ends with Arborclone on another folder.
+  Last, missing-folder-check.ps1 (D-092): the Arborclone folder gone at a
+  start, an empty one in its place, a new one started with on another
+  (virtual) disk, folder.txt lost, and that disk gone while running. It ends with Arborclone on another folder.
 
 .PARAMETER TrayIconCheck
   Last, tray-icon-check.ps1 (D-083): in each tray state, at 100, 125, 150
@@ -554,6 +554,25 @@ try {
         [void](Invoke-Step 'App icon check' "& powershell.exe -NoProfile -ExecutionPolicy Bypass -File '$guestKit\app-icon-check.ps1' $a; exit `$LASTEXITCODE" 3600 'app-icon')
     }
     if ($MissingFolderCheck) {
+        # Another disk for M4 to M7: a virtual one, inside the machine only,
+        # and two tasks for tester to take it away and put it back.
+        $disk = Invoke-Command -Session $script:Session -ScriptBlock {
+            $dir = 'C:\Users\Public\arborclone-kit-disk'; $vhd = "$dir\other.vhdx"
+            if (Test-Path 'T:\') { throw 'T: is taken' }
+            [void](New-Item -ItemType Directory -Force $dir)
+            [IO.File]::WriteAllText("$dir\make.txt", "create vdisk file=$vhd maximum=2048 type=expandable`r`nattach vdisk`r`ncreate partition primary`r`nformat fs=ntfs quick label=Other`r`nassign letter=T`r`n")
+            [IO.File]::WriteAllText("$dir\detach.txt", "select vdisk file=$vhd`r`ndetach vdisk`r`n")
+            [IO.File]::WriteAllText("$dir\attach.txt", "select vdisk file=$vhd`r`nattach vdisk`r`n")
+            $o = & diskpart.exe /s "$dir\make.txt" | Out-String
+            if (-not (Test-Path 'T:\')) { throw "the disk was not made: $o" }
+            foreach ($w in 'detach', 'attach') {
+                $a = New-ScheduledTaskAction -Execute diskpart.exe -Argument "/s $dir\$w.txt"
+                $who = New-ScheduledTaskPrincipal -UserId "$env:COMPUTERNAME\$env:USERNAME" -LogonType Interactive -RunLevel Highest
+                [void](Register-ScheduledTask -TaskName "arborclone-kit-disk-$w" -Action $a -Principal $who -Force)
+            }
+            'T: made (a 2 GB virtual disk)'
+        }
+        Say $disk
         $a = "-OutRoot '$guestRun'"
         if ($guestRecord) { $a += " -TestAccounts '$guestRecord'" }
         if ($guestRecord -and $Snapshot) { $a += " -Snapshot '$($Snapshot -replace "'", "''")'" }

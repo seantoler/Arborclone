@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
-  The missing-folder check (D-092): with the Arborclone folder gone, while
-  running and at a start, or an empty one in its place, nothing changes in
+  The missing-folder check (D-092): with the Arborclone folder gone, at a
+  start and while running, or an empty one in its place, nothing changes in
   a cloud or in Arborclone's records, and syncing goes on when it is back.
 
 .DESCRIPTION
@@ -11,21 +11,25 @@
   each drive, which the kit's own cleanup (retest.ps1 -CleanUpEarlierRuns)
   removes at the end. It asks the clouds only to list.
 
-  M1  The folder goes away while Arborclone runs, with a file not uploaded,
-      a rename and a delete waiting on every drive.
-  M2  The folder is away at a start.
-  M3  An empty folder is in its place at a start; it stays empty.
-  M4  The folder comes back: the waiting work is done, nothing else.
-  M5  Start with a new folder: refused while the folder is there; asked
-      first; then the drives are disconnected, the clouds are unchanged and
-      the old folder is left as it was.
-  M6  folder.txt lost, then empty, with the folder in that other place: it
+  On every drive a file not uploaded, a rename and a delete are waiting.
+  M1  The folder is away at a start.
+  M2  An empty folder is in its place at a start; it stays empty.
+  M3  The folder comes back: the waiting work is done, nothing else.
+  M4  Start with a new folder, on another disk: refused while the folder is
+      there; asked first; then the drives are disconnected, the clouds are
+      unchanged and the old folder is left as it was.
+  M5  folder.txt lost, then empty, with the folder on that other disk: it
       is used, not the default one.
+  M6  That disk goes away while Arborclone runs, with work waiting again.
+      (Windows lets nobody rename the folder of a running Arborclone, E1.)
+  M7  The disk comes back: the waiting work is done.
 
-  M5 and M6 leave Arborclone on another folder, so this check comes last;
-  the snapshot restored next undoes it.
+  The other disk is a virtual one that vm-run.ps1 makes in the machine,
+  with a task each to detach and attach it (they need administrator rights,
+  which this script does not have). Arborclone ends on that disk, so this
+  check comes last; the snapshot restored next undoes it.
 #>
-param([string]$OutRoot, [string]$TestAccounts, [string]$Snapshot)
+param([string]$OutRoot, [string]$TestAccounts, [string]$Snapshot, [string]$OtherDisk = 'T:\')
 $ErrorActionPreference = 'Stop'
 $script:Stamp = (Get-Date).ToString('yyyyMMdd-HHmmss')
 if (-not $OutRoot) { $OutRoot = $env:PUBLIC }
@@ -122,6 +126,46 @@ function Assert-Message([string]$Path) {
     Need ($t -like '*Syncing is paused, and nothing has been deleted.*') "the message reads: $t"
 }
 
+# Work that waits on every drive, which is paused for it: a new file, a
+# rename and a delete.
+function New-WaitingWork([string]$In, [string]$New, [string]$From, [string]$To, [string]$Delete) {
+    [void](Ask 'pause_all')
+    foreach ($d in $script:Drives) {
+        $r = Join-Path $In "$($d.name)\$runName"
+        Wait-For { @(Get-ChildItem -LiteralPath $r -Force | Where-Object { $_.Name -in $From, $Delete }).Count -eq 2 } 60 "the files of $($d.name) to show"
+        [IO.File]::WriteAllText((Join-Path $r $New), "only here, for $($d.name)")
+        Rename-Item -LiteralPath (Join-Path $r $From) -NewName $To
+        Remove-Item -LiteralPath (Join-Path $r $Delete)
+    }
+    Wait-For { @(Ask 'trash.list' | ForEach-Object { $_ } | Where-Object { $_.path -eq "$runName/$Delete" }).Count -eq $script:Drives.Count } 60 'the deleted files to be in the Trash'
+    Start-Sleep -Seconds 5
+}
+# The waiting work reached every cloud, and nothing else changed there: the
+# files are these, the renamed one is still the same file, and a deleted one
+# stays in the cloud until Empty Trash.
+function Assert-WorkDone($Before, [string]$From, [string]$To, [string[]]$Names) {
+    $want = (@($Names | Sort-Object) -join '|')
+    $mine = { param($t) @($t -split "`n" | Where-Object { $_ -like "$runName/*.txt;*" } | ForEach-Object { $_.Substring($runName.Length + 1) }) }
+    $script:LastSeen = ''
+    Wait-For {
+        $c = Get-Clouds; $script:Now = $c
+        $script:LastSeen = @($script:Drives | ForEach-Object { "$($_.name): $((& $mine $c[$_.name]) -join ' ')" }) -join '; '
+        -not @($script:Drives | Where-Object { (@(& $mine $c[$_.name] | ForEach-Object { ($_ -split ';')[0] } | Sort-Object) -join '|') -cne $want }).Count
+    } 240 'the waiting work to reach every cloud'
+    $rest = { param($t) (@($t -split "`n" | Where-Object { $_ -notlike "$runName/*" }) -join "`n") }
+    $id = { param($t, $n) @(& $mine $t | Where-Object { ($_ -split ';')[0] -ceq $n } | ForEach-Object { ($_ -split ';')[1] })[0] }
+    foreach ($d in $script:Drives) {
+        Need ((& $rest $script:Now[$d.name]) -ceq (& $rest $Before[$d.name])) "something else changed in the cloud of $($d.name)"
+        $was = & $id $Before[$d.name] $From
+        Need ($was -and $was -ceq (& $id $script:Now[$d.name] $To)) "$To is not the file that was $From in the cloud of $($d.name)"
+    }
+}
+function Set-OtherDisk([string]$What) {
+    & schtasks.exe /run /tn "arborclone-kit-disk-$What" | Out-Null
+    Need ($LASTEXITCODE -eq 0) "the task that should $What the disk did not start"
+    Wait-For { (Test-Path -LiteralPath $OtherDisk) -eq ($What -eq 'attach') } 60 "the disk to $What"
+}
+
 function Invoke-Check([string]$Id, [string]$Title, [scriptblock]$Body) {
     if ($script:Stopped) { Add-Line "FAIL $Id $Title`r`n    WHY: not run, an earlier case failed"; $script:Bad++; return }
     try { & $Body; Add-Line "PASS $Id $Title" }
@@ -134,7 +178,8 @@ try {
     Need ($script:Drives.Count -gt 0) 'no test drive on a folder named _synclone-test'
     $root = "$((Ask 'status').sync_root)"
     $away = "$root-away"
-    $other = Join-Path (Split-Path $root -Parent) 'Other place'
+    $other = Join-Path $OtherDisk 'Other place'
+    Need (Test-Path -LiteralPath $OtherDisk) "there is no disk at $OtherDisk"
     Need (-not (Test-Path -LiteralPath $away) -and -not (Test-Path -LiteralPath $other)) 'a folder of an earlier run is in the way'
     Say "Drives: $(@($script:Drives | ForEach-Object { $_.name }) -join ', '); folder $root"
     foreach ($d in $script:Drives) {
@@ -145,44 +190,26 @@ try {
     Wait-For { $c = Get-Clouds; -not @($script:Drives | Where-Object { @($c[$_.name] -split "`n" | Where-Object { $_ -like "$runName/*.txt;*" }).Count -ne 3 }).Count } 240 'the first files to reach every cloud'
     Wait-For { -not @(Ask 'ops' | ForEach-Object { $_ } | Where-Object { $_.state -ne 'done' }).Count } 120 'the first steps to end'
 
-    # Work that waits on every drive.
-    [void](Ask 'pause_all')
-    foreach ($d in $script:Drives) {
-        $r = Join-Path $root "$($d.name)\$runName"
-        [IO.File]::WriteAllText((Join-Path $r 'not uploaded.txt'), "only here, for $($d.name)")
-        Rename-Item -LiteralPath (Join-Path $r 'to rename.txt') -NewName 'renamed.txt'
-        Remove-Item -LiteralPath (Join-Path $r 'to delete.txt')
-    }
-    Wait-For { @(Ask 'trash.list' | ForEach-Object { $_ } | Where-Object { $_.path -like "$runName/*" }).Count -eq $script:Drives.Count } 60 'the deleted files to be in the Trash'
-    Start-Sleep -Seconds 5
+    New-WaitingWork $root 'not uploaded.txt' 'to rename.txt' 'renamed.txt' 'to delete.txt'
     $clouds = Get-Clouds
-    $records = $null
+    $script:records = Get-Records
+    Say ($script:records -replace "`n", ' | ')
     $defaultPath = $root
 
-    Invoke-Check 'M1' 'the folder goes away while Arborclone runs: told, nothing changes' {
-        Move-Folder $root $away
+    Invoke-Check 'M1' 'the folder is away at a start: told, nothing changes, no folder is made' {
+        Stop-Arborclone; Move-Folder $root $away; Start-Arborclone
         Assert-Message $root
-        $script:records = Get-Records
-        Say ($script:records -replace "`n", ' | ')
         [void](Ask 'resume_all')
         foreach ($d in $script:Drives) { try { [void](Ask 'sync' @{ drive_id = $d.id }) } catch { } }
         Start-Sleep -Seconds 20
         Need (-not (Ask 'folder.retry').found) 'Try again found a folder that is not there'
-        Assert-SameRecords $script:records 'with the folder away'
-        Assert-SameClouds $clouds 'with the folder away'
-        Need (-not (Test-Path -LiteralPath $root)) 'the folder was made again'
-    }
-    Invoke-Check 'M2' 'the folder is away at a start: told, nothing changes, no folder is made' {
-        Stop-Arborclone; Start-Arborclone
-        Assert-Message $root
-        Start-Sleep -Seconds 20
         Assert-SameRecords $script:records 'after a start with the folder away'
         Assert-SameClouds $clouds 'after a start with the folder away'
         Need (-not (Test-Path -LiteralPath $root)) 'the folder was made again'
         $named = @((Ask 'status').folder_missing.unsynced | Where-Object { $_.path -like '*not uploaded.txt' })
         Need ($named.Count -eq $script:Drives.Count) "$($named.Count) of $($script:Drives.Count) files not uploaded are named"
     }
-    Invoke-Check 'M3' 'an empty folder in its place at a start: told, nothing changes, it stays empty' {
+    Invoke-Check 'M2' 'an empty folder in its place at a start: told, nothing changes, it stays empty' {
         Stop-Arborclone
         [void](New-Item -ItemType Directory $root)
         Start-Arborclone
@@ -194,26 +221,16 @@ try {
         # Empty: checked just above, and not removed with anything in it.
         [IO.Directory]::Delete($root, $false)
     }
-    Invoke-Check 'M4' 'the folder comes back: the waiting work is done, and nothing else' {
+    Invoke-Check 'M3' 'the folder comes back: the waiting work is done, and nothing else' {
         Move-Folder $away $root
         Wait-For { $null -eq (Ask 'status').folder_missing } 90 'the folder to be found'
-        Wait-For {
-            $c = Get-Clouds
-            -not @($script:Drives | Where-Object {
-                $n = @($c[$_.name] -split "`n" | Where-Object { $_ -like "$runName/*.txt;*" } | ForEach-Object { ($_ -split ';')[0].Substring($runName.Length + 1) } | Sort-Object)
-                ($n -join '|') -cne 'kept.txt|not uploaded.txt|renamed.txt' -and ($n -join '|') -cne 'kept.txt|not uploaded.txt|renamed.txt|to delete.txt'
-            }).Count
-        } 240 'the waiting work to reach every cloud'
-        $c = Get-Clouds
+        Assert-WorkDone $clouds 'to rename.txt' 'renamed.txt' @('kept.txt', 'not uploaded.txt', 'renamed.txt', 'to delete.txt')
         foreach ($d in $script:Drives) {
-            # Nothing outside this run's folder, and "to rename" kept its ID.
-            $out = { param($t) (@($t -split "`n" | Where-Object { $_ -notlike "$runName/*" }) -join "`n") }
-            Need ((& $out $c[$d.name]) -ceq (& $out $clouds[$d.name])) "something else changed in the cloud of $($d.name)"
             foreach ($n in 'kept.txt', 'not uploaded.txt', 'renamed.txt') { Need (Test-Path -LiteralPath (Join-Path $root "$($d.name)\$runName\$n")) "$n is not in the folder of $($d.name)" }
         }
         Need (@(Ask 'trash.list' | ForEach-Object { $_ } | Where-Object { $_.path -like "$runName/*" }).Count -eq $script:Drives.Count) 'the Trash entries are not all there'
     }
-    Invoke-Check 'M5' 'Start with a new folder: only when it is missing and after the question; clouds unchanged' {
+    Invoke-Check 'M4' 'Start with a new folder, on another disk: only when it is missing and after the question; clouds unchanged' {
         $said = ''
         try { [void](Ask 'folder.start_new' @{ path = $other; confirm = $true }) } catch { $said = $_.Exception.Message }
         Need ($said -like '*Nothing was changed*') "with the folder there it answered: '$said'"
@@ -234,7 +251,7 @@ try {
         foreach ($d in $script:Drives) { [void](Ask 'drive.connect' @{ remote = $d.remote; root_path = $d.cloud_folder; name = $d.name } 300) }
         Assert-SameClouds $before 'after connecting the drives in the new folder'
     }
-    Invoke-Check 'M6' 'folder.txt lost, then empty: the folder in the other place is used, not the default one' {
+    Invoke-Check 'M5' 'folder.txt lost, then empty: the folder in the other place is used, not the default one' {
         $txt = Join-Path $state 'folder.txt'
         Need (Test-Path -LiteralPath $txt) 'folder.txt is not where it was expected'
         $before = Get-Clouds
@@ -249,6 +266,29 @@ try {
         }
         Need (@(Ask 'drive.list' | ForEach-Object { $_ } | Where-Object { $_.state -eq 'connected' }).Count -eq $script:Drives.Count) 'the drives are not all connected'
         Assert-SameClouds $before 'after folder.txt was lost'
+    }
+    Invoke-Check 'M6' 'the disk with the folder goes away while Arborclone runs: told, nothing changes' {
+        New-WaitingWork $script:New 'late.txt' 'renamed.txt' 'renamed again.txt' 'kept.txt'
+        $script:late = Get-Clouds
+        $script:records = Get-Records
+        Set-OtherDisk 'detach'
+        Assert-Message $script:New
+        [void](Ask 'resume_all')
+        foreach ($d in @(Ask 'drive.list' | ForEach-Object { $_ })) { try { [void](Ask 'sync' @{ drive_id = $d.id }) } catch { } }
+        Start-Sleep -Seconds 20
+        Need (-not (Ask 'folder.retry').found) 'Try again found a folder that is not there'
+        Assert-SameRecords $script:records 'with the disk away'
+        Assert-SameClouds $script:late 'with the disk away'
+        Stop-Arborclone; Start-Arborclone
+        Assert-Message $script:New
+        Start-Sleep -Seconds 10
+        Assert-SameRecords $script:records 'after a start with the disk away'
+        Assert-SameClouds $script:late 'after a start with the disk away'
+    }
+    Invoke-Check 'M7' 'the disk comes back: the waiting work is done, and nothing else' {
+        Set-OtherDisk 'attach'
+        Wait-For { $null -eq (Ask 'status').folder_missing } 90 'the folder to be found'
+        Assert-WorkDone $script:late 'renamed.txt' 'renamed again.txt' @('kept.txt', 'late.txt', 'not uploaded.txt', 'renamed again.txt', 'to delete.txt')
     }
     Say "Removing the run folders (retest.ps1 -CleanUpEarlierRuns)"
     $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'retest.ps1'), '-CleanUpEarlierRuns')

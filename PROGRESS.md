@@ -14,8 +14,8 @@ The plan, the owner's decisions, changes A to N and the experiments' results: `d
 - [x] The gap the owner asked about on 22 Dec: a drive's own folder gone between two looks made its files count as deleted (`missing_folder.rs`, three tests seen failing first; D-092). In a new commit after a4b6186: fmt, clippy; the engine and stand-in tests 358 passed, 0 failed.
 - [ ] **On that commit, still to run: every test that opens windows or registers folders** (the real-folder tests, the service and app tests, WebDriver, the kit's `-Local`). The owner is asked first.
 - [x] The kit's missing-folder check has two more cases: R1 (real deletes: one file and a folder with 40 files, all in the Trash, nothing deleted in a cloud) and M8 (the disk goes away in the middle of deleting folders). Not run yet.
-- [x] On a4b6186: fmt, clippy; workspace 740 passed, 0 failed, 1 ignored (the live Drime one); WebDriver 7; the kit's helper tests; `-Local` 56 passed, 0 failed, 4 skipped, 3 not applicable.
-- [x] Installer from a4b6186 (replaced by the one from the new commit), unsigned: SHA-256 ba9d2ff7...cc53ff4.
+- [x] On a4b6186: fmt, clippy; workspace 740 passed, 0 failed, 1 ignored (the live Drime one); WebDriver 6 (the seventh, the tray panel, only says "passed": without `ARBORCLONE_WEBDRIVER_PANEL=1` it skips itself, and so did the 7 in the runs before; the tests that open Explorer windows skip themselves the same way without `ARBORCLONE_EXPLORER_WINDOW_TEST=1`); the kit's helper tests; `-Local` 56 passed, 0 failed, 4 skipped, 3 not applicable.
+- [x] Installer from a4b6186 (replaced by the one from 37809db, SHA-256 f0d49cad...3dec207), unsigned: SHA-256 ba9d2ff7...cc53ff4.
 - [ ] **The targeted machine run on that installer** (`-Mode Folder -Only 11 -AlsoUninstall -MissingFolderCheck`, from "Agent - Arborclone alpha.3 installed (15 Dec)"). `20261222-050240` was stopped 10 seconds in, during the snapshot restore, when this PC was low on memory: nothing was checked.
 - [ ] Push once, the PR, CI.
 

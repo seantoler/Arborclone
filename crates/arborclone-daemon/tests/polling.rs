@@ -12,7 +12,7 @@ use tokio::sync::Notify;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn open_folders_are_checked_while_a_long_full_poll_runs() {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = arborclone_testdir::tempdir().unwrap();
     let mock = MockRclone::new();
     mock.add_remote("big");
     mock.add_remote("small");

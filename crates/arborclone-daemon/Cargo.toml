@@ -34,7 +34,7 @@ arborclone-provider-windows.workspace = true
 windows = { workspace = true, features = ["Win32_System_Power"] }
 
 [dev-dependencies]
-tempfile.workspace = true
+arborclone-testdir.workspace = true
 
 [target.'cfg(windows)'.dev-dependencies]
 windows = { workspace = true, features = ["Win32_System_Power"] }

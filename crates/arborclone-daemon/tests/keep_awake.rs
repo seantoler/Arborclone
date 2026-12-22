@@ -75,7 +75,9 @@ impl Drop for Tmp {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn windows_holds_the_request_only_while_an_upload_runs_with_the_switch_on() {
-    let base = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("awake-{}", std::process::id()));
+    let base = arborclone_testdir::removed_at_the_end(
+        PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("awake-{}", std::process::id())),
+    );
     let _ = std::fs::remove_dir_all(&base);
     std::fs::create_dir_all(base.join("cloud")).unwrap();
     let _tmp = Tmp(base.clone());
@@ -174,7 +176,9 @@ async fn windows_holds_the_request_only_while_an_upload_runs_with_the_switch_on(
 /// goes back to nothing asked as the service stops.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_request_is_let_go_when_the_service_stops_mid_upload() {
-    let base = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("awake-quit-{}", std::process::id()));
+    let base = arborclone_testdir::removed_at_the_end(
+        PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("awake-quit-{}", std::process::id())),
+    );
     let _ = std::fs::remove_dir_all(&base);
     std::fs::create_dir_all(base.join("cloud")).unwrap();
     let _tmp = Tmp(base.clone());

@@ -342,7 +342,7 @@ async fn unsyncable_names_are_listed_not_synced() {
     let h = harness_with(mock, None).await;
     // Rebuild with Windows rules on the provider.
     drop(h);
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = arborclone_testdir::tempdir().unwrap();
     let mock = arborclone_rclone::MockRclone::new();
     mock.add_remote("r");
     let stub = std::sync::Arc::new(

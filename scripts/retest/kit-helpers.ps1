@@ -123,3 +123,54 @@ function Get-FileStamp([string]$Path) {
 function Test-SignInNamed([string]$Path, [string]$Name) {
     return [bool]@(Select-String -LiteralPath $Path -Pattern '^\s*\[(.+)\]\s*$' | Where-Object { $_.Matches[0].Groups[1].Value -ceq $Name }).Count
 }
+
+# Empty Trash on a run's own entries, and wait for as long as Arborclone is
+# still at it. A folder deleted here reaches the Trash only once the steps
+# before it are done, and that takes longer on a slower cloud: a fixed wait
+# of 8 seconds ended before the entry was there, and the kit then removed
+# the cloud folder itself (round 20261222-131720, on Drime and OneDrive).
+# So steps still open, entries still listed and things put back all count
+# as work; quiet starts only when there is none of it.
+#   -Trash   the run's entries now        -Ops    its open steps now
+#   -Empty   empties the entries given    -Again  removes what was put back
+#            here (it changed meanwhile); returns whether there was anything
+# Returns Done, Why (when not Done), Entries, FirstSec (until the first
+# entry was in the Trash), EmptySec (from each Empty Trash until its entries
+# were gone) and Rounds.
+function Wait-TrashEmptied {
+    param(
+        [scriptblock]$Trash, [scriptblock]$Ops, [scriptblock]$Empty, [scriptblock]$Again = { $false },
+        [double]$LimitSec = 900, [double]$QuietSec = 8,
+        [scriptblock]$Now = { (Get-Date).ToUniversalTime() }, [scriptblock]$Pause = { Start-Sleep -Milliseconds 700 }
+    )
+    $start = & $Now
+    $quiet = $start
+    $r = [pscustomobject]@{ Done = $false; Why = ''; Entries = 0; FirstSec = $null; EmptySec = 0.0; Rounds = 0 }
+    $asked = $null; $seen = @{}; $tries = @{}; $said = ''
+    while ($true) {
+        $t = & $Now
+        $own = @(& $Trash); $open = @(& $Ops)
+        if ($own.Count -and $null -eq $r.FirstSec) { $r.FirstSec = ($t - $start).TotalSeconds }
+        if ($asked -and -not $own.Count -and -not $open.Count) { $r.EmptySec += ($t - $asked).TotalSeconds; $asked = $null }
+        if ($own.Count -and -not $open.Count) {
+            $stuck = @($own | Where-Object { $tries["$($_.id)"] -ge 5 })
+            if ($stuck.Count) { $r.Why = "$($stuck.Count) of its entries are still in the Trash after Empty Trash was asked 5 times$(if ($said) { ": $said" })"; return $r }
+            foreach ($e in $own) { $seen["$($e.id)"] = $true; $tries["$($e.id)"] = 1 + [int]$tries["$($e.id)"] }
+            $r.Entries = $seen.Count
+            $r.Rounds++
+            if (-not $asked) { $asked = $t }
+            # Its answer can take longer than the kit waits for one: what
+            # counts is what the Trash and the steps say afterwards.
+            try { [void](& $Empty $own) } catch { $said = "$($_.Exception.Message)" }
+            $quiet = & $Now
+        }
+        elseif ($own.Count -or $open.Count) { $quiet = $t }
+        elseif (& $Again) { $quiet = & $Now }
+        elseif (($t - $quiet).TotalSeconds -ge $QuietSec) { $r.Done = $true; return $r }
+        if (((& $Now) - $start).TotalSeconds -ge $LimitSec) {
+            $r.Why = "still not done after $([int]$LimitSec) s: $($own.Count) entries in the Trash, $($open.Count) steps open$(if ($said) { "; $said" })"
+            return $r
+        }
+        & $Pause
+    }
+}

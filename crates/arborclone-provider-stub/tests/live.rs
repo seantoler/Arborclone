@@ -57,7 +57,7 @@ async fn check_alias(rc: &RcClient, name: &str) -> Result<String> {
 }
 
 struct Run {
-    tmp: tempfile::TempDir,
+    tmp: arborclone_testdir::TempDir,
     daemon: Arc<RcloneDaemon>,
     rc: Arc<RcClient>,
 }
@@ -65,7 +65,7 @@ struct Run {
 impl Run {
     /// rclone on a temp copy of `config` (never the user's own file).
     async fn start(config_text: &str) -> Result<Self> {
-        let tmp = tempfile::tempdir()?;
+        let tmp = arborclone_testdir::tempdir()?;
         let conf = tmp.path().join("rclone.conf");
         std::fs::write(&conf, config_text)?;
         let mut cfg = DaemonConfig::new(arborclone_rclone::locate::find_rclone().context("rclone not found")?);
@@ -362,7 +362,7 @@ async fn live_cloud_round_trip() {
 /// folder, plus the remotes barrier 1 must refuse.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn local_alias_round_trip() {
-    let cloud = tempfile::tempdir().unwrap();
+    let cloud = arborclone_testdir::tempdir().unwrap();
     let test_dir = cloud.path().join("_synclone-test");
     let other = cloud.path().join("other");
     std::fs::create_dir_all(&test_dir).unwrap();

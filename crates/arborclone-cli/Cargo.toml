@@ -20,5 +20,5 @@ arborclone-daemon.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
-tempfile.workspace = true
+arborclone-testdir.workspace = true
 arborclone-rclone.workspace = true

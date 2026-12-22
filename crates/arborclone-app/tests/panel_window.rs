@@ -244,3 +244,51 @@ fn an_unknown_work_area_gives_the_full_height() {
 fn help_and_feedback_goes_to_the_projects_issues() {
     assert_eq!(HELP_URL, "https://github.com/seantoler/Arborclone/issues");
 }
+
+/// What the app wants of the panel's page waits until the page asks
+/// (D-093): a click that comes before the page has loaded is not lost.
+#[test]
+fn what_the_panel_should_show_waits_until_the_page_asks() {
+    use arborclone_app::panel_window::{Open, Wanted};
+    let mut w = Wanted::default();
+    assert!(!w.ask().shown, "made ahead of the first click: hidden");
+
+    // Clicked before the page asked: shown, at that page, once.
+    w.show(Some(Open::Attention));
+    let a = w.ask();
+    assert!(a.shown);
+    assert_eq!(a.open, Some(Open::Attention));
+    assert_eq!(w.ask().open, None, "opened once");
+    assert_eq!(w.ask().shows, a.shows, "the same show, not a new one");
+
+    // Two clicks before the page asks: the later page counts, and a plain
+    // show after them does not take it away.
+    w.show(Some(Open::Trash));
+    w.show(Some(Open::Activity));
+    w.show(None);
+    assert_eq!(w.ask().open, Some(Open::Activity));
+
+    // Hidden before the page asked: nothing opens at the next show, and
+    // the page can tell that it was hidden in between.
+    let before = w.ask();
+    w.show(Some(Open::Quit));
+    w.hide();
+    w.show(None);
+    let a = w.ask();
+    assert!(a.shown && a.hides > before.hides && a.shows > before.shows);
+    assert_eq!(a.open, None);
+}
+
+#[test]
+fn a_notifications_word_names_the_panels_page() {
+    use arborclone_app::panel_window::Open;
+    use arborclone_app::toast::Target;
+    for (t, o) in [
+        (Target::Home, Open::Home),
+        (Target::Attention, Open::Attention),
+        (Target::Trash, Open::Trash),
+        (Target::Activity, Open::Activity),
+    ] {
+        assert_eq!(Open::from_word(t.word()), o);
+    }
+}

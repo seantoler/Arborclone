@@ -100,7 +100,7 @@ let ui = {};
 let tab = 'drives';
 let page = 'home';
 const filter = { drive_id: null, kind: null };
-let shown = true;
+let shown = false;
 let timer = null;
 
 function fail(e) {
@@ -118,6 +118,8 @@ async function refresh() {
       kind: filter.kind,
       scale: window.devicePixelRatio || 1,
     });
+    // The service is still being started: asked again in a moment.
+    if (r.starting) { showStarting(r.starting); refreshes++; soon(); return; }
     model = r.model;
     helpUrl = r.help_url;
     if (tab === 'trash') await readSettings();
@@ -127,8 +129,16 @@ async function refresh() {
   } catch (e) {
     lastError = errorText(e);
     showDown(lastError);
+    soon();
   }
   refreshes++;
+}
+
+// While nothing answers, the shown panel asks again each second.
+let again = null;
+function soon() {
+  clearTimeout(again);
+  if (shown) again = setTimeout(refresh, 1000);
 }
 
 async function readSettings() {
@@ -146,6 +156,10 @@ function showDown(text) {
   $('status').className = 'status tone-danger';
   $('status-percent').textContent = '';
   show('pause', false);
+}
+function showStarting(text) {
+  showDown(text);
+  $('status').className = 'status tone-muted';
 }
 
 // The top bar's mark: the tray's own drawing for this scaling, shown at
@@ -431,8 +445,7 @@ document.addEventListener('keydown', (e) => {
   invoke('panel_hide');
 });
 
-// The app tells the page when the panel shows and hides; it reads the
-// service every 3 s while shown.
+// The page reads the service every 3 s while the panel is shown.
 window.onPanelShown = () => {
   shown = true;
   const p = $('panel');
@@ -446,6 +459,8 @@ window.onPanelShown = () => {
 window.onPanelHidden = () => {
   shown = false;
   clearInterval(timer);
+  timer = null;
+  clearTimeout(again);
   closeMenu();
   hideTip();
   if (dialogOpen()) closeDialog();
@@ -464,4 +479,29 @@ window.onOpenTab = (t) => {
   setPage('home');
   setTab(TABS.includes(t) ? t : 'drives');
 };
+
+// What the app wants of the panel (D-093): asked for once this page has
+// loaded, and again when the app says that there is news. So a message
+// that came before the page was there is never missed. One question at a
+// time, in order.
+const OPENS = {
+  home: () => window.onOpenTab('drives'),
+  attention: () => window.onOpenAttention(),
+  trash: () => window.onOpenTab('trash'),
+  activity: () => window.onOpenTab('activity'),
+  quit: () => window.onAskQuit(),
+};
+let seen = { shows: 0, hides: 0 };
+let asking = Promise.resolve();
+window.onPanelNews = () => {
+  asking = asking.then(async () => {
+    const w = await invoke('panel_wanted');
+    if (w.hides !== seen.hides) window.onPanelHidden();
+    if (w.shown && w.shows !== seen.shows) window.onPanelShown();
+    seen = w;
+    if (w.open) OPENS[w.open]();
+  }).catch(fail);
+  return asking;
+};
 readSettings().then(refresh);
+window.onPanelNews();

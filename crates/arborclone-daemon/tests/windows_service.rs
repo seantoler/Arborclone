@@ -66,7 +66,8 @@ fn config(base: &Path, root: &Path, account: &str) -> Config {
 async fn service(setup_cloud: impl FnOnce(&Path)) -> S {
     let n = N.fetch_add(1, Ordering::Relaxed);
     let tag = format!("{}-{n}", std::process::id());
-    let base = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("svc{tag}"));
+    let base =
+        arborclone_testdir::removed_at_the_end(PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("svc{tag}")));
     let _ = std::fs::remove_dir_all(&base);
     let cloud = base.join("cloud");
     let root = base.join("Arborclone");
@@ -297,7 +298,8 @@ async fn choosing_the_folder_on_first_run_moves_the_running_service() {
     let _one = ONE_AT_A_TIME.lock().await;
     let n = N.fetch_add(1, Ordering::Relaxed);
     let tag = format!("{}-{n}", std::process::id());
-    let base = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("svc{tag}"));
+    let base =
+        arborclone_testdir::removed_at_the_end(PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("svc{tag}")));
     let _ = std::fs::remove_dir_all(&base);
     let state = base.join("state");
     std::fs::create_dir_all(&state).unwrap();
@@ -390,7 +392,8 @@ async fn a_first_run_with_existing_sign_ins_asks_for_the_folder_first() {
     let _one = ONE_AT_A_TIME.lock().await;
     let n = N.fetch_add(1, Ordering::Relaxed);
     let tag = format!("{}-{n}", std::process::id());
-    let base = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("svc{tag}"));
+    let base =
+        arborclone_testdir::removed_at_the_end(PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("svc{tag}")));
     let _ = std::fs::remove_dir_all(&base);
     let state = base.join("state");
     let cloud = base.join("cloud");
@@ -510,7 +513,8 @@ async fn a_stale_registration_is_released_on_a_first_run() {
     let _one = ONE_AT_A_TIME.lock().await;
     let n = N.fetch_add(1, Ordering::Relaxed);
     let tag = format!("{}-{n}", std::process::id());
-    let base = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("svc{tag}"));
+    let base =
+        arborclone_testdir::removed_at_the_end(PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("svc{tag}")));
     let _ = std::fs::remove_dir_all(&base);
     let account = format!("test-{tag}");
     let unregister = arborclone_provider_windows::testing::UnregisterOnDrop(account.clone());

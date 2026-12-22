@@ -437,7 +437,7 @@ fn arborclone_provider_stub_ext() -> &'static str {
 /// when none answers, and Quit stops it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_app_starts_its_service_and_quit_stops_it() {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = arborclone_testdir::tempdir().unwrap();
     std::fs::write(tmp.path().join("rclone.conf"), "").unwrap();
     let socket = if cfg!(windows) {
         format!(r"\\.\pipe\arborclone-app-lifecycle-{}", std::process::id())
@@ -575,7 +575,7 @@ async fn wizard_connects_one_folder_and_reuses_the_account() {
 #[cfg(windows)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn uninstall_mode_stops_the_service_and_keeps_files_and_sign_ins() {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = arborclone_testdir::tempdir().unwrap();
     let cloud = tmp.path().join("cloud");
     std::fs::create_dir_all(cloud.join("docs")).unwrap();
     std::fs::write(cloud.join("docs/a.txt"), b"downloaded").unwrap();
@@ -910,7 +910,9 @@ async fn the_arborclone_folder_is_chosen_on_first_run_only() {
     let s = c.ui_call("settings.get", json!({})).await.unwrap();
     assert_eq!(s["sync_root_can_change"], true);
     // Outside the temp folder (Windows refuses sync roots there).
-    let base = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("loc-{}", std::process::id()));
+    let base = arborclone_testdir::removed_at_the_end(
+        std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("loc-{}", std::process::id())),
+    );
     let _ = std::fs::remove_dir_all(&base);
     std::fs::create_dir_all(base.join("busy")).unwrap();
     std::fs::write(base.join("busy/x.txt"), b"x").unwrap();
@@ -1063,7 +1065,7 @@ async fn recent_activity_lines_name_their_cloud_drive() {
 #[test]
 fn uninstall_stops_what_runs_from_the_install_folder_and_leaves_no_empty_data_folder() {
     use std::process::{Command, Stdio};
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = arborclone_testdir::tempdir().unwrap();
     let install = tmp.path().join("Program Files").join("Arborclone");
     let state = tmp.path().join("state");
     std::fs::create_dir_all(&install).unwrap();

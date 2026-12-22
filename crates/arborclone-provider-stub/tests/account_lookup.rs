@@ -13,7 +13,7 @@ use arborclone_provider_stub::StubProvider;
 use arborclone_rclone::{ErrorKind, MockRclone, RcloneApi};
 
 struct W {
-    _tmp: tempfile::TempDir,
+    _tmp: arborclone_testdir::TempDir,
     mock: MockRclone,
     _stub: Arc<StubProvider>,
     clock: Arc<TestClock>,
@@ -21,7 +21,7 @@ struct W {
 }
 
 fn world() -> W {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = arborclone_testdir::tempdir().unwrap();
     let mock = MockRclone::new();
     let stub = Arc::new(StubProvider::new(
         tmp.path().join("Arborclone"),

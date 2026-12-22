@@ -351,7 +351,9 @@ async fn first_run_window_then_adding_inside_settings() {
     let default = text_ending(&c, "#folder-path", "root").await;
     assert_eq!(PathBuf::from(&default), d.root(), "the default is shown");
     shot(&c, "wizard-1-folder").await;
-    let busy = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("wd-busy-{}", std::process::id()));
+    let busy = arborclone_testdir::removed_at_the_end(
+        PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("wd-busy-{}", std::process::id())),
+    );
     std::fs::create_dir_all(&busy).unwrap();
     std::fs::write(busy.join("file.txt"), b"x").unwrap();
     std::fs::write(&pick, busy.display().to_string()).unwrap();
@@ -1765,7 +1767,9 @@ async fn a_missing_folder_is_said_and_a_new_one_only_after_the_question() {
     // ---- The panel.
     let pick = d.tmp.path().join("pick.txt");
     // Not under Temp, which is refused: that is tried first.
-    let place = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("new-folder-{}", std::process::id()));
+    let place = arborclone_testdir::removed_at_the_end(
+        PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("new-folder-{}", std::process::id())),
+    );
     let _ = std::fs::remove_dir_all(&place);
     std::fs::create_dir_all(&place).unwrap();
     let new = place.join("Arborclone");

@@ -160,8 +160,8 @@ fn old_data(dir: &Path) {
     }
 }
 
-fn base() -> tempfile::TempDir {
-    tempfile::tempdir().unwrap()
+fn base() -> arborclone_testdir::TempDir {
+    arborclone_testdir::tempdir().unwrap()
 }
 
 #[test]

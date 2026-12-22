@@ -356,6 +356,11 @@ fn free_port() -> u16 {
 }
 
 fn start_driver(pipe: &str, tmp: &Path) -> Driver {
+    start_driver_with(pipe, tmp, &[])
+}
+
+/// [`start_driver`] with more of the app's environment.
+fn start_driver_with(pipe: &str, tmp: &Path, env: &[(&str, &str)]) -> Driver {
     let td = tool("TAURI_DRIVER", "target/tools/bin/tauri-driver.exe");
     let ed = tool("MSEDGEDRIVER", "target/tools/edgedriver/msedgedriver.exe");
     assert!(td.exists(), "tauri-driver missing at {}", td.display());
@@ -373,6 +378,7 @@ fn start_driver(pipe: &str, tmp: &Path) -> Driver {
         .env("ARBORCLONE_NO_BROWSER", "1")
         .env("ARBORCLONE_PANEL_PINNED", "1")
         .env("ARBORCLONE_PANEL_CLOCK", format!("{FIXED_NOW},0"))
+        .envs(env.iter().copied())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
@@ -386,13 +392,14 @@ fn start_driver(pipe: &str, tmp: &Path) -> Driver {
 }
 
 async fn session(driver: &Driver) -> Wd {
+    session_with(driver, &["open=panel"]).await
+}
+
+async fn session_with(driver: &Driver, args: &[&str]) -> Wd {
     let app = PathBuf::from(env!("CARGO_BIN_EXE_Arborclone"));
     let mut caps = serde_json::Map::new();
     caps.insert("browserName".into(), json!("wry"));
-    caps.insert(
-        "tauri:options".into(),
-        json!({ "application": app, "args": ["open=panel"] }),
-    );
+    caps.insert("tauri:options".into(), json!({ "application": app, "args": args }));
     ClientBuilder::native()
         .capabilities(caps)
         .connect(&format!("http://127.0.0.1:{}", driver.1))
@@ -517,7 +524,7 @@ async fn the_tray_panel_in_every_state_and_both_themes() {
     if !enabled() {
         return;
     }
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = arborclone_testdir::tempdir().unwrap();
     let pipe = format!(r"\\.\pipe\arborclone-panel-test-{}", std::process::id());
     let now = FIXED_NOW;
     let state = Arc::new(Mutex::new(busy(now)));
@@ -1290,5 +1297,141 @@ async fn the_tray_panel_in_every_state_and_both_themes() {
         .await,
         json!(true)
     );
+    let _ = c.close().await;
+}
+
+// ------------------------------------------------- clicks at the very start
+
+/// What the panel says and shows, for the tests of an early click.
+async fn seen(c: &Wd) -> Value {
+    js(
+        c,
+        "const v = (id) => !document.getElementById(id).classList.contains('hidden'); \
+         return { attention: v('attention'), home: v('home'), dialog: v('dialog') && document.getElementById('dialog-title').textContent, \
+                  tab: document.querySelector('[role=tab][aria-selected=true]')?.id, status: document.getElementById('status-text').textContent, \
+                  told_shown: timer !== null, answered: !!model };",
+    )
+    .await
+}
+
+const NOT_RUNNING: &str = "background service is not running";
+
+/// The app is started by a click (or clicked right after it starts) while
+/// its service takes `slow` to answer. The click must be followed however
+/// early it came, and the panel must not say that the service is not
+/// running while it is being started.
+async fn early_click(click: &str, slow: Duration, followed: impl Fn(&Value) -> bool) {
+    let tmp = arborclone_testdir::tempdir().unwrap();
+    let pipe = format!(r"\\.\pipe\arborclone-early-{click}-{}", std::process::id());
+    // A program that starts and never answers: the stand-in service
+    // answers in its place, once the time has passed.
+    let program = Path::new(&std::env::var_os("SystemRoot").unwrap()).join(r"System32\where.exe");
+    let driver = start_driver_with(
+        &pipe,
+        tmp.path(),
+        &[
+            ("ARBORCLONE_CLICK_AT_START", click),
+            ("ARBORCLONE_DAEMON", program.to_str().unwrap()),
+        ],
+    );
+    let c = session_with(&driver, &[]).await;
+    wait_until("the panel's page", 30, async || {
+        js(&c, "return typeof refresh === 'function';").await == json!(true)
+    })
+    .await;
+    // Nothing answers yet: what the panel says in the meantime.
+    let t = Instant::now();
+    let mut said = Vec::new();
+    while t.elapsed() < slow {
+        let s = seen(&c).await["status"].as_str().unwrap_or_default().to_string();
+        if said.last() != Some(&s) {
+            said.push(s);
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    let calls: Calls = Default::default();
+    let state = Arc::new(Mutex::new(busy(FIXED_NOW)));
+    tokio::spawn(serve(pipe, state, calls));
+    // Nobody touches the panel: it finds out by itself.
+    let t = Instant::now();
+    loop {
+        let s = seen(&c).await;
+        if s["answered"] == true && s["told_shown"] == true && followed(&s) {
+            break;
+        }
+        assert!(
+            t.elapsed() < Duration::from_secs(10),
+            "{click}: the click was not followed: {s}; before the service answered it said {said:?}"
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(
+        !said.iter().any(|s| s.contains(NOT_RUNNING)),
+        "{click}: said the service is not running while it was being started: {said:?}"
+    );
+    assert_eq!(
+        said.last().map(String::as_str),
+        Some("Starting Arborclone\u{2026}"),
+        "{click}: {said:?}"
+    );
+    let _ = c.close().await;
+}
+
+/// D10c of the 22 Dec run: a notification clicked with Arborclone closed.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_notification_click_that_starts_the_app_opens_its_page() {
+    if !enabled() {
+        return;
+    }
+    early_click("attention", Duration::from_secs(4), |s| {
+        s["attention"] == true && s["home"] == false
+    })
+    .await;
+    early_click("trash", Duration::from_secs(1), |s| {
+        s["home"] == true && s["tab"] == "tab-trash"
+    })
+    .await;
+}
+
+/// The tray icon clicked right after the start, and the tray menu's Quit.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_tray_click_right_after_the_start_is_followed() {
+    if !enabled() {
+        return;
+    }
+    early_click("tray", Duration::from_secs(4), |s| {
+        s["home"] == true && s["attention"] == false && s["tab"] == "tab-drives"
+    })
+    .await;
+    early_click("quit", Duration::from_secs(1), |s| s["dialog"] == "Quit Arborclone?").await;
+}
+
+/// The service that cannot be started: the panel says so, and stops saying
+/// it by itself once a service answers.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn not_running_is_said_only_while_it_is_true() {
+    if !enabled() {
+        return;
+    }
+    let tmp = arborclone_testdir::tempdir().unwrap();
+    let pipe = format!(r"\\.\pipe\arborclone-early-down-{}", std::process::id());
+    let driver = start_driver_with(&pipe, tmp.path(), &[("ARBORCLONE_CLICK_AT_START", "tray")]);
+    let c = session_with(&driver, &[]).await;
+    wait_until("the panel says that the service is not running", 30, async || {
+        js(&c, "return typeof refresh === 'function';").await == json!(true)
+            && seen(&c).await["status"]
+                .as_str()
+                .unwrap_or_default()
+                .contains(NOT_RUNNING)
+    })
+    .await;
+    let state = Arc::new(Mutex::new(busy(FIXED_NOW)));
+    let service = tokio::spawn(serve(pipe, state, Default::default()));
+    wait_until("the panel notices the service by itself", 10, async || {
+        let s = seen(&c).await;
+        s["answered"] == true && !s["status"].as_str().unwrap_or_default().contains(NOT_RUNNING)
+    })
+    .await;
+    service.abort();
     let _ = c.close().await;
 }

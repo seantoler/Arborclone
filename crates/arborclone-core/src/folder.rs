@@ -206,7 +206,7 @@ mod tests {
 
     #[test]
     fn a_folder_keeps_its_identity_through_a_rename_and_a_new_one_has_another() {
-        let t = tempfile::tempdir().unwrap();
+        let t = arborclone_testdir::tempdir().unwrap();
         let (a, b) = (t.path().join("a"), t.path().join("b"));
         std::fs::create_dir(&a).unwrap();
         let id = folder_id(&a).unwrap();
@@ -222,7 +222,7 @@ mod tests {
 
     #[test]
     fn only_a_clear_not_found_counts_as_absent() {
-        let t = tempfile::tempdir().unwrap();
+        let t = arborclone_testdir::tempdir().unwrap();
         let e = std::fs::symlink_metadata(t.path().join("no")).unwrap_err();
         assert!(clearly_absent(&e));
         let e = std::fs::symlink_metadata(t.path().join("no/deeper")).unwrap_err();
@@ -237,7 +237,7 @@ mod tests {
 
     #[test]
     fn a_safe_write_replaces_the_file_and_leaves_nothing_beside_it() {
-        let t = tempfile::tempdir().unwrap();
+        let t = arborclone_testdir::tempdir().unwrap();
         let p = t.path().join("folder.txt");
         write_safely(&p, b"one").unwrap();
         write_safely(&p, b"two").unwrap();

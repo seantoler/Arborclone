@@ -36,6 +36,11 @@ pub(crate) struct AppState {
     /// clicked, and its content's height in CSS pixels.
     pub(crate) panel_toggle: std::sync::Mutex<arborclone_app::panel_window::Toggle>,
     pub(crate) tray_rect: std::sync::Mutex<Option<arborclone_app::panel_window::Rect>>,
+    /// What the panel's page is to show, until it asks (D-093).
+    pub(crate) panel_wanted: std::sync::Mutex<arborclone_app::panel_window::Wanted>,
+    /// From the app's start until its service answered or could not be
+    /// started: the panel says "Starting", not "not running".
+    pub(crate) service_starting: AtomicBool,
 }
 
 pub(crate) const TRAY: &str = "main";
@@ -55,6 +60,8 @@ pub fn run() {
         tray_shown: Default::default(),
         panel_toggle: Default::default(),
         tray_rect: Default::default(),
+        panel_wanted: Default::default(),
+        service_starting: AtomicBool::new(true),
     });
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
@@ -92,6 +99,7 @@ pub fn run() {
             wait_service,
             advanced_mode,
             crate::panel_gui::panel_state,
+            crate::panel_gui::panel_wanted,
             crate::panel_gui::panel_hide,
             crate::panel_gui::panel_open_folder,
             crate::panel_gui::panel_show_in_folder,
@@ -128,10 +136,13 @@ pub fn run() {
             // (`-Embedding`) waits for the class.
             #[cfg(windows)]
             take_notification_clicks(app.handle());
+            #[cfg(windows)]
+            click_at_start(app.handle());
             let handle = app.handle().clone();
             let st = state.clone();
             tauri::async_runtime::spawn(async move {
                 let started = daemon::ensure_running(&st.client).await;
+                st.service_starting.store(false, Ordering::SeqCst);
                 if let Err(e) = &started {
                     tracing::error!("{e:#}");
                 }
@@ -323,7 +334,7 @@ fn on_menu(app: &AppHandle, id: &str) {
         "settings" => open_page(app, "settings", None),
         // Asks first, in the panel (retest item 6, UI batch 2). Signing out
         // of Windows or shutting down never comes through here.
-        "quit" => crate::panel_gui::show_then(app, "window.onAskQuit && window.onAskQuit()"),
+        "quit" => crate::panel_gui::show_at(app, Some(arborclone_app::panel_window::Open::Quit)),
         _ => {
             tauri::async_runtime::spawn(async move {
                 let r = match id.as_str() {
@@ -569,6 +580,30 @@ fn open_target(app: &AppHandle, target: Target) {
     match target {
         Target::About => open_page(app, "settings", Some("about")),
         t => crate::panel_gui::show_page(app, t.word()),
+    }
+}
+
+/// For tests (never in a released build): a click that comes as early as
+/// one can, before the service and the panel's page are there. The value
+/// is a notification's word, `tray` for the tray icon, or `quit` for the
+/// tray menu's Quit; each goes the way the real click goes.
+#[cfg(windows)]
+fn click_at_start(app: &AppHandle) {
+    let Some(what) = arborclone_core::dev_env("ARBORCLONE_CLICK_AT_START") else {
+        return;
+    };
+    match what.as_str() {
+        "quit" => on_menu(app, "quit"),
+        "tray" => {
+            // As if the icon sat in the corner by the clock.
+            let at = arborclone_app::panel_window::Rect { x: 0, y: 0, w: 1, h: 1 };
+            crate::panel_gui::on_click(app, at);
+        }
+        word => {
+            if let Some(t) = arborclone_app::toast::target_for(word) {
+                open_target(app, t);
+            }
+        }
     }
 }
 

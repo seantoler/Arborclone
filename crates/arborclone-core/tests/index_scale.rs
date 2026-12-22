@@ -55,7 +55,7 @@ fn tree(mock: &MockRclone, fs: &str, dirs: usize, per_dir: usize) {
     }
 }
 
-async fn engine(tmp: &tempfile::TempDir, mock: &MockRclone, name: &str) -> (Arc<Engine>, Drive) {
+async fn engine(tmp: &arborclone_testdir::TempDir, mock: &MockRclone, name: &str) -> (Arc<Engine>, Drive) {
     mock.add_remote(name);
     let db = Arc::new(Db::open(&tmp.path().join(format!("{name}.db"))).unwrap());
     let eng = Engine::new(
@@ -83,7 +83,7 @@ async fn measured_poll(
 
 #[tokio::test(flavor = "current_thread")]
 async fn index_100k_items_with_bounded_memory_and_fast_listing() {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = arborclone_testdir::tempdir().unwrap();
     let mock = MockRclone::new();
 
     // 10,000 files (+ folders).

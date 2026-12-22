@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 
 struct Env {
-    tmp: tempfile::TempDir,
+    tmp: arborclone_testdir::TempDir,
     socket: String,
     daemon: Option<Child>,
     extra_env: Vec<(String, String)>,
@@ -25,10 +25,7 @@ fn rclone() -> PathBuf {
 
 impl Env {
     fn new() -> Self {
-        let tmp = tempfile::Builder::new()
-            .prefix("sc")
-            .tempdir_in(std::env::temp_dir())
-            .unwrap();
+        let tmp = arborclone_testdir::tempdir().unwrap();
         std::fs::write(tmp.path().join("rclone.conf"), "").unwrap();
         std::fs::create_dir_all(tmp.path().join("data")).unwrap();
         let socket = if cfg!(windows) {

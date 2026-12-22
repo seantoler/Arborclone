@@ -1564,7 +1564,7 @@ mod tests {
     /// General, its interval in force unchanged (SERVICE-BATCH 1.5).
     #[test]
     fn migration_11_keeps_activity_rows_and_gives_them_no_size() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = arborclone_testdir::tempdir().unwrap();
         let p = dir.path().join("s.db");
         {
             let c = Connection::open(&p).unwrap();
@@ -1587,7 +1587,7 @@ mod tests {
 
     #[test]
     fn migration_12_gives_the_items_from_before_their_names_for_search() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = arborclone_testdir::tempdir().unwrap();
         let p = dir.path().join("s.db");
         {
             let c = Connection::open(&p).unwrap();
@@ -1617,7 +1617,7 @@ mod tests {
 
     #[test]
     fn activity_keeps_the_last_1000_rows_of_each_drive() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = arborclone_testdir::tempdir().unwrap();
         let db = Db::open(&dir.path().join("s.db")).unwrap();
         for i in 0..5 {
             db.log_activity(Some(2), None, "upload", &format!("quiet {i}"), false);
@@ -1642,7 +1642,7 @@ mod tests {
 
     #[test]
     fn migration_10_gives_every_drive_same_as_general() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = arborclone_testdir::tempdir().unwrap();
         let p = dir.path().join("s.db");
         {
             let c = Connection::open(&p).unwrap();
@@ -1665,7 +1665,7 @@ mod tests {
 
     #[test]
     fn migration_9_drops_alpha2_steps_for_names_with_look_alikes() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = arborclone_testdir::tempdir().unwrap();
         let p = dir.path().join("s.db");
         {
             let c = Connection::open(&p).unwrap();
@@ -1726,7 +1726,7 @@ mod tests {
     /// version it describes.
     #[test]
     fn migration_7_adds_the_synced_contents_digest() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = arborclone_testdir::tempdir().unwrap();
         let p = dir.path().join("s.db");
         {
             let c = Connection::open(&p).unwrap();
@@ -1766,7 +1766,7 @@ mod tests {
     /// then on the two IDs are stored apart.
     #[test]
     fn migration_6_gives_synced_versions_their_own_id() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = arborclone_testdir::tempdir().unwrap();
         let p = dir.path().join("s.db");
         {
             let c = Connection::open(&p).unwrap();
@@ -1808,7 +1808,7 @@ mod tests {
 
     #[test]
     fn migration_2_keeps_everything_and_allows_one_remote_twice() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = arborclone_testdir::tempdir().unwrap();
         let p = dir.path().join("s.db");
         {
             // A database as the previous release left it (schema 1).
@@ -1875,7 +1875,7 @@ mod tests {
 
     #[test]
     fn migrations_are_idempotent() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = arborclone_testdir::tempdir().unwrap();
         let p = dir.path().join("s.db");
         let db = Db::open(&p).unwrap();
         assert_eq!(db.schema_version(), MIGRATIONS.len() as i64);

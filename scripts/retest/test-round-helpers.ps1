@@ -231,6 +231,36 @@ try {
         Need ($none.Count -eq 0) "nothing there: $($none -join ' | ')"
     }
 
+    # A stand-in Arborclone with a clock of its own: $at says when the entry
+    # comes into the Trash and how long emptying it takes.
+    Check 'kit: Empty Trash is waited for while anything is still going on, up to a limit' {
+        . (Join-Path $PSScriptRoot 'kit-helpers.ps1')
+        $run = {
+            param([double]$EntryAt, [double]$EmptyTakes, [bool]$Stuck = $false, [double]$BackAt = -1)
+            $w = @{ T = 0.0; Asked = $null; Gone = $false; Back = $BackAt; EntryAt = $EntryAt }
+            $zero = [datetime]'2026-01-01'
+            $entry = { $w.T -ge $w.EntryAt -and -not $w.Gone }.GetNewClosure()
+            Wait-TrashEmptied -LimitSec 300 -Now { $zero.AddSeconds($w.T) }.GetNewClosure() -Pause { $w.T += 0.7 }.GetNewClosure() -Trash {
+                if ($null -ne $w.Asked -and -not $Stuck -and $w.T - $w.Asked -ge $EmptyTakes) { $w.Gone = $true }
+                if (& $entry) { [pscustomobject]@{ id = 7 } }
+            }.GetNewClosure() -Ops {
+                if ($w.T -lt $w.EntryAt) { 'a file before the folder' }
+                elseif ($null -ne $w.Asked -and -not $w.Gone -and -not $Stuck) { 'deleting' }
+            }.GetNewClosure() -Empty { param($Own) if (@($Own).Count -ne 1 -or $Own[0].id -ne 7) { throw 'not its entry' }; $w.Asked = $w.T }.GetNewClosure() -Again {
+                if ($w.Back -ge 0 -and $w.T -ge $w.Back) { $w.Back = -1; $w.EntryAt = $w.T + 5; $w.Gone = $false; $w.Asked = $null; $true } else { $false }
+            }.GetNewClosure()
+        }
+        $r = & $run 10 60
+        Need ($r.Done -and $r.Entries -eq 1 -and $r.Rounds -eq 1) "an entry after 10 s, a minute to empty: $($r | ConvertTo-Json -Compress)"
+        Need ($r.FirstSec -ge 10 -and $r.FirstSec -lt 11 -and $r.EmptySec -ge 60 -and $r.EmptySec -lt 62) "its times: $($r.FirstSec) and $($r.EmptySec)"
+        $r = & $run 1 1 $false 3
+        Need ($r.Done -and $r.Rounds -eq 2) "something put back is removed and emptied too: $($r | ConvertTo-Json -Compress)"
+        $r = & $run 10 5000
+        Need (-not $r.Done -and $r.Why -like 'still not done after 300 s: 1 entries*1 steps open*') "the limit: $($r.Why)"
+        $r = & $run 1 1 $true
+        Need (-not $r.Done -and $r.Why -like '1 of its entries are still in the Trash*5 times*') "an entry that stays: $($r.Why)"
+    }
+
     Check 'kit: -Local reads only the run''s own rclone files; a round reads the tester''s own too' {
         . (Join-Path $PSScriptRoot 'kit-helpers.ps1')
         $f = @(Get-ReportSecretFiles $true 'C:\run\state' 'C:\run\rclone.conf' 'C:\person\Roaming')

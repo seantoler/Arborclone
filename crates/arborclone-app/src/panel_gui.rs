@@ -3,10 +3,11 @@
 //! pressed. Its rules are in `arborclone_app::panel_window` (tested there);
 //! what it shows comes from `arborclone_app::panel`.
 
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 use arborclone_app::panel::{self, Clock, Filter};
-use arborclone_app::panel_window::{self as pw, Rect};
+use arborclone_app::panel_window::{self as pw, Open, Rect};
 use arborclone_core::APP_NAME;
 use serde_json::{json, Value};
 use tauri::{
@@ -103,38 +104,39 @@ pub(crate) fn on_click(app: &AppHandle, icon: Rect) {
     }
 }
 
-/// Show the panel at `page` ("home", or "attention" for its Needs
-/// attention page).
+/// Show the panel at `page` ("home", "attention", "trash" or "activity").
 pub(crate) fn show_page(app: &AppHandle, page: &str) {
-    match page {
-        "attention" => show_then(app, "window.onOpenAttention && window.onOpenAttention()"),
-        "trash" => show_then(app, "window.onOpenTab && window.onOpenTab('trash')"),
-        "activity" => show_then(app, "window.onOpenTab && window.onOpenTab('activity')"),
-        _ => show(app),
+    match Open::from_word(page) {
+        Open::Home => show(app),
+        open => show_at(app, Some(open)),
     }
 }
 
 /// Show the panel above the tray icon (or where it was last clicked).
 pub(crate) fn show(app: &AppHandle) {
-    show_then(app, "");
+    show_at(app, None);
 }
 
-/// [`show`], then run `script` in the page (the tray menu's Quit asks in
-/// the panel).
-pub(crate) fn show_then(app: &AppHandle, script: &str) {
-    let (app, script) = (app.clone(), script.to_string());
+/// [`show`], at a page or with the Quit question. What is wanted is kept
+/// for the page to ask for (D-093): it may not have loaded yet.
+pub(crate) fn show_at(app: &AppHandle, open: Option<Open>) {
+    let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let Some(w) = ensure(&app) else { return };
+        app.state::<Arc<AppState>>().panel_wanted.lock().unwrap().show(open);
         place(&app, &w);
         let _ = w.show();
         let _ = w.set_focus();
         #[cfg(windows)]
         crate::gui::force_foreground(&w);
-        let _ = w.eval("window.onPanelShown && window.onPanelShown()");
-        if !script.is_empty() {
-            let _ = w.eval(&script);
-        }
+        nudge(&w);
     });
+}
+
+/// Tells the page that there is something to ask for. Nothing is lost when
+/// the page has not loaded: it asks by itself then.
+fn nudge(w: &WebviewWindow) {
+    let _ = w.eval("window.onPanelNews && window.onPanelNews()");
 }
 
 fn hide_now(app: &AppHandle, by_blur: bool) {
@@ -142,12 +144,13 @@ fn hide_now(app: &AppHandle, by_blur: bool) {
     if !w.is_visible().unwrap_or(false) {
         return;
     }
+    let st = app.state::<Arc<AppState>>();
     if by_blur {
-        let st = app.state::<Arc<AppState>>();
         st.panel_toggle.lock().unwrap().blurred(now_ms());
     }
     let _ = w.hide();
-    let _ = w.eval("window.onPanelHidden && window.onPanelHidden()");
+    st.panel_wanted.lock().unwrap().hide();
+    nudge(&w);
 }
 
 /// The tray icon's place: from the last click, else from the tray itself,
@@ -234,6 +237,13 @@ fn panel_clock(utc_offset_min: i32) -> Clock {
 
 // ---------------------------------------------------------------- commands
 
+/// What the app wants of the page: asked once it has loaded, and at each
+/// nudge.
+#[tauri::command]
+pub(crate) async fn panel_wanted(state: State<'_, Arc<AppState>>) -> Result<pw::Answer, String> {
+    Ok(state.panel_wanted.lock().unwrap().ask())
+}
+
 /// Everything the panel shows, worked out from the service's answers.
 #[tauri::command]
 pub(crate) async fn panel_state(
@@ -243,9 +253,15 @@ pub(crate) async fn panel_state(
     kind: Option<String>,
     scale: f64,
 ) -> Result<Value, String> {
-    let inputs = panel::gather(&state.client, drive_id)
-        .await
-        .map_err(|e| arborclone_app::window_error(&e))?;
+    let starting = state.service_starting.load(Ordering::SeqCst);
+    let inputs = match panel::gather(&state.client, drive_id).await {
+        Ok(i) => i,
+        // The app is still starting its service: not a fault.
+        Err(e) if starting && arborclone_daemon::rpc::is_not_running(&e) => {
+            return Ok(json!({ "starting": format!("Starting {APP_NAME}\u{2026}") }));
+        }
+        Err(e) => return Err(arborclone_app::window_error(&e)),
+    };
     let model = panel::model(&inputs, &panel_clock(utc_offset_min), &Filter { drive_id, kind });
     // The logo mark: the tray's own drawing for this scaling (DESIGN.md
     // section 12, item 9).

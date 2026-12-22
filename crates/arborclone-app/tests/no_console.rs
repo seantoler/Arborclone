@@ -32,7 +32,7 @@ $out.WriteLine(($lines -join "`n"))"#
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_service_and_rclone_have_no_console_window() {
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = arborclone_testdir::tempdir().unwrap();
     // The rclone config path is on rclone's command line: it finds our processes.
     let marker = format!("nocon-{}", std::process::id());
     let conf = tmp.path().join(format!("{marker}.conf"));

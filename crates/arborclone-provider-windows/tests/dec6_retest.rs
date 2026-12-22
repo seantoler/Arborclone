@@ -355,7 +355,7 @@ async fn explorer_copying_or_moving_a_file_out_still_downloads_it() {
 #[test]
 fn programs_running_from_the_install_folder_are_stopped_before_it_is_deleted() {
     use std::process::{Command, Stdio};
-    let tmp = tempfile::tempdir().unwrap();
+    let tmp = arborclone_testdir::tempdir().unwrap();
     let sys = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
     let cmd = Path::new(&sys).join(r"System32\cmd.exe");
     let install = tmp.path().join("Program Files").join("Arborclone");

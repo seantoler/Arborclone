@@ -72,7 +72,9 @@ impl Running {
 
 impl T {
     fn new(name: &str) -> Self {
-        let base = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("missing-{}-{name}", std::process::id()));
+        let base = arborclone_testdir::removed_at_the_end(
+            PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("missing-{}-{name}", std::process::id())),
+        );
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(base.join("cloud/docs")).unwrap();
         std::fs::create_dir_all(base.join("state")).unwrap();

@@ -24,7 +24,7 @@ tracing.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true
-tempfile.workspace = true
+arborclone-testdir.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows = { workspace = true, features = ["Win32_Storage_FileSystem"] }

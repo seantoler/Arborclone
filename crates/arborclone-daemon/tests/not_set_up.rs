@@ -44,8 +44,10 @@ async fn headline(d: &Arc<Daemon>) -> Value {
 struct Tmp(std::path::PathBuf);
 impl Tmp {
     fn new(name: &str) -> Self {
-        let p = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
-            .join(format!("notsetup-{}-{name}", std::process::id()));
+        let p = arborclone_testdir::removed_at_the_end(
+            std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+                .join(format!("notsetup-{}-{name}", std::process::id())),
+        );
         let _ = std::fs::remove_dir_all(&p);
         std::fs::create_dir_all(&p).unwrap();
         Tmp(p)

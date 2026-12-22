@@ -43,7 +43,7 @@ windows = { workspace = true, features = [
 ] }
 
 [target.'cfg(windows)'.dev-dependencies]
-tempfile.workspace = true
+arborclone-testdir.workspace = true
 tracing-subscriber.workspace = true
 # The layer 3 tests listen for the Shell's change notifications.
 windows = { workspace = true, features = ["Win32_Graphics_Gdi", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging"] }

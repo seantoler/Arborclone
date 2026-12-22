@@ -16,7 +16,7 @@ fn rclone() -> std::path::PathBuf {
 /// take turns.
 static SIGN_IN_PORT: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-async fn start(dir: &tempfile::TempDir) -> std::sync::Arc<RcloneDaemon> {
+async fn start(dir: &arborclone_testdir::TempDir) -> std::sync::Arc<RcloneDaemon> {
     let mut cfg = DaemonConfig::new(rclone());
     // Data safety: never touch the user's real rclone config.
     let conf = dir.path().join("rclone.conf");
@@ -28,7 +28,7 @@ async fn start(dir: &tempfile::TempDir) -> std::sync::Arc<RcloneDaemon> {
 
 #[tokio::test]
 async fn version_is_at_least_1_73() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = arborclone_testdir::tempdir().unwrap();
     let d = start(&dir).await;
     let v = d.client().version().await.unwrap();
     assert!(v.at_least(1, 73), "rclone {} is too old", v.version);
@@ -37,7 +37,7 @@ async fn version_is_at_least_1_73() {
 
 #[tokio::test]
 async fn rc_is_unreachable_without_credentials() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = arborclone_testdir::tempdir().unwrap();
     let d = start(&dir).await;
     let ep = d.endpoint().clone();
     assert!(ep.url.starts_with("http://127.0.0.1:"));
@@ -103,7 +103,7 @@ async fn kill_and_wait_for_a_new_rclone(d: &RcloneDaemon) {
 
 #[tokio::test]
 async fn restarts_after_crash_and_shuts_down_cleanly() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = arborclone_testdir::tempdir().unwrap();
     let d = start(&dir).await;
     let pid1 = d.pid().await.unwrap();
     d.kill_for_test().await;
@@ -128,7 +128,7 @@ async fn restarts_after_crash_and_shuts_down_cleanly() {
 
 #[tokio::test]
 async fn file_operations_on_local_and_memory_backends() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = arborclone_testdir::tempdir().unwrap();
     let d = start(&dir).await;
     let c = d.client();
     let data = dir.path().join("data");
@@ -246,7 +246,7 @@ async fn file_operations_on_local_and_memory_backends() {
 
 #[tokio::test]
 async fn config_flow_against_real_rclone() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = arborclone_testdir::tempdir().unwrap();
     let d = start(&dir).await;
     let c = d.client();
     let mut ask = |_: &ConfigQuestion| Answer::Cancel;
@@ -287,7 +287,7 @@ async fn oauth_flow_starts_browser_server_and_can_be_cancelled() {
     // Drive's config asks config_is_local; answering true starts rclone's
     // local OAuth server. We read the URL, then cancel as a user would.
     let _port = SIGN_IN_PORT.lock().await;
-    let dir = tempfile::tempdir().unwrap();
+    let dir = arborclone_testdir::tempdir().unwrap();
     let d = start(&dir).await;
     let c = d.client();
     let c2 = c.clone();
@@ -330,7 +330,7 @@ async fn oauth_flow_starts_browser_server_and_can_be_cancelled() {
 #[tokio::test]
 async fn sign_in_opens_the_page_once_and_ends_on_a_arborclone_page() {
     let _port = SIGN_IN_PORT.lock().await;
-    let dir = tempfile::tempdir().unwrap();
+    let dir = arborclone_testdir::tempdir().unwrap();
     let d = start(&dir).await;
     let c = d.client();
     let c2 = c.clone();
@@ -415,7 +415,7 @@ async fn sign_in_opens_the_page_once_and_ends_on_a_arborclone_page() {
 /// need percent-encoding, and a clean error for a missing object.
 #[tokio::test]
 async fn open_read_streams_objects_with_ranges() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = arborclone_testdir::tempdir().unwrap();
     let d = start(&dir).await;
     let c = d.client();
     let data = dir.path().join("data");
@@ -465,7 +465,7 @@ async fn open_read_streams_objects_with_ranges() {
 /// size).
 #[tokio::test]
 async fn copyfile_sends_the_file_even_when_size_and_time_match() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = arborclone_testdir::tempdir().unwrap();
     let d = start(&dir).await;
     let (src, dst) = (dir.path().join("src"), dir.path().join("dst"));
     std::fs::create_dir_all(&src).unwrap();
@@ -494,7 +494,7 @@ async fn copyfile_sends_the_file_even_when_size_and_time_match() {
 /// the real rclone keeps the two apart.
 #[tokio::test]
 async fn upload_and_download_limits_go_as_one_pair() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = arborclone_testdir::tempdir().unwrap();
     let d = start(&dir).await;
     let c = d.client();
     let mib = 1024 * 1024;
@@ -523,7 +523,7 @@ async fn upload_and_download_limits_go_as_one_pair() {
 async fn log_level_changes_live_and_lines_reach_the_sink() {
     use std::sync::atomic::Ordering;
     use std::sync::{Arc, Mutex};
-    let dir = tempfile::tempdir().unwrap();
+    let dir = arborclone_testdir::tempdir().unwrap();
     let conf = dir.path().join("rclone.conf");
     std::fs::write(&conf, "").unwrap();
     let data = dir.path().join("data");

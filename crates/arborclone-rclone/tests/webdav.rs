@@ -61,7 +61,7 @@ fn serve(dir: &std::path::Path, conf: &std::path::Path) -> Server {
 
 #[tokio::test]
 async fn the_vendor_setting_decides_what_a_webdav_server_can_tell() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = arborclone_testdir::tempdir().unwrap();
     let conf = dir.path().join("rclone.conf");
     std::fs::write(&conf, "").unwrap();
     let served = dir.path().join("served");

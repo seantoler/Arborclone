@@ -2463,25 +2463,28 @@ function Invoke-Cleanup {
             # the Conflicts window's button does.
             foreach ($c in @(Get-OwnConflicts $d '')) { [void](Invoke-Rpc 'conflicts.resolve' @{ id = [int64]$c.id }) }
             Wait-Until { @(Get-RunOps $d '').Count -eq 0 } -TimeoutSec 120 -What 'the drive to be idle before cleaning up' -Detail { Show-Stuck $d '' }
+            $wasHere = Test-RunLocalThere $d
             Remove-RunLocal $d
             # The deletes arrive in Arborclone's Trash; "Delete selected from
-            # the cloud" on exactly those entries, until none come any more.
-            $quietSince = Get-Now
-            $rounds = 0
-            while (((Get-Now) - $quietSince).TotalSeconds -lt 8 -and $rounds -lt 12) {
-                $own = @(Get-OwnTrash $d '')
-                if ($own.Count -and @(Get-RunOps $d '').Count -eq 0) {
-                    [void](Invoke-Rpc 'trash.empty' @{ confirm = $true; ids = @($own | ForEach-Object { [int64]$_.id }) } 600)
-                    $quietSince = Get-Now
-                    $rounds++
-                }
-                Watch-Status
-                Start-Sleep -Milliseconds 700
-            }
+            # the cloud" on exactly those entries, for as long as any of it
+            # is still going on.
+            $e = Wait-TrashEmptied -Trash { Watch-Status; Get-OwnTrash $d '' } -Ops { Get-RunOps $d '' } -Empty {
+                param($Own)
+                Invoke-Rpc 'trash.empty' @{ confirm = $true; ids = @($Own | ForEach-Object { [int64]$_.id }) } 600
+            } -Again { if (Test-RunLocalThere $d) { Remove-RunLocal $d; $true } else { $false } }
+            # Recorded before the kit removes anything itself.
+            $probe = Invoke-Rclone @('lsjson', '--max-depth', '1', (Get-CloudPath $d '')) 120
+            $took = if ($null -eq $e.FirstSec) { 'nothing of it came into the Trash' } else { "in the Trash after {0:0.0} s, emptied in {1:0.0} s ({2} entries)" -f $e.FirstSec, $e.EmptySec, $e.Entries }
+            [void]$script:Notes.Add("$($d.Name): Empty Trash: $took.")
+            $done = 'Empty Trash removes the run''s folder from the cloud'
+            if (-not $e.Done) { Add-Result '9c' $d.Name 'FAIL' ((Get-Now) - $t).TotalSeconds $done "$($e.Why); $took" }
+            elseif ($probe.Code -eq 3) { Add-Result '9c' $d.Name $(if ($null -eq $e.FirstSec) { 'SKIP' } else { 'PASS' }) ((Get-Now) - $t).TotalSeconds $done $took }
+            elseif ($probe.Code -ne 0) { Add-Result '9c' $d.Name 'FAIL' ((Get-Now) - $t).TotalSeconds $done "could not ask the cloud: $(Get-LastLine $probe.Err)" }
+            elseif (-not $wasHere) { Add-Result '9c' $d.Name 'SKIP' ((Get-Now) - $t).TotalSeconds $done 'the folder was not on this PC, so nothing was deleted here' }
+            else { Add-Result '9c' $d.Name 'FAIL' ((Get-Now) - $t).TotalSeconds $done "Arborclone has nothing left to do, and the folder is still in the cloud; $took" }
             # What Arborclone did not remove (it never knew it, or kept it
             # because it changed): the run's own cloud folder is removed
             # with rclone, and Arborclone is told to look.
-            $probe = Invoke-Rclone @('lsjson', '--max-depth', '1', (Get-CloudPath $d '')) 120
             $purged = $false
             if ($probe.Code -eq 0) {
                 $was = @(try { @($probe.Out | ConvertFrom-Json) | ForEach-Object { $_.Name } } catch { })

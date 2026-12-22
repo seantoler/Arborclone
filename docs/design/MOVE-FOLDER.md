@@ -180,6 +180,33 @@ Tests, failing first: the whole folder gone at a start and while running, with f
 
 Checks: the workspace tests, the kit with `-Local` before pushing, then a targeted test-machine run (installer, check 11 on all three clouds, the missing-folder cases, desktop checks). The full round comes once, on PR 2's final build. Then stop and report; new screens as a sheet in `D:\Documents\Arborclone logo\sheets\move-folder-1\`.
 
+## What the experiments showed (22 Dec)
+
+Run in the test machine from its alpha.3 snapshot, Windows build 10.0.26300, throwaway folders, no cloud: `crates/arborclone-provider-windows/examples/move_experiments.rs`. A first run measured nothing (the clean machine has no Visual C++ runtime, so the program never started); these are the second run's.
+
+| | Result |
+|---|---|
+| **E1** rename the registered folder | Service running: refused to other programs (0x8007018B), allowed to the service's own process. Service stopped: allowed to anyone. Everything keeps its content, its cloud-only state and its marks. Windows' list no longer finds the ID at the new path, but the folder's own mark and file ID go along. Connecting at the new path works without registering; registering the same ID there replaces the old entry, and cloud-only files then open. |
+| **E1b** another folder at the same path | Windows' list, which goes by the path, calls the new empty folder registered. The folder has no mark of its own, and connecting is refused (0x80070186). |
+| **E2a** same ID at a second folder | Works without unregistering the first. The list then names the second; both folders carry the mark. No cloud-only file is carried over. |
+| **E2b** a drive's folder moved from one registered folder into the other, neither released | Stopped: refused (362). Running: it moves, but "Always keep" is lost and cloud-only files and unopened folders can no longer be opened. **Never do this.** |
+| **E2c** a cloud-only file to another volume | Renaming is refused (17). Copying with the service stopped is refused (362). Copying with it running: **not measured** in this run (the program copied a downloaded file by mistake; corrected). |
+| **E3** what unregistering leaves | Downloaded, edited, kept and never-synced files stay, with content, as ordinary files. Cloud-only files and unopened folders are gone, as Microsoft says; D-078's "broken entries" did not appear. While connected it is refused (0x8007017C) and nothing changes. |
+| **E4** "Always keep" on one file | Lost by Disconnect and Connect, as suspected, and more: on a file already downloaded it was never recorded, and taking the tick off was not recorded either. A file freed inside a kept folder lost its mark too. Fixed in PR 1 (D-092). |
+| **E5** time | 100,000 cloud-only files made at once: 36.5 s. 1,000 unopened folders: 0.27 s. Opening one with 10,000 files: 2.5 s. Unregistering a folder with 110,000 cloud-only files: 50.9 s. |
+| **Copies** | The modified time is kept exactly, 200 of 200, both with `CopyFile` and with a copy of our own. On the second volume other people on the PC can read a new folder and signed-in ones can change it, which confirms decision 2. |
+| **E6** Explorer's side entry | Follows to the new place in an open window, without a restart, and goes when unregistered. **Unclear:** whether a click on it opens the new place; the automated click did nothing. |
+
+None of this shows that the move can't work.
+
+**What changes in the plan**
+
+- **Same disk: one rename of the whole folder** by the service itself, then registering the same ID at the new path. No unregistering, nothing made again, no drive-by-drive renames, and every mark stays. Part 2's step 6 and J shrink to one recorded rename with two outcomes. Tried only within one parent folder, so PR 2 first tries it to another parent, with open files, and with a power loss right after.
+- **Another disk: as planned.** The new folder can be registered before the old one is unregistered (E2a), so the old one can stay whole until the copies are checked. Windows' list names only the last one registered, so `move.json` decides which is in use, not that list.
+- Never move anything between the two registered folders (E2b); only copy files with content.
+- "Cloud-only files take no time" is true of making them (folders fill when opened), not of releasing a large folder that was opened everywhere: about a minute for 110,000. The dialog should say "very little time", and the switch needs its own progress line.
+- A folder is recognized by its file ID and its own mark, never by its path or Windows' list (E1b). Built in PR 1.
+
 ## For the session that builds it
 
 ### How sure each part is

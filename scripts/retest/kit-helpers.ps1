@@ -84,3 +84,42 @@ function Get-UpdateAnswer($SwitchOn, [scriptblock]$Ask, [bool]$LocalMode, [bool]
         throw
     }
 }
+
+# ---------------------------------------------------------------------
+# Check 11 on a drive whose sign-in is a copy of the tester's own (D-090,
+# D-092): Remove takes the copy out, and the check brings it in again.
+
+# Why the kit must not call drive.bring_in with these names, or $null. Only
+# sign-ins this run removed, as copies of the tester's, and one at a time
+# (it makes a drive of the whole cloud for a moment).
+function Get-BringInRefusal {
+    param([string[]]$Names, $Removed)
+    $n = @($Names | Where-Object { $_ })
+    if ($n.Count -ne 1) { return 'the kit brings in one sign-in at a time' }
+    if (-not @($Removed | Where-Object { $_.Remote -ceq $n[0] -and $_.Copy }).Count) { return "the kit brings in only a sign-in this run removed (asked: $($n[0]))" }
+    return $null
+}
+
+# Why the kit must not disconnect a drive with these parameters, or $null.
+# It never signs out, and forgets only the whole-cloud drive that bringing
+# the sign-in in has just made.
+function Get-DisconnectRefusal {
+    param($Params, $Brought)
+    if ($Params['sign_out']) { return 'the kit never signs out' }
+    if ($Params['forget'] -and @($Brought) -notcontains [int64]$Params['drive_id']) { return 'the kit forgets only the whole-cloud drive it has just brought in' }
+    return $null
+}
+
+# What tells whether a file was touched: its SHA-256, size and time. The
+# content is never shown.
+function Get-FileStamp([string]$Path) {
+    if (-not $Path -or -not (Test-Path -LiteralPath $Path)) { return $null }
+    $i = Get-Item -LiteralPath $Path -Force
+    return "$((Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash)|$($i.Length)|$($i.LastWriteTimeUtc.Ticks)"
+}
+
+# Whether an rclone settings file has a sign-in of this name. Reads the
+# section names only.
+function Test-SignInNamed([string]$Path, [string]$Name) {
+    return [bool]@(Select-String -LiteralPath $Path -Pattern '^\s*\[(.+)\]\s*$' | Where-Object { $_.Matches[0].Groups[1].Value -ceq $Name }).Count
+}

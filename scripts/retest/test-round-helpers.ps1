@@ -273,6 +273,36 @@ try {
         Need ($a.Status -eq 'ANSWER' -and $a.Reply.latest) "an answer: $($a.Status)"
     }
 
+    # Check 11 brings a sign-in in again (D-092): only one this run removed
+    # as a copy, and only the drive that makes is forgotten.
+    Check 'kit: brings in only a sign-in it removed, and forgets only the drive that makes' {
+        . (Join-Path $PSScriptRoot 'kit-helpers.ps1')
+        $removed = @(@{ Remote = 'od'; Copy = $true }, @{ Remote = 'made-by-arborclone'; Copy = $false })
+        Need ($null -eq (Get-BringInRefusal @('od') $removed)) 'the removed copy is refused'
+        foreach ($bad in @('gd'), @('made-by-arborclone'), @('OD'), @('od', 'gd'), @(), @('')) {
+            Need ([bool](Get-BringInRefusal $bad $removed)) "brought in: $($bad -join ', ')"
+        }
+        Need ([bool](Get-BringInRefusal @('od') @())) 'brought in with nothing removed'
+        $brought = New-Object System.Collections.ArrayList; [void]$brought.Add([int64]7)
+        Need ($null -eq (Get-DisconnectRefusal @{ drive_id = 3 } $brought)) 'an ordinary Disconnect is refused'
+        Need ($null -eq (Get-DisconnectRefusal @{ drive_id = 7; forget = $true } $brought)) 'the brought-in drive cannot be forgotten'
+        Need ([bool](Get-DisconnectRefusal @{ drive_id = 3; forget = $true } $brought)) 'another drive is forgotten'
+        Need ([bool](Get-DisconnectRefusal @{ drive_id = 7; forget = $true; sign_out = $true } $brought)) 'it signs out'
+        Need ([bool](Get-DisconnectRefusal @{ drive_id = 3; forget = $true } @())) 'a drive is forgotten with nothing brought in'
+    }
+    Check 'kit: a changed settings file is noticed, and only its names are read' {
+        . (Join-Path $PSScriptRoot 'kit-helpers.ps1')
+        $f = Join-Path $base 'names.conf'
+        [IO.File]::WriteAllText($f, "[od]`ntype = onedrive`ntoken = [gd]x`n`n[My Drive]`ntype = drive`n")
+        Need ((Test-SignInNamed $f 'od') -and (Test-SignInNamed $f 'My Drive')) 'a name is not found'
+        Need (-not (Test-SignInNamed $f 'gd') -and -not (Test-SignInNamed $f 'OD')) 'a name is found that is not there'
+        $a = Get-FileStamp $f
+        Need ($a -eq (Get-FileStamp $f)) 'the same file has two stamps'
+        [IO.File]::AppendAllText($f, "`n")
+        Need ($a -ne (Get-FileStamp $f)) 'a changed file has the same stamp'
+        Need ($null -eq (Get-FileStamp (Join-Path $base 'none.conf'))) 'a missing file has a stamp'
+    }
+
     # Every service call retest.ps1 makes is in its own list of calls, which
     # refuses anything else (the first round of service batch PR 2, 21 Dec:
     # checks 14 and 15 were refused there, as 'the kit does not call ...').

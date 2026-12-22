@@ -64,6 +64,11 @@
 .PARAMETER LargeFile
   Passed to retest.ps1: also check 12, a large file there and back.
 
+.PARAMETER MissingFolderCheck
+  Last, missing-folder-check.ps1 (D-092): the Arborclone folder gone while
+  running and at a start, an empty one in its place, a new one started
+  with, and folder.txt lost. It ends with Arborclone on another folder.
+
 .PARAMETER TrayIconCheck
   Last, tray-icon-check.ps1 (D-083): in each tray state, at 100, 125, 150
   and 200 % scaling (-TrayIconScales for others, such as 175), the icon
@@ -135,6 +140,7 @@ param(
     # Only these desktop checks (D1 to D9), for a check being worked on.
     [string[]]$DesktopOnly,
     [switch]$TrayIconCheck,
+    [switch]$MissingFolderCheck,
     [switch]$AppIconCheck,
     [switch]$TrayPanelCheck,
     # The scalings the tray panel check looks at (its default: 100, 125, 150).
@@ -166,6 +172,8 @@ param(
     [double]$MemoryWaitMinutes = 0
 )
 $ErrorActionPreference = 'Stop'
+if ($MissingFolderCheck -and $SaveSnapshot) { throw '-MissingFolderCheck leaves Arborclone on another folder: it cannot be followed by -SaveSnapshot' }
+if ($MissingFolderCheck -and $TrayIconCheck) { throw '-MissingFolderCheck and -TrayIconCheck both have to be the last check: run them in two rounds' }
 if ($TrayIconCheck -and $SaveSnapshot) { throw '-TrayIconCheck removes every drive at its end: it cannot be followed by -SaveSnapshot' }
 $repo = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 if (-not $OutRoot) { $OutRoot = Join-Path $repo 'target\vm-runs' }
@@ -544,6 +552,12 @@ try {
         if ($guestSetup) { $a += " -Setup '$guestSetup'" }
         if ($AppIconScales) { $a += " -Scales $($AppIconScales -join ',')" }
         [void](Invoke-Step 'App icon check' "& powershell.exe -NoProfile -ExecutionPolicy Bypass -File '$guestKit\app-icon-check.ps1' $a; exit `$LASTEXITCODE" 3600 'app-icon')
+    }
+    if ($MissingFolderCheck) {
+        $a = "-OutRoot '$guestRun'"
+        if ($guestRecord) { $a += " -TestAccounts '$guestRecord'" }
+        if ($guestRecord -and $Snapshot) { $a += " -Snapshot '$($Snapshot -replace "'", "''")'" }
+        [void](Invoke-Step 'Missing-folder check' "& powershell.exe -NoProfile -ExecutionPolicy Bypass -File '$guestKit\missing-folder-check.ps1' $a; exit `$LASTEXITCODE" 3600 'missing-folder')
     }
     [void](Invoke-Step 'State at the end' "& '$guest' -Step state" 200 'state')
     if ($Installer) {

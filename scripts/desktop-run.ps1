@@ -153,13 +153,21 @@ $order = 'program', 'registered folder', 'side entry', 'startup entry', 'startup
 function Complete-Run($dir) {
     $before = [IO.File]::ReadAllLines((Join-Path $dir 'before.txt'))
     $out = New-Object System.Collections.Generic.List[string]
+    $tests = @{ removed = 0 }
     $diff = @(Compare-Record $before (Get-Record))
     foreach ($kind in $order) {
         foreach ($x in @($diff | Where-Object { $_.Kind -eq $kind })) {
-            if ($x.New -and $x.Kind -ne 'watched') { $out.Add("NEW $($x.Kind): $($x.Id) $($x.Detail): $(Remove-New $x)") }
+            if ($x.Kind -eq 'test folder') {
+                # Hundreds in a whole test run: counted, and named only if one stays.
+                $did = Remove-New $x
+                $tests[$did]++
+                if ($did -ne 'removed') { $out.Add("NEW test folder: $($x.Id): $did") }
+            }
+            elseif ($x.New -and $x.Kind -ne 'watched') { $out.Add("NEW $($x.Kind): $($x.Id) $($x.Detail): $(Remove-New $x)") }
             else { $out.Add("CHANGED $($x.Kind): $($x.Id): $($x.Detail)") }
         }
     }
+    if ($tests.removed) { $out.Add("Tests' own temporary folders: $($tests.removed) new, removed.") }
     Start-Sleep -Milliseconds 500
     $after = [string[]]@(Get-Record)
     [IO.File]::WriteAllLines((Join-Path $dir 'after.txt'), $after)

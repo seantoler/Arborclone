@@ -167,11 +167,19 @@ async fn a_kept_file_in_a_folder_deleted_here_is_not_downloaded_again() {
         q(&h.local("docs"))
     ));
     assert!(!h.local("docs").exists());
-    h.eng
+    let outcome = h
+        .eng
         .reconcile(&d, &rp("docs/kept.txt"), arborclone_core::engine::sync::Want::Sync)
         .await
         .unwrap();
     assert!(!h.local("docs").exists(), "the deleted folder came back");
+    // Its folder's turn, and nothing left to wait for: a wait for each file
+    // kept Arborclone syncing for seconds after every deleted folder
+    // (machine round 20261222-034146).
+    assert!(
+        matches!(outcome, arborclone_core::engine::sync::Outcome::Done),
+        "{outcome:?}"
+    );
     h.eng.set_paused(h.d.id, false).unwrap();
     wait_for("the folder in the Trash", 30, || {
         h.eng.trash_list().unwrap().iter().any(|t| t.path == rp("docs"))

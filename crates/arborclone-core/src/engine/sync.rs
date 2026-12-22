@@ -888,9 +888,13 @@ impl Engine {
         if let (LocalStatus::Absent, false, Some(it), Some(_)) = (local, parent_populated, &item, &remote) {
             if let Some(folder) = self.deleted_folder_above(d, p)? {
                 if it.local_state == LocalState::Downloaded {
+                    // The folder's step takes it along; nothing to wait for.
                     self.enqueue_reconcile(d.id, &folder, 0)?;
+                    return Ok(Outcome::Done);
                 }
-                return Ok(self.defer("its folder is gone here"));
+                if want == Want::Download || self.pinned(d.id, p)? {
+                    return Ok(self.defer("its folder is gone here"));
+                }
             }
         }
         // On platforms that create placeholders on demand, "absent" in an

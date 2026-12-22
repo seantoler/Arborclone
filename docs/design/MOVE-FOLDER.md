@@ -1,6 +1,6 @@
 # Plan: Move the Arborclone folder, and kit check 11
 
-Step 0, 21 Dec. A plan only: nothing is built. Sizes as in SERVICE-BATCH.md (S, M, L).
+Step 0, 21 Dec; approved 22 Dec with the owner's decisions and changes A to N below, which hold over the parts before them. Sizes as in SERVICE-BATCH.md (S, M, L).
 
 **In short.** The plan does not count on a plain rename (E1, E2). Unregistering the folder, which a new place then needs, takes the cloud-only files away. So Arborclone carries over only the files with content, checks each one, and makes the cloud-only files again from its own records, without downloading them. To another disk, the old folder stays whole and usable until every copy is checked. A record of the move decides what the next start does.
 
@@ -54,12 +54,12 @@ The record of the move is `move.json` in Arborclone's data folder, which does no
 - **Another disk:** free space for all files with content, plus 1 GB or 5 %, whichever is more. Checked before, and again during the copy. The old folder's space comes back at step 8.
 - Cloud-only files stay cloud-only on both. Downloaded and "Always keep" files stay so, if E4 is fixed.
 - File times must survive, or every file would look edited: checked in step 4.
-- **Privacy:** `C:\Users\<name>` is closed to other people using this PC; a new folder on D: usually is not. See question 2.
+- **Privacy:** `C:\Users\<name>` is closed to other people using this PC; a new folder on D: usually is not. See decision 2.
 
 ## 4. What blocks a move, or makes it wait
 
 - **Uploads and downloads under way:** it waits, and says for how many.
-- **Files not uploaded yet** (paused, offline, signed out, failed): moved like the rest, and their waiting steps kept. See question 3.
+- **Files not uploaded yet** (paused, offline, signed out, failed): moved like the rest, and their waiting steps kept. See decision 3.
 - **Files open for writing:** it waits and names the file, with Try again and Cancel.
 - **Conflicts and Arborclone's Trash:** no obstacle. Both versions move; the Trash is a list of what is still in the cloud.
 - **Paused drives:** moved, still paused. **Disconnected drives:** their kept files move, and they stay disconnected.
@@ -129,16 +129,56 @@ The approved dialog asks the question: from, to, "Syncing pauses while the files
 
 With this, CI's installed copy runs check 11 too. Tests for the guards and the refused cases go in `test-round-helpers.ps1`.
 
-## Questions only you can answer
+## The owner's decisions (22 Dec)
 
-1. **The old files after a move to another disk:** delete them once every copy is checked, or put them in the Recycle Bin? I suggest deleting: the bin would keep the space used.
-2. **A folder on D: that other people on this PC could open:** make it private to you? I suggest yes, for first run too.
-3. **Files not uploaded yet:** move them along, or refuse until they are uploaded? I suggest moving them; otherwise one paused drive blocks the move.
-4. **The missing screens in part 6:** will you draw them, or shall I build them in the approved style and show you a sheet?
-5. **A second volume in the test machine:** may the kit split the machine's own disk inside each run? Nothing new in D:\VM, and the snapshot undoes it.
-6. **A real power cut:** your rule is to shut the machine down only from inside. May I cut its power for this one test, on a restored snapshot? Otherwise I end only Arborclone's programs, which doesn't show what Windows had not yet written to disk.
+The six questions this plan asked, answered.
 
-No answers yet (21 Dec). My suggestions are not decisions.
+1. **Old files after a move to another disk:** delete each one once its copy is checked. Files not uploaded yet go to the Recycle Bin instead. If the bin can't take a file, leave it where it is and say so; never let Windows delete it for good.
+2. **Privacy:** make the Arborclone folder private to the person, at first run too. SYSTEM and Administrators keep access. Only on the Arborclone folder itself, never on a folder above it.
+3. **Files not uploaded yet** move along. They don't block a move.
+4. **The main missing screens** are drawn in Doop. PR 2 waits for those frames; PR 1 doesn't.
+5. **A second volume:** the kit may split the test machine's own disk inside a run. Nothing new in D:\VM.
+6. **A real power cut:** allowed for the power-loss test only, on a snapshot that is restored afterwards. Everywhere else, shutdown from inside stays the rule. The results say what a Hyper-V power-off does and doesn't prove about data still in a disk's cache.
+
+## The owner's changes to the plan (22 Dec)
+
+They come from reading main, not from running it. If the code shows one is wrong, that is said here, with evidence. They were written from a shorter version of this plan; the parts below on code locations and traps stay. **Where a change and the rest of this file disagree, the safer one for the files holds** (list at the end of this part).
+
+- **A. The missing-folder rule applies while running too**, not only at a start. Today `scan_drive` and `reconcile` lead to `drive_folder_missing`, then after 2 seconds `drive_root_removed`, which clears items, trash, ops and conflicts. If the whole Arborclone folder can't be found or read, hold everything: change no records, make no folder, register and unregister nothing, and say it can't find its folder. When the folder is back, carry on by itself. Deleting one drive's folder while the Arborclone folder is there keeps today's meaning (disconnect).
+- **B. At a start, this check comes before `WindowsProvider::start`**, which today creates the folder and unregisters the old one if the path differs. Recognize the folder by more than its path, so an empty or different folder at the same path isn't taken for it.
+- **C. Only a clear "not found" counts as absent.** Today `local_status` turns every error into Absent, and the scan silently skips a folder it can't list. Access denied, a sharing violation, a device that isn't ready or any other error means "unknown": nothing goes to the Trash, no record changes, and it is looked at again later. Every caller is checked.
+- **D. `folder.txt`:** written safely (new file, flushed, then renamed over). If it is missing, empty or unreadable while there are drives, never fall back to the default folder: use the folder Windows has registered, or hold as in A.
+- **E. The move must not reuse `disconnect()` and `reconnect()`.** Disconnect clears the queued steps and re-marks missing files as cloud-only, which would hide a lost file that was never uploaded. Reconnect needs the network and clears the records if the drive's folder is absent. The move keeps every drive's state, its queued steps (renames included), Trash, conflicts, "Always keep" and "Free up space" marks, and works offline.
+- **F. The move must not use `run_from_env`'s fallback**, which deletes `folder.txt` when the new folder fails.
+- **G. The list of files comes from walking the disk**, not from the records. It includes ignored files, loose files and folders at the top of the Arborclone folder, disconnected drives' kept files, empty folders made here, and hidden and read-only files. Anything that can't be listed or read stops the move before the switch.
+- **H. "Checked" means** the copy was flushed to disk, read back, and has the same content as the original. Its modified time is kept exactly, or every file would look edited. Reading for the copy must never download a cloud-only file.
+- **I. After the old folder is released and before the new one is used**, compare the old folder with the list once more and copy anything new or changed. Just before deleting an old file, check that it is still exactly the one that was copied. If not, keep it and list it under files left behind.
+- **J. Same disk:** there is no second copy, so record each rename before it is made and never overwrite anything. A file found in neither place, or in both, stops the move.
+- **K. Going back to the old folder** is allowed only while nothing new has been saved in the new one. After that, only finish forward. If the new disk is missing at the next start, wait and say so.
+- **L. Keep a copy of the database** from the start of the move until step 8 is done.
+- **M. During a move, refuse** Empty Trash (by hand and by itself), Restore, and adding, connecting, disconnecting, removing or renaming a drive, in plain words. Cover an uninstall, an upgrade and a second start of the service in the middle of a move.
+- **N. Compare real paths**, so a junction or a substituted drive letter can't hide that the new place is inside the old one or on the same disk. If the person picks a folder that isn't already named Arborclone, use an Arborclone folder inside it.
+
+**Where they disagree with the parts above, and what holds**
+
+- Part 3, step 7 says a missing cloud-only file is simply made again. With E and G: only if the walk of the disk did not list it as a file with content; otherwise the move stops and says so.
+- Part 6 says a failed switch puts the old folder back. K holds: only while nothing new was saved in the new folder.
+- Part 2, step 8 clears every old file the same way. Decision 1 and I hold: not uploaded yet goes to the Recycle Bin, and anything not exactly the file that was copied stays.
+- Part 5 refuses a folder that isn't empty. N changes what is judged (the `Arborclone` folder inside the picked one), not the refusal.
+- Part 2 states the missing-folder rule for a start only. A holds: also while running.
+
+### PR 1 (branch `move-folder-1`)
+
+1. Experiments E1 to E6 in the test machine, with throwaway folders and test accounts only; about an hour each at most. Results in this file. If E1, E2, E3 or E5 shows that the planned move can't work, stop there and tell the owner first.
+2. E4: fix "Always keep" on a single file if Disconnect and Connect lose it; check "Free up space" on a file inside an "Always keep" folder too.
+3. A, B, C and D.
+4. Kit check 11 as planned above, only on the recorded test accounts; the short-lived whole-cloud drive is paused or removed before it does anything.
+
+The message for A until the frames exist. Title: "Can't find the Arborclone folder". Text: "It should be at <path>. Syncing is paused, and nothing has been deleted." Buttons: "Try again" and "Start with a new folder...". The second asks first, names any files not uploaded yet, and only then does what happens today: drives disconnected, nothing deleted from a cloud.
+
+Tests, failing first: the whole folder gone at a start and while running, with files not uploaded yet, Trash entries and waiting renames (records the same afterwards, syncing resumes when it returns); an empty folder at the same path; `folder.txt` missing, empty and unreadable with the real folder not at the default; one file and one folder that can't be read (nothing to the Trash); a real delete still goes to Arborclone's Trash and deleting one drive's folder still disconnects it; layer 3 for each where Windows is involved; zero upload, rename, delete and Empty Trash calls in every missing-folder case.
+
+Checks: the workspace tests, the kit with `-Local` before pushing, then a targeted test-machine run (installer, check 11 on all three clouds, the missing-folder cases, desktop checks). The full round comes once, on PR 2's final build. Then stop and report; new screens as a sheet in `D:\Documents\Arborclone logo\sheets\move-folder-1\`.
 
 ## For the session that builds it
 

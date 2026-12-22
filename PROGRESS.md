@@ -5,7 +5,7 @@ _Last updated: 2026-12-21 (#69 merged; the plan for Move the Arborclone folder, 
 ## Current work: Move the Arborclone folder, step 0: a plan only (asked 21 Dec), local branch `move-folder`, not pushed
 
 - [x] The plan, with the experiments, the questions for the owner, and the fix for kit check 11: `docs/design/MOVE-FOLDER.md`. No code.
-- [ ] The owner's answers to the plan's six questions. None yet (21 Dec); nothing starts before them.
+- [x] The owner's answers and changes A to N (22 Dec), in the plan. Two pull requests; **PR 1 only, on `move-folder-1`, then stop**: experiments E1 to E6, E4, changes A to D, kit check 11.
 - **Start here in a new session:** [docs/design/MOVE-FOLDER.md](docs/design/MOVE-FOLDER.md), its last part first ("For the session that builds it": how sure each part is, where the code is, the traps). Proposed order, once agreed: experiments E1 to E6, then the first PR (E4, the missing-folder rule), then the move. The plan puts check 11 in the same batch but not yet in either PR.
 - **Working rules from the owner:** push only when asked, and merge only on "yes, merge #N"; no tag or publishing without being asked; tests and `-Local` runs never open the owner's own rclone file; the failing test first; a failure is explained, not re-run away; a macOS job that got no runner is not a failure; the test machine is off during builds and full tests, and no build during a round; it is shut down or restarted from inside only.
 - **State at the handover (21 Dec):** test machine off, nothing running. Two untracked screenshot folders are left as they are: `crates/arborclone-app/target/sb2-sheet/` and `service-batch-2-sheet/`. The second worktree (`service-batch`) has no commit that is not in main.

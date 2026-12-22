@@ -840,6 +840,28 @@ impl Engine {
         r
     }
 
+    /// The topmost folder above `p` that is on record and no longer on this
+    /// computer, although the folder it is in has been listed (so it is not
+    /// just "not created yet").
+    fn deleted_folder_above(&self, d: &Drive, p: &RelPath) -> Result<Option<RelPath>> {
+        let mut found = None;
+        let mut above = p.parent();
+        while let Some(a) = above {
+            if a.is_root() {
+                break;
+            }
+            let parent = a.parent().unwrap_or_default();
+            if self.provider.local_status(d, &a)? == LocalStatus::Absent
+                && self.provider.is_populated(d, &parent)
+                && self.db.item(d.id, &a)?.is_some()
+            {
+                found = Some(a);
+            }
+            above = Some(parent);
+        }
+        Ok(found)
+    }
+
     async fn reconcile_file(
         &self,
         d: &Drive,
@@ -859,6 +881,18 @@ impl Engine {
         } else {
             LocalStatus::Placeholder
         };
+        // Not there because a folder above it was deleted here: that folder
+        // goes to the Trash, whole. Read as "not created yet" (below), a
+        // file marked "Always keep" was downloaded again and brought the
+        // deleted folder back (machine round 20261222-021824, D-092).
+        if let (LocalStatus::Absent, false, Some(it), Some(_)) = (local, parent_populated, &item, &remote) {
+            if let Some(folder) = self.deleted_folder_above(d, p)? {
+                if it.local_state == LocalState::Downloaded {
+                    self.enqueue_reconcile(d.id, &folder, 0)?;
+                }
+                return Ok(self.defer("its folder is gone here"));
+            }
+        }
         // On platforms that create placeholders on demand, "absent" in an
         // unbrowsed folder just means "not created yet".
         let local = if local == LocalStatus::Absent && !parent_populated && item.is_some() {

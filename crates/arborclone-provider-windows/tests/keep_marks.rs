@@ -148,3 +148,34 @@ async fn a_file_freed_inside_a_kept_folder_stays_free_through_disconnect_and_con
     assert!(unpinned(&h, "docs/plain.txt"), "and still marked as freed");
     assert!(downloaded(&h, "docs/kept.txt"));
 }
+
+/// A folder deleted here whose files are looked at before the folder is
+/// (machine round 20261222-021824, D-092): the kept file was downloaded
+/// again, and the deleted folder came back with it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_kept_file_in_a_folder_deleted_here_is_not_downloaded_again() {
+    require_cloud_files!();
+    let h = with_files().await;
+    ps(&format!("attrib +P {}", q(&h.local("docs/kept.txt"))));
+    wait_for("the kept file downloaded", 30, || downloaded(&h, "docs/kept.txt")).await;
+    wait_for("recorded as kept", 15, || h.item("docs/kept.txt").unwrap().pinned).await;
+    // The drive's own steps wait, so that the file is looked at first.
+    let d = h.eng.drive(h.d.id).unwrap();
+    h.eng.set_paused(h.d.id, true).unwrap();
+    ps(&format!("Remove-Item -LiteralPath {} -Recurse -Force", q(&h.local("docs"))));
+    assert!(!h.local("docs").exists());
+    h.eng
+        .reconcile(&d, &rp("docs/kept.txt"), arborclone_core::engine::sync::Want::Sync)
+        .await
+        .unwrap();
+    assert!(!h.local("docs").exists(), "the deleted folder came back");
+    h.eng.set_paused(h.d.id, false).unwrap();
+    wait_for("the folder in the Trash", 30, || {
+        h.eng.trash_list().unwrap().iter().any(|t| t.path == rp("docs"))
+    })
+    .await;
+    h.poll().await;
+    tokio::time::sleep(std::time::Duration::from_secs(4)).await;
+    assert!(!h.local("docs").exists(), "the deleted folder came back");
+    assert_eq!(h.cloud_file("docs/kept.txt").as_deref(), Some(&b"kept.txt"[..]));
+}

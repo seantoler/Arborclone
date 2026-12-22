@@ -207,6 +207,12 @@ None of this shows that the move can't work.
 - "Cloud-only files take no time" is true of making them (folders fill when opened), not of releasing a large folder that was opened everywhere: about a minute for 110,000. The dialog should say "very little time", and the switch needs its own progress line.
 - A folder is recognized by its file ID and its own mark, never by its path or Windows' list (E1b). Built in PR 1.
 
+### Asked for on 22 Dec, for PR 2
+
+- **Disconnect uses the same "clearly gone" rule as everything else.** Today it reads the disk its own way after the folder is released (`drives.rs`): a file it doesn't find becomes cloud-only on record, and one never uploaded loses its record. It must use `clearly_absent`, and confirm the Arborclone folder and the drive's folder after the error (D-092). A file that can't be read keeps its record. Failing tests first.
+- **Tests that skip themselves say "skipped", never "passed".** Today they print "SKIPPED" and return, so `cargo test` counts them as passed: the WebDriver tests, the tray panel test, the tests that open Explorer windows, the 5 GB test, the live cloud tests and the measuring bench. The totals must say how many were skipped, on CI too.
+- **The tray panel test and the Explorer window tests run before PR 2 is pushed**, in the test machine or on the owner's PC through `scripts/desktop-run.ps1`, and the report says where and with what result.
+
 ## For the session that builds it
 
 ### How sure each part is

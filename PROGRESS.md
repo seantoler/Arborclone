@@ -21,7 +21,10 @@ The plan, the owner's decisions, changes A to N and the experiments' results: `d
 
 **Working rules from the owner (22 Dec), on top of those before:**
 - Never run an installer or the real app in the owner's Windows account. Installers and distribution builds run only in the test machine.
-- Until it is settled where the desktop tests run, ask the owner before running anything on this PC that opens windows or registers folders: the kit's `-Local`, WebDriver, the tests with real Windows folders, and so a whole `cargo test --workspace`.
+- The owner's PC may be used for tests, as long as every run cleans up after itself (this replaced "ask first" on 22 Dec). Anything that opens windows or registers folders (the kit's `-Local`, WebDriver, the tests with real Windows folders, and so a whole `cargo test --workspace`) runs through `scripts/desktop-run.ps1`. It records the registered folders, startup entries, notification handlers, Arborclone data folders and running programs before and after, removes anything new, also when a test fails or is stopped, and its `report.txt` says so; the session's report says so too.
+- Tests and debugging scripts never register a folder under the account name "default", only under a test name the sweep recognizes (`test-<process>-...`). `desktop-run.ps1` sets one for everything it starts.
+- Each session starts with `scripts/desktop-run.ps1 -Leftovers`.
+- The owner's own rclone file and sync folder stay off limits.
 - During a machine run, this PC's free memory and its ten largest programs are recorded every 30 seconds. A run stopped for low memory is not started again; the owner is told which programs grew.
 - Nothing in the owner's account is cleaned up without a yes, and never during a run.
 

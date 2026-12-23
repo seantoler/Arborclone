@@ -12,7 +12,8 @@ _Last updated: 2026-12-22 (the release PR for 0.1.0-alpha.4 on `release-alpha-4`
 - [x] Found by the new test and fixed: a page of Settings that finished loading late was drawn over the page opened after it, the add steps too (D-094; seen failing first).
 - [x] Checks on this PC through `scripts/desktop-run.ps1`, nothing left in the account: fmt, clippy; workspace 753 passed, 1 failed, 1 ignored (the live Drime one). The failure was real: `one_name.rs`, the new page wrote the product's name out. Fixed; after that and the fix above only the app's own tests ran again, light and dark: 140 passed, 0 failed each, WebDriver and tray panel really run. The kit's helper tests; `-Local` 58 passed, 0 failed, 4 skipped, 3 not applicable (before the late-page fix). The Explorer window tests were not switched on.
 - [x] The new All set test failed twice on its own timing before it was right (it opened the add steps while Settings was still starting); then 10 of 10. The sheet is `alpha-4`.
-- [ ] The PR and its CI; the owner merges.
+- [x] `ci.yml`: the later checks (the license list, the kit) run even when a test before them fails; the job still ends red.
+- [ ] PR #71 and its CI; the owner merges. First runs on 5e3f437: macOS, Linux and the installer build passed; windows-latest failed in `large_file_answers` (and once in `keep_awake.rs`), see Known gaps. Its passing re-run also passed the license list and the kit (58 passed, 0 failed, 4 skipped, 3 not applicable).
 
 **After the merge, not before:** a signed installer from the "Windows release" workflow on main, then the one full round on it, in both modes, upgrading from alpha.3. The round must also show that:
 - the first start after the upgrade finds the existing Arborclone folder and doesn't report it missing;
@@ -922,6 +923,12 @@ The Windows kill-and-restart test was also checked the other way round: with the
   - 15 Dec, #59 push run 49715716189 (windows-latest): 2.34 s; re-run passed.
   - 20 Dec, #66 push run 50680578924 (windows-latest): up to 2.75 s (asked 117 times, not reached 0); re-run passed.
   - 22 Dec, #70 push run 51182421822 (windows-latest): up to 2.86 s (asked 99 times, not reached 0).
+  - 22 Dec, #71 on 5e3f437: push run 51208797212 (windows-latest) 2.76 s, and 2.88 s in its re-run; pull_request run 51208807551 0.45 s, its re-run passed (5.5 ms).
+  - **Measured on 22 Dec on the owner's PC** (two heartbeats, and the call stacks of the service's threads whenever its worker went silent; local branch `measure-large-file`). Two causes, neither the database nor a stalled machine:
+    1. **The service's worker is blocked by a plain look at the new 1 GB file** (its size and time), in `status_here` and in `cloud.rs` `upload`. Closing a file just written to takes about 0.1 s each time on a busy disk, also in a small program without Arborclone, and the service does several such looks in a row. Forced (every look 1 s): `status` took 2.0 s; with the looks handed off the worker (`block_in_place`), 4 ms.
+    2. **`status` asks rclone each time what service is behind a drive on an alias or other wrapper** (`service_type`, since #69) and waits for the answer: up to 0.16 s measured.
+    The natural runs here reached 0.24 s, not 2.8 s: that GitHub's long waits are the same look is likely, not shown. The remedy is in the functions that decide about uploads and deletes, so its plan goes to the owner first. Test, limit and app unchanged.
+- **Seen once: `keep_awake.rs`, `the_request_is_let_go_when_the_service_stops_mid_upload`** (22 Dec, #71, the push run's re-run, windows-latest): "system state after quitting". A race in the test, by its code: the file's two tests run at the same time and both read the whole computer's state, so a slow second one sees the first one's request. The service's own record was right. The check is skipped on the owner's PC, where another program holds the same request. Not changed: for the owner to decide (run the two one after the other).
 - **CI, seen twice:** `index_100k_items_with_bounded_memory_and_fast_listing` failed on a macOS runner: the top folder of 100,000 items listed from the database in 152 ms (limit 50 ms). The re-run passed (10 to 17 ms). Unrelated to #49; watched. Each time:
   - 13 Dec, #49: 152 ms; re-run passed.
   - 20 Dec, #66 push run 50680578924 (macos-latest): 67 ms; re-run passed.

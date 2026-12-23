@@ -90,7 +90,7 @@ The canvas's Components page has one frame per component (not marked approved; t
 - DESIGN.md: the design rules, copied from the Project's master on 19 Dec 2026 (the master wins if they ever differ). Replaces the copy in docs/design/.
 - tokens.css: the canvas tokens, light in :root, dark in [data-theme="dark"]. Unchanged since batch 1.
 - arborclone-mark.svg, arborclone-leaf.svg: unchanged since batch 1.
-- arbor/: the All set arbor drawn for 1, 8 and 20 drives (SVG, no background), and `Arborclone arbor - new strand animation.svg`, which carries the animation's CSS for the 8-drive drawing (the motion itself belongs to the last batch).
+- arbor/: the All set arbor drawn for each number of drives from 1 to 24 (SVG, no background; since 22 Dec), `badge.json` (the badge's left and top in percent), `arbor4.py`, and `Arborclone arbor - new strand animation.svg`, which carries the animation's CSS for the 8-drive drawing (the motion itself belongs to the last batch).
 - leaves/: the four leaf variants A to D, each as artwork (gradient and veins) and as a one-colour line icon.
 - The drawing scripts and VectorCraft files stay in `D:\Documents\Arborclone logo\arbor\` and `...\leaves\`; they are not needed in the repo.
 

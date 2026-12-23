@@ -236,11 +236,11 @@ details.more-settings summary { color: var(--color-ink-muted); font-size: var(--
 .all-set .art .caption { position: absolute; left: 0; right: 0; top: 68%; }
 .all-set .art h2 { font-family: var(--font-display); font-weight: 600; font-size: 34px; line-height: 1.1; }
 .all-set .art .count { color: var(--color-ink-muted); margin-top: 2px; font-size: var(--text-lg); }
-.badge-card { position: absolute; display: flex; align-items: center; gap: var(--spacing-2); padding: 6px var(--spacing-3) 6px 6px; text-align: left; background: var(--color-surface); border: 1px solid var(--color-line); border-radius: var(--radius-leaf); box-shadow: 0 6px 18px rgb(0 0 0 / .22); max-width: 46%; }
+.badge-card { position: absolute; display: flex; align-items: center; gap: var(--spacing-2); padding: 6px var(--spacing-3) 6px 6px; text-align: left; background: var(--color-surface); border: 1px solid var(--color-line); border-radius: var(--radius-leaf); box-shadow: 0 6px 18px rgb(0 0 0 / .22); }
 .badge-card .tile { width: 28px; height: 28px; flex: none; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--color-line); border-radius: var(--radius-sm); background: var(--color-ground); }
 .badge-card .tile .logo-tile { width: 18px; height: 18px; }
 .badge-card .b-title { font-weight: 600; font-size: var(--text-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.badge-card .b-sub { color: var(--color-ink-muted); font-size: var(--text-xs); }
+.badge-card .b-sub { color: var(--color-ink-muted); font-size: var(--text-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .badge-card > div { min-width: 0; }
 .all-set .what { margin: var(--spacing-2) 0 0; font-weight: 600; font-size: var(--text-lg); overflow-wrap: anywhere; }
 .all-set .calm { margin: var(--spacing-1) 0 0; color: var(--color-ink-muted); font-size: var(--text-base); }

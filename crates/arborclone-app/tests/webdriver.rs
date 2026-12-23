@@ -633,13 +633,13 @@ async fn first_run_window_then_adding_inside_settings() {
     click(&c, "#flow-next").await;
     click(&c, "#finish").await;
     wait_visible(&c, "#all-set", 20).await;
-    // 2 to 12 drives share the 8-drive drawing.
     assert_eq!(
         js(&c, "return document.getElementById('all-set').dataset.art;").await,
-        json!("8")
+        json!("2"),
+        "the drawing for two drives"
     );
     assert_eq!(text(&c, "#done-count").await, "2 cloud drives connected");
-    shot(&c, "wizard-all-set-8").await;
+    shot(&c, "wizard-all-set-2").await;
     click(&c, "#done-close").await;
     let drives = d.client.ui_call("drive.list", json!({})).await.unwrap();
     let shown: Vec<(String, String, String)> = drives
@@ -1300,8 +1300,73 @@ async fn settings_window_through_webdriver() {
         "return [...document.querySelectorAll('#built-with .row .title')].map((t) => t.textContent);",
     )
     .await;
-    assert_eq!(built, json!(["rclone", "Tauri", "Figtree", "Besley", "OpenCfDrive"]));
+    assert_eq!(
+        built,
+        json!([
+            "rclone",
+            "Tauri",
+            "Figtree",
+            "Besley",
+            "OpenCfDrive",
+            "All other open-source libraries"
+        ])
+    );
     shot(&c, "settings-licenses").await;
+    // Every library of the list, with its version and license, in two
+    // groups; and one library's license text (alpha.4).
+    click(&c, "#view-libraries").await;
+    wait_visible(&c, "#libraries-app", 15).await;
+    let list: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(repo().join("crates/arborclone-app/ui/licenses/open-source.json")).unwrap(),
+    )
+    .unwrap();
+    for (program, group) in [("app", "app"), ("rclone", "rclone")] {
+        let want: Vec<_> = list["libraries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|x| x["program"] == program)
+            .map(|x| {
+                json!([
+                    x["name"],
+                    format!("Version {}", x["version"].as_str().unwrap().trim_start_matches('v'))
+                ])
+            })
+            .collect();
+        let shown = js(&c, &format!(
+            "return [...document.querySelectorAll('#libraries-{group} .row')].map((r) => [r.querySelector('.title').textContent, r.querySelector('.desc').textContent]);"
+        ))
+        .await;
+        assert_eq!(shown, json!(want), "{program}");
+    }
+    shot(&c, "settings-libraries").await;
+    click(&c, "#libraries-app .row:first-child .button").await;
+    wait_js(
+        &c,
+        "a library's license",
+        "const p = document.querySelector('#dialog pre'); return !!p && p.textContent.length > 100;",
+        10,
+    )
+    .await;
+    shot(&c, "settings-library-license").await;
+    click(&c, "#dialog .dialog-buttons .button.primary").await;
+    // Kept where it was scrolled while the page refreshes by itself.
+    js(&c, "document.getElementById('page').scrollTop = 4000; return true;").await;
+    js(&c, "return refresh().then(() => true);").await;
+    assert_eq!(
+        js(&c, "return document.getElementById('page').scrollTop;").await,
+        json!(4000)
+    );
+    assert_eq!(
+        js(&c, "return document.getElementById('page-crumbs').textContent;").await,
+        json!("About/Licenses and credits/All other open-source libraries")
+    );
+    js(
+        &c,
+        "document.querySelectorAll('#page-crumbs .crumb')[1].click(); return true;",
+    )
+    .await;
+    wait_visible(&c, "#built-with", 10).await;
     click(&c, "#built-with .row:first-child .button").await;
     wait_js(&c, "rclone's license", "const p = document.querySelector('#dialog pre'); return !!p && p.textContent.includes('Permission is hereby granted');", 10).await;
     click(&c, "#dialog .dialog-buttons .button.primary").await;
@@ -1620,6 +1685,116 @@ async fn panel_trash_and_quit_against_the_service() {
     let _ = c.close().await;
 }
 
+/// All set for every number of drives (alpha.4): the drawing for exactly
+/// that many, 24 for more, and the badge beside the newest leaf, inside the
+/// picture however long the folder's name is, in both windows.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn all_set_has_a_drawing_for_every_number_of_drives() {
+    if !enabled() {
+        return;
+    }
+    let d = daemon().await;
+    let badge: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(repo().join("docs/design/arbor/badge.json")).unwrap()).unwrap();
+    let driver = start_driver(&d);
+    let long = "Photos and videos from the family reunion in Vermont and the long drive home ".repeat(3);
+    let one_word = "Familienzusammenkunft".repeat(12);
+    // A page of Settings that is still loading when the add steps are opened
+    // does not take their place when it is done.
+    {
+        let c = session(&driver, "settings").await;
+        wait_js(&c, "Settings", "return !!document.getElementById('page');", 15).await;
+        js(&c, "window.slowDone = false; const was = SECTIONS.general; \
+                SECTIONS.general = async () => { const p = await was(); await new Promise((r) => setTimeout(r, 1000)); setTimeout(() => { window.slowDone = true; }, 100); return p; }; \
+                navigate('general', true); navigate('add'); return true;")
+        .await;
+        wait_js(&c, "the slow page", "return window.slowDone;", 10).await;
+        assert_eq!(
+            js(
+                &c,
+                "return [!!document.getElementById('flow-buttons'), !!document.getElementById('page')];"
+            )
+            .await,
+            json!([true, false]),
+            "the add steps stay"
+        );
+        let _ = c.close().await;
+    }
+    // The first-run window; then Settings at its first and smallest size.
+    for (page, size) in [("wizard", None), ("settings", None), ("settings", Some((640, 480)))] {
+        let c = session(&driver, page).await;
+        if page == "settings" {
+            // Once its first page is drawn: before that, Settings opens the
+            // place asked for again.
+            wait_js(&c, "Settings", "return !!document.getElementById('page');", 15).await;
+            js(&c, "navigate('add'); return true;").await;
+        }
+        if let Some((w, h)) = size {
+            c.set_window_size(w, h).await.unwrap();
+        }
+        wait_js(&c, "the first step", "return !!flow && !!flow.state.step;", 15).await;
+        for n in 1..=25u32 {
+            for (kind, folder) in [
+                ("short", "Recital 2027"),
+                ("long", long.trim()),
+                ("one word", &one_word),
+            ] {
+                let at = format!("{page} {size:?}, {n} drives, {kind} name");
+                js(&c, &format!(
+                    "Object.assign(flow.state, {{ drives: {n}, pick: {{ type: 'onedrive', name: 'OneDrive' }}, service: {{ type: 'onedrive' }}, chosen: {{ root_path: {f} }}, created: {{ name: {f}, folder: '' }} }}); flow.go('done'); return true;",
+                    f = json!(folder)
+                ))
+                .await;
+                let seen = c
+                    .execute_async(
+                        "const done = arguments[arguments.length - 1]; const img = document.querySelector('#all-set img.arbor'); \
+                         img.decode().then(() => { const box = (e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; }; \
+                         const a = document.querySelector('#all-set .art'), b = document.getElementById('done-badge'), t = b.querySelector('.b-title'); \
+                         done({ art: document.getElementById('all-set').dataset.art, src: img.getAttribute('src'), drawn: img.naturalWidth > 0, left: b.style.left, top: b.style.top, \
+                         picture: box(a), badge: box(b), title: box(t), count: document.getElementById('done-count').textContent }); }, (e) => done(String(e)));",
+                        vec![],
+                    )
+                    .await
+                    .unwrap();
+                let art = n.min(24).to_string();
+                assert_eq!(seen["art"], json!(art), "{at}: {seen}");
+                assert_eq!(seen["src"], json!(format!("img/arbor/arbor-{art}.svg")), "{at}");
+                assert_eq!(seen["drawn"], json!(true), "{at}: {seen}");
+                assert_eq!(seen["left"], json!(format!("{}%", badge[&art][0])), "{at}");
+                assert_eq!(seen["top"], json!(format!("{}%", badge[&art][1])), "{at}");
+                let count = if n == 1 {
+                    "Your first cloud drive is connected".to_string()
+                } else {
+                    format!("{n} cloud drives connected")
+                };
+                assert_eq!(seen["count"], json!(count), "{at}");
+                let inside = |inner: &serde_json::Value, outer: &serde_json::Value| {
+                    let v = |x: &serde_json::Value, i: usize| x[i].as_f64().unwrap();
+                    v(inner, 0) >= v(outer, 0) - 0.5
+                        && v(inner, 1) >= v(outer, 1) - 0.5
+                        && v(inner, 2) <= v(outer, 2) + 0.5
+                        && v(inner, 3) <= v(outer, 3) + 0.5
+                };
+                assert!(
+                    inside(&seen["badge"], &seen["picture"]),
+                    "{at}: out of the picture: {seen}"
+                );
+                assert!(
+                    inside(&seen["title"], &seen["badge"]),
+                    "{at}: the name leaves the badge: {seen}"
+                );
+                if page == "wizard" && [1, 2, 3, 5, 8, 12, 16, 20, 24].contains(&n) && kind == "short" {
+                    shot(&c, &format!("all-set-{n}")).await;
+                }
+                if page == "wizard" && n == 24 && kind == "long" {
+                    shot(&c, "all-set-24-long-name").await;
+                }
+            }
+        }
+        let _ = c.close().await;
+    }
+}
+
 /// Screens the tests above do not reach, for the screenshot sheet only
 /// (ARBORCLONE_WEBDRIVER_SHEET=1 with ARBORCLONE_WEBDRIVER_SHOTS): the
 /// search list open, a browser sign-in waiting (no browser opens:
@@ -1667,19 +1842,6 @@ async fn screens_for_the_sheet() {
         "The token is saved on this computer and is only ever sent to Drime. You can revoke it at any time under Developers in Drime's settings."
     );
     shot(&c, "wizard-3-sign-in-drime-token").await;
-    // All set at 20 drives: the steps' own drawing, with what a 20th
-    // drive's answers would be.
-    js(
-        &c,
-        "Object.assign(flow.state, { drives: 20, pick: { type: 'onedrive', name: 'OneDrive' }, service: { type: 'onedrive' }, chosen: { root_path: 'Recital 2027' }, created: { name: 'OneDrive \u{b7} Recital 2027', folder: '' } }); flow.go('done'); return true;",
-    )
-    .await;
-    wait_visible(&c, "#all-set", 5).await;
-    shot(&c, "wizard-all-set-20").await;
-    js(&c, "flow.state.drives = 8; flow.go('done'); return true;").await;
-    shot(&c, "wizard-all-set-8").await;
-    js(&c, "flow.state.drives = 1; flow.go('done'); return true;").await;
-    shot(&c, "wizard-all-set-1-onedrive").await;
     let _ = c.close().await;
 
     // A drive whose sign-in the move did not copy (D-090): Box lets a

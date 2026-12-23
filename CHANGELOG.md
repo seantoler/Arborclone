@@ -32,6 +32,7 @@ Changes since 0.1.0-alpha.3 (15 December 2026).
 - **A cloud drive's folder that disappears no longer makes its files count as deleted.** Before, they could land in Arborclone's Trash although nobody deleted them (#70).
 - A new file is no longer lost when the folder it is in, with only cloud-only files besides, is deleted in the cloud. It stays on this computer (#70).
 - "Always keep on this device" is remembered when you disconnect a drive and connect it again, and a kept file is not downloaded again when you delete its folder (#70).
+- The panel no longer stalls while a large file uploads or while a cloud is slow to answer (#71).
 - A cloud file that was listed under "can't sync" because of its name appears in the folder once the name is no longer a problem (#65).
 
 ## Earlier versions

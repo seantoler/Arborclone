@@ -81,3 +81,25 @@ async fn it_is_asked_again_after_a_sign_in_changed() {
     h.eng.look_behind_due().await;
     assert_eq!(h.eng.service_shown(&d), "OneDrive");
 }
+
+/// Asking was given up half way (the report waits 2 s at most): asked
+/// again the next time.
+#[tokio::test]
+async fn it_is_asked_again_after_asking_was_given_up() {
+    let (h, d) = wrapped().await;
+    let eng = Engine::new(
+        h.eng.db.clone(),
+        h.eng.api.clone(),
+        h.stub.clone(),
+        h.clock.clone(),
+        default_settings(),
+        h.tmp.path().join("state"),
+    );
+    h.mock.slow_config_get(std::time::Duration::from_secs(5));
+    let short = std::time::Duration::from_millis(50);
+    assert!(tokio::time::timeout(short, eng.look_behind_due()).await.is_err());
+    assert_eq!(eng.service_shown(&d), "the cloud");
+    h.mock.slow_config_get(std::time::Duration::ZERO);
+    eng.look_behind_due().await;
+    assert_eq!(eng.service_shown(&d), "Google Drive");
+}

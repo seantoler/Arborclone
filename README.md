@@ -8,7 +8,7 @@ Arborclone puts one folder on your computer with a subfolder for each cloud stor
 
 ![Explorer showing Arborclone's status icons](docs/evidence/windows-explorer-status.png)
 
-> **Status: early alpha, Windows only.** The first test version for Windows 10 (22H2) and Windows 11 is on the [Releases page](https://github.com/seantoler/Arborclone/releases). It works, but it is new: **start with one test folder**, not your whole cloud, and keep other copies of files that matter. macOS comes later. [`PROGRESS.md`](PROGRESS.md) says where things stand.
+> **Status: early alpha, Windows only.** Test versions for Windows 11 are on the [Releases page](https://github.com/seantoler/Arborclone/releases). Windows 10 (22H2) should work too, but hasn't been tested. Arborclone is new: **start with one test folder**, not your whole cloud, and keep other copies of files that matter. macOS comes later. [`PROGRESS.md`](PROGRESS.md) says where things stand.
 
 ## Install (Windows)
 
@@ -18,33 +18,49 @@ You need Windows 10 version 22H2 or Windows 11. Nothing else needs to be install
    To check the download (optional), open PowerShell in your Downloads folder and run `Get-FileHash .\Arborclone-<version>-windows-x64-setup.exe`. The value must match the `.sha256` file next to the installer on the Releases page.
 2. Run the installer. The first time, Windows SmartScreen says **"Windows protected your PC"**: Arborclone's signature is new, and SmartScreen warns until enough people have installed it. Click **More info**. It shows **Publisher: US, al, Foley, Sean Toler, Sean Toler** (the signature of Arborclone's developer). Then click **Run anyway**.
 3. The installer asks who Arborclone is for. **Just for me** (the default) does not ask for administrator rights and puts Arborclone in `%LOCALAPPDATA%\Programs\Arborclone`. **Anyone who uses this computer** asks for an administrator (Windows shows **Verified publisher: Sean Toler**) and puts it in `C:\Program Files\Arborclone`; each person still adds their own cloud storage and has their own Arborclone folder. Either way, Arborclone's settings and sync history are kept in `%LOCALAPPDATA%\Arborclone`, apart from the program, so installing a newer version keeps your Arborclone folder, its location and your cloud drives. If Microsoft Edge WebView2 is missing (rare on Windows 10, built into Windows 11), the installer downloads it.
-4. Arborclone starts. Its icon (a white cloud on blue) is in the system tray, at the bottom right of the screen; it may be hidden under the **^** arrow. The **Add cloud storage** window opens and first asks where your Arborclone folder should be (`%USERPROFILE%\Arborclone` unless you choose another place). Nothing is connected before you choose, not even sign-ins you already have. Arborclone starts by itself when you sign in to this computer; you can turn that off in Settings.
+4. Arborclone starts. Its icon, a green leaf on an orange arbor, is in the system tray near the clock; it may be hidden under the **^** arrow. The **Set up Arborclone** window opens and first asks where your Arborclone folder should be (`%USERPROFILE%\Arborclone` unless you choose another place). Nothing is connected before you choose, not even sign-ins you already have. Arborclone starts by itself when you sign in to this computer; you can turn that off in Settings, under **General**.
 
 ### Upgrading from Synclone
 
-Arborclone was called Synclone up to version 0.1.0-alpha.2. Installing Arborclone over it is an upgrade: the installer closes Synclone, and Arborclone takes its place. Its settings and sync history (with any changes still waiting to upload) move to `%LOCALAPPDATA%\Arborclone`, and the old folder is kept as `%LOCALAPPDATA%\Synclone (kept after the move to Arborclone)` until you delete it (or tick **Also delete settings and sync history** when uninstalling). Your folder stays where it is, with the same files, and nothing downloads or uploads again. It shows as **Arborclone** in Explorer. Sign-ins carry over. Synclone's entry in **Installed apps**, its Start menu shortcut and its startup entry are replaced by Arborclone's; if Synclone started when you signed in, so does Arborclone.
+Arborclone was called Synclone up to version 0.1.0-alpha.2. If you still have it, install Arborclone 0.1.0-alpha.3 first, then the newest version: going straight to a later version hasn't been tested. Installing Arborclone over it is an upgrade: the installer closes Synclone, and Arborclone takes its place. Its settings and sync history (with any changes still waiting to upload) move to `%LOCALAPPDATA%\Arborclone`, and the old folder is kept as `%LOCALAPPDATA%\Synclone (kept after the move to Arborclone)` until you delete it (or tick **Also delete settings and sync history** when uninstalling). Your folder stays where it is, with the same files, and nothing downloads or uploads again. It shows as **Arborclone** in Explorer. Sign-ins carry over. Synclone's entry in **Installed apps**, its Start menu shortcut and its startup entry are replaced by Arborclone's; if Synclone started when you signed in, so does Arborclone.
 
 ### Your sign-ins move to Arborclone's own settings
 
-Versions up to 0.1.0-alpha.3 kept their sign-ins in your own rclone settings file (`%APPDATA%\rclone\rclone.conf`). A later version moves them once, at its first start, to `%LOCALAPPDATA%\Arborclone\rclone.conf`, and never writes your file again. The sign-ins of your cloud drives are copied; those Arborclone made are then taken out of your file, after a copy of it as it was is saved next to it as `rclone.conf.arborclone-backup-<date>`. Sign-ins you made yourself stay in your file. For Box, Jottacloud and Proton Drive, which let a sign-in be used by one program at a time, a drive you brought in from your own rclone is not copied: it asks you to sign in again in Arborclone, and your rclone keeps its sign-in. The move is safe to interrupt, by a crash or a power cut too: at the next start it finishes, or nothing has changed.
+Versions up to 0.1.0-alpha.3 kept their sign-ins in your own rclone settings file (`%APPDATA%\rclone\rclone.conf`). From 0.1.0-alpha.4 on, Arborclone moves them once, at its first start, to `%LOCALAPPDATA%\Arborclone\rclone.conf`, and after that never writes your file again. The sign-ins of your cloud drives are copied; those Arborclone made are then taken out of your file, after a copy of it as it was is saved next to it as `rclone.conf.arborclone-backup-<date>`. Sign-ins you made yourself stay in your file. For Box, Jottacloud and Proton Drive, which let a sign-in be used by one program at a time, a drive you brought in from your own rclone is not copied: it asks you to sign in again in Arborclone, and your rclone keeps its sign-in. The move is safe to interrupt, by a crash or a power cut too: at the next start it finishes, or nothing has changed.
 
 **Going back to an earlier version** is by hand during the alpha: quit Arborclone, rename the backup to `rclone.conf` in `%APPDATA%\rclone` (in place of the file there), then install the earlier version.
 
 ## First steps: connect one test folder
 
-1. In **Add cloud storage**, pick your service (Google Drive, OneDrive, Drime, or **Other services**) and sign in:
-   - Google Drive and OneDrive open your web browser once. Sign in there and allow access; the page then says to go back to Arborclone, and the **Add cloud storage** window comes to the front by itself.
-   - Drime asks for an access token. Create one in Drime's web settings and paste it.
-2. **What should Arborclone sync?** Choose **Just one folder**, then open the folder you want (or type its path, such as `Work/Test`). Start with a folder that holds a few test files. Nothing outside that folder is shown, downloaded, uploaded or deleted.
-3. Keep or change the name, then **Finish**. **Open folder** on the last page opens it in Explorer; it is also under **Arborclone** in the navigation pane (`%USERPROFILE%\Arborclone`).
+The window that opens the first time takes you through these steps. Later, the **+** button at the top of Arborclone's panel opens them again.
 
-Arborclone keeps its sign-ins in its own rclone settings file, `%LOCALAPPDATA%\Arborclone\rclone.conf`. If you already use rclone, your own rclone settings are only read, never changed: in **Settings**, **Advanced**, **Cloud drives from your own rclone setup** lists the remotes you have, and each one you tick becomes a cloud drive showing its whole cloud (as placeholders; nothing downloads until you open it). Box, Jottacloud and Proton Drive let a sign-in be used by one program at a time, so those are not copied: add them with **Add cloud storage** and your own rclone keeps its sign-in. Uninstalling without ticking **Also delete settings and sync history** keeps Arborclone's sign-ins, so installing again carries on with the same drives.
+1. Pick your cloud: one of the popular ones, or search for another. Then sign in:
+   - Google Drive and OneDrive open your web browser. Sign in there and allow access. Arborclone then moves on by itself.
+   - Drime uses an access token. The window shows where to create one; paste it there.
+2. **What should Arborclone sync?** Choose **Just one folder**, then pick the folder you want. Start with a folder that holds a few test files. Nothing outside that folder is shown, downloaded, uploaded or deleted.
+3. Keep or change the name, then choose **Add cloud drive**. **Open folder** on the last page opens it in Explorer; it is also under **Arborclone** in the navigation pane (`%USERPROFILE%\Arborclone`).
 
-To connect another folder of the same account later, run **Add cloud storage** again and pick the same service: "The account used by …" connects it without signing in again. Two cloud drives can never show the same files: Arborclone refuses a folder that is inside an already connected one, or that contains one.
+Arborclone keeps its sign-ins in its own rclone settings file, `%LOCALAPPDATA%\Arborclone\rclone.conf`. If you already use rclone, your own rclone settings are only read, never changed: in **Settings**, **Advanced**, **Cloud drives from your own rclone setup** lists the sign-ins you have there. Each one you tick becomes a cloud drive that shows its whole cloud; nothing downloads until you open it. Box, Jottacloud and Proton Drive let a sign-in be used by one program at a time, so those are not copied: add them with **Add cloud storage** and your own rclone keeps its sign-in. Uninstalling without ticking **Also delete settings and sync history** keeps Arborclone's sign-ins, so installing again carries on with the same drives.
+
+To connect another folder of the same account later, choose **Add cloud storage** again and pick the same service. Under **Already signed in**, choose the account; you don't need to sign in again. Two cloud drives can never show the same files: Arborclone refuses a folder that is inside an already connected one, or that contains one.
 
 ### Google says "Google hasn't verified this app"
 
 Google is still reviewing Arborclone. Until that is done, signing in to Google Drive shows **"Google hasn't verified this app"**. Click **Advanced**, then **Go to Arborclone (unsafe)**, then allow access. Arborclone only talks to Google from your computer; there is no Arborclone server. During the review, Arborclone's Google sign-in is limited to 100 people in total.
+
+## Arborclone's panel
+
+Click the Arborclone icon near the clock to open the panel. It shows:
+
+- **Cloud drives**: each drive and what it is doing. Click a drive for its recent files, and **•••** for **Refresh**, **Pause**, **Details…**, **Disconnect…** and **Remove…**.
+- **All activity**: what is syncing now, and what was synced lately.
+- **Trash**: files you deleted here that are still in the cloud (see [Deleting files](#deleting-files-and-arborclones-trash)).
+- **Search your files**: finds files and folders by name in all your cloud drives, also those that are only in the cloud.
+- The **bell** opens **Needs attention**: files that changed in two places, sign-ins that ran out, and anything else that needs you.
+- The **gear** opens **Settings**.
+- **Pause all**, at the bottom, stops syncing until you choose **Resume all**.
+
+A right-click on the icon gives a short menu with **Pause all**, **Settings** and **Quit Arborclone…**.
 
 ## How it works
 
@@ -53,39 +69,39 @@ Google is still reviewing Arborclone. Until that is done, signing in to Google D
 - **Right-click a file or folder:**
   - **Always keep on this device** downloads it. On a folder, it downloads everything inside.
   - **Free up space** removes the local copy. The cloud copy stays, and files with changes not uploaded yet are kept.
-- **Changes upload by themselves**, a few seconds after you save. Changes made elsewhere show up within minutes; opening a folder checks it sooner. **Refresh** in the tray menu checks now.
-- **When a file changed in two places**, Arborclone keeps both copies. One of them is called `name (conflict - <computer> <date>)`. The tray menu lists them under **Conflicts**.
-- **Disconnecting** a cloud drive (tray menu, then the drive, then **Disconnect…**) stops syncing it. Its folder stays, with the files you downloaded and any changes not uploaded yet, as ordinary files; files that are only in the cloud are removed from this computer. Nothing is deleted in the cloud. **Connect again** picks up where it left off: changes made in the meantime, on either side, sync by the usual rules.
+- **Changes upload by themselves**, a few seconds after you save. Changes made elsewhere show up within minutes; opening a folder checks it sooner. To check now, open the panel, click **•••** on the drive and choose **Refresh**.
+- **When a file changed in two places**, Arborclone keeps both copies. One of them is called `name (conflict - <computer> <date>)`. The panel lists it under **Needs attention** (the bell). **Show in folder** takes you to the files. When you have sorted them out, choose **Mark as done**.
+- **Disconnecting** a cloud drive (in the panel, **•••** on the drive, then **Disconnect…**) stops syncing it. Its folder stays, with the files you downloaded and any changes not uploaded yet, as ordinary files; files that are only in the cloud are removed from this computer. Nothing is deleted in the cloud. **Connect again** picks up where it left off: changes made in the meantime, on either side, sync by the usual rules.
 - **Moving a file or folder out of a cloud drive copies it.** Drag it to another folder, or to another cloud drive, and the original stays in the cloud (it shows again as a cloud-only file). A move within one cloud drive is an ordinary move.
-- **When the tray says "Attention needed"**, click that line to see what needs you.
-- **If the folder you connected is renamed or deleted in the cloud**, the tray says **Attention needed**. That drive stops syncing, and nothing on your computer is removed. The drive's **Details…** window explains what to do.
+- **When something needs you**, the tray icon gets an amber mark and the bell in the panel shows a number. Click the bell to see what it is.
+- **If the folder you connected is renamed or deleted in the cloud**, it shows under **Needs attention**. That drive stops syncing, and nothing on your computer is removed. The message says what to do.
 
 ## Which cloud services work
 
-Tested by a person, on Windows: **OneDrive** and **Drime**. **Google Drive** is the third priority service; it is built and tested against a stand-in, and its first test on a real account is still to come.
+Tested on real accounts, on Windows: **OneDrive** (personal), **Google Drive** and **Drime**.
 
-Arborclone can connect many more (Dropbox, Box, pCloud, Koofr, Jottacloud, an SFTP server or a NAS, and others), and nobody has tested those yet. What matters for a synced folder is whether Arborclone can tell a changed file from an unchanged one without downloading it:
+Arborclone can connect many more (Dropbox, Box, pCloud, Koofr, Jottacloud, an SFTP server or a NAS, and others), but nobody has tested those yet. What matters for a synced folder is whether Arborclone can tell a changed file from an unchanged one without downloading it:
 
 - **Should work, not tested:** services that report a checksum of each file, or keep the time a file is given.
 - **Needs care:** services that do neither (Arborclone then re-reads a file when it is unsure, which is safe but uses more data), services that allow two files with one name, storage without real folders (Amazon S3 and the like), and WebDAV servers, where it depends on the server.
 - **Not suitable:** photo libraries, read-only sources and the like.
 
-The drive's **Details…** window says how changes are told for that drive. The list of services, group by group, with the reasons: [docs/PROVIDERS.md](docs/PROVIDERS.md). If you try an untested service, start with one test folder and keep other copies.
+A drive's page in **Settings**, **Cloud storage** says how Arborclone finds changes for that drive. The list of services, group by group, with the reasons: [docs/PROVIDERS.md](docs/PROVIDERS.md). If you try an untested service, start with one test folder and keep other copies.
 
 ## Deleting files, and Arborclone's Trash
 
-Deleting a file or folder in the Arborclone folder **does not delete it from the cloud**. It goes to **Arborclone's Trash** (tray menu, then **Trash (N)…**) and waits there:
+Deleting a file or folder in the Arborclone folder **does not delete it from the cloud**. It goes to **Arborclone's Trash**, the **Trash** tab in the panel, and waits there:
 
-- **Restore** brings it back.
-- **Delete selected from the cloud** deletes only the items you ticked, after asking you to confirm.
-- **Empty trash and delete from cloud** deletes everything in the Trash from the cloud, after asking you to confirm. It uses the service's own trash where it has one (Google Drive and OneDrive do), so you can still get it back from the service's website for a while.
+- **Restore** brings a file back. **Restore all** brings everything back.
+- **Empty Trash…** deletes everything in the Trash from the cloud. It asks first, unless you turned that off. Where a service has a trash of its own (Google Drive and OneDrive do), the files go there, so you can still get them back on its website for a while.
+- The Trash can empty itself after 7, 30 or 90 days. This is off unless you turn it on in **Settings**, **General**.
 - If the file changed in the cloud after you deleted it here, emptying the trash keeps it and restores it instead.
 
 Files deleted in the cloud are removed here too. If you had downloaded them, the local copy goes to the Windows Recycle Bin.
 
-## Known behaviours
+## Known behaviors
 
-- **A file moved straight from one drive's folder into another's, by some programs, goes to Arborclone's Trash instead of being copied.** Moving a file out of a cloud drive normally copies it (see How it works). Some programs move a file in a way that Windows reports as a delete in the first folder and a new file in the second, among them programs that use the rename call of Rust's standard library. The file then arrives in the second drive and is uploaded there. It also stays in the cloud it left and shows in **Arborclone's Trash**, as if you had deleted it. **Restore** brings it back to the first drive; **Delete selected from the cloud** finishes the move. Moves made in File Explorer are not affected.
+- **A file moved straight from one drive's folder into another's, by some programs, goes to Arborclone's Trash instead of being copied.** Moving a file out of a cloud drive normally copies it (see How it works). Some programs move a file in a way that Windows reports as a delete in the first folder and a new file in the second, among them programs that use the rename call of Rust's standard library. The file then arrives in the second drive and is uploaded there. It also stays in the cloud it left and shows in **Arborclone's Trash**, as if you had deleted it. **Restore** brings it back to the first drive; **Empty Trash…** finishes the move, together with everything else in the Trash. Moves made in File Explorer are not affected.
 
 ## Uninstall
 
@@ -119,7 +135,7 @@ The folder becomes an ordinary folder again. Files that were downloaded stay; cl
 
 ## Reporting problems
 
-Please open an issue at <https://github.com/seantoler/Arborclone/issues>. Say what you did, what you expected and what happened, and include your Windows version (Settings, then System, then About) and Arborclone's version (Settings in the tray menu).
+Please open an issue at <https://github.com/seantoler/Arborclone/issues>. Say what you did, what you expected and what happened, and include your Windows version (Settings, then System, then About) and Arborclone's version (at the bottom of Arborclone's Settings).
 
 Logs are in `%LOCALAPPDATA%\Arborclone\logs`, one file a day for Arborclone (`daemon-YYYY-MM-DD.log`) and one for rclone (`rclone-YYYY-MM-DD.log`), kept for 14 days. Settings › Advanced › Detailed logging records more for 24 hours, then turns itself off. They stay on your computer: Arborclone sends no telemetry. They contain file and folder names, so look through them before attaching them; or use Settings › Advanced › **Save report…**, which saves one zip with the last 3 days of logs and a summary, with names of files and folders replaced by codes, accounts and e-mail addresses masked and tokens removed (never the rclone settings file).
 
@@ -165,7 +181,7 @@ On Windows the Arborclone folder (`%USERPROFILE%\Arborclone`) is a native cloud 
 
 ## The app (Windows)
 
-`Arborclone.exe` (crate `arborclone-app`) is the tray app: the menu from PLAN.md §6.1, the "Add cloud storage" wizard, and the Trash, Conflicts, Recent activity and Settings windows. It starts the background service itself (`Arborclone --service`) and stops it on Quit.
+`Arborclone.exe` (crate `arborclone-app`) is the tray app: the panel (cloud drives, activity, Trash, Needs attention, search), Settings, and the steps for adding cloud storage. It starts the background service itself (`Arborclone --service`) and stops it on Quit.
 
 ```bash
 cargo build -p arborclone-app

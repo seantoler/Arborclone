@@ -644,6 +644,9 @@ impl Daemon {
     /// it, so a half-written report is never left under the chosen name.
     async fn save_report(&self, to: &Path) -> Result<Value> {
         let e = &self.engine;
+        // The services' names, if rclone answers soon (D-095): the report
+        // is asked for by hand, once, and is saved either way.
+        let _ = tokio::time::timeout(Duration::from_secs(2), e.look_behind_due()).await;
         let drives = e.drives()?;
         let mut known = e.db.known_paths()?;
         known.extend(drives.iter().map(|d| d.display_name.clone()));

@@ -131,7 +131,9 @@ impl Engine {
         for r in remotes {
             let due = match self.behind.lock().unwrap().get(&r) {
                 None => true,
-                Some(b) => b.next_at.is_some_and(|t| t <= now),
+                // (Neither known nor to be asked again: the asking was
+                // given up before the answer.)
+                Some(b) => b.next_at.map_or(b.kind.is_none(), |t| t <= now),
             };
             if due {
                 self.look_behind(&r).await;

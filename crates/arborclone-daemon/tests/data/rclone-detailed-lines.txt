@@ -1,0 +1,95 @@
+2026/12/23 15:28:06 DEBUG : rclone: Version "v1.76.0" starting with parameters ["C:\\Users\\tester\\AppData\\Local\\Programs\\Arborclone\\rclone.exe" "rcd" "--rc-addr" "127.0.0.1:45731" "--rc-user" "u1" "--rc-pass" "p1" "--log-level" "DEBUG" "--log-file" "C:/Users/tester/AppData/Local/Temp/work/log.txt"]
+2026/12/23 15:28:06 INFO  : Using --user u1 --pass XXXX as authenticated user
+2026/12/23 15:28:06 NOTICE: Serving remote control on http://127.0.0.1:45731/
+2026/12/23 15:28:08 DEBUG : rc: "operations/copyfile": with parameters map[dstFs:photos: dstRemote:Lisbon trip/pass port.pdf srcFs:C:/Users/tester/AppData/Local/Temp/work/src srcRemote:Lisbon trip/pass port.pdf]
+2026/12/23 15:28:08 DEBUG : Creating backend with remote "C:/Users/tester/AppData/Local/Temp/work/src"
+2026/12/23 15:28:08 DEBUG : Using config file from "C:\\Users\\tester\\AppData\\Local\\Temp\\work\\rc.conf"
+2026/12/23 15:28:08 DEBUG : fs cache: renaming cache item "C:/Users/tester/AppData/Local/Temp/work/src" to be canonical "//?/C:/Users/tester/AppData/Local/Temp/work/src"
+2026/12/23 15:28:08 DEBUG : Creating backend with remote "photos:"
+2026/12/23 15:28:08 DEBUG : Creating backend with remote "C:/Users/tester/AppData/Local/Temp/work/dst"
+2026/12/23 15:28:08 DEBUG : fs cache: renaming cache item "C:/Users/tester/AppData/Local/Temp/work/dst" to be canonical "//?/C:/Users/tester/AppData/Local/Temp/work/dst"
+2026/12/23 15:28:08 DEBUG : fs cache: renaming cache item "photos:" to be canonical "//?/C:/Users/tester/AppData/Local/Temp/work/dst"
+2026/12/23 15:28:08 DEBUG : Lisbon trip/pass port.pdf: Need to transfer - File not found at Destination
+2026/12/23 15:28:08 DEBUG : Lisbon trip/pass port.pdf.ddd85727.partial: size = 3 OK
+2026/12/23 15:28:08 DEBUG : Lisbon trip/pass port.pdf: md5 = 764efa883dda1e11db47671c4a3bbd9e OK
+2026/12/23 15:28:08 DEBUG : Lisbon trip/pass port.pdf.ddd85727.partial: renamed to: Lisbon trip/pass port.pdf
+2026/12/23 15:28:08 INFO  : Lisbon trip/pass port.pdf: Copied (new)
+2026/12/23 15:28:08 DEBUG : rc: "operations/copyfile": reply map[]: <nil>
+2026/12/23 15:28:08 DEBUG : rc: "operations/copyfile": with parameters map[dstFs:photos: dstRemote:Lisbon trip/pass port.pdf srcFs:C:/Users/tester/AppData/Local/Temp/work/src srcRemote:Lisbon trip/pass port.pdf]
+2026/12/23 15:28:08 DEBUG : fs cache: switching user supplied name "C:/Users/tester/AppData/Local/Temp/work/src" for canonical name "//?/C:/Users/tester/AppData/Local/Temp/work/src"
+2026/12/23 15:28:08 DEBUG : fs cache: switching user supplied name "photos:" for canonical name "//?/C:/Users/tester/AppData/Local/Temp/work/dst"
+2026/12/23 15:28:08 DEBUG : Lisbon trip/pass port.pdf: size = 3 OK
+2026/12/23 15:28:08 DEBUG : Lisbon trip/pass port.pdf: Size and modification time the same (differ by 0s, within tolerance 100ns)
+2026/12/23 15:28:08 DEBUG : Lisbon trip/pass port.pdf: Unchanged skipping
+2026/12/23 15:28:08 DEBUG : rc: "operations/copyfile": reply map[]: <nil>
+2026/12/23 15:28:08 DEBUG : rc: "operations/copyfile": with parameters map[dstFs:photos:Lisbon trip dstRemote:beach's day.jpg srcFs:C:/Users/tester/AppData/Local/Temp/work/src srcRemote:beach's day (2), old.jpg]
+2026/12/23 15:28:08 DEBUG : fs cache: switching user supplied name "C:/Users/tester/AppData/Local/Temp/work/src" for canonical name "//?/C:/Users/tester/AppData/Local/Temp/work/src"
+2026/12/23 15:28:08 DEBUG : Creating backend with remote "photos:Lisbon trip"
+2026/12/23 15:28:08 DEBUG : Creating backend with remote "C:/Users/tester/AppData/Local/Temp/work/dst/Lisbon trip"
+2026/12/23 15:28:08 DEBUG : fs cache: renaming cache item "C:/Users/tester/AppData/Local/Temp/work/dst/Lisbon trip" to be canonical "//?/C:/Users/tester/AppData/Local/Temp/work/dst/Lisbon trip"
+2026/12/23 15:28:08 DEBUG : fs cache: renaming cache item "photos:Lisbon trip" to be canonical "//?/C:/Users/tester/AppData/Local/Temp/work/dst/Lisbon trip"
+2026/12/23 15:28:08 DEBUG : beach's day (2), old.jpg: Need to transfer - File not found at Destination
+2026/12/23 15:28:08 DEBUG : beach's day.jpg.62722fde.partial: size = 3 OK
+2026/12/23 15:28:08 DEBUG : beach's day (2), old.jpg: md5 = 764efa883dda1e11db47671c4a3bbd9e OK
+2026/12/23 15:28:08 DEBUG : beach's day.jpg.62722fde.partial: renamed to: beach's day.jpg
+2026/12/23 15:28:08 INFO  : beach's day (2), old.jpg: Copied (new) to: beach's day.jpg
+2026/12/23 15:28:08 DEBUG : rc: "operations/copyfile": reply map[]: <nil>
+2026/12/23 15:28:09 DEBUG : rc: "operations/copyfile": with parameters map[dstFs:photos: dstRemote:none here.txt srcFs:C:/Users/tester/AppData/Local/Temp/work/src srcRemote:none here.txt]
+2026/12/23 15:28:09 DEBUG : fs cache: switching user supplied name "C:/Users/tester/AppData/Local/Temp/work/src" for canonical name "//?/C:/Users/tester/AppData/Local/Temp/work/src"
+2026/12/23 15:28:09 DEBUG : fs cache: switching user supplied name "photos:" for canonical name "//?/C:/Users/tester/AppData/Local/Temp/work/dst"
+2026/12/23 15:28:09 ERROR : rc: "operations/copyfile": error: object not found
+2026/12/23 15:28:09 DEBUG : rc: "operations/list": with parameters map[fs:photos: remote:Lisbon trip]
+2026/12/23 15:28:09 DEBUG : fs cache: switching user supplied name "photos:" for canonical name "//?/C:/Users/tester/AppData/Local/Temp/work/dst"
+2026/12/23 15:28:09 DEBUG : rc: "operations/list": reply map[list:[0x4204b0a0750 0x4204b0a0820]]: <nil>
+2026/12/23 15:28:09 DEBUG : rc: "operations/list": with parameters map[fs:photos: remote:no such trip]
+2026/12/23 15:28:09 DEBUG : fs cache: switching user supplied name "photos:" for canonical name "//?/C:/Users/tester/AppData/Local/Temp/work/dst"
+2026/12/23 15:28:09 ERROR : no such trip: error listing: directory not found
+2026/12/23 15:28:09 ERROR : rc: "operations/list": error: error in ListJSON: directory not found
+2026/12/23 15:28:09 DEBUG : rc: "operations/stat": with parameters map[fs:photos: remote:Lisbon trip/pass port.pdf]
+2026/12/23 15:28:09 DEBUG : fs cache: switching user supplied name "photos:" for canonical name "//?/C:/Users/tester/AppData/Local/Temp/work/dst"
+2026/12/23 15:28:09 DEBUG : rc: "operations/stat": reply map[item:0x4204acd21a0]: <nil>
+2026/12/23 15:28:09 DEBUG : rc: "operations/movefile": with parameters map[dstFs:photos: dstRemote:Lisbon trip/moved port.pdf srcFs:photos: srcRemote:Lisbon trip/pass port.pdf]
+2026/12/23 15:28:09 DEBUG : fs cache: switching user supplied name "photos:" for canonical name "//?/C:/Users/tester/AppData/Local/Temp/work/dst"
+2026/12/23 15:28:09 DEBUG : fs cache: switching user supplied name "photos:" for canonical name "//?/C:/Users/tester/AppData/Local/Temp/work/dst"
+2026/12/23 15:28:09 DEBUG : Lisbon trip/pass port.pdf: Need to transfer - File not found at Destination
+2026/12/23 15:28:09 INFO  : Lisbon trip/pass port.pdf: Moved (server-side) to: Lisbon trip/moved port.pdf
+2026/12/23 15:28:09 DEBUG : rc: "operations/movefile": reply map[]: <nil>
+2026/12/23 15:28:09 DEBUG : rc: "operations/hashsumfile": with parameters map[fs:photos: hashType:md5 remote:Lisbon trip/moved port.pdf]
+2026/12/23 15:28:09 DEBUG : fs cache: switching user supplied name "photos:" for canonical name "//?/C:/Users/tester/AppData/Local/Temp/work/dst"
+2026/12/23 15:28:09 DEBUG : rc: "operations/hashsumfile": reply map[hash:764efa883dda1e11db47671c4a3bbd9e hashType:md5]: <nil>
+2026/12/23 15:28:10 DEBUG : rc: "operations/mkdir": with parameters map[fs:photos: remote:Another trip]
+2026/12/23 15:28:10 DEBUG : fs cache: switching user supplied name "photos:" for canonical name "//?/C:/Users/tester/AppData/Local/Temp/work/dst"
+2026/12/23 15:28:10 INFO  : Another trip: Making directory
+2026/12/23 15:28:10 DEBUG : rc: "operations/mkdir": reply map[]: <nil>
+2026/12/23 15:28:10 DEBUG : rc: "operations/deletefile": with parameters map[fs:photos: remote:Lisbon trip/moved port.pdf]
+2026/12/23 15:28:10 DEBUG : fs cache: switching user supplied name "photos:" for canonical name "//?/C:/Users/tester/AppData/Local/Temp/work/dst"
+2026/12/23 15:28:10 INFO  : Lisbon trip/moved port.pdf: Deleted
+2026/12/23 15:28:10 DEBUG : rc: "operations/deletefile": reply map[]: <nil>
+2026/12/23 15:28:10 DEBUG : rc: "operations/purge": with parameters map[fs:photos: remote:Lisbon trip]
+2026/12/23 15:28:10 DEBUG : fs cache: switching user supplied name "photos:" for canonical name "//?/C:/Users/tester/AppData/Local/Temp/work/dst"
+2026/12/23 15:28:10 DEBUG : Waiting for deletions to finish
+2026/12/23 15:28:10 INFO  : Lisbon trip/beach's day.jpg: Deleted
+2026/12/23 15:28:10 DEBUG : removing 1 level 1 directories
+2026/12/23 15:28:10 INFO  : Lisbon trip: Removing directory
+2026/12/23 15:28:10 DEBUG : rc: "operations/purge": reply map[]: <nil>
+2026/12/23 15:28:10 DEBUG : rc: "sync/copy": with parameters map[dstFs:photos: srcFs:C:/Users/tester/AppData/Local/Temp/work/src]
+2026/12/23 15:28:10 DEBUG : fs cache: switching user supplied name "C:/Users/tester/AppData/Local/Temp/work/src" for canonical name "//?/C:/Users/tester/AppData/Local/Temp/work/src"
+2026/12/23 15:28:10 DEBUG : fs cache: switching user supplied name "photos:" for canonical name "//?/C:/Users/tester/AppData/Local/Temp/work/dst"
+2026/12/23 15:28:10 DEBUG : beach's day (2), old.jpg: Need to transfer - File not found at Destination
+2026/12/23 15:28:10 DEBUG : Added delayed dir = "Lisbon trip", newDst=<nil>
+2026/12/23 15:28:10 DEBUG : Lisbon trip/pass port.pdf: Need to transfer - File not found at Destination
+2026/12/23 15:28:10 DEBUG : Local file system at //?/C:/Users/tester/AppData/Local/Temp/work/dst: Waiting for checks to finish
+2026/12/23 15:28:10 DEBUG : Local file system at //?/C:/Users/tester/AppData/Local/Temp/work/dst: Waiting for transfers to finish
+2026/12/23 15:28:10 DEBUG : beach's day (2), old.jpg.bb6ca26c.partial: size = 3 OK
+2026/12/23 15:28:10 DEBUG : Lisbon trip/pass port.pdf.ddd85727.partial: size = 3 OK
+2026/12/23 15:28:10 DEBUG : Lisbon trip/pass port.pdf: md5 = 764efa883dda1e11db47671c4a3bbd9e OK
+2026/12/23 15:28:10 DEBUG : beach's day (2), old.jpg: md5 = 764efa883dda1e11db47671c4a3bbd9e OK
+2026/12/23 15:28:10 DEBUG : beach's day (2), old.jpg.bb6ca26c.partial: renamed to: beach's day (2), old.jpg
+2026/12/23 15:28:10 INFO  : beach's day (2), old.jpg: Copied (new)
+2026/12/23 15:28:10 DEBUG : Lisbon trip/pass port.pdf.ddd85727.partial: renamed to: Lisbon trip/pass port.pdf
+2026/12/23 15:28:10 INFO  : Lisbon trip/pass port.pdf: Copied (new)
+2026/12/23 15:28:10 INFO  : Lisbon trip: Set directory modification time (using DirSetModTime)
+2026/12/23 15:28:10 DEBUG : rc: "sync/copy": reply map[]: <nil>
+2026/12/23 15:28:10 DEBUG : rc: "core/quit": with parameters map[]
+2026/12/23 15:28:10 DEBUG : rc: "core/quit": reply map[]: <nil>
+2026/12/23 15:28:12 DEBUG : rclone: Version "v1.76.0" finishing with parameters ["C:\\Users\\tester\\AppData\\Local\\Programs\\Arborclone\\rclone.exe" "rcd" "--rc-addr" "127.0.0.1:45731" "--rc-user" "u1" "--rc-pass" "p1" "--log-level" "DEBUG" "--log-file" "C:/Users/tester/AppData/Local/Temp/work/log.txt"]

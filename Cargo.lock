@@ -168,6 +168,7 @@ dependencies = [
 name = "arborclone-daemon"
 version = "0.1.0-alpha.4"
 dependencies = [
+ "aho-corasick",
  "anyhow",
  "arborclone-core",
  "arborclone-provider-stub",

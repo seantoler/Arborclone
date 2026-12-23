@@ -145,6 +145,52 @@ async fn the_report_holds_logs_and_a_summary_and_nothing_private() {
     // Older than 3 days: left out.
     std::fs::write(logs.join(format!("daemon-{}.log", day(3))), "four days ago\n").unwrap();
 
+    // Files copied, renamed and deleted by the real rclone with detailed
+    // logging on: none is in the database, all are in its log.
+    call(&d, "settings.set", json!({"detailed_logging": true}))
+        .await
+        .unwrap();
+    std::fs::create_dir_all(local.join("Porto (old), mum's")).unwrap();
+    std::fs::write(local.join("Porto (old), mum's").join("tax return.pdf"), "x").unwrap();
+    let c = d.rclone.client();
+    for (m, p) in [
+        (
+            "operations/copyfile",
+            json!({"srcFs": local, "srcRemote": "Porto (old), mum's/tax return.pdf",
+                   "dstFs": "photos:", "dstRemote": "Porto (old), mum's/tax copy.pdf"}),
+        ),
+        (
+            "operations/movefile",
+            json!({"srcFs": "photos:", "srcRemote": "Porto (old), mum's/tax copy.pdf",
+                   "dstFs": "photos:", "dstRemote": "tax moved.pdf"}),
+        ),
+        (
+            "operations/list",
+            json!({"fs": "photos:", "remote": "Porto (old), mum's"}),
+        ),
+        (
+            "operations/deletefile",
+            json!({"fs": "photos:", "remote": "tax moved.pdf"}),
+        ),
+    ] {
+        c.call(m, p).await.unwrap();
+    }
+    let _ = c
+        .call(
+            "operations/list",
+            json!({"fs": "photos:", "remote": "never there at all"}),
+        )
+        .await;
+    let written = std::fs::read_to_string(logs.join(format!("rclone-{}.log", day(0)))).unwrap();
+    for w in [
+        "with parameters",
+        "tax return.pdf",
+        "tax moved.pdf",
+        "never there at all",
+    ] {
+        assert!(written.contains(w), "{w} is not in rclone's own log:\n{written}");
+    }
+
     let out = base.join("out").join("report.zip");
     std::fs::create_dir_all(out.parent().unwrap()).unwrap();
     let r = call(&d, "report.save", json!({"path": out})).await.unwrap();
@@ -188,6 +234,18 @@ async fn the_report_holds_logs_and_a_summary_and_nothing_private() {
         "type = drive",
     ] {
         assert!(!all.contains(planted), "{planted} is in the report:\n{all}");
+    }
+    // The whole report, in capitals or not: the names rclone wrote, whoever
+    // is signed in here, and this computer.
+    let low = all.to_lowercase();
+    for private in ["porto", "mum's", "tax", "return.pdf", "never there"] {
+        assert!(!low.contains(private), "{private} is in the report:\n{all}");
+    }
+    let words: Vec<&str> = low.split(|c: char| !c.is_alphanumeric() && c != '-').collect();
+    let user = dirs::home_dir().and_then(|h| Some(h.file_name()?.to_string_lossy().to_lowercase()));
+    let computer = arborclone_core::conflict::device_name().to_lowercase();
+    for private in user.into_iter().chain([computer]) {
+        assert!(!words.contains(&private.as_str()), "{private} is in the report:\n{all}");
     }
     let summary: Value = serde_json::from_slice(&files["summary.json"]).unwrap();
     assert_eq!(summary["rclone"], json!("1.76.0"), "{summary}");

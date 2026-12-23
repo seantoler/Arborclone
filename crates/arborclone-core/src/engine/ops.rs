@@ -8,6 +8,7 @@ use anyhow::Result;
 use futures::stream::{self, StreamExt};
 use serde::{Deserialize, Serialize};
 
+use super::apart::disk_step;
 use super::sync::{is_retryable, Outcome, Want};
 use super::Engine;
 use crate::db::Op;
@@ -503,7 +504,7 @@ impl Engine {
             "rootcheck" => {
                 // `d` is read now, so a renamed drive is checked by its new name.
                 if d.state == DriveState::Connected
-                    && self.provider.local_status(&d, &RelPath::root())? == LocalStatus::Absent
+                    && disk_step(|| self.provider.local_status(&d, &RelPath::root()))? == LocalStatus::Absent
                 {
                     self.drive_root_removed(d.id)?;
                 }

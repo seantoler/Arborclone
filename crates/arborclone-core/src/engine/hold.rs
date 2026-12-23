@@ -6,6 +6,7 @@ use std::path::PathBuf;
 
 use anyhow::Result;
 
+use super::apart::disk_step;
 use super::Engine;
 use crate::folder::{DriveFolderMissing, FolderMissing};
 use crate::types::*;
@@ -16,7 +17,7 @@ pub(crate) const FOLDER_WAIT_MS: i64 = 2_000;
 impl Engine {
     /// Whether the Arborclone folder, the same one as at the start, is there.
     pub fn folder_there(&self) -> bool {
-        let there = self.provider.folder_there();
+        let there = disk_step(|| self.provider.folder_there());
         if !there {
             self.folder_was_missing.store(true, std::sync::atomic::Ordering::SeqCst);
         }
@@ -52,11 +53,11 @@ impl Engine {
     /// the look leaves a gap (22 Dec, D-092).
     pub(crate) fn status_here(&self, d: &Drive, p: &RelPath) -> Result<LocalStatus> {
         for _ in 0..2 {
-            let st = self.provider.local_status(d, p)?;
+            let st = disk_step(|| self.provider.local_status(d, p))?;
             if st != LocalStatus::Absent || p.is_root() {
                 return Ok(st);
             }
-            if self.provider.local_status(d, &RelPath::root())? == LocalStatus::Absent {
+            if disk_step(|| self.provider.local_status(d, &RelPath::root()))? == LocalStatus::Absent {
                 return Err(DriveFolderMissing(d.display_name.clone()).into());
             }
             self.require_folder()?;

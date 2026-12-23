@@ -15,6 +15,7 @@ use crate::APP_NAME;
 use anyhow::Result;
 use arborclone_rclone::{FsInfo, ListOpts, RcloneApi, RemoteEntry};
 
+use super::apart::disk_step;
 use super::Engine;
 use crate::scope;
 use crate::types::{Drive, RelPath};
@@ -113,7 +114,7 @@ impl Engine {
             return None;
         }
         let d = self.drive(id).ok()?;
-        let service = super::drives::service_name(&d.provider_type);
+        let service = self.service_shown(&d);
         Some(format!(
             "{service} is not letting {APP_NAME} in right now. Nothing is wrong with your files: nothing has been changed or removed, \
              and what you change here is kept. Arborclone asks again every few minutes and carries on by itself when {service} lets it in. \
@@ -139,7 +140,7 @@ impl Engine {
             return None;
         }
         let d = self.drive(id).ok()?;
-        let service = super::drives::service_name(&d.provider_type);
+        let service = self.service_shown(&d);
         Some(if gone {
             format!(
                 "{service} no longer accepts this computer's sign-in. Nothing has been changed or removed, and what you change here is kept.                  Sign in to {service} again and syncing carries on where it stopped."
@@ -170,7 +171,7 @@ impl Engine {
             .into_iter()
             .find(|n| n.remote == d.remote_name)?;
         let kind = self.sign_in_type(id);
-        let service = super::drives::service_name(&kind);
+        let service = super::service::shown_name(&kind);
         Some(if n.reason == "encrypted" {
             format!(
                 "Your rclone settings file is encrypted, so {APP_NAME} could not copy this sign-in into its own settings. \
@@ -253,7 +254,7 @@ impl Cloud<'_> {
     /// again. Said once each way, in the log and in Recent activity.
     fn seen<T>(&self, r: std::result::Result<T, arborclone_rclone::RcloneError>) -> Result<T, CloudError> {
         let now = self.eng.now();
-        let service = super::drives::service_name(&self.d.provider_type);
+        let service = self.eng.service_shown(self.d);
         match &r {
             Err(e) if e.is_refused() => {
                 let mut g = self.eng.refused.lock().unwrap();
@@ -419,7 +420,7 @@ impl Cloud<'_> {
         self.not_paused()?;
         let p = self.path(rel)?;
         self.gate()?;
-        let size = std::fs::metadata(std::path::Path::new(dir).join(name))
+        let size = disk_step(|| std::fs::metadata(std::path::Path::new(dir).join(name)))
             .map(|m| m.len())
             .unwrap_or(0);
         let t = self.eng.transfers.start(

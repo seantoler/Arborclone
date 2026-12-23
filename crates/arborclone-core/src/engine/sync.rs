@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use anyhow::{anyhow, Context, Result};
 use arborclone_rclone::{ContentTag, ListOpts, RcloneError};
 
+use super::apart::disk_step;
 use super::index::RemoteChange;
 use super::Engine;
 use crate::compare::{remote_meta, Verdict, VersionRules};
@@ -288,7 +289,7 @@ impl Engine {
     /// at yet has no record, and must not go with a folder deleted in the
     /// cloud (22 Dec, D-092). What cannot be read counts as held.
     fn holds_more_than_recorded(&self, d: &Drive, p: &RelPath, known: &[Item]) -> Result<bool> {
-        let scan = self.provider.scan_under(d, p)?;
+        let scan = disk_step(|| self.provider.scan_under(d, p))?;
         Ok(!scan.unread.is_empty()
             || scan.entries.iter().any(|e| {
                 !self.is_ignored_path(&e.path)
@@ -587,7 +588,7 @@ impl Engine {
             self.keep_sum_apart(&d, p, served, synced);
         }
         // Downloads stay: keep it from being freed automatically.
-        self.provider.set_state(&d, p, LocalState::Downloaded)?;
+        disk_step(|| self.provider.set_state(&d, p, LocalState::Downloaded))?;
         // A "hydrate" op queued for the same open is now done.
         self.db.cancel_ops(drive, "hydrate", p)?;
         if ask_for_tag {
@@ -626,12 +627,12 @@ impl Engine {
         if d.state != DriveState::Connected || !self.folder_there() {
             return Ok(0);
         }
-        if self.provider.local_status(&d, &RelPath::root())? == LocalStatus::Absent {
+        if disk_step(|| self.provider.local_status(&d, &RelPath::root()))? == LocalStatus::Absent {
             // The whole folder is gone: that is a disconnect, never a mass delete.
             self.drive_folder_missing(drive_id)?;
             return Ok(0);
         }
-        let scan = self.provider.scan_known(&d)?;
+        let scan = disk_step(|| self.provider.scan_known(&d))?;
         if let Some(p) = scan.unread.first() {
             // Neither there nor gone: left as recorded (D-092).
             tracing::warn!(
@@ -650,7 +651,7 @@ impl Engine {
             }
             if self.ignore.is_ignored(e.path.name()) {
                 // Never synced: no sync status for it (retest bug 3).
-                if let Err(err) = self.provider.mark_excluded(&d, &e.path) {
+                if let Err(err) = disk_step(|| self.provider.mark_excluded(&d, &e.path)) {
                     tracing::debug!("{err:#}");
                 }
                 continue;
@@ -664,12 +665,12 @@ impl Engine {
                 (Some(i), LocalStatus::File(fp))
                     if i.local_state == LocalState::Downloaded && i.synced.is_some() && i.local_base == Some(fp) =>
                 {
-                    if let Err(err) = self.provider.refresh_in_sync(&d, &e.path) {
+                    if let Err(err) = disk_step(|| self.provider.refresh_in_sync(&d, &e.path)) {
                         tracing::debug!("{err:#}");
                     }
                 }
                 (Some(i), LocalStatus::Dir) if i.is_dir && i.synced.is_some() => {
-                    if let Err(err) = self.provider.mark_dir_synced(&d, &e.path) {
+                    if let Err(err) = disk_step(|| self.provider.mark_dir_synced(&d, &e.path)) {
                         tracing::debug!("{err:#}");
                     }
                 }
@@ -702,7 +703,7 @@ impl Engine {
         // Known items that vanished locally (only in folders the OS populated).
         let mut stack = vec![RelPath::root()];
         while let Some(dir) = stack.pop() {
-            if !self.provider.is_populated(&d, &dir) {
+            if !disk_step(|| self.provider.is_populated(&d, &dir)) {
                 continue;
             }
             for c in self.db.children(d.id, &dir)? {
@@ -767,7 +768,7 @@ impl Engine {
         if self.ignore.is_ignored(p.name()) {
             if self.status_here(d, p)? != LocalStatus::Absent {
                 // Never synced: no sync status for it (retest bug 3).
-                if let Err(e) = self.provider.mark_excluded(d, p) {
+                if let Err(e) = disk_step(|| self.provider.mark_excluded(d, p)) {
                     tracing::debug!("{e:#}");
                 }
             }
@@ -781,7 +782,7 @@ impl Engine {
         }
         // The drive's whole folder is gone: that is a disconnect, never a
         // pile of deletes (the OS may report each child before the folder).
-        if self.provider.local_status(d, &RelPath::root())? == LocalStatus::Absent {
+        if disk_step(|| self.provider.local_status(d, &RelPath::root()))? == LocalStatus::Absent {
             self.drive_folder_missing(d.id)?;
             // Wait for that check: either the drive is disconnected (and this
             // op dropped) or the folder is back under its current name.
@@ -852,7 +853,7 @@ impl Engine {
             }
             let parent = a.parent().unwrap_or_default();
             if self.status_here(d, &a)? == LocalStatus::Absent
-                && self.provider.is_populated(d, &parent)
+                && disk_step(|| self.provider.is_populated(d, &parent))
                 && self.db.item(d.id, &a)?.is_some()
             {
                 found = Some(a);
@@ -872,7 +873,7 @@ impl Engine {
         want: Want,
     ) -> Result<Outcome> {
         let rules = self.rules(d);
-        let parent_populated = self.provider.is_populated(d, &p.parent().unwrap_or_default());
+        let parent_populated = disk_step(|| self.provider.is_populated(d, &p.parent().unwrap_or_default()));
         // What a download may replace: exactly what is on disk now. A
         // placeholder that vanishes before the download lands was deleted
         // by the user, so the download must not bring it back.
@@ -1038,7 +1039,7 @@ impl Engine {
                     if on_disk == LocalStatus::Placeholder && !changed {
                         // A placeholder of the current version: shown in sync
                         // (a rename clears that mark too).
-                        self.provider.refresh_in_sync(d, p)?;
+                        disk_step(|| self.provider.refresh_in_sync(d, p))?;
                     }
                     Ok(Outcome::Done)
                 }
@@ -1058,7 +1059,7 @@ impl Engine {
                         return self.upload(d, p, fp, None).await;
                     }
                     // Rule 6: remote deleted, local clean → remove the local copy (to the OS trash).
-                    if self.provider.is_open(d, p)? {
+                    if disk_step(|| self.provider.is_open(d, p))? {
                         return Ok(self.defer("open"));
                     }
                     self.provider.remove_local(d, p)?;
@@ -1139,10 +1140,10 @@ impl Engine {
                         it.remote = Some(r);
                         self.db.upsert_item(&it)?;
                         self.db.clear_freed(d.id, p)?;
-                        self.provider.set_state(d, p, LocalState::Downloaded)?;
+                        disk_step(|| self.provider.set_state(d, p, LocalState::Downloaded))?;
                         return Ok(Outcome::Done);
                     }
-                    if self.provider.is_open(d, p)? {
+                    if disk_step(|| self.provider.is_open(d, p))? {
                         return Ok(self.defer("open"));
                     }
                     tracing::warn!(
@@ -1174,7 +1175,7 @@ impl Engine {
                         // In sync: make sure the OS shows it so. Windows clears
                         // a file's in-sync mark when it is renamed or moved
                         // (bug 2 of the alpha.1 trial).
-                        self.provider.refresh_in_sync(d, p)?;
+                        disk_step(|| self.provider.refresh_in_sync(d, p))?;
                         Ok(Outcome::Done)
                     }
                     // Rule 5.
@@ -1188,7 +1189,7 @@ impl Engine {
                         if it.local_state == LocalState::Downloaded
                             && fp.size == r.size
                             && self.cheap_to_verify(d, &r)
-                            && !self.provider.is_open(d, p)?
+                            && !disk_step(|| self.provider.is_open(d, p))?
                             && self.verified_same(d, p, fp, &r).await?
                             && self.status_here(d, p)? == LocalStatus::File(fp)
                         {
@@ -1200,7 +1201,7 @@ impl Engine {
                             it.dirty = false;
                             it.remote = Some(r);
                             self.db.upsert_item(&it)?;
-                            self.provider.set_state(d, p, LocalState::Downloaded)?;
+                            disk_step(|| self.provider.set_state(d, p, LocalState::Downloaded))?;
                             return Ok(Outcome::Done);
                         }
                         it.dirty = true;
@@ -1209,7 +1210,7 @@ impl Engine {
                     }
                     // Rule 2 (or 3 when open).
                     (true, false) => {
-                        if self.provider.is_open(d, p)? {
+                        if disk_step(|| self.provider.is_open(d, p))? {
                             return Ok(self.defer("open"));
                         }
                         let mut it = it;
@@ -1243,7 +1244,7 @@ impl Engine {
         local: LocalStatus,
         remote: Option<RemoteMeta>,
     ) -> Result<Outcome> {
-        let parent_populated = self.provider.is_populated(d, &p.parent().unwrap_or_default());
+        let parent_populated = disk_step(|| self.provider.is_populated(d, &p.parent().unwrap_or_default()));
         match (item, local, remote) {
             (None, LocalStatus::Dir, None) => {
                 // New local folder.
@@ -1259,7 +1260,7 @@ impl Engine {
                 it.synced = Some(r);
                 it.local_state = LocalState::Downloaded;
                 self.db.upsert_item(&it)?;
-                self.provider.mark_dir_synced(d, p)?;
+                disk_step(|| self.provider.mark_dir_synced(d, p))?;
                 self.queue_local_children(d, p)?;
                 Ok(Outcome::Done)
             }
@@ -1271,7 +1272,7 @@ impl Engine {
                 it.synced = Some(r);
                 it.local_state = LocalState::Downloaded;
                 self.db.upsert_item(&it)?;
-                self.provider.mark_dir_synced(d, p)?;
+                disk_step(|| self.provider.mark_dir_synced(d, p))?;
                 self.queue_local_children(d, p)?;
                 Ok(Outcome::Done)
             }
@@ -1307,9 +1308,7 @@ impl Engine {
                 // (rule 7) and are uploaded again; the folder goes only when
                 // nothing is left in it.
                 let children = self.db.children(d.id, p)?;
-                let local_children: Vec<_> = self
-                    .provider
-                    .scan(d)?
+                let local_children: Vec<_> = disk_step(|| self.provider.scan(d))?
                     .into_iter()
                     .filter(|e| e.path.parent().as_ref() == Some(p) && !self.ignore.is_ignored(e.path.name()))
                     .collect();
@@ -1383,7 +1382,7 @@ impl Engine {
                     self.db.upsert_item(&it)?;
                 }
                 if local == LocalStatus::Dir {
-                    self.provider.mark_dir_synced(d, p)?;
+                    disk_step(|| self.provider.mark_dir_synced(d, p))?;
                 }
                 Ok(Outcome::Done)
             }
@@ -1395,15 +1394,18 @@ impl Engine {
     /// elsewhere on the disk: one rename, no event for what is inside), so
     /// queue what it holds; each subfolder does the same in turn.
     fn queue_local_children(&self, d: &Drive, p: &RelPath) -> Result<()> {
-        for e in std::fs::read_dir(self.provider.content_path(d, p))
-            .into_iter()
-            .flatten()
-            .flatten()
-        {
+        let found: Vec<_> = disk_step(|| {
+            std::fs::read_dir(self.provider.content_path(d, p))
+                .into_iter()
+                .flatten()
+                .flatten()
+                .collect()
+        });
+        for e in found {
             let name = e.file_name().to_string_lossy().to_string();
             let child = p.join(&name);
             if self.ignore.is_ignored(&name) {
-                if let Err(e) = self.provider.mark_excluded(d, &child) {
+                if let Err(e) = disk_step(|| self.provider.mark_excluded(d, &child)) {
                     tracing::debug!("{e:#}");
                 }
                 continue;
@@ -1562,7 +1564,7 @@ impl Engine {
         it.local_state = LocalState::Downloaded;
         it.dirty = false;
         self.db.upsert_item(&it)?;
-        self.provider.set_state(d, p, LocalState::Downloaded)?;
+        disk_step(|| self.provider.set_state(d, p, LocalState::Downloaded))?;
         Ok(Outcome::Done)
     }
 
@@ -1716,7 +1718,7 @@ impl Engine {
                 )
                 .await
                 .with_context(|| format!("comparing {p} with the cloud"))?;
-            if now.size >= 0 && std::fs::metadata(&staged)?.len() as i64 != now.size {
+            if now.size >= 0 && disk_step(|| std::fs::metadata(&staged))?.len() as i64 != now.size {
                 // Changed again while it was read: the next look decides.
                 return Ok::<_, anyhow::Error>(None);
             }
@@ -1823,7 +1825,7 @@ impl Engine {
                 )
                 .await
                 .with_context(|| format!("comparing {p} with the cloud"))?;
-            if r.size >= 0 && std::fs::metadata(&staged)?.len() as i64 != r.size {
+            if r.size >= 0 && disk_step(|| std::fs::metadata(&staged))?.len() as i64 != r.size {
                 return Ok(false);
             }
             let local = self.provider.content_path(d, p);
@@ -1849,7 +1851,7 @@ impl Engine {
         if d.paused {
             return Ok(self.defer("paused"));
         }
-        if self.provider.is_open(d, p)? {
+        if disk_step(|| self.provider.is_open(d, p))? {
             return Ok(self.defer("open"));
         }
         // The size and time this step took may be of a file still being
@@ -1925,7 +1927,7 @@ impl Engine {
             _ => None,
         };
         self.db.upsert_item(&it)?;
-        self.provider.set_state(d, p, LocalState::Downloaded)?;
+        disk_step(|| self.provider.set_state(d, p, LocalState::Downloaded))?;
         self.db.log_activity_with(
             Some(d.id),
             Some(p),
@@ -1975,7 +1977,8 @@ impl Engine {
                 )
                 .await
                 .with_context(|| format!("downloading {p}"))?;
-            let meta = std::fs::metadata(&staged).with_context(|| format!("downloaded {p} is missing"))?;
+            let meta =
+                disk_step(|| std::fs::metadata(&staged)).with_context(|| format!("downloaded {p} is missing"))?;
             if r.size >= 0 && meta.len() as i64 != r.size {
                 // The remote changed under us; the next reconcile sees the new version.
                 return Ok(Outcome::Defer {
@@ -2064,7 +2067,7 @@ impl Engine {
         fp: LocalFingerprint,
         r: RemoteMeta,
     ) -> Result<Outcome> {
-        if self.provider.is_open(d, p)? {
+        if disk_step(|| self.provider.is_open(d, p))? {
             return Ok(self.defer("open"));
         }
         // This local version may be saved as a copy already: an earlier try
@@ -2079,10 +2082,13 @@ impl Engine {
             .into_iter()
             .filter(|c| c.drive_id == d.id && &c.path == p)
             .find(|c| {
-                files_equal(
-                    &self.provider.content_path(d, p),
-                    &self.provider.content_path(d, &c.conflict_copy_path),
-                )
+                // (Reads both files.)
+                disk_step(|| {
+                    files_equal(
+                        &self.provider.content_path(d, p),
+                        &self.provider.content_path(d, &c.conflict_copy_path),
+                    )
+                })
             }));
         let (copy, fresh) = match existing {
             Some(c) => {
@@ -2091,8 +2097,7 @@ impl Engine {
             }
             None => (
                 conflict_path(p, &self.device, chrono::Local::now(), &|cand| {
-                    self.provider
-                        .local_status(d, cand)
+                    disk_step(|| self.provider.local_status(d, cand))
                         .map(|s| s != LocalStatus::Absent)
                         .unwrap_or(true)
                         || self.db.item(d.id, cand).ok().flatten().is_some()
@@ -2119,7 +2124,7 @@ impl Engine {
         );
         if fresh {
             let id = self.db.insert_conflict(d.id, p, &copy)?;
-            self.provider.copy_local(d, p, &copy)?;
+            disk_step(|| self.provider.copy_local(d, p, &copy))?;
             self.db.set_conflict_source(id, fp)?;
         }
         // Upload the conflict copy as a new file.
@@ -2238,14 +2243,14 @@ impl Engine {
                 LocalStatus::File(fp) => t.local_base != Some(fp) || t.synced.is_none(),
                 _ => false,
             };
-            if dirty || self.provider.is_open(&d, &t.path)? {
+            if dirty || disk_step(|| self.provider.is_open(&d, &t.path))? {
                 kept.push(t.path.clone());
                 self.db.upsert_item(&t)?;
                 continue;
             }
             // One file that cannot be freed (open in a program, changed
             // meanwhile) must not stop the rest (bug 3 of the alpha.1 trial).
-            if let Err(e) = self.provider.set_state(&d, &t.path, LocalState::Placeholder) {
+            if let Err(e) = disk_step(|| self.provider.set_state(&d, &t.path, LocalState::Placeholder)) {
                 tracing::info!("not freeing {}: {e:#}", t.path);
                 kept.push(t.path.clone());
                 self.db.upsert_item(&t)?;
@@ -2340,7 +2345,7 @@ impl Engine {
                 d.display_name
             );
             if self.status_here(d, to)? != LocalStatus::Absent {
-                if let Err(e) = self.provider.mark_excluded(d, to) {
+                if let Err(e) = disk_step(|| self.provider.mark_excluded(d, to)) {
                     tracing::debug!("{e:#}");
                 }
             }
@@ -2546,12 +2551,12 @@ impl Engine {
             // rather than leave it to the scan a minute later. Only folders
             // Windows has filled: reading one it has not would make it ask
             // for the cloud's listing, and nothing new can be in it.
-            if self.provider.is_populated(d, to) {
+            if disk_step(|| self.provider.is_populated(d, to)) {
                 self.queue_local_children(d, to)?;
             }
             for c in self.db.subtree(d.id, to)? {
                 if c.is_dir {
-                    if c.path != *to && self.provider.is_populated(d, &c.path) {
+                    if c.path != *to && disk_step(|| self.provider.is_populated(d, &c.path)) {
                         self.queue_local_children(d, &c.path)?;
                     }
                 } else if c.local_state != LocalState::Placeholder {
@@ -2610,7 +2615,7 @@ impl Engine {
             self.db.upsert_item(&r)?;
             if st == LocalStatus::Absent {
                 let parent = r.path.parent().unwrap_or_default();
-                if self.provider.is_populated(d, &parent) {
+                if disk_step(|| self.provider.is_populated(d, &parent)) {
                     self.provider.upsert_placeholders(d, &parent, &[r.meta()])?;
                 }
             }
@@ -2634,7 +2639,8 @@ impl Engine {
         }
         self.db.upsert_item(&it)?;
         let parent = it.path.parent().unwrap_or_default();
-        if self.provider.is_populated(d, &parent) && self.status_here(d, &it.path)? == LocalStatus::Absent {
+        if disk_step(|| self.provider.is_populated(d, &parent)) && self.status_here(d, &it.path)? == LocalStatus::Absent
+        {
             self.provider.upsert_placeholders(d, &parent, &[it.meta()])?;
         }
         Ok(())

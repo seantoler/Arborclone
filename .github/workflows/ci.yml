@@ -56,6 +56,12 @@ jobs:
       - name: The provider audit matches the pinned rclone
         if: runner.os == 'Windows'
         run: python scripts/provider-audit.py --check
+      # D-094: Settings > About shows this list, and the installer's
+      # THIRD-PARTY-LICENSES.txt is written from it. After a change of a
+      # library or of rclone: third-party-licenses.py --update.
+      - name: The list of open-source libraries matches what is built in
+        if: runner.os == 'Windows'
+        run: python scripts/third-party-licenses.py --check
       # The retest kit (scripts/retest, D-049) proves itself here: the same
       # checks the owner runs in the test account, against two drives
       # backed by rclone's local backend, under Windows PowerShell 5.1.

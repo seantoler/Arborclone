@@ -55,7 +55,7 @@ Findings for the list:
 - **What to sync**: ready (`drive.folders`, `drive.check_folder`).
 - **Name** (field, full path preview, "Add cloud drive"): ready (`drive.suggest_name`, `drive.add`/`drive.connect`; the path is `sync_root` + name).
 - **Discard changes? on Cancel inside Settings**: app only.
-- **All set** (static arbor by drive count, badge, Add another, Close, Open folder): app only, over `drive.list` and `open_path`. Drawings: 1, 8 and 20 drives only (the owner's rule for the counts in between).
+- **All set** (static arbor by drive count, badge, Add another, Close, Open folder): app only, over `drive.list` and `open_path`. Drawings: 1 to 24 drives, 24 for more (22 Dec).
 
 ## 3. Settings window
 
@@ -128,7 +128,7 @@ Today the app sends one notification: "moved to Arborclone's Trash", once per ne
 ### About and Licenses and credits
 
 - **Version, links**: app only (`status.version`, `status.commit`).
-- **Built with** rclone (MIT), Tauri (MIT or Apache 2.0), Figtree and Besley (OFL 1.1), with View license: app only (the texts are in `licenses/`). **"All other open-source libraries", View full list:** app only, from `THIRD-PARTY-NOTICES.md` (bundled).
+- **Built with** rclone (MIT), Tauri (MIT or Apache 2.0), Figtree and Besley (OFL 1.1), with View license: app only (the texts are in `licenses/`). **"All other open-source libraries", View full list:** app only, from `ui/licenses/open-source.json`, made by `scripts/third-party-licenses.py` (D-094).
 - **Thanks: OpenCfDrive**: **not true as drawn** (section 9).
 
 ## 4. Trash tab in the panel

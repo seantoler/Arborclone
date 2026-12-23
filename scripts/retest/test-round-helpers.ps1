@@ -231,6 +231,18 @@ try {
         Need ($none.Count -eq 0) "nothing there: $($none -join ' | ')"
     }
 
+    Check 'kit: check 14 reads the names of deleted and renamed files from rclone''s log' {
+        . (Join-Path $PSScriptRoot 'kit-helpers.ps1')
+        $n = Get-RcloneLogNames @(
+            '2026/12/23 10:00:00 INFO  : a one.txt: Copied (new) to: run/c1/a two.txt',
+            '2026/12/23 10:00:00 DEBUG : run/b (2), c.txt.1a2b3c4d.partial: renamed to: run/b (2), c.txt',
+            '2026/12/23 10:00:00 INFO  : New folder: Making directory',
+            '2026/12/23 10:00:00 ERROR : rc: "operations/list": error: directory not found',
+            '2026/12/23 10:00:00 NOTICE: Serving remote control on http://127.0.0.1:1/',
+            '  "path": "x"')
+        Need (($n -join '|') -eq (@('a one.txt', 'a two.txt', 'b (2), c.txt', 'b (2), c.txt.1a2b3c4d.partial', 'c1', 'New folder', 'run' | Sort-Object) -join '|')) ($n -join '|')
+    }
+
     # A stand-in Arborclone with a clock of its own: $at says when the entry
     # comes into the Trash and how long emptying it takes.
     Check 'kit: Empty Trash is waited for while anything is still going on, up to a limit' {

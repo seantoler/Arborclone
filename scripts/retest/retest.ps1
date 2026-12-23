@@ -2543,7 +2543,9 @@ function Confirm-KitEmptied {
 
 # Check 14 (SERVICE-BATCH 1.7): Save a report, then look through it for
 # what must never be in one: the run folder's names and the names of the
-# files the run made, the tester's names and the clouds' accounts, and every
+# files the run made (those renamed or deleted since too, and every name in
+# rclone's logs), the tester's and the computer's names and the clouds'
+# accounts, and every
 # token, key and password in Arborclone's rclone file and the tester's own.
 # The secrets are read only to compare, and none is ever printed: a find is
 # told by where it was found, not what it was.
@@ -2554,8 +2556,28 @@ function Invoke-Check14 {
     $tmp = Join-Path $script:OutDir 'tmp'
     $zip = Join-Path $tmp 'report-check.zip'
     $open = Join-Path $tmp 'report-check'
+    $detailed = $false
     try {
         New-Item -ItemType Directory -Force -Path $tmp | Out-Null
+        # With detailed logging rclone writes everything it is asked: a file
+        # made, renamed and deleted meanwhile must not show either.
+        $made = @()
+        $D = @($script:AllDrives | Where-Object { -not $_.Broken })[0]
+        if ($D) {
+            [void](Invoke-Rpc 'settings.set' @{ detailed_logging = $true })
+            $detailed = $true
+            $one = "c14/qzxfolder in brackets (2)/qzxfirst's, one $($script:Stamp).txt"
+            $two = "c14/qzxfolder in brackets (2)/qzxsecond & last $($script:Stamp).txt"
+            $made = @('qzxfolder', 'qzxfirst', 'qzxsecond')
+            $bytes = Text 'For the report.'
+            $mark = Get-ActivityMark
+            Write-RunFile $D $one $bytes
+            Wait-Uploaded $D $one $bytes.Length $mark 120
+            Rename-RunFile $D $one $two
+            Wait-Until { (Get-CloudFiles $D (Split-Path $two -Parent)).ContainsKey((Split-Path $two -Leaf)) } -TimeoutSec 90 -What 'the renamed file in the cloud' -EveryMs 1000
+            Remove-RunFile $D $two
+            Start-Sleep -Seconds 3
+        }
         $r = Invoke-Rpc 'report.save' @{ path = $zip }
         Assert (Test-Path -LiteralPath $zip) "no report at $zip ($r)"
         Expand-Archive -LiteralPath $zip -DestinationPath $open -Force
@@ -2577,11 +2599,29 @@ function Invoke-Check14 {
                 if ($stem.Length -ge 5 -and $stem -notmatch '^[0-9a-f-]+$') { $words[$stem] = $true }
             }
         }
+        foreach ($w in $made) { $words[$w] = $true }
         foreach ($w in $words.Keys) { [void]$look.Add(@{ Label = "the name ""$w"" made by this run"; Text = $w; Name = $true }) }
+        # Every name in the logs the report was made from, whole, and without
+        # its ending when that is not one plain word (a word of a message).
+        $logged = @{}
+        foreach ($f in @(Get-ChildItem -LiteralPath (Join-Path $script:StateDir 'logs') -Filter 'rclone*.log' -File)) {
+            $fs = New-Object System.IO.FileStream($f.FullName, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
+            try { $lines = (New-Object System.IO.StreamReader($fs, [Text.Encoding]::UTF8)).ReadToEnd() -split "`r?`n" } finally { $fs.Dispose() }
+            foreach ($n in (Get-RcloneLogNames $lines)) {
+                if ($n.Length -ge 5 -and $n -match '[^A-Za-z]' -and $n -notmatch '^[0-9a-f-]+$') { $logged[$n] = $true }
+                $stem = [IO.Path]::GetFileNameWithoutExtension($n)
+                if ($stem.Length -ge 5 -and $stem -match '[^A-Za-z]' -and $stem -notmatch '^[0-9a-f-]+$') { $logged[$stem] = $true }
+            }
+        }
+        # "from the cloud.txt": without its ending these are also the
+        # service's own words ("deleted the file ... from the cloud").
+        $logged.Remove('from the cloud')
+        foreach ($w in $logged.Keys) { if (-not $words.ContainsKey($w)) { [void]$look.Add(@{ Label = "the name ""$w"" in rclone's log"; Text = $w; Name = $true }) } }
         foreach ($d in @(Invoke-Rpc 'drive.list')) {
             if ("$($d.account)".Length -ge 3) { [void]$look.Add(@{ Label = "the account of $($d.name)"; Text = "$($d.account)" }) }
         }
         [void]$look.Add(@{ Label = 'the tester''s Windows user name'; Text = $env:USERNAME })
+        [void]$look.Add(@{ Label = 'the computer''s name'; Text = $env:COMPUTERNAME })
         $files = @(Get-RunRcloneFiles)
         $secrets = 0
         foreach ($f in $files) {
@@ -2608,11 +2648,14 @@ function Invoke-Check14 {
         # Every place, not the first only.
         $found = Find-InReport $texts $look
         Assert ($found.Count -eq 0) ($found -join '; ')
+        # Nothing private in it: kept with the run's own report.
+        Copy-Item -LiteralPath $zip -Destination (Join-Path $script:OutDir 'saved-report.zip') -Force
         $emptyOne = if ($words.ContainsKey([IO.Path]::GetFileNameWithoutExtension($script:EmptyFile))) { 'the empty file''s among them' } else { 'the empty file was not made in this run' }
-        Add-Result '14' '(all drives)' 'PASS' ((Get-Now) - $t).TotalSeconds $title "$($entries.Count) file(s); looked for $($look.Count) things, $($words.Count) of them names this run made ($emptyOne), $secrets of them secrets; none found"
+        Add-Result '14' '(all drives)' 'PASS' ((Get-Now) - $t).TotalSeconds $title "$($entries.Count) file(s); looked for $($look.Count) things, $($words.Count) of them names this run made ($emptyOne), $($logged.Count) names in rclone's logs, $secrets of them secrets; none found"
     } catch {
         Add-Result '14' '(all drives)' 'FAIL' ((Get-Now) - $t).TotalSeconds $title (Get-ErrorText $_)
     } finally {
+        if ($detailed) { try { [void](Invoke-Rpc 'settings.set' @{ detailed_logging = $false }) } catch { Say "Detailed logging could not be turned off: $(Get-ErrorText $_)" } }
         Remove-Item -LiteralPath $zip -Force -ErrorAction SilentlyContinue
         Remove-Item -LiteralPath $open -Recurse -Force -ErrorAction SilentlyContinue
     }

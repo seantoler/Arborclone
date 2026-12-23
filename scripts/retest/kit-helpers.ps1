@@ -27,6 +27,23 @@ function Get-FolderIdAnswer($Out, [string]$Name, [bool]$LocalMode) {
     return @{ Status = 'FAIL'; Id = ''; Why = "no ID for $Name in the listing" }
 }
 
+# Check 14: the names of files and folders in rclone's own log lines
+# (`<object>: Copied (new) to: <object>` and the like), each one without
+# its folders: also of files the run has renamed or deleted since.
+function Get-RcloneLogNames([string[]]$Lines) {
+    $names = @{}
+    foreach ($l in $Lines) {
+        if ($l -notmatch '^\d{4}/\d\d/\d\d \d\d:\d\d:\d\d [A-Z]+\s*: (.+)$') { continue }
+        $rest = $Matches[1]
+        $said = 'Copied \(|Moved \(|Multi-thread Copied|Deleted$|Making directory$|Removing |Failed to |error listing|corrupted on transfer|Need to transfer|size = |renamed to: '
+        if ($rest -cnotmatch "^(?<what>.+?): (?<how>$said)") { continue }
+        $found = @($Matches['what'])
+        if ($rest -cmatch '(?:Copied|Moved) \([^)]*\) to: (.+)$' -or $rest -cmatch ': renamed to: (.+)$') { $found += $Matches[1] }
+        foreach ($f in $found) { foreach ($n in ($f -split '[\\/]')) { if ($n) { $names[$n] = $true } } }
+    }
+    return , @($names.Keys | Sort-Object)
+}
+
 # Check 14: every place in the report's files ($Texts: file name to text)
 # where one of $Look (Label, Text, and Name for a name the kit made) is
 # found, one line per thing and file: the count and each line number. The

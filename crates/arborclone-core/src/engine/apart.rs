@@ -20,7 +20,7 @@ use tokio::runtime::{Handle, RuntimeFlavor};
 /// Not with a lock held: whoever needs the lock would wait for the disk
 /// after all. For the database this is checked in every test and
 /// developer build.
-pub(crate) fn disk_step<T>(f: impl FnOnce() -> T) -> T {
+pub fn disk_step<T>(f: impl FnOnce() -> T) -> T {
     debug_assert!(
         !crate::db::locked_by_this_thread(),
         "the database is locked while the disk is asked"

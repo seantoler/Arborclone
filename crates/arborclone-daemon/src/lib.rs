@@ -18,6 +18,7 @@ use std::time::Duration;
 
 use anyhow::{anyhow, bail, Context, Result};
 use arborclone_core::db::Db;
+use arborclone_core::engine::apart::disk_step;
 use arborclone_core::engine::drives::service_name;
 use arborclone_core::engine::service::shown_name;
 use arborclone_core::provider::Provider;
@@ -392,6 +393,8 @@ pub struct Daemon {
     person_rclone: Option<PathBuf>,
     /// The service's and rclone's daily log files (SERVICE-BATCH 1.6).
     logs: PathBuf,
+    /// The stand-in provider, for a test that makes its disk slow.
+    stub: Option<Arc<StubProvider>>,
 }
 
 impl Daemon {
@@ -541,6 +544,7 @@ impl Daemon {
                 tracing::warn!("could not apply the bandwidth limit {rate}: {e}");
             }
         }
+        let mut stub = None;
         let provider: Arc<dyn Provider> = match config.provider {
             // The folder is missing: nothing is made, registered or
             // unregistered until it is back.
@@ -559,7 +563,11 @@ impl Daemon {
                 config.state_dir.join("not-chosen-yet"),
                 config.state_dir.join("recycle"),
             )),
-            ProviderKind::Stub => Arc::new(StubProvider::new(&config.sync_root, config.state_dir.join("recycle"))),
+            ProviderKind::Stub => {
+                let p = Arc::new(StubProvider::new(&config.sync_root, config.state_dir.join("recycle")));
+                stub = Some(p.clone());
+                p
+            }
             #[cfg(windows)]
             ProviderKind::Native => Arc::new(
                 arborclone_provider_windows::WindowsProvider::start(
@@ -596,6 +604,11 @@ impl Daemon {
             config.settings.clone(),
             config.state_dir.clone(),
         );
+        // The first look at the folder, before anything is answered; from
+        // then on what is shown is the last look's answer (D-095).
+        if missing.is_none() && !config.first_run {
+            engine.folder_there_noted();
+        }
         // Detailed logging: the service's own filter and the level rclone
         // starts at after a crash follow the switch; on at the start if it
         // was on before (until its 24 hours are up).
@@ -635,6 +648,7 @@ impl Daemon {
             awake_now: Arc::new(Notify::new()),
             person_rclone: person,
             logs,
+            stub,
         }))
     }
 
@@ -840,6 +854,12 @@ impl Daemon {
         }
     }
 
+    /// The stand-in provider (a test that makes its disk slow).
+    #[doc(hidden)]
+    pub fn stub(&self) -> Option<&Arc<StubProvider>> {
+        self.stub.as_ref()
+    }
+
     /// rclone's process (a test that makes it slow to answer).
     #[doc(hidden)]
     pub async fn rclone_pid(&self) -> Option<u32> {
@@ -1003,15 +1023,22 @@ impl Daemon {
         self.restart.load(std::sync::atomic::Ordering::SeqCst)
     }
 
-    /// Whether the Arborclone folder is missing now.
+    /// Whether the Arborclone folder is missing, for showing only: the
+    /// last look's answer, at once (D-095).
+    fn folder_missing_shown(&self) -> bool {
+        !self.config.first_run && (self.missing_at_start.is_some() || !self.engine.folder_there_shown())
+    }
+
+    /// Whether the Arborclone folder is missing: looked at now, for
+    /// whatever acts on the answer.
     fn folder_missing(&self) -> bool {
-        !self.config.first_run && (self.missing_at_start.is_some() || !self.engine.folder_there())
+        !self.config.first_run && (self.missing_at_start.is_some() || !self.engine.folder_there_noted())
     }
 
     /// What to say about the missing folder, or null: where it should be
     /// (null when not known) and the files that may not be uploaded yet.
     fn folder_missing_json(&self) -> Result<Value> {
-        if !self.folder_missing() {
+        if !self.folder_missing_shown() {
             return Ok(Value::Null);
         }
         let mut unsynced = Vec::new();
@@ -1027,8 +1054,12 @@ impl Daemon {
         Ok(json!({ "path": path, "unsynced": unsynced }))
     }
 
-    /// Whether the missing folder is back, the same one.
+    /// Whether the missing folder is back, the same one: looked at now.
     fn folder_is_back(&self) -> bool {
+        disk_step(|| self.look_whether_back())
+    }
+
+    fn look_whether_back(&self) -> bool {
         if self.missing_at_start.is_none() {
             // With no drives there is nothing to wait for: the next start
             // makes a new folder, if its disk is there.
@@ -1310,7 +1341,7 @@ impl Daemon {
         };
         let mut items = Vec::new();
         // The Arborclone folder itself comes before everything (D-092).
-        if self.folder_missing() {
+        if self.folder_missing_shown() {
             let f = self.folder_missing_json()?;
             items.push(json!({
                 "kind": "folder",
@@ -1635,7 +1666,9 @@ impl Daemon {
                     .ok_or_else(|| anyhow!("which folder?"))?;
                 // Judged like the folder of a first run: the missing one
                 // counts for nothing here.
-                let checked = match check_location(Path::new(path), &self.config.state_dir.join("not-chosen-yet")) {
+                let checked = match disk_step(|| {
+                    check_location(Path::new(path), &self.config.state_dir.join("not-chosen-yet"))
+                }) {
                     Ok(p) => p,
                     Err(reason) => return Ok(json!({ "ok": false, "reason": reason })),
                 };

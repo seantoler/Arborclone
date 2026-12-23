@@ -6,7 +6,7 @@
 //! - `ops`: the durable op journal runner.
 
 pub mod account;
-mod apart;
+pub mod apart;
 pub mod auto_empty;
 pub mod awake;
 pub mod bring_in;
@@ -200,7 +200,9 @@ pub struct Engine {
     /// (D-066).
     pub(crate) closed: std::sync::Mutex<ClosedFolders>,
     /// The Arborclone folder was found missing (see `hold`).
-    pub(crate) folder_was_missing: std::sync::atomic::AtomicBool,
+    pub(crate) folder_was_missing: Arc<std::sync::atomic::AtomicBool>,
+    /// The last look at the Arborclone folder, for showing only (D-095).
+    pub(crate) folder_seen: Arc<hold::FolderSeen>,
     /// Files being uploaded or downloaded now, with their bytes (D-062).
     pub transfers: Arc<progress::Transfers>,
 }
@@ -244,6 +246,7 @@ impl Engine {
             log_hook: Default::default(),
             closed: Default::default(),
             folder_was_missing: Default::default(),
+            folder_seen: Default::default(),
             transfers,
         })
     }

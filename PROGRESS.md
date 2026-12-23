@@ -1,8 +1,28 @@
 # Progress
 
-_Last updated: 2026-12-22 (Move the Arborclone folder, PR 1 on `move-folder-1`: every check passed on the final build; pushed, waits for the owner)._
+_Last updated: 2026-12-22 (the release PR for 0.1.0-alpha.4 on `release-alpha-4`; Move folder PR 1 merged as #70)._
 
-## Current work: Move the Arborclone folder, PR 1 of 2 (asked 22 Dec), branch `move-folder-1`
+## Current work: the release PR for 0.1.0-alpha.4 (asked 22 Dec), branch `release-alpha-4`
+
+**The plan changed on 22 Dec: 0.1.0-alpha.4 is released before the Move feature. Move PR 2 waits** (its list, now with the slow delete, is in `docs/design/MOVE-FOLDER.md`). Decisions: D-094.
+
+- [x] All set: the owner's 24 drawings, the one for the exact number of drives (WebDriver: every count from 1 to 25, short and long names, the first-run window and Settings at two sizes; seen failing first).
+- [x] "All other open-source libraries" is back, as a generated list of 480 with version, license and text; CI fails if it is out of date.
+- [x] Version 0.1.0-alpha.4, `CHANGELOG.md`, the draft of the release notes (`.github/release-notes.md`).
+- [x] Found by the new test and fixed: a page of Settings that finished loading late was drawn over the page opened after it, the add steps too (D-094; seen failing first).
+- [x] Checks on this PC through `scripts/desktop-run.ps1`, nothing left in the account: fmt, clippy; workspace 753 passed, 1 failed, 1 ignored (the live Drime one). The failure was real: `one_name.rs`, the new page wrote the product's name out. Fixed; after that and the fix above only the app's own tests ran again, light and dark: 140 passed, 0 failed each, WebDriver and tray panel really run. The kit's helper tests; `-Local` 58 passed, 0 failed, 4 skipped, 3 not applicable (before the late-page fix). The Explorer window tests were not switched on.
+- [x] The new All set test failed twice on its own timing before it was right (it opened the add steps while Settings was still starting); then 10 of 10. The sheet is `alpha-4`.
+- [ ] The PR and its CI; the owner merges.
+
+**After the merge, not before:** a signed installer from the "Windows release" workflow on main, then the one full round on it, in both modes, upgrading from alpha.3. The round must also show that:
+- the first start after the upgrade finds the existing Arborclone folder and doesn't report it missing;
+- sign-ins made in alpha.3 move over, and every drive syncs without signing in again;
+- files not uploaded yet, Trash entries and "Always keep" survive the upgrade;
+- a fresh install works too.
+
+Never tag or publish: the owner does that.
+
+## Done: Move the Arborclone folder, PR 1 of 2 (asked 22 Dec), merged 22 Dec as #70
 
 The plan, the owner's decisions, changes A to N and the experiments' results: `docs/design/MOVE-FOLDER.md`. Decisions: D-092. **PR 1 only, then stop**; PR 2 (the move itself) waits for the owner and the Doop frames. No full round for PR 1: it comes once, on PR 2's final build.
 
@@ -22,9 +42,9 @@ The plan, the owner's decisions, changes A to N and the experiments' results: `d
 - [x] **Tests remove their own temporary folders** (`arborclone-testdir`): a full run left none in `%TEMP%`, against about 370 before.
 - [x] On b0bcacf, through `scripts/desktop-run.ps1`: 751 passed, 0 failed, 1 ignored (the live Drime one); WebDriver 6 and tray panel 4, all really run; the kit's helper tests; `-Local` 57 passed, 0 failed, 1 inconclusive (2e), 4 skipped, 3 not applicable. The Explorer window tests were not switched on.
 - [x] **The machine run on the final build, `20261222-145513`: no check failed.** Installer from b0bcacf, unsigned, SHA-256 39a2df4e...2370. Installer check 6 of 6; check 11 with its cleanup 13 of 13; desktop checks 23 passed, 2 inconclusive (D10b, D10c); missing-folder check R1 and M1 to M8 on all three clouds. Lowest free memory on this PC 9.7 GB. D10b and D10c: the kit did not find the notification's x, which Windows 11 names "Move this notification to Notification Center" (kit only, aa0c646). **Repeated on the same installer, `20261222-154613`: D10, D10b and D10c passed.**
-- [ ] PR #70 and its CI; the owner merges. Its first CI run (ecea8f4) failed on Linux and macOS at clippy: an import in `folder.rs` that only Windows code uses. Fixed; the changed crates but the app's checked with clippy for Linux on this PC. The program on Windows is unchanged by it. On 4c1220a, windows-latest (push run) failed two tests: `large_file_answers` on time (see Known gaps), and `missing_folder.rs`'s unreadable-folder test, a race in the test (it noted the folders' records before they were finished; the same failure made on purpose on this PC, gone with the fix; no assertion changed).
+- [x] PR #70, merged 22 Dec as b357efb; its last CI run (d8f7e68) passed on all three systems. Its first CI run (ecea8f4) failed on Linux and macOS at clippy: an import in `folder.rs` that only Windows code uses. Fixed; the changed crates but the app's checked with clippy for Linux on this PC. The program on Windows is unchanged by it. On 4c1220a, windows-latest (push run) failed two tests: `large_file_answers` on time (see Known gaps), and `missing_folder.rs`'s unreadable-folder test, a race in the test (it noted the folders' records before they were finished; the same failure made on purpose on this PC, gone with the fix; no assertion changed).
 - [x] Temporary folders in `%TEMP%` (22 Dec, the owner's conditions, every one looked at): 22,771 deleted; 4,197 left: 4,189 less than a day old, 8 not recognized for certain.
-- [x] The owner's account cleaned on 22 Dec, after the run: seven of the eight listed items gone, the side entry in Explorer too. `.synclone-trial` kept: its sign-in named `google-drive` is not in the owner's own rclone file. Its token is not one of those in the owner's file; whether it is the same Google account cannot be told without asking Google. The owner decides.
+- [x] The owner's account cleaned on 22 Dec, after the run: seven of the eight listed items gone, the side entry in Explorer too. `.synclone-trial` kept: its sign-in named `google-drive` is not in the owner's own rclone file. Its token is not one of those in the owner's file; whether it is the same Google account cannot be told without asking Google. Deleted for good on the owner's word later that day; nothing was signed out or revoked.
 
 **Working rules from the owner (22 Dec), on top of those before:**
 - Never run an installer or the real app in the owner's Windows account. Installers and distribution builds run only in the test machine.
@@ -168,7 +188,7 @@ Its own entry, not a known timing test (the owner, 20 Dec).
 - storage used and "checked … ago" on a drive's page;
 - the per-drive check interval ("Same as General");
 - the rclone version, detailed logging, choosing rclone drives (Advanced keeps the rclone line without the version, and Logs);
-- "All other open-source libraries — View full list". **It must return before any release, as a generated list of the license notices** of every library the app is built from (the owner's word, 19 Dec).
+- "All other open-source libraries — View full list". **It must return before any release, as a generated list of the license notices** of every library the app is built from (the owner's word, 19 Dec). Back since the release PR of 22 Dec (D-094).
 
 **Wordings to look at on the sheet** (the owner's suggestions used as given unless said): Drime's token line; the Empty Trash line; Advanced's rclone line without the version number ("Arborclone uses its own copy of rclone. It shares rclone's settings file with any rclone you installed, so sign-ins made in one show in the other."); the Folder step without "You can move the folder later in Settings."; the Name step's "You can rename it later in Settings. Nothing in {service} is renamed."; the Remove dialog's lines (D-089); About without Check for updates.
 

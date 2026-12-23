@@ -1,8 +1,37 @@
 # Progress
 
-_Last updated: 2026-12-22 (Move the Arborclone folder, PR 1 on `move-folder-1`: every check passed on the final build; pushed, waits for the owner)._
+_Last updated: 2026-12-22 (the release PR for 0.1.0-alpha.4 on `release-alpha-4`; Move folder PR 1 merged as #70)._
 
-## Current work: Move the Arborclone folder, PR 1 of 2 (asked 22 Dec), branch `move-folder-1`
+## Current work: the release PR for 0.1.0-alpha.4 (asked 22 Dec), branch `release-alpha-4`
+
+**The plan changed on 22 Dec: 0.1.0-alpha.4 is released before the Move feature. Move PR 2 waits** (its list, now with the slow delete, is in `docs/design/MOVE-FOLDER.md`). Decisions: D-094.
+
+- [x] All set: the owner's 24 drawings, the one for the exact number of drives (WebDriver: every count from 1 to 25, short and long names, the first-run window and Settings at two sizes; seen failing first).
+- [x] "All other open-source libraries" is back, as a generated list of 480 with version, license and text; CI fails if it is out of date.
+- [x] Version 0.1.0-alpha.4, `CHANGELOG.md`, the draft of the release notes (`.github/release-notes.md`).
+- [x] Found by the new test and fixed: a page of Settings that finished loading late was drawn over the page opened after it, the add steps too (D-094; seen failing first).
+- [x] Checks on this PC through `scripts/desktop-run.ps1`, nothing left in the account: fmt, clippy; workspace 753 passed, 1 failed, 1 ignored (the live Drime one). The failure was real: `one_name.rs`, the new page wrote the product's name out. Fixed; after that and the fix above only the app's own tests ran again, light and dark: 140 passed, 0 failed each, WebDriver and tray panel really run. The kit's helper tests; `-Local` 58 passed, 0 failed, 4 skipped, 3 not applicable (before the late-page fix). The Explorer window tests were not switched on.
+- [x] The new All set test failed twice on its own timing before it was right (it opened the add steps while Settings was still starting); then 10 of 10. The sheet is `alpha-4`.
+- [x] `ci.yml`: the later checks (the license list, the kit) run even when a test before them fails; the job still ends red.
+- [x] The service answers while the disk or rclone is slow (D-095), and the two keep-awake tests run one after the other. `slow_disk.rs` (5) and `slow_rclone.rs` seen failing first.
+- [x] README and `docs/PROVIDERS.md` for alpha.4 (icon, panel, Trash, conflicts, Settings, Google tested). The release notes' links work, except the one to `CHANGELOG.md` on main, which is 404 until #71 is merged.
+- [x] Full tests on this PC on the fixes, through `scripts/desktop-run.ps1`, nothing left in the account: workspace 765 passed, 1 failed, 1 ignored (live Drime); the app's own tests 140 passed in light and in dark; `-Local` 58 passed, 0 failed, 4 skipped, 3 not applicable. The failure was real: `report.rs`, a report saved right after the start said "the cloud" for the service. Fixed (the report asks for the name, 2 s at most), with a second fix found on the way (asking that was given up was never repeated; seen failing first). After these only the affected tests and clippy ran again, not the whole set.
+- [x] `large_file_answers` uploads a small file first; the faults were put back and are caught (D-095). Full tests again on this code: workspace 767 passed, 0 failed, 1 ignored (live Drime); the app's tests 140 passed in light and in dark; `-Local` 58 passed, 0 failed, 4 skipped, 3 not applicable; nothing left in the account.
+- [x] `vm-run.ps1 -UpgradeCheck` for the round: the upgrade with work waiting, and a fresh install. Its Before and After steps were tried here with a developer build and folders as clouds; the fresh install has never been run.
+- [x] `status` answers from the last look at the Arborclone folder (D-095; `slow_folder.rs` and three cases in the stand-in's `missing_folder.rs`, seen failing first). Full tests on this PC on 675849a: workspace 771 passed, 0 failed, 1 ignored (live Drime); the app's tests 140 passed in light and in dark; `-Local` 58 passed, 0 failed, 4 skipped, 3 not applicable; nothing left in the account.
+- [ ] **Stopped before the push, by the owner's rule (23 Dec):** ten GitHub machines, 4 of 50 uploads over 0.25 s (880 to 7204 ms, first runs only). Very likely caused by the measuring tool, which stops the service's threads (D-095, last paragraph); not proven. No push, no round. Waiting for the owner's decision.
+- [x] `a_folder_and_a_file_that_cannot_be_read_never_go_to_the_trash` failed only in the temporary workflow: under Git's bash there the right to read past denials (`SeBackupPrivilege`) is on, in the normal CI's shell it is off (both printed on all ten machines). It passed in #71's last Windows run.
+- [ ] PR #71 and its CI; the owner merges. First runs on 5e3f437: macOS, Linux and the installer build passed; windows-latest failed in `large_file_answers` (and once in `keep_awake.rs`), see Known gaps. Its passing re-run also passed the license list and the kit (58 passed, 0 failed, 4 skipped, 3 not applicable).
+
+**After the merge, not before:** a signed installer from the "Windows release" workflow on main, then the one full round on it, in both modes, upgrading from alpha.3. The round must also show that:
+- the first start after the upgrade finds the existing Arborclone folder and doesn't report it missing;
+- sign-ins made in alpha.3 move over, and every drive syncs without signing in again;
+- files not uploaded yet, Trash entries and "Always keep" survive the upgrade;
+- a fresh install works too.
+
+Never tag or publish: the owner does that.
+
+## Done: Move the Arborclone folder, PR 1 of 2 (asked 22 Dec), merged 22 Dec as #70
 
 The plan, the owner's decisions, changes A to N and the experiments' results: `docs/design/MOVE-FOLDER.md`. Decisions: D-092. **PR 1 only, then stop**; PR 2 (the move itself) waits for the owner and the Doop frames. No full round for PR 1: it comes once, on PR 2's final build.
 
@@ -22,9 +51,9 @@ The plan, the owner's decisions, changes A to N and the experiments' results: `d
 - [x] **Tests remove their own temporary folders** (`arborclone-testdir`): a full run left none in `%TEMP%`, against about 370 before.
 - [x] On b0bcacf, through `scripts/desktop-run.ps1`: 751 passed, 0 failed, 1 ignored (the live Drime one); WebDriver 6 and tray panel 4, all really run; the kit's helper tests; `-Local` 57 passed, 0 failed, 1 inconclusive (2e), 4 skipped, 3 not applicable. The Explorer window tests were not switched on.
 - [x] **The machine run on the final build, `20261222-145513`: no check failed.** Installer from b0bcacf, unsigned, SHA-256 39a2df4e...2370. Installer check 6 of 6; check 11 with its cleanup 13 of 13; desktop checks 23 passed, 2 inconclusive (D10b, D10c); missing-folder check R1 and M1 to M8 on all three clouds. Lowest free memory on this PC 9.7 GB. D10b and D10c: the kit did not find the notification's x, which Windows 11 names "Move this notification to Notification Center" (kit only, aa0c646). **Repeated on the same installer, `20261222-154613`: D10, D10b and D10c passed.**
-- [ ] PR #70 and its CI; the owner merges. Its first CI run (ecea8f4) failed on Linux and macOS at clippy: an import in `folder.rs` that only Windows code uses. Fixed; the changed crates but the app's checked with clippy for Linux on this PC. The program on Windows is unchanged by it. On 4c1220a, windows-latest (push run) failed two tests: `large_file_answers` on time (see Known gaps), and `missing_folder.rs`'s unreadable-folder test, a race in the test (it noted the folders' records before they were finished; the same failure made on purpose on this PC, gone with the fix; no assertion changed).
+- [x] PR #70, merged 22 Dec as b357efb; its last CI run (d8f7e68) passed on all three systems. Its first CI run (ecea8f4) failed on Linux and macOS at clippy: an import in `folder.rs` that only Windows code uses. Fixed; the changed crates but the app's checked with clippy for Linux on this PC. The program on Windows is unchanged by it. On 4c1220a, windows-latest (push run) failed two tests: `large_file_answers` on time (see Known gaps), and `missing_folder.rs`'s unreadable-folder test, a race in the test (it noted the folders' records before they were finished; the same failure made on purpose on this PC, gone with the fix; no assertion changed).
 - [x] Temporary folders in `%TEMP%` (22 Dec, the owner's conditions, every one looked at): 22,771 deleted; 4,197 left: 4,189 less than a day old, 8 not recognized for certain.
-- [x] The owner's account cleaned on 22 Dec, after the run: seven of the eight listed items gone, the side entry in Explorer too. `.synclone-trial` kept: its sign-in named `google-drive` is not in the owner's own rclone file. Its token is not one of those in the owner's file; whether it is the same Google account cannot be told without asking Google. The owner decides.
+- [x] The owner's account cleaned on 22 Dec, after the run: seven of the eight listed items gone, the side entry in Explorer too. `.synclone-trial` kept: its sign-in named `google-drive` is not in the owner's own rclone file. Its token is not one of those in the owner's file; whether it is the same Google account cannot be told without asking Google. Deleted for good on the owner's word later that day; nothing was signed out or revoked.
 
 **Working rules from the owner (22 Dec), on top of those before:**
 - Never run an installer or the real app in the owner's Windows account. Installers and distribution builds run only in the test machine.
@@ -168,7 +197,7 @@ Its own entry, not a known timing test (the owner, 20 Dec).
 - storage used and "checked … ago" on a drive's page;
 - the per-drive check interval ("Same as General");
 - the rclone version, detailed logging, choosing rclone drives (Advanced keeps the rclone line without the version, and Logs);
-- "All other open-source libraries — View full list". **It must return before any release, as a generated list of the license notices** of every library the app is built from (the owner's word, 19 Dec).
+- "All other open-source libraries — View full list". **It must return before any release, as a generated list of the license notices** of every library the app is built from (the owner's word, 19 Dec). Back since the release PR of 22 Dec (D-094).
 
 **Wordings to look at on the sheet** (the owner's suggestions used as given unless said): Drime's token line; the Empty Trash line; Advanced's rclone line without the version number ("Arborclone uses its own copy of rclone. It shares rclone's settings file with any rclone you installed, so sign-ins made in one show in the other."); the Folder step without "You can move the folder later in Settings."; the Name step's "You can rename it later in Settings. Nothing in {service} is renamed."; the Remove dialog's lines (D-089); About without Check for updates.
 
@@ -902,6 +931,13 @@ The Windows kill-and-restart test was also checked the other way round: with the
   - 15 Dec, #59 push run 49715716189 (windows-latest): 2.34 s; re-run passed.
   - 20 Dec, #66 push run 50680578924 (windows-latest): up to 2.75 s (asked 117 times, not reached 0); re-run passed.
   - 22 Dec, #70 push run 51182421822 (windows-latest): up to 2.86 s (asked 99 times, not reached 0).
+  - 22 Dec, #71 on 5e3f437: push run 51208797212 (windows-latest) 2.76 s, and 2.88 s in its re-run; pull_request run 51208807551 0.45 s, its re-run passed (5.5 ms).
+  - 22 Dec, #71 on 7a89471: push run 51218291774 2.92 s; pull_request run 51218295601 passed (5.1 ms).
+  - **Measured on 22 Dec, on the owner's PC and on GitHub's Windows machines** (two heartbeats, the call stacks of the service's threads whenever its worker went silent, and the parts of each slow answer; temporary branch, deleted). Neither the database nor a stalled machine: on GitHub the plain thread was late by over 50 ms in only 4 of 98 runs, by 71 ms at most. Two causes:
+    1. **The service's worker is blocked by a plain look at the new 1 GB file** (its size and time: `status_here`, and `upload` in `cloud.rs`): closing the handle takes 0.1 s, and several looks follow each other. Up to 0.27 s on GitHub, 0.24 s here. Forced (every look 1 s) `status` took 2.0 s, and 4 ms with the looks handed off the worker (`block_in_place`).
+    2. **`status` asks rclone each time what service is behind a drive on an alias or other wrapper** (`service_type`, since b590db6 of 21 Dec) and waits for the answer: 1.09 s and 0.97 s on GitHub in the first run after a build, with the worker free.
+    Not explained: the failures of 15 and 20 Dec (2.34 and 2.75 s) are older than the second cause, and no wait of over 2 s was caught while measuring. The first remedy is in functions that decide about uploads and deletes, so the plan goes to the owner first. Test, limit and app unchanged.
+- **Seen once: `keep_awake.rs`, `the_request_is_let_go_when_the_service_stops_mid_upload`** (22 Dec, #71, the push run's re-run, windows-latest): "system state after quitting". A race in the test, by its code: the file's two tests run at the same time and both read the whole computer's state, so a slow second one sees the first one's request. The service's own record was right. The check is skipped on the owner's PC, where another program holds the same request. Since D-095 the two run one after the other (the owner, 22 Dec).
 - **CI, seen twice:** `index_100k_items_with_bounded_memory_and_fast_listing` failed on a macOS runner: the top folder of 100,000 items listed from the database in 152 ms (limit 50 ms). The re-run passed (10 to 17 ms). Unrelated to #49; watched. Each time:
   - 13 Dec, #49: 152 ms; re-run passed.
   - 20 Dec, #66 push run 50680578924 (macos-latest): 67 ms; re-run passed.

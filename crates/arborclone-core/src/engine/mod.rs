@@ -6,6 +6,7 @@
 //! - `ops`: the durable op journal runner.
 
 pub mod account;
+pub mod apart;
 pub mod auto_empty;
 pub mod awake;
 pub mod bring_in;
@@ -22,6 +23,7 @@ pub mod ops;
 pub mod progress;
 pub mod remove;
 pub mod search;
+pub mod service;
 pub mod status;
 pub mod storage;
 pub mod sync;
@@ -172,6 +174,10 @@ pub struct Engine {
     pub(crate) account_retry: std::sync::Mutex<std::collections::HashMap<String, account::Retry>>,
     /// A background account check is running.
     pub(crate) accounts_busy: std::sync::atomic::AtomicBool,
+    /// What is behind each wrapping sign-in (see `service`).
+    pub(crate) behind: std::sync::Mutex<std::collections::HashMap<String, service::Behind>>,
+    /// Held by the background look that finds it out.
+    pub(crate) behind_busy: tokio::sync::Mutex<()>,
     /// Drives whose service refuses the account as a whole for now
     /// (D-055). In memory only: after a restart the first answer says it
     /// again.
@@ -194,7 +200,9 @@ pub struct Engine {
     /// (D-066).
     pub(crate) closed: std::sync::Mutex<ClosedFolders>,
     /// The Arborclone folder was found missing (see `hold`).
-    pub(crate) folder_was_missing: std::sync::atomic::AtomicBool,
+    pub(crate) folder_was_missing: Arc<std::sync::atomic::AtomicBool>,
+    /// The last look at the Arborclone folder, for showing only (D-095).
+    pub(crate) folder_seen: Arc<hold::FolderSeen>,
     /// Files being uploaded or downloaded now, with their bytes (D-062).
     pub transfers: Arc<progress::Transfers>,
 }
@@ -229,6 +237,8 @@ impl Engine {
             tags: Default::default(),
             account_retry: Default::default(),
             accounts_busy: Default::default(),
+            behind: Default::default(),
+            behind_busy: Default::default(),
             refused: Default::default(),
             came_in: Default::default(),
             renaming: Default::default(),
@@ -236,6 +246,7 @@ impl Engine {
             log_hook: Default::default(),
             closed: Default::default(),
             folder_was_missing: Default::default(),
+            folder_seen: Default::default(),
             transfers,
         })
     }

@@ -452,3 +452,100 @@ async fn the_disk_going_away_while_a_folder_is_being_deleted_deletes_nothing_mor
         assert_eq!(h.mock.remote_write_calls(), writes, "{:?}", h.mock.calls());
     }
 }
+
+/// What the panel shows is the last look's answer (D-095). It may still say
+/// "there" for a folder that is gone: nothing may act on it.
+#[tokio::test]
+async fn gone_while_the_panel_still_shows_it_changes_nothing() {
+    let h = busy_drive().await;
+    assert!(h.eng.folder_there_noted());
+    let before = records(&h.eng);
+    let writes = h.mock.remote_write_calls();
+    let away = h.tmp.path().join("unplugged");
+    std::fs::rename(h.stub.root(), &away).unwrap();
+    assert!(h.eng.folder_there_shown(), "what is shown is the last look's answer");
+    // (Paused is what a drive shows while the folder is missing.)
+    let t = h.eng.trash_list().unwrap()[0].id;
+    let shows = |h: &H| h.eng.drive_status(&h.eng.drive(h.d.id).unwrap(), false, "drime").key;
+    assert_ne!(shows(&h), "paused");
+    let start = std::time::Instant::now();
+    try_everything_but_wait(&h, t).await;
+    if start.elapsed() < std::time::Duration::from_millis(2_500) {
+        assert!(h.eng.folder_there_shown(), "still the same answer after all of that");
+    }
+    assert_eq!(records(&h.eng), before, "no record changes");
+    assert_eq!(h.mock.remote_write_calls(), writes, "nothing changes in the cloud");
+    // Asked again after 3 s, the panel learns of it; and of its return.
+    shown_becomes(&h, false).await;
+    assert_eq!(shows(&h), "paused");
+    std::fs::rename(&away, h.stub.root()).unwrap();
+    assert!(!h.eng.folder_there_shown(), "the last look's answer");
+    assert!(h.eng.folder_there(), "whatever acts looks for itself");
+    shown_becomes(&h, true).await;
+    assert_ne!(shows(&h), "paused");
+    assert_eq!(records(&h.eng), before);
+    check_carries_on(&h).await;
+}
+
+/// One round of what the service does by itself and what the OS reports.
+async fn try_everything_but_wait(h: &H, t: i64) {
+    let e = &h.eng;
+    h.clock.advance(10 * 60_000);
+    let _ = e.scan_drive(h.d.id);
+    let _ = e.run_due().await;
+    let _ = e.poll_drive(h.d.id).await;
+    let _ = e.poll_hot(h.d.id).await;
+    let _ = e.sync_drive_now(h.d.id).await;
+    for p in ["docs", "docs/kept.txt", "docs/cloud-only.txt"] {
+        let _ = e.handle_event(ProviderEvent::LocalDeleted {
+            drive: h.d.id,
+            path: rp(p),
+        });
+    }
+    let _ = e.handle_event(ProviderEvent::DriveRootRemoved { drive: h.d.id });
+    let _ = e.run_due().await;
+    assert!(e.request_empty_trash().is_err(), "Empty Trash is refused");
+    assert!(e.empty_trash_entry(t).await.is_err(), "Empty Trash is refused");
+    assert!(e.restore_trash(t, None).is_err(), "Restore is refused");
+    assert!(e.disconnect(h.d.id, false).await.is_err(), "Disconnect is refused");
+    assert!(e.free(h.d.id, &rp("docs"), true).is_err(), "Free up space is refused");
+}
+
+async fn shown_becomes(h: &H, there: bool) {
+    let t = std::time::Instant::now();
+    while h.eng.folder_there_shown() != there {
+        assert!(t.elapsed() < std::time::Duration::from_secs(10), "never shown: {there}");
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+}
+
+/// A look that takes 1 s: every answer comes at once, one look at a time,
+/// never "missing" meanwhile, and nobody looks when nobody asks.
+#[tokio::test]
+async fn what_is_shown_never_waits_for_a_slow_folder() {
+    use std::time::{Duration, Instant};
+    let h = harness().await;
+    assert!(h.eng.folder_there_noted());
+    h.stub.slow_disk(Duration::from_secs(1));
+    tokio::time::sleep(Duration::from_millis(3_500)).await;
+    assert!(h.stub.disk_is_quick_again().is_empty(), "nobody asked");
+    h.stub.slow_disk(Duration::from_secs(1));
+    let (t, mut asked) = (Instant::now(), 0);
+    while t.elapsed() < Duration::from_millis(4_500) {
+        let one = Instant::now();
+        assert!(h.eng.folder_there_shown(), "a slow look is not a missing folder");
+        let took = one.elapsed();
+        assert!(took < Duration::from_millis(250), "answered in {took:?}");
+        asked += 1;
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let looks = h.stub.disk_is_quick_again();
+    // One at the first question (1 s), the next not before 3 s later.
+    assert!(!looks.is_empty() && looks.len() <= 2, "{asked} asked: {looks:?}");
+    // Gone, and the look is slow: "there" until it has answered.
+    let away = h.tmp.path().join("unplugged");
+    std::fs::rename(h.stub.root(), &away).unwrap();
+    shown_becomes(&h, false).await;
+    std::fs::rename(&away, h.stub.root()).unwrap();
+    shown_becomes(&h, true).await;
+}

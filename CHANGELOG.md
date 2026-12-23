@@ -1,0 +1,40 @@
+# Changelog
+
+What changed for people who use Arborclone. The release notes on the [Releases page](https://github.com/seantoler/Arborclone/releases) say the same in fewer words, with how to install.
+
+## 0.1.0-alpha.4 (not released yet)
+
+Changes since 0.1.0-alpha.3 (15 December 2026).
+
+### New
+
+- **A panel in the system tray** in place of the tray menu: what is syncing, recent files, what needs your attention, and Arborclone's Trash (#64, #66).
+- **New Settings and new steps for adding cloud storage**, in light and dark (#66). The last step shows an arbor with one leaf for each cloud drive you have, up to 24.
+- **Search your files**: finds files and folders in all your cloud drives by name, also those that are only in the cloud (#69).
+- **Empty the Trash by itself**, after 7, 30 or 90 days. It is off unless you turn it on (#69).
+- **Notifications** when a large transfer finishes, or every transfer if you like. Clicking a notification opens the right page (#66, #69).
+- **Keep this computer awake while syncing**, a switch in Settings (#69).
+- **On each cloud drive's page**: the storage used, when it was last checked, how often to check it, and Open on the web where the service allows it (#69).
+- **A notice when a new version is out.** Arborclone asks GitHub once a week. You can turn it off in Settings, Notifications (#69).
+- **Save a report** for troubleshooting, with private details taken out, and Detailed logging, which turns itself off after 24 hours (#69).
+- **Licenses and credits** lists every open-source library in Arborclone and in the rclone it comes with, each with its version and license.
+
+### Changed
+
+- **Sign-ins are kept in Arborclone's own file.** They move there once, at the first start. Your own rclone settings file is no longer written, and its other sign-ins no longer show up as cloud drives by themselves (#68).
+- **New icons**: the app's icon is drawn for every size, and the tray icon shows whether Arborclone is syncing, paused or needs you (#59, #62, #63).
+- Koofr, Backblaze B2 and drives set up through one of rclone's wrappers show the name of the real service (#69).
+- Logs are one file a day, kept for 14 days (#69).
+
+### Fixed
+
+- **If the Arborclone folder can't be found**, for example because its disk is not connected, Arborclone waits and says so. Before, it could make an empty folder in its place (#70).
+- **A cloud drive's folder that disappears no longer makes its files count as deleted.** Before, they could land in Arborclone's Trash although nobody deleted them (#70).
+- A new file is no longer lost when the folder it is in, with only cloud-only files besides, is deleted in the cloud. It stays on this computer (#70).
+- "Always keep on this device" is remembered when you disconnect a drive and connect it again, and a kept file is not downloaded again when you delete its folder (#70).
+- The panel no longer stalls while a large file uploads or while a cloud is slow to answer (#71).
+- A cloud file that was listed under "can't sync" because of its name appears in the folder once the name is no longer a problem (#65).
+
+## Earlier versions
+
+See the [Releases page](https://github.com/seantoler/Arborclone/releases).

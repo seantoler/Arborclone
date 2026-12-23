@@ -5,6 +5,7 @@
 
 use anyhow::Result;
 
+use super::apart::disk_step;
 use super::Engine;
 use crate::db::Conflict;
 use crate::types::*;
@@ -46,9 +47,7 @@ impl Engine {
                 return Ok(true);
             }
         }
-        Ok(self
-            .provider
-            .local_status(d, p)
+        Ok(disk_step(|| self.provider.local_status(d, p))
             .map(|s| s != LocalStatus::Absent)
             .unwrap_or(true))
     }

@@ -69,6 +69,15 @@
   start, an empty one in its place, a new one started with on another
   (virtual) disk, folder.txt lost, and that disk gone while running. It ends with Arborclone on another folder.
 
+.PARAMETER UpgradeCheck
+  upgrade-check.ps1, with -Installer: before the install, work that waits
+  is made in the older version (files not uploaded, Trash entries, a folder
+  kept on this device); right after it, before any drive is connected
+  again, the folder, drives, sign-ins and that work must all be there. At
+  the very end Arborclone is uninstalled with its settings, installed again
+  as on a computer that never had it, set up, and one file goes up and one
+  comes down on every drive. Never with -SaveSnapshot.
+
 .PARAMETER TrayIconCheck
   Last, tray-icon-check.ps1 (D-083): in each tray state, at 100, 125, 150
   and 200 % scaling (-TrayIconScales for others, such as 175), the icon
@@ -141,6 +150,7 @@ param(
     [string[]]$DesktopOnly,
     [switch]$TrayIconCheck,
     [switch]$MissingFolderCheck,
+    [switch]$UpgradeCheck,
     [switch]$AppIconCheck,
     [switch]$TrayPanelCheck,
     # The scalings the tray panel check looks at (its default: 100, 125, 150).
@@ -174,6 +184,8 @@ param(
 $ErrorActionPreference = 'Stop'
 if ($MissingFolderCheck -and $SaveSnapshot) { throw '-MissingFolderCheck leaves Arborclone on another folder: it cannot be followed by -SaveSnapshot' }
 if ($MissingFolderCheck -and $TrayIconCheck) { throw '-MissingFolderCheck and -TrayIconCheck both have to be the last check: run them in two rounds' }
+if ($UpgradeCheck -and $SaveSnapshot) { throw '-UpgradeCheck ends with a fresh install: it cannot be followed by -SaveSnapshot' }
+if ($UpgradeCheck -and -not $Installer) { throw '-UpgradeCheck needs -Installer' }
 if ($TrayIconCheck -and $SaveSnapshot) { throw '-TrayIconCheck removes every drive at its end: it cannot be followed by -SaveSnapshot' }
 $repo = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 if (-not $OutRoot) { $OutRoot = Join-Path $repo 'target\vm-runs' }
@@ -472,9 +484,12 @@ try {
         Copy-Item -ToSession $script:Session -Path $Installer -Destination $guestSetup -Force
         Say "Installer copied in: $Installer ($(if ($unsigned) { "not signed: $($sig.Status)" } else { "signed by $($sig.SignerCertificate.Subject)" }))"
         [void](Invoke-Step "The tester's rclone file before the install" "& '$guest' -Step person-before; exit `$LASTEXITCODE" 120 'person-before')
+        $upgrade = "& powershell.exe -NoProfile -ExecutionPolicy Bypass -File '$guestKit\upgrade-check.ps1' -StateFile '$guestDir\upgrade.json' -OutRoot '$guestRun'"
+        if ($UpgradeCheck) { [void](Invoke-Step 'Work waiting in the older version, before the upgrade' "$upgrade -Step Before; exit `$LASTEXITCODE" 1500 'upgrade-before') }
         $r = Invoke-Step 'Install' "& '$guest' -Step install -Setup '$guestSetup'; exit `$LASTEXITCODE" 600 'install'
         if ($r.Exit -ne '0') { throw 'the install did not end well; nothing else was run' }
         [void](Invoke-Step 'The sign-ins move (D-090)' "& '$guest' -Step signins; exit `$LASTEXITCODE" 300 'signins')
+        if ($UpgradeCheck) { [void](Invoke-Step 'After the upgrade: folder, drives, waiting work' "$upgrade -Step After; exit `$LASTEXITCODE" 3600 'upgrade-after') }
     }
     if ($RecordTestAccounts) {
         if (-not $Snapshot) { throw '-RecordTestAccounts needs -Snapshot: the snapshot that holds only the test accounts' }
@@ -581,6 +596,14 @@ try {
     [void](Invoke-Step 'State at the end' "& '$guest' -Step state" 200 'state')
     if ($Installer) {
         [void](Invoke-Step "The tester's rclone folder at the end (D-090)" "& '$guest' -Step signins-end; exit `$LASTEXITCODE" 120 'signins-end')
+        if ($UpgradeCheck) {
+            [void](Invoke-Step 'A fresh install' "$upgrade -Step Fresh -Setup '$guestSetup'; exit `$LASTEXITCODE" 3600 'fresh-install')
+            # Its files are in run folders at the top of each cloud.
+            $a = '-CleanUpEarlierRuns -WholeCloud'
+            if ($guestRecord) { $a += " -TestAccounts '$guestRecord'" }
+            if ($guestRecord -and $Snapshot) { $a += " -Snapshot '$($Snapshot -replace "'", "''")'" }
+            [void](Invoke-Step 'Clean up after the fresh install' "& powershell.exe -NoProfile -ExecutionPolicy Bypass -File '$guestKit\retest.ps1' $a; exit `$LASTEXITCODE" 3600 'cleanup-fresh')
+        }
     }
 } catch {
     $failedRun = $true

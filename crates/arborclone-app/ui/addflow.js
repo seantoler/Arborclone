@@ -657,15 +657,18 @@ function addFlow(root, opts) {
     field.select();
   }
 
-  // ---- All set: static (no animation), the drawing by drive count.
+  // ---- All set: static (no animation), the drawing for exactly this many
+  // drives, one leaf each; the one for 24 for any more. The badge's left
+  // and top, in percent of the picture, are the design's
+  // (docs/design/arbor/badge.json).
+  const ARBOR_BADGE = {"1": [29, 50], "2": [23, 42], "3": [29, 29], "4": [38, 40], "5": [45, 40], "6": [52, 40], "7": [60, 40], "8": [56, 54], "9": [60, 40], "10": [60, 40], "11": [60, 40], "12": [60, 40], "13": [60, 40], "14": [60, 40], "15": [60, 40], "16": [60, 40], "17": [60, 40], "18": [60, 40], "19": [60, 40], "20": [60, 40], "21": [60, 40], "22": [60, 40], "23": [60, 40], "24": [60, 40]};
   function showDone() {
     const n = Math.max(1, st.drives);
-    // 1 drive, 2 to 12, 13 and up (the counts in between share a drawing).
-    const art = n === 1 ? 1 : n <= 12 ? 8 : 20;
-    const BADGE = { 1: ['29%', '50%'], 8: ['56%', '54%'], 20: ['60%', '40%'] };
+    const art = Math.min(n, 24);
+    const [left, top] = ARBOR_BADGE[art];
     const name = signInName();
     const folderName = st.chosen.root_path ? st.chosen.root_path.split('/').pop() : st.created.name;
-    const badge = el('div', { class: 'badge-card', id: 'done-badge', style: `left: ${BADGE[art][0]}; top: ${BADGE[art][1]}` },
+    const badge = el('div', { class: 'badge-card', id: 'done-badge', style: `left: ${left}%; top: ${top}%; max-width: ${Math.min(46, 100 - left)}%` },
       el('span', { class: 'tile' }, serviceTile(st.service.type, name, st.pick.provider)),
       el('div', {}, el('div', { class: 'b-title', text: folderName }), el('div', { class: 'b-sub', text: `${name} \u00b7 new` })));
     const done = el('div', { class: 'all-set', id: 'all-set', 'data-art': String(art) },

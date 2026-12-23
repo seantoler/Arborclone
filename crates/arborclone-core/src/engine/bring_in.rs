@@ -227,6 +227,7 @@ impl Engine {
             }
             // A copy of the person's: Remove may take it out again.
             crate::signins::note_copied(&self.db, std::slice::from_ref(&n))?;
+            self.sign_ins_changed();
         }
         // Chosen by the person: no longer left out.
         let hidden: Vec<String> = self

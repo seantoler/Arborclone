@@ -57,6 +57,8 @@ struct Inner {
     calls: Vec<String>,
     addressed: Vec<Addressed>,
     faults: HashMap<String, VecDeque<RcloneError>>,
+    /// `config/get` answers this late.
+    config_get_takes: std::time::Duration,
     next_id: u64,
     oauth: Option<(String, OAuthOutcome)>,
     bwlimit: String,
@@ -673,6 +675,11 @@ impl MockRclone {
         }
     }
 
+    /// Make `config/get` answer this late from now on.
+    pub fn slow_config_get(&self, takes: std::time::Duration) {
+        self.inner.lock().unwrap().config_get_takes = takes;
+    }
+
     /// Drop the failures still waiting for `method`.
     pub fn clear_faults(&self, method: &str) {
         self.inner.lock().unwrap().faults.remove(method);
@@ -1155,6 +1162,10 @@ impl RcloneApi for MockRclone {
 
     async fn config_get(&self, name: &str) -> Result<Map<String, Value>> {
         self.enter("config/get")?;
+        let takes = self.inner.lock().unwrap().config_get_takes;
+        if !takes.is_zero() {
+            tokio::time::sleep(takes).await;
+        }
         Ok(self.inner.lock().unwrap().config.get(name).cloned().unwrap_or_default())
     }
 

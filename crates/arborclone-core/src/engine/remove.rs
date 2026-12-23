@@ -19,7 +19,6 @@ use std::path::PathBuf;
 use anyhow::{bail, Context, Result};
 use serde::Serialize;
 
-use super::drives::service_name;
 use super::Engine;
 use crate::types::*;
 
@@ -177,7 +176,7 @@ impl Engine {
             .count();
         Ok(RemovePreview {
             name: d.display_name.clone(),
-            service: service_name(&d.provider_type).to_string(),
+            service: self.service_shown(&d),
             folder_files,
             unsynced: self.unsynced_files(&d)?,
             trash: self
@@ -296,6 +295,7 @@ impl Engine {
             // A change to Arborclone's rclone file on this computer only.
             for n in &delete {
                 self.api.config_delete(n).await?;
+                self.sign_ins_changed();
                 self.forget_created_remote(n)?;
             }
             crate::signins::forget_copied(&self.db, &delete)?;
@@ -304,7 +304,7 @@ impl Engine {
             // next start; it can be chosen again in Add cloud storage.
             self.keep_from_import(&d.remote_name)?;
         }
-        let service = service_name(&d.provider_type);
+        let service = self.service_shown(&d);
         self.db.log_activity(
             None,
             None,

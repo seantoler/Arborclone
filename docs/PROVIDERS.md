@@ -2,13 +2,13 @@
 
 Arborclone reaches every service through rclone, so in principle it can connect anything rclone can (the wizard's "Other" list). In practice a synced folder asks more of a service than a file copy does: Arborclone has to tell a changed file from an unchanged one without downloading it, follow renames, and never mistake the service's own housekeeping for an edit. This page says where each service stands.
 
-**Only two services have been tested by a person, on Windows: OneDrive and Drime.** Everything else on this page is what rclone's own tests measured about the service, plus reasoning. Nobody has run Arborclone against those services. If you try one, start with one test folder and keep other copies of the files.
+**Three services have been tested on real accounts, on Windows: OneDrive (personal), Google Drive and Drime.** Everything else on this page is what rclone's own tests measured about the service, plus reasoning. Nobody has run Arborclone against those services. If you try one, start with one test folder and keep other copies of the files.
 
 The full table, one row per storage type, is [PROVIDER_AUDIT.md](PROVIDER_AUDIT.md). It is generated from the rclone version Arborclone ships (`scripts/provider-audit.py`) and says for each column where the fact comes from.
 
 ## How Arborclone tells that a file changed
 
-Arborclone decides this per drive when you connect it, from what the service reports, and shows it in the drive's **Details…** window under "How changes are told":
+Arborclone decides this per drive when you connect it, from what the service reports, and shows it on the drive's page in Settings under "How changes are found":
 
 1. **By content.** The service reports a checksum of each file. Best: a change is never missed and never imagined.
 2. **By size and modified time.** No checksum, but the service keeps the time a file is given. Reliable in practice; the one thing it cannot see is a file replaced by another of exactly the same size and time.
@@ -20,7 +20,7 @@ Arborclone decides this per drive when you connect it, from what the service rep
 | --- | --- | --- |
 | **OneDrive** (personal) | By content | Retested by the owner each build. Work and school accounts are compared by size and time, because SharePoint rewrites Office files after upload. |
 | **Drime** | By size, asking Drime which content a file holds | Retested by the owner each build. |
-| **Google Drive** | By content | A priority service, built and tested against a stand-in; **its first retest on a real account is still to come**. Google Docs, Sheets and Slides are not ordinary files. |
+| **Google Drive** | By content | Tested on a real account. Google Docs, Sheets and Slides are not ordinary files. |
 
 ## Should work, not tested
 

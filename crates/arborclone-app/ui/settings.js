@@ -754,6 +754,8 @@ const BUILT_WITH = [
   ['OpenCfDrive', `How ${APP} runs rclone and tells whether a file changed.`, 'MIT', ['OpenCfDrive-LICENSE.txt']],
 ];
 function licenses() {
+  const libs = button('ghost', 'View full list', () => navigate('libraries'));
+  libs.id = 'view-libraries';
   return [
     crumbs(['About', 'about'], ['Licenses and credits']),
     section('Licenses and credits', `${APP} is free and open source, and stands on other people's open-source work.`),
@@ -761,8 +763,29 @@ function licenses() {
     el('div', { class: 'rows', id: 'built-with' }, ...BUILT_WITH.map(([name, what, lic, files]) => {
       const v = button('ghost', 'View license', () => showLicense(name, files));
       return row(name, what, el('span', { class: 'license-tag', text: lic }), v);
-    })),
+    }), row('All other open-source libraries', `Every library built into ${APP} and rclone, with its license.`, libs)),
     el('p', { class: 'note', text: `Cloud service names and logos belong to their owners and are shown only to identify each service. ${APP} is built on rclone and is not affiliated with or endorsed by the rclone project.` }),
+  ];
+}
+// The list scripts/third-party-licenses.py makes from what is built in. Its
+// rows are made once: the page is drawn again every few seconds.
+let libraryRows = null;
+async function libraries() {
+  if (!libraryRows) {
+    const list = await (await fetch('licenses/open-source.json')).json();
+    const group = (program, id) => el('div', { class: 'rows', id }, ...list.libraries.filter((x) => x.program === program).map((x) => {
+      const v = button('ghost', 'View license', () => licenseDialog(x.name, x.texts.map((i) => list.texts[i])));
+      return row(x.name, `Version ${x.version.replace(/^v/, '')}`, el('span', { class: 'license-tag', text: x.license.replaceAll(' OR ', ' or ').replaceAll(' AND ', ' and ') }), v);
+    }));
+    libraryRows = [
+      el('h3', { class: 'group-title', text: `In ${APP}` }), group('app', 'libraries-app'),
+      el('h3', { class: 'group-title', text: 'In rclone' }), group('rclone', 'libraries-rclone'),
+    ];
+  }
+  return [
+    crumbs(['About', 'about'], ['Licenses and credits', 'licenses'], ['All other open-source libraries']),
+    section('All other open-source libraries', `The libraries built into ${APP}, and into the copy of rclone that comes with it.`),
+    ...libraryRows,
   ];
 }
 async function showLicense(name, files) {
@@ -770,12 +793,15 @@ async function showLicense(name, files) {
   for (const f of files) {
     try { texts.push(await (await fetch(`licenses/${f}`)).text()); } catch (e) { texts.push(errorText(e)); }
   }
+  licenseDialog(name, texts);
+}
+function licenseDialog(name, texts) {
   openDialog({ title: `${name} license`, wide: true, body: [el('pre', { class: 'license-text', text: texts.join('\n\n\u2014\u2014\u2014\n\n') })], buttons: [{ label: 'Close', kind: 'primary' }] });
 }
 
 // ------------------------------------------------------------- navigation
-const SECTIONS = { general, cloud: cloudStorage, network, notifications, advanced, about, licenses };
-const NAV_OF = { licenses: 'about', add: 'cloud' };
+const SECTIONS = { general, cloud: cloudStorage, network, notifications, advanced, about, licenses, libraries };
+const NAV_OF = { libraries: 'about', licenses: 'about', add: 'cloud' };
 // Refreshes overlap (the 5-second one and one after a change): only the
 // newest one's answers are kept, so an older one that is answered last
 // cannot put back what it read before the change.
@@ -810,6 +836,8 @@ async function render() {
   for (const b of document.querySelectorAll('.nav-item')) b.setAttribute('aria-current', b.dataset.section === nav ? 'page' : 'false');
   if (!settings) return;
   const nodes = name.startsWith('drive=') ? drivePage(Number(name.slice(6)), ask) : await (SECTIONS[name] || cloudStorage)();
+  // Another page was opened while this one was loading: that one stays.
+  if (place.split('&ask=')[0] !== name) return;
   // A question asked once: drawn again later, the page does not ask again.
   if (ask) place = name;
   if (ask === 'new_folder') setTimeout(askNewFolder);

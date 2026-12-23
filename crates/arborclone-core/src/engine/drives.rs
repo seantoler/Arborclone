@@ -10,6 +10,7 @@ use arborclone_rclone::config_flow::{self, Answer, FlowEvent, FlowSettings};
 use arborclone_rclone::ConfigQuestion;
 use serde_json::{Map, Value};
 
+use super::apart::disk_step;
 use super::Engine;
 use crate::scope;
 use crate::types::*;
@@ -95,7 +96,7 @@ pub const ROOT_CHECK_DELAY_MS: i64 = 2_000;
 
 /// rclone types that show another remote (or a folder of it) under a new
 /// name. The overlap check looks through them to the storage underneath.
-const WRAPPERS: &[&str] = &["alias", "crypt", "chunker", "compress", "hasher"];
+pub(crate) const WRAPPERS: &[&str] = &["alias", "crypt", "chunker", "compress", "hasher"];
 
 /// Where a folder of a remote really is, underneath any wrappers: a remote
 /// that stores data itself (`gdrive:`), or a local folder.
@@ -271,6 +272,9 @@ impl Engine {
         if let Err(e) = self.probe_drive(&mut d).await {
             tracing::warn!("could not read capabilities of {}: {e}", d.remote_name);
         }
+        if WRAPPERS.contains(&d.provider_type.as_str()) {
+            self.look_behind(&d.remote_name).await;
+        }
         if d.state == DriveState::Connected {
             self.provider.register_drive(&d)?;
         }
@@ -428,6 +432,7 @@ impl Engine {
             );
             anyhow::anyhow!("{}{DETAILS_MARK}{technical}", plain_sign_in_failure(kind, &technical))
         })?;
+        self.sign_ins_changed();
         self.keep_from_import(&remote)?;
         self.note_created_remote(&remote)?;
         Ok(remote)
@@ -501,6 +506,7 @@ impl Engine {
             tracing::warn!("could not remove the old sign-in {old}: {e}");
         }
         let _ = self.forget_created_remote(&old);
+        self.sign_ins_changed();
         let d = self.drive(id)?;
         let _ = self.refresh_account(&d).await;
         Ok(d)
@@ -800,28 +806,6 @@ impl Engine {
         }
     }
 
-    /// The rclone type of the service a drive's files are really in: its
-    /// own type, or for a drive on an alias, crypt or other wrapper, the
-    /// type at the end of the chain (`local` for a folder on this
-    /// computer). A chain that does not end (sign-ins naming each other)
-    /// keeps the drive's own type.
-    pub async fn service_type(&self, d: &Drive) -> String {
-        if !WRAPPERS.contains(&d.provider_type.as_str()) {
-            return d.provider_type.clone();
-        }
-        let u = self.underlying(&d.remote_name, &d.root_path).await;
-        if u.storage == "local:" {
-            return "local".into();
-        }
-        match self.api.config_get(u.storage.trim_end_matches(':')).await {
-            Ok(cfg) => match cfg.get("type").and_then(Value::as_str) {
-                Some(k) if !k.is_empty() && !WRAPPERS.contains(&k) => k.to_string(),
-                _ => d.provider_type.clone(),
-            },
-            Err(_) => d.provider_type.clone(),
-        }
-    }
-
     /// A connected drive (other than `except`) that already syncs `root`
     /// of `remote`, part of it, or a folder around it.
     pub async fn overlapping_drive(&self, remote: &str, root: &str, except: Option<DriveId>) -> Result<Option<Drive>> {
@@ -904,7 +888,10 @@ impl Engine {
             if op.kind == "reconcile" || op.kind == "move" {
                 // A file that cannot be read now may hold a change as well.
                 let may_hold = matches!(
-                    self.provider.local_status(&self.drive(id)?, &op.path),
+                    {
+                        let d = self.drive(id)?;
+                        disk_step(|| self.provider.local_status(&d, &op.path))
+                    },
                     Ok(LocalStatus::File(_)) | Err(_)
                 );
                 if may_hold && !unsynced.contains(&op.path) && self.local_is_dirty(id, &op.path).unwrap_or(true) {
@@ -925,14 +912,14 @@ impl Engine {
             && self
                 .drive(op.drive_id)
                 .ok()
-                .and_then(|d| self.provider.local_status(&d, &op.path).ok())
+                .and_then(|d| disk_step(|| self.provider.local_status(&d, &op.path)).ok())
                 .is_some_and(|s| matches!(s, LocalStatus::File(_)))
             && self.local_is_dirty(op.drive_id, &op.path).unwrap_or(false)
     }
 
     fn local_is_dirty(&self, id: DriveId, path: &RelPath) -> Result<bool> {
         let d = self.drive(id)?;
-        let st = self.provider.local_status(&d, path)?;
+        let st = disk_step(|| self.provider.local_status(&d, path))?;
         let it = self.db.item(id, path)?;
         Ok(match (st, it) {
             (LocalStatus::File(fp), Some(it)) => it.local_base != Some(fp) || it.synced.is_none(),
@@ -1091,6 +1078,7 @@ impl Engine {
         self.db.delete_drive(id)?;
         if sign_out {
             self.api.config_delete(&d.remote_name).await?;
+            self.sign_ins_changed();
         } else if d.imported {
             // Keep it from being imported again at the next start.
             let mut hidden: Vec<String> = self

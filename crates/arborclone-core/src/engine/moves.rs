@@ -7,6 +7,7 @@
 
 use anyhow::{anyhow, Result};
 
+use super::apart::disk_step;
 use super::sync::Outcome;
 use super::Engine;
 use crate::db::Item;
@@ -112,7 +113,9 @@ impl Engine {
             r.pinned = false;
             self.db.upsert_item(&r)?;
             let parent = r.path.parent().unwrap_or_default();
-            if self.provider.is_populated(d, &parent) && self.status_here(d, &r.path)? == LocalStatus::Absent {
+            if disk_step(|| self.provider.is_populated(d, &parent))
+                && self.status_here(d, &r.path)? == LocalStatus::Absent
+            {
                 self.provider.upsert_placeholders(d, &parent, &[r.meta()])?;
             }
         }
@@ -180,7 +183,7 @@ impl Engine {
             let Some(dest) = r.path.rebase(from, to) else { continue };
             let local = self.status_here(d, &dest)?;
             let parent = dest.parent().unwrap_or_default();
-            let parent_populated = self.provider.is_populated(d, &parent);
+            let parent_populated = disk_step(|| self.provider.is_populated(d, &parent));
             // A placeholder, or nothing on disk yet (inside a folder Windows
             // had not filled when it moved).
             let only_in_cloud = matches!(local, LocalStatus::Placeholder | LocalStatus::Absent);
@@ -211,7 +214,7 @@ impl Engine {
             self.db.upsert_item(&it)?;
             if local == LocalStatus::Placeholder || parent_populated {
                 self.provider.upsert_placeholders(d, &parent, &[it.meta()])?;
-                self.provider.refresh_in_sync(d, &dest)?;
+                disk_step(|| self.provider.refresh_in_sync(d, &dest))?;
             }
             copied += 1;
         }
@@ -248,7 +251,7 @@ impl Engine {
     /// Queue a reconcile for `p` and everything on disk beneath it.
     fn reconcile_tree(&self, d: &Drive, p: &RelPath) -> Result<Outcome> {
         self.enqueue_reconcile(d.id, p, 0)?;
-        for e in self.provider.scan(d)? {
+        for e in disk_step(|| self.provider.scan(d))? {
             if e.path.starts_with(p) && &e.path != p {
                 self.enqueue_reconcile(d.id, &e.path, 0)?;
             }

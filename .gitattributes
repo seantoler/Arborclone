@@ -5,3 +5,4 @@ crates/arborclone-app/ui/logos/** -text
 crates/arborclone-app/ui/img/** -text
 crates/arborclone-app/ui/fonts/** -text
 docs/design/*.svg -text
+docs/design/arbor/** -text

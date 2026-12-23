@@ -96,6 +96,28 @@ async fn a_drive_on_a_wrapping_sign_in_names_the_service_underneath() {
         }
     }
     let d = Daemon::start(config(&base)).await.unwrap();
+    // Before rclone has said what is behind them (D-095): the drive's own
+    // service, or "the cloud"; rclone's word for a wrapper is never shown.
+    let early = call(&d, "drive.list", json!({})).await.unwrap();
+    let shown: Vec<&str> = early
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v["service"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            "Google Drive",
+            "the cloud",
+            "the cloud",
+            "the cloud",
+            "the cloud",
+            "the cloud"
+        ]
+    );
+    // What the service does in the background once it runs.
+    d.engine.look_behind_due().await;
     let list = call(&d, "drive.list", json!({})).await.unwrap();
     let got: Vec<(String, String, String)> = list
         .as_array()
@@ -119,8 +141,9 @@ async fn a_drive_on_a_wrapping_sign_in_names_the_service_underneath() {
             want("b", "drive", "Google Drive"),
             // An alias over a folder on this computer.
             want("c", "local", "A folder on this computer"),
-            // Two sign-ins naming each other: the answer comes, unchanged.
-            want("x", "alias", "alias"),
+            // Two sign-ins naming each other: the answer comes, and there
+            // is no service to name.
+            want("x", "alias", "the cloud"),
             // Encrypted, over Google Drive.
             want("enc", "drive", "Google Drive"),
         ],

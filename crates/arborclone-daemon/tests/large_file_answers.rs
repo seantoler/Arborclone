@@ -13,16 +13,25 @@
 //! the main thread, with `block_on`. Another thread asks for `status`
 //! through the real pipe (or socket) the whole time.
 //!
+//! A small file is uploaded first, the same way, and is not measured
+//! against the limit. The first time a program runs a piece of its own
+//! code, Windows reads that piece from the disk, and here the disk is busy
+//! with the 1 GB file. A CI machine runs each freshly built test program
+//! once, so it always met that: with nothing wrong in the service, 5 of 9
+//! first runs there took 0.27 to 4.3 s to answer, and none of the 69 later
+//! ones took over 0.06 s (22 Dec, D-095). After the small file the code is
+//! in memory, and what is measured is whether the service lets anything
+//! hold it up. The small file's slowest answer is printed as well.
+//!
 //! The stub provider and real rclone, all in a temp folder; the user's
 //! rclone config is never read.
 
 use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use arborclone_core::{ProviderEvent, RelPath};
+use arborclone_core::{Drive, ProviderEvent, RelPath};
 use arborclone_daemon::{Config, Daemon, ProviderKind};
 
 fn config(base: &Path) -> Config {
@@ -105,9 +114,59 @@ fn ask_status(socket: &str, limit: Duration) -> Option<Duration> {
 /// Over half a second of SHA-256 on a fast PC, seconds on CI's runners and
 /// on the test machine.
 const SIZE: usize = 1 << 30;
+/// The file uploaded first, so that the code is in memory.
+const WARM_UP: usize = 1 << 20;
 /// What a person, or the tray, would take for a service that hangs is far
 /// longer; a connection is normally accepted in milliseconds.
 const SLOWEST: Duration = Duration::from_millis(250);
+
+/// How `status` was answered during one upload.
+#[derive(Debug, Default, Clone, Copy)]
+struct Answers {
+    slowest: Duration,
+    asked: usize,
+    unanswered: usize,
+    /// The file's digest was kept, so the file was read whole.
+    digest: bool,
+}
+
+/// Write a file of `size` bytes (a multiple of 1 MB) into the drive's
+/// folder, let it upload, and ask for `status` again and again until the
+/// upload is recorded.
+fn upload_and_ask(d: &Daemon, dr: &Drive, socket: &str, name: &str, size: usize) -> Answers {
+    let p = RelPath::new(name).unwrap();
+    let file = d.folder(dr).join(name);
+    {
+        let mut f = std::io::BufWriter::new(std::fs::File::create(&file).unwrap());
+        let block: Vec<u8> = (0..(1 << 20)).map(|i| (i * 7 % 251) as u8).collect();
+        for _ in 0..(size >> 20) {
+            f.write_all(&block).unwrap();
+        }
+    }
+    d.engine
+        .handle_event(ProviderEvent::LocalCreated {
+            drive: dr.id,
+            path: p.clone(),
+        })
+        .unwrap();
+    let mut a = Answers::default();
+    let t = Instant::now();
+    loop {
+        let took = ask_status(socket, Duration::from_secs(10));
+        a.asked += 1;
+        if took.is_none() {
+            a.unanswered += 1;
+        }
+        a.slowest = a.slowest.max(took.unwrap_or(Duration::from_secs(10)));
+        let it = d.engine.db.item(dr.id, &p).unwrap();
+        if let Some(it) = it.filter(|i| i.synced.is_some()) {
+            a.digest = it.synced_sum.is_some();
+            return a;
+        }
+        assert!(t.elapsed() < Duration::from_secs(300), "the upload never finished");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
 
 #[test]
 fn the_service_answers_while_a_large_file_is_read_for_its_digest() {
@@ -130,14 +189,10 @@ fn the_service_answers_while_a_large_file_is_read_for_its_digest() {
         .unwrap();
     let d = rt.block_on(Daemon::start(cfg)).unwrap();
 
-    let slowest = Arc::new(Mutex::new((Duration::ZERO, 0usize, 0usize)));
-    let done = Arc::new(AtomicBool::new(false));
-    let sum_seen = Arc::new(AtomicBool::new(false));
+    let answers = Arc::new(Mutex::new(None));
     let controller = {
         let d = d.clone();
-        let slowest = slowest.clone();
-        let done = done.clone();
-        let sum_seen = sum_seen.clone();
+        let answers = answers.clone();
         let socket = socket.clone();
         std::thread::spawn(move || {
             // The service is up and the drive is there.
@@ -163,45 +218,10 @@ fn the_service_answers_while_a_large_file_is_read_for_its_digest() {
                 arborclone_core::compare::CompareMethod::ContentWhenInDoubt { .. }
             ));
 
-            let p = RelPath::new("large.bin").unwrap();
-            let file = d.folder(&dr).join("large.bin");
-            {
-                let mut f = std::io::BufWriter::new(std::fs::File::create(&file).unwrap());
-                let block: Vec<u8> = (0..(1 << 20)).map(|i| (i * 7 % 251) as u8).collect();
-                for _ in 0..(SIZE >> 20) {
-                    f.write_all(&block).unwrap();
-                }
-            }
-            d.engine
-                .handle_event(ProviderEvent::LocalCreated {
-                    drive: dr.id,
-                    path: p.clone(),
-                })
-                .unwrap();
-            // Asked again and again until the upload is recorded.
-            let t = Instant::now();
-            loop {
-                let took = ask_status(&socket, Duration::from_secs(10));
-                {
-                    let mut s = slowest.lock().unwrap();
-                    s.1 += 1;
-                    match took {
-                        Some(x) => s.0 = s.0.max(x),
-                        None => {
-                            s.2 += 1;
-                            s.0 = s.0.max(Duration::from_secs(10));
-                        }
-                    }
-                }
-                let it = d.engine.db.item(dr.id, &p).unwrap();
-                if let Some(it) = it.filter(|i| i.synced.is_some()) {
-                    sum_seen.store(it.synced_sum.is_some(), Ordering::SeqCst);
-                    break;
-                }
-                assert!(t.elapsed() < Duration::from_secs(300), "the upload never finished");
-                std::thread::sleep(Duration::from_millis(50));
-            }
-            done.store(true, Ordering::SeqCst);
+            let small = upload_and_ask(&d, &dr, &socket, "small.bin", WARM_UP);
+            eprintln!("warm-up (a small file, not measured): {small:?}");
+            let large = upload_and_ask(&d, &dr, &socket, "large.bin", SIZE);
+            *answers.lock().unwrap() = Some(large);
             d.shutdown();
         })
     };
@@ -209,17 +229,22 @@ fn the_service_answers_while_a_large_file_is_read_for_its_digest() {
     let r = rt.block_on(d.clone().run());
     controller.join().unwrap();
     r.unwrap();
-    assert!(done.load(Ordering::SeqCst));
+    let large = answers.lock().unwrap().expect("the large file was uploaded");
     assert!(
-        sum_seen.load(Ordering::SeqCst),
+        large.digest,
         "the file's digest was kept, so it was read whole during the upload"
     );
     assert_eq!(std::fs::metadata(cloud.join("large.bin")).unwrap().len() as usize, SIZE);
-    let (worst, asked, unanswered) = *slowest.lock().unwrap();
-    eprintln!("slowest answer {worst:?} of {asked} asked, {unanswered} not reached");
+    let Answers {
+        slowest,
+        asked,
+        unanswered,
+        ..
+    } = large;
+    eprintln!("slowest answer {slowest:?} of {asked} asked, {unanswered} not reached");
     assert!(
-        unanswered == 0 && worst < SLOWEST,
-        "while the file was read for its digest, the service took up to {worst:?} to answer \
+        unanswered == 0 && slowest < SLOWEST,
+        "while the file was read for its digest, the service took up to {slowest:?} to answer \
          (asked {asked} times, not reached {unanswered} times)"
     );
 }

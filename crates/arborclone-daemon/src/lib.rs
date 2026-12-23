@@ -18,7 +18,9 @@ use std::time::Duration;
 
 use anyhow::{anyhow, bail, Context, Result};
 use arborclone_core::db::Db;
+use arborclone_core::engine::apart::disk_step;
 use arborclone_core::engine::drives::service_name;
+use arborclone_core::engine::service::shown_name;
 use arborclone_core::provider::Provider;
 use arborclone_core::*;
 use arborclone_provider_stub::StubProvider;
@@ -391,6 +393,8 @@ pub struct Daemon {
     person_rclone: Option<PathBuf>,
     /// The service's and rclone's daily log files (SERVICE-BATCH 1.6).
     logs: PathBuf,
+    /// The stand-in provider, for a test that makes its disk slow.
+    stub: Option<Arc<StubProvider>>,
 }
 
 impl Daemon {
@@ -540,6 +544,7 @@ impl Daemon {
                 tracing::warn!("could not apply the bandwidth limit {rate}: {e}");
             }
         }
+        let mut stub = None;
         let provider: Arc<dyn Provider> = match config.provider {
             // The folder is missing: nothing is made, registered or
             // unregistered until it is back.
@@ -558,7 +563,11 @@ impl Daemon {
                 config.state_dir.join("not-chosen-yet"),
                 config.state_dir.join("recycle"),
             )),
-            ProviderKind::Stub => Arc::new(StubProvider::new(&config.sync_root, config.state_dir.join("recycle"))),
+            ProviderKind::Stub => {
+                let p = Arc::new(StubProvider::new(&config.sync_root, config.state_dir.join("recycle")));
+                stub = Some(p.clone());
+                p
+            }
             #[cfg(windows)]
             ProviderKind::Native => Arc::new(
                 arborclone_provider_windows::WindowsProvider::start(
@@ -595,6 +604,11 @@ impl Daemon {
             config.settings.clone(),
             config.state_dir.clone(),
         );
+        // The first look at the folder, before anything is answered; from
+        // then on what is shown is the last look's answer (D-095).
+        if missing.is_none() && !config.first_run {
+            engine.folder_there_noted();
+        }
         // Detailed logging: the service's own filter and the level rclone
         // starts at after a crash follow the switch; on at the start if it
         // was on before (until its 24 hours are up).
@@ -634,6 +648,7 @@ impl Daemon {
             awake_now: Arc::new(Notify::new()),
             person_rclone: person,
             logs,
+            stub,
         }))
     }
 
@@ -643,6 +658,9 @@ impl Daemon {
     /// it, so a half-written report is never left under the chosen name.
     async fn save_report(&self, to: &Path) -> Result<Value> {
         let e = &self.engine;
+        // The services' names, if rclone answers soon (D-095): the report
+        // is asked for by hand, once, and is saved either way.
+        let _ = tokio::time::timeout(Duration::from_secs(2), e.look_behind_due()).await;
         let drives = e.drives()?;
         let mut known = e.db.known_paths()?;
         known.extend(drives.iter().map(|d| d.display_name.clone()));
@@ -701,12 +719,11 @@ impl Daemon {
         let ops = e.db.ops(None)?;
         let mut ds = Vec::new();
         for d in drives {
-            let service_type = e.service_type(d).await;
             let mine = |state: &str| ops.iter().filter(|o| o.drive_id == d.id && o.state == state).count();
             ds.push(json!({
                 "id": d.id,
                 "name": r.path(&d.display_name),
-                "service": service_name(&service_type),
+                "service": e.service_shown(d),
                 "mode": if d.root_path.is_empty() { "whole" } else { "folder" },
                 "state": d.state,
                 "paused": d.paused,
@@ -733,8 +750,7 @@ impl Daemon {
             })
             .collect();
         let attention: Vec<Value> = self
-            .attention_items()
-            .await?
+            .attention_items()?
             .into_iter()
             .map(|(_, v)| redact_json(r, v, None))
             .collect();
@@ -838,6 +854,18 @@ impl Daemon {
         }
     }
 
+    /// The stand-in provider (a test that makes its disk slow).
+    #[doc(hidden)]
+    pub fn stub(&self) -> Option<&Arc<StubProvider>> {
+        self.stub.as_ref()
+    }
+
+    /// rclone's process (a test that makes it slow to answer).
+    #[doc(hidden)]
+    pub async fn rclone_pid(&self) -> Option<u32> {
+        self.rclone.pid().await
+    }
+
     /// Windows' record of the service's stay-awake request, and how many
     /// changes have been handled (the layer 3 test).
     pub fn keep_awake_record(&self) -> (u32, u32) {
@@ -849,6 +877,11 @@ impl Daemon {
         // With the Arborclone folder missing, nothing is connected, scanned
         // or registered: all of it waits (D-092).
         let held = self.missing_at_start.is_some();
+        let mut tasks = Vec::new();
+        // What is behind an alias or another wrapper, for the panel: asked
+        // in the background, so nothing waits on rclone (D-095).
+        let e = self.engine.clone();
+        tasks.push(tokio::spawn(async move { e.look_behind_due().await }));
         // Clouds already signed in become drives once the folder is chosen.
         if !self.config.first_run && !held {
             if let Err(e) = self.engine.import_remotes().await {
@@ -869,7 +902,6 @@ impl Daemon {
                 tracing::warn!("connecting drives again after an uninstall: {e:#}");
             }
         }
-        let mut tasks = Vec::new();
         // Which account each sign-in is for (D-061): asked in the
         // background, so nothing waits on the services.
         let e = self.engine.clone();
@@ -991,15 +1023,22 @@ impl Daemon {
         self.restart.load(std::sync::atomic::Ordering::SeqCst)
     }
 
-    /// Whether the Arborclone folder is missing now.
+    /// Whether the Arborclone folder is missing, for showing only: the
+    /// last look's answer, at once (D-095).
+    fn folder_missing_shown(&self) -> bool {
+        !self.config.first_run && (self.missing_at_start.is_some() || !self.engine.folder_there_shown())
+    }
+
+    /// Whether the Arborclone folder is missing: looked at now, for
+    /// whatever acts on the answer.
     fn folder_missing(&self) -> bool {
-        !self.config.first_run && (self.missing_at_start.is_some() || !self.engine.folder_there())
+        !self.config.first_run && (self.missing_at_start.is_some() || !self.engine.folder_there_noted())
     }
 
     /// What to say about the missing folder, or null: where it should be
     /// (null when not known) and the files that may not be uploaded yet.
     fn folder_missing_json(&self) -> Result<Value> {
-        if !self.folder_missing() {
+        if !self.folder_missing_shown() {
             return Ok(Value::Null);
         }
         let mut unsynced = Vec::new();
@@ -1015,8 +1054,12 @@ impl Daemon {
         Ok(json!({ "path": path, "unsynced": unsynced }))
     }
 
-    /// Whether the missing folder is back, the same one.
+    /// Whether the missing folder is back, the same one: looked at now.
     fn folder_is_back(&self) -> bool {
+        disk_step(|| self.look_whether_back())
+    }
+
+    fn look_whether_back(&self) -> bool {
         if self.missing_at_start.is_none() {
             // With no drives there is nothing to wait for: the next start
             // makes a new folder, if its disk is there.
@@ -1280,13 +1323,14 @@ impl Daemon {
     /// Every item of "What needs attention", with the record dismissals
     /// keep of it. Each carries `at` (when first seen; a conflict, when it
     /// was found), `drive_id`, `drive` and `service` (SERVICE-BATCH 2.3);
-    /// titles leave the drive to the meta line.
-    async fn attention_items(&self) -> Result<Vec<(attention::Shown, Value)>> {
+    /// titles leave the drive to the meta line. (Not `async`: `status` asks
+    /// for it every few seconds and must not wait for rclone, D-095.)
+    fn attention_items(&self) -> Result<Vec<(attention::Shown, Value)>> {
         let e = &self.engine;
         let drives = e.drives()?;
         let mut services: std::collections::HashMap<DriveId, String> = Default::default();
         for d in &drives {
-            services.insert(d.id, service_name(&e.service_type(d).await).to_string());
+            services.insert(d.id, e.service_shown(d));
         }
         let name = |id: DriveId| {
             drives
@@ -1297,7 +1341,7 @@ impl Daemon {
         };
         let mut items = Vec::new();
         // The Arborclone folder itself comes before everything (D-092).
-        if self.folder_missing() {
+        if self.folder_missing_shown() {
             let f = self.folder_missing_json()?;
             items.push(json!({
                 "kind": "folder",
@@ -1321,7 +1365,7 @@ impl Daemon {
         // drive held files (D-061).
         for d in &drives {
             if let Some(held) = e.shows_nothing(d).ok().flatten() {
-                let service = service_name(&d.provider_type);
+                let service = e.service_shown(d);
                 let who = e.account_of(d).map(|a| format!(" as {}", a.name)).unwrap_or_default();
                 let place = if d.root_path.is_empty() {
                     format!("in {service}")
@@ -1350,7 +1394,7 @@ impl Daemon {
             if let Some(text) = e.sign_in_needed(d.id) {
                 asked.push(d.remote_name.clone());
                 let kind = e.sign_in_type(d.id);
-                let service = service_name(&kind);
+                let service = shown_name(&kind);
                 items.push(json!({
                     "kind": "sign_in",
                     "drive_id": d.id,
@@ -1466,8 +1510,8 @@ impl Daemon {
     }
 
     /// The items to show, and how many dismissed ones are still going on.
-    async fn attention_view(&self) -> Result<(Vec<Value>, usize)> {
-        let all = self.attention_items().await?;
+    fn attention_view(&self) -> Result<(Vec<Value>, usize)> {
+        let all = self.attention_items()?;
         let e = &self.engine;
         let _one = self.dismissals.lock().unwrap();
         let mut d = attention::parse(e.db.setting(attention::SETTING)?.as_deref());
@@ -1521,7 +1565,7 @@ impl Daemon {
                 let mut waiting: Vec<String> = drives
                     .iter()
                     .filter(|d| d.state == DriveState::Connected && !d.paused && e.waiting_for_service(d.id).is_some())
-                    .map(|d| arborclone_core::engine::drives::service_name(&d.provider_type).to_string())
+                    .map(|d| e.service_shown(d))
                     .collect();
                 waiting.sort_unstable();
                 waiting.dedup();
@@ -1547,7 +1591,7 @@ impl Daemon {
                 // Something needs the user: an item shown in "What needs
                 // attention", or a problem still going on, dismissed or not.
                 // Conflicts dismissed stay quiet until a new one (D-072).
-                let (shown, _) = self.attention_view().await?;
+                let (shown, _) = self.attention_view()?;
                 let state = headline_state(
                     self.config.first_run || drives.is_empty(),
                     !shown.is_empty() || failed > 0 || unsyncable > 0 || held > 0 || sign_in > 0 || empty > 0,
@@ -1622,7 +1666,9 @@ impl Daemon {
                     .ok_or_else(|| anyhow!("which folder?"))?;
                 // Judged like the folder of a first run: the missing one
                 // counts for nothing here.
-                let checked = match check_location(Path::new(path), &self.config.state_dir.join("not-chosen-yet")) {
+                let checked = match disk_step(|| {
+                    check_location(Path::new(path), &self.config.state_dir.join("not-chosen-yet"))
+                }) {
                     Ok(p) => p,
                     Err(reason) => return Ok(json!({ "ok": false, "reason": reason })),
                 };
@@ -1652,13 +1698,13 @@ impl Daemon {
                 let mut out = Vec::new();
                 // Drives with an item shown in What needs attention: by
                 // the item's drive, or for a sign-in, every drive on it.
-                let (shown, _) = self.attention_view().await?;
+                let (shown, _) = self.attention_view()?;
                 let drives = e.drives()?;
                 let needs = |d: &Drive| shown.iter().any(|a| attention::marks_drive(a, d.id, &d.remote_name));
                 for d in drives.iter().cloned() {
                     // The service the files are really in, through any
                     // alias or other wrapper (SERVICE-BATCH 2.5).
-                    let service_type = e.service_type(&d).await;
+                    let service_type = e.service_type(&d);
                     // What it is doing, in words (SERVICE-BATCH 2.1).
                     let status = e.drive_status(&d, needs(&d), &service_type);
                     out.push(json!({
@@ -1666,7 +1712,7 @@ impl Daemon {
                         "status_text": status.text,
                         "id": d.id,
                         "name": d.display_name,
-                        "service": arborclone_core::engine::drives::service_name(&service_type),
+                        "service": shown_name(&service_type),
                         "service_type": service_type,
                         "remote": d.remote_name,
                         "type": d.provider_type,
@@ -1766,8 +1812,7 @@ impl Daemon {
                         std::collections::hash_map::Entry::Occupied(o) => o.into_mut(),
                         std::collections::hash_map::Entry::Vacant(slot) => {
                             let d = e.drive(h.drive_id)?;
-                            let st = e.service_type(&d).await;
-                            let service = arborclone_core::engine::drives::service_name(&st).to_string();
+                            let service = e.service_shown(&d);
                             slot.insert((d.display_name, service))
                         }
                     };
@@ -2312,7 +2357,7 @@ impl Daemon {
             // What "Attention needed" is about, in plain words (bug 9 of
             // the alpha.1 trial: the tray said so and nothing more).
             "attention" => {
-                let (items, still) = self.attention_view().await?;
+                let (items, still) = self.attention_view()?;
                 json!({ "items": items, "dismissed_still_going_on": still })
             }
             // Hide an item of "What needs attention" (D-072). Nothing else
@@ -2322,7 +2367,7 @@ impl Daemon {
                 if method == "attention.dismiss" && key.is_none() {
                     bail!("which item?");
                 }
-                let all = self.attention_items().await?;
+                let all = self.attention_items()?;
                 let _one = self.dismissals.lock().unwrap();
                 let mut d = attention::parse(e.db.setting(attention::SETTING)?.as_deref());
                 let now = arborclone_core::db::now_ms();

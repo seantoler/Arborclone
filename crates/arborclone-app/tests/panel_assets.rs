@@ -224,3 +224,57 @@ fn about_shows_the_app_icon() {
         "ui/img/app-icon.png is not icons/app/arborclone-app-256.png"
     );
 }
+
+/// All set shows the drawing for the exact number of drives (alpha.4): the
+/// owner's 24 files, unchanged, each with as many leaves as drives.
+#[test]
+fn an_arbor_for_every_count_from_1_to_24() {
+    let (ours, design) = (app().join("ui/img/arbor"), repo().join("docs/design/arbor"));
+    for n in 1..=24 {
+        let f = format!("arbor-{n}.svg");
+        let svg = std::fs::read(ours.join(&f)).unwrap_or_else(|e| panic!("{f}: {e}"));
+        assert_eq!(svg, std::fs::read(design.join(&f)).unwrap(), "{f} is the design's");
+        let svg = String::from_utf8(svg).unwrap();
+        assert_eq!(svg.matches("class=\"blade").count(), n, "{f}: one leaf for each drive");
+        assert_eq!(svg.matches("bladenew").count(), 1, "{f}: one of them the newest");
+    }
+    assert_eq!(std::fs::read_dir(&ours).unwrap().count(), 24, "and no other drawing");
+    // Where the badge goes, as the design has it.
+    let js = read(&app().join("ui/addflow.js"));
+    let table = js.split("const ARBOR_BADGE = ").nth(1).expect("the badge's places");
+    let table: serde_json::Value = serde_json::from_str(table.split(';').next().unwrap()).unwrap();
+    let want: serde_json::Value = serde_json::from_str(&read(&design.join("badge.json"))).unwrap();
+    assert_eq!(table, want);
+}
+
+/// "All other open-source libraries" (alpha.4): every entry has all the
+/// window shows. That the list is what is built in is checked in CI by
+/// `scripts/third-party-licenses.py --check`.
+#[test]
+fn every_open_source_library_has_its_version_license_and_text() {
+    let list: serde_json::Value = serde_json::from_str(&read(&app().join("ui/licenses/open-source.json"))).unwrap();
+    let texts = list["texts"].as_array().unwrap();
+    let libraries = list["libraries"].as_array().unwrap();
+    for x in libraries {
+        for k in ["name", "version", "license", "url"] {
+            assert!(!x[k].as_str().unwrap().is_empty(), "{x}: {k}");
+        }
+        let of = x["texts"].as_array().unwrap();
+        assert!(!of.is_empty(), "{x}");
+        // One of them at least is a license, not only a line naming one.
+        let len = |i: &serde_json::Value| texts[i.as_u64().unwrap() as usize].as_str().unwrap().len();
+        assert!(of.iter().any(|i| len(i) > 200), "{x}");
+    }
+    for (program, name) in [
+        ("app", "tauri"),
+        ("app", "cloud-filter"),
+        ("app", "SQLite"),
+        ("rclone", "Go standard library"),
+        ("rclone", "golang.org/x/crypto"),
+    ] {
+        assert!(
+            libraries.iter().any(|x| x["program"] == program && x["name"] == name),
+            "{name} in {program}"
+        );
+    }
+}

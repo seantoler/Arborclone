@@ -17,6 +17,7 @@ use std::collections::HashMap;
 use anyhow::Result;
 use serde_json::Value;
 
+use super::apart::disk_step;
 use super::index::{is_rate_limited, DirTask, PollReport};
 use super::Engine;
 use crate::types::*;
@@ -323,14 +324,14 @@ impl Engine {
         let Some(it) = self.db.item(d.id, p)? else {
             return Ok(());
         };
-        let clean = match self.provider.local_status(d, p)? {
+        let clean = match disk_step(|| self.provider.local_status(d, p))? {
             LocalStatus::File(fp) => it.synced.is_some() && it.local_base == Some(fp),
             _ => false,
         };
         if it.is_dir || it.local_state != LocalState::Downloaded || !clean {
             return Ok(());
         }
-        if self.provider.is_open(d, p)? {
+        if disk_step(|| self.provider.is_open(d, p))? {
             // Look again next round.
             let now = self.now();
             self.hot

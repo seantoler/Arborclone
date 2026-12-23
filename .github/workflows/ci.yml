@@ -31,6 +31,7 @@ jobs:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
       - name: Fetch rclone (pinned, checksum-verified)
+        id: rclone
         shell: bash
         run: scripts/fetch-rclone
       - name: Format
@@ -45,7 +46,12 @@ jobs:
           ARBORCLONE_PROPTEST_SEED: fixed
         # Every test program runs, so one failure does not hide later ones.
         run: cargo test --workspace --no-fail-fast -- --nocapture
+      # From here on every check runs even when one before it failed, so one
+      # failure does not hide the others. The job is red all the same: a
+      # failed step fails it, whatever runs after. Without rclone, or when
+      # the run is cancelled, nothing more is started.
       - name: arborclonectl --version
+        if: ${{ !cancelled() && steps.rclone.outcome == 'success' }}
         run: cargo run -q -p arborclone-cli -- --version
       # D-087: the weekly logo check's own tests (no network).
       - name: The logo check's unit tests
@@ -54,13 +60,19 @@ jobs:
       # D-050: docs/PROVIDER_AUDIT.md is generated from the pinned rclone;
       # it must not drift from it or from the script.
       - name: The provider audit matches the pinned rclone
-        if: runner.os == 'Windows'
+        if: ${{ !cancelled() && steps.rclone.outcome == 'success' && runner.os == 'Windows' }}
         run: python scripts/provider-audit.py --check
+      # D-094: Settings > About shows this list, and the installer's
+      # THIRD-PARTY-LICENSES.txt is written from it. After a change of a
+      # library or of rclone: third-party-licenses.py --update.
+      - name: The list of open-source libraries matches what is built in
+        if: ${{ !cancelled() && steps.rclone.outcome == 'success' && runner.os == 'Windows' }}
+        run: python scripts/third-party-licenses.py --check
       # The retest kit (scripts/retest, D-049) proves itself here: the same
       # checks the owner runs in the test account, against two drives
       # backed by rclone's local backend, under Windows PowerShell 5.1.
       - name: Retest kit against local drives (Windows)
-        if: runner.os == 'Windows'
+        if: ${{ !cancelled() && steps.rclone.outcome == 'success' && runner.os == 'Windows' }}
         shell: powershell
         run: |
           cargo build -q -p arborclone-cli
@@ -68,7 +80,7 @@ jobs:
       # D-082: the round watcher ends with its round, and a round clears
       # what earlier ones left running, checked with stand-in rounds.
       - name: The retest kit's round watcher and leftovers check (Windows)
-        if: runner.os == 'Windows'
+        if: ${{ !cancelled() && steps.rclone.outcome == 'success' && runner.os == 'Windows' }}
         shell: powershell
         run: ./scripts/retest/test-round-helpers.ps1
       - name: Keep the retest kit's report

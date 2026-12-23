@@ -3,9 +3,12 @@
 //! changes; when the folder is back, syncing goes on where it was.
 
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use anyhow::Result;
 
+use super::apart::disk_step;
 use super::Engine;
 use crate::folder::{DriveFolderMissing, FolderMissing};
 use crate::types::*;
@@ -13,10 +16,101 @@ use crate::types::*;
 /// How long a step that met the missing folder waits before the next look.
 pub(crate) const FOLDER_WAIT_MS: i64 = 2_000;
 
+/// Older than this, the remembered look at the folder is made anew.
+const SEEN_FOR: Duration = Duration::from_secs(3);
+
+/// The last look at the Arborclone folder, for showing only (D-095).
+#[derive(Default)]
+pub(crate) struct FolderSeen(Mutex<Seen>);
+
+#[derive(Default)]
+struct Seen {
+    /// What the look found and when it ended.
+    last: Option<(bool, Instant)>,
+    /// The number of the look `last` is from, and of the newest one begun:
+    /// a slow look must not replace what a later one found.
+    from: u64,
+    begun: u64,
+    /// A look in the background is under way.
+    looking: bool,
+}
+
+/// Ends the look in the background, whatever became of it.
+struct Looking(Arc<FolderSeen>);
+impl Drop for Looking {
+    fn drop(&mut self) {
+        self.0 .0.lock().unwrap().looking = false;
+    }
+}
+
+impl FolderSeen {
+    fn begin(&self) -> u64 {
+        let mut s = self.0.lock().unwrap();
+        s.begun += 1;
+        s.begun
+    }
+    fn found(&self, look: u64, there: bool) {
+        let mut s = self.0.lock().unwrap();
+        if look > s.from {
+            s.from = look;
+            s.last = Some((there, Instant::now()));
+        }
+    }
+}
+
 impl Engine {
-    /// Whether the Arborclone folder, the same one as at the start, is there.
+    /// Whether the Arborclone folder is there, for **showing** only: the
+    /// last look's answer, at once, never waiting for the disk. When that
+    /// look is older than about 3 s, a new one starts on a thread of its
+    /// own, one at a time; until it ends, however long that takes, the last
+    /// answer stands. Nobody asking, nobody looks.
+    ///
+    /// Whatever changes files, records, the Trash or a cloud, or tells
+    /// whether a file was deleted, asks `folder_there`.
+    pub fn folder_there_shown(&self) -> bool {
+        let (there, look) = {
+            let mut s = self.folder_seen.0.lock().unwrap();
+            let Some((there, at)) = s.last else {
+                // Nothing known yet (the service looks at its start).
+                drop(s);
+                return self.folder_there_noted();
+            };
+            if s.looking || at.elapsed() < SEEN_FOR {
+                return there;
+            }
+            s.looking = true;
+            s.begun += 1;
+            (there, s.begun)
+        };
+        // A plain thread and not one of tokio's: those are waited for when
+        // the service stops, and a disk can keep a look for minutes.
+        let done = Looking(self.folder_seen.clone());
+        let (provider, was_missing) = (self.provider.clone(), self.folder_was_missing.clone());
+        let started = std::thread::Builder::new().name("folder look".into()).spawn(move || {
+            let there = provider.folder_there();
+            if !there {
+                was_missing.store(true, std::sync::atomic::Ordering::SeqCst);
+            }
+            done.0.found(look, there);
+        });
+        if let Err(e) = started {
+            tracing::warn!("looking at the folder in the background: {e}");
+        }
+        there
+    }
+
+    /// `folder_there`, waited for, and its answer kept for showing.
+    pub fn folder_there_noted(&self) -> bool {
+        let look = self.folder_seen.begin();
+        let there = self.folder_there();
+        self.folder_seen.found(look, there);
+        there
+    }
+
+    /// Whether the Arborclone folder, the same one as at the start, is
+    /// there: looked at now, through the helper that keeps the worker free.
     pub fn folder_there(&self) -> bool {
-        let there = self.provider.folder_there();
+        let there = disk_step(|| self.provider.folder_there());
         if !there {
             self.folder_was_missing.store(true, std::sync::atomic::Ordering::SeqCst);
         }
@@ -52,11 +146,11 @@ impl Engine {
     /// the look leaves a gap (22 Dec, D-092).
     pub(crate) fn status_here(&self, d: &Drive, p: &RelPath) -> Result<LocalStatus> {
         for _ in 0..2 {
-            let st = self.provider.local_status(d, p)?;
+            let st = disk_step(|| self.provider.local_status(d, p))?;
             if st != LocalStatus::Absent || p.is_root() {
                 return Ok(st);
             }
-            if self.provider.local_status(d, &RelPath::root())? == LocalStatus::Absent {
+            if disk_step(|| self.provider.local_status(d, &RelPath::root()))? == LocalStatus::Absent {
                 return Err(DriveFolderMissing(d.display_name.clone()).into());
             }
             self.require_folder()?;

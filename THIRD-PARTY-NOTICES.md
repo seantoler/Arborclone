@@ -6,6 +6,12 @@ Arborclone bundles and runs [rclone](https://rclone.org) (pinned version in `scr
 
 Arborclone is built on rclone and is not affiliated with or endorsed by the rclone project.
 
+## Every other library
+
+The libraries built into Arborclone and into its copy of rclone are listed with their versions and license texts in the app (Settings, About, Licenses and credits, All other open-source libraries) and in `THIRD-PARTY-LICENSES.txt` next to the program. The list is made by `scripts/third-party-licenses.py`.
+
+A few are under the MPL-2.0, and one in rclone (`github.com/cloudsoda/sddl`) is under the LGPL-3.0. All are used unchanged. The list links to the source of each, and rclone itself is the project's own published build, whose complete source is at <https://github.com/rclone/rclone> under the version in `scripts/rclone-version.txt`.
+
 ## Tauri
 
 The app's windows and tray icon are built with [Tauri](https://tauri.app), under the MIT license or the Apache License 2.0 (full texts in [`licenses/Tauri-LICENSE-MIT.txt`](licenses/Tauri-LICENSE-MIT.txt) and [`licenses/Tauri-LICENSE-APACHE-2.0.txt`](licenses/Tauri-LICENSE-APACHE-2.0.txt)).

@@ -41,6 +41,11 @@ async fn call(d: &Arc<Daemon>, m: &str, p: Value) -> anyhow::Result<Value> {
     d.dispatch(m, p, tx).await
 }
 
+/// One test after the other: both read the whole computer's state, so each
+/// would see the other's request (CI on 22 Dec: "system state after
+/// quitting", with the service's own record right).
+static ONE_AT_A_TIME: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 fn system_state() -> u32 {
     let mut v: u32 = 0;
     unsafe {
@@ -75,6 +80,7 @@ impl Drop for Tmp {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn windows_holds_the_request_only_while_an_upload_runs_with_the_switch_on() {
+    let _alone = ONE_AT_A_TIME.lock().await;
     let base = arborclone_testdir::removed_at_the_end(
         PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("awake-{}", std::process::id())),
     );
@@ -176,6 +182,7 @@ async fn windows_holds_the_request_only_while_an_upload_runs_with_the_switch_on(
 /// goes back to nothing asked as the service stops.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_request_is_let_go_when_the_service_stops_mid_upload() {
+    let _alone = ONE_AT_A_TIME.lock().await;
     let base = arborclone_testdir::removed_at_the_end(
         PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("awake-quit-{}", std::process::id())),
     );

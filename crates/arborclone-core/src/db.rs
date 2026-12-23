@@ -378,6 +378,36 @@ pub struct Activity {
     pub is_dir: bool,
 }
 
+thread_local! {
+    static LOCKED: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// Whether this thread holds a database's lock now.
+pub(crate) fn locked_by_this_thread() -> bool {
+    LOCKED.get() > 0
+}
+
+/// The database, locked until this is dropped (always on the thread that
+/// took it: a lock cannot be sent to another).
+pub struct Locked<'a>(MutexGuard<'a, Connection>);
+
+impl std::ops::Deref for Locked<'_> {
+    type Target = Connection;
+    fn deref(&self) -> &Connection {
+        &self.0
+    }
+}
+impl std::ops::DerefMut for Locked<'_> {
+    fn deref_mut(&mut self) -> &mut Connection {
+        &mut self.0
+    }
+}
+impl Drop for Locked<'_> {
+    fn drop(&mut self) {
+        LOCKED.set(LOCKED.get() - 1);
+    }
+}
+
 pub struct Db {
     conn: Mutex<Connection>,
 }
@@ -640,8 +670,10 @@ impl Db {
             .unwrap_or(0)
     }
 
-    pub fn lock(&self) -> MutexGuard<'_, Connection> {
-        self.conn.lock().unwrap_or_else(|e| e.into_inner())
+    pub fn lock(&self) -> Locked<'_> {
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
+        LOCKED.set(LOCKED.get() + 1);
+        Locked(conn)
     }
 
     // ---------------- settings ----------------

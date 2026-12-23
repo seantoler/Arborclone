@@ -34,6 +34,9 @@ pub struct StubProvider {
     on_open_check: Mutex<HashMap<(DriveId, String), OpenCheckHook>>,
     /// What happens on disk right before a path is looked at, once.
     on_look: Mutex<HashMap<(DriveId, String), OpenCheckHook>>,
+    /// Every step on disk takes this long (tests: a busy disk), and which
+    /// steps were taken meanwhile, in order.
+    slow_disk: Mutex<Option<(std::time::Duration, Vec<String>)>>,
     tx: UnboundedSender<ProviderEvent>,
     rx: Mutex<Option<UnboundedReceiver<ProviderEvent>>>,
     seq: AtomicU64,
@@ -77,6 +80,7 @@ impl StubProvider {
             open: Mutex::new(HashSet::new()),
             on_open_check: Mutex::new(HashMap::new()),
             on_look: Mutex::new(HashMap::new()),
+            slow_disk: Mutex::new(None),
             tx,
             rx: Mutex::new(Some(rx)),
             seq: AtomicU64::new(0),
@@ -85,6 +89,27 @@ impl StubProvider {
             lingering: Mutex::new(Vec::new()),
             db: std::sync::OnceLock::new(),
         }
+    }
+
+    /// Every look at the disk, and every other step on it, takes `each`
+    /// from now on: a disk so busy that Windows is slow to answer.
+    pub fn slow_disk(&self, each: std::time::Duration) {
+        *self.slow_disk.lock().unwrap() = Some((each, Vec::new()));
+    }
+
+    /// The disk answers at once again. The steps it was slow for.
+    pub fn disk_is_quick_again(&self) -> Vec<String> {
+        self.slow_disk.lock().unwrap().take().map(|x| x.1).unwrap_or_default()
+    }
+
+    fn on_disk(&self, step: &str, path: &str) {
+        let each = {
+            let mut g = self.slow_disk.lock().unwrap();
+            let Some((each, steps)) = g.as_mut() else { return };
+            steps.push(format!("{step} {path}"));
+            *each
+        };
+        std::thread::sleep(each);
     }
 
     pub fn with_rules(mut self, rules: NameRules) -> Self {
@@ -152,8 +177,12 @@ impl StubProvider {
         Ok(())
     }
 
+    fn root_there(&self) -> bool {
+        arborclone_core::folder::is_same_folder(&self.root, self.root_id.as_deref())
+    }
+
     fn require_root(&self) -> Result<()> {
-        if self.folder_there() {
+        if self.root_there() {
             Ok(())
         } else {
             Err(arborclone_core::folder::FolderMissing(self.root.clone()).into())
@@ -320,7 +349,8 @@ fn copy_dir(from: &Path, to: &Path) -> Result<()> {
 
 impl Provider for StubProvider {
     fn folder_there(&self) -> bool {
-        arborclone_core::folder::is_same_folder(&self.root, self.root_id.as_deref())
+        self.on_disk("folder_there", "");
+        self.root_there()
     }
 
     fn folder_path(&self) -> PathBuf {
@@ -389,6 +419,7 @@ impl Provider for StubProvider {
     }
 
     fn remove_local(&self, drive: &Drive, path: &RelPath) -> Result<()> {
+        self.on_disk("remove_local", path.as_str());
         let real = self.path_of(drive, path);
         if real.exists() {
             self.to_recycle(&real)?;
@@ -401,6 +432,7 @@ impl Provider for StubProvider {
     }
 
     fn set_state(&self, drive: &Drive, path: &RelPath, state: LocalState) -> Result<()> {
+        self.on_disk("set_state", path.as_str());
         if state == LocalState::Placeholder {
             let real = self.path_of(drive, path);
             if real.is_file() {
@@ -412,6 +444,7 @@ impl Provider for StubProvider {
     }
 
     fn is_open(&self, drive: &Drive, path: &RelPath) -> Result<bool> {
+        self.on_disk("is_open", path.as_str());
         let hook = self
             .on_open_check
             .lock()
@@ -428,6 +461,7 @@ impl Provider for StubProvider {
     }
 
     fn local_status(&self, drive: &Drive, path: &RelPath) -> Result<LocalStatus> {
+        self.on_disk("local_status", path.as_str());
         let hook = self
             .on_look
             .lock()
@@ -515,6 +549,7 @@ impl Provider for StubProvider {
     }
 
     fn copy_local(&self, drive: &Drive, from: &RelPath, to: &RelPath) -> Result<()> {
+        self.on_disk("copy_local", from.as_str());
         let dst = self.path_of(drive, to);
         if let Some(p) = dst.parent() {
             std::fs::create_dir_all(p)?;
@@ -530,6 +565,7 @@ impl Provider for StubProvider {
     }
 
     fn scan_known(&self, drive: &Drive) -> Result<LocalScan> {
+        self.on_disk("scan_known", "all");
         self.require_root()?;
         let mut out = LocalScan::default();
         self.walk(drive, &self.drive_dir(drive), &RelPath::root(), &mut out)?;
@@ -544,8 +580,19 @@ impl Provider for StubProvider {
         Ok(out)
     }
 
-    fn is_populated(&self, _drive: &Drive, _dir: &RelPath) -> bool {
+    fn is_populated(&self, _drive: &Drive, dir: &RelPath) -> bool {
+        self.on_disk("is_populated", dir.as_str());
         true
+    }
+
+    fn refresh_in_sync(&self, _drive: &Drive, path: &RelPath) -> Result<()> {
+        self.on_disk("refresh_in_sync", path.as_str());
+        Ok(())
+    }
+
+    fn mark_dir_synced(&self, _drive: &Drive, path: &RelPath) -> Result<()> {
+        self.on_disk("mark_dir_synced", path.as_str());
+        Ok(())
     }
 
     fn name_rules(&self) -> NameRules {

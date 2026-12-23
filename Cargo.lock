@@ -99,7 +99,7 @@ checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
 
 [[package]]
 name = "arborclone-app"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "anyhow",
  "arborclone-core",
@@ -129,7 +129,7 @@ dependencies = [
 
 [[package]]
 name = "arborclone-cli"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "anyhow",
  "arborclone-core",
@@ -143,7 +143,7 @@ dependencies = [
 
 [[package]]
 name = "arborclone-core"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "anyhow",
  "arborclone-name",
@@ -166,7 +166,7 @@ dependencies = [
 
 [[package]]
 name = "arborclone-daemon"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "anyhow",
  "arborclone-core",
@@ -191,15 +191,15 @@ dependencies = [
 
 [[package]]
 name = "arborclone-name"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 
 [[package]]
 name = "arborclone-provider-macos"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 
 [[package]]
 name = "arborclone-provider-stub"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "anyhow",
  "arborclone-core",
@@ -216,7 +216,7 @@ dependencies = [
 
 [[package]]
 name = "arborclone-provider-windows"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "anyhow",
  "arborclone-core",
@@ -238,7 +238,7 @@ dependencies = [
 
 [[package]]
 name = "arborclone-rclone"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "arborclone-name",
  "arborclone-testdir",
@@ -259,7 +259,7 @@ dependencies = [
 
 [[package]]
 name = "arborclone-testdir"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "tempfile",
 ]

@@ -1264,4 +1264,17 @@ Asked 22 Dec: a small release before the Move feature.
 
 Tests, all seen failing first: `slow_disk.rs` (every step on disk takes 1 s; the only worker must never be silent for 0.25 s), `slow_rclone.rs` (the real rclone is suspended; every call the panel makes must answer within 0.25 s). The 0.25 s limit of `large_file_answers` is as it was. `keep_awake.rs`: its two tests run one after the other, since both read the whole computer's state.
 
-**Still open: the first run of a program.** Measured with both fixes on six GitHub machines (22 Dec, run 51255081688, 78 uploads): 5 answers over 0.25 s (267, 295, 465, 3234 and 4318 ms), all among the 9 first runs of a freshly built test program. The other 69 runs were at most 57 ms. In the two longest the stacks show the worker stopped at the first instruction of a small function (dropping a value, reading a JSON list) with no system call, which is what Windows loading the program's own code from a busy disk looks like. In the 267 and 295 ms ones the answer waited for the transfer list's lock; who held it was not caught. CI runs each test program once, so it always meets the first run.
+**The first run of a program.** Measured with both fixes on six GitHub machines (22 Dec, run 51255081688, 78 uploads): 5 answers over 0.25 s (267, 295, 465, 3234 and 4318 ms), all among the 9 first runs of a freshly built test program. The other 69 runs were at most 57 ms. In the two longest the stacks show the worker stopped at the first instruction of a small function (dropping a value, reading a JSON list) with no system call, which is what Windows loading the program's own code from a busy disk looks like. In the 267 and 295 ms ones the answer waited for the transfer list's lock; who held it was not caught. CI runs each test program once, so it always meets the first run.
+
+The owner's decision (23 Dec): the app stays as it is; it does not load its own code into memory at the start. The test uploads a 1 MB file first, by the same path, asking for `status` until it is recorded, and then measures the 1 GB file as before: the same 0.25 s limit, no retry, no answer left out. The small file's slowest answer is printed. What is given up: the test no longer sees how the service answers while its code is first loaded, which was never what it was written for.
+
+The test still catches what it is for. Each fault was put back on this PC, one at a time (slowest answer to `status` during the large file; the limit is 250 ms):
+
+| Fault | With the fault | Same slowness, the code as it is |
+| --- | --- | --- |
+| The digest read on the worker | 701 ms, fails | 2 ms |
+| File looks of 1 s on the worker | 2953 ms, fails | 2 ms |
+| `status` asks rclone, which takes 1 s | 1018 ms, fails | 2 ms |
+| `status` asks rclone, which is quick | 4 ms, **passes** | 2 ms |
+
+The last one is caught by `slow_rclone.rs`, whatever rclone's speed ("status: no answer in 2 s"). One thing is outside all of these: `status` itself looks twice whether the Arborclone folder is there (D-092), so on a disk where that look takes long, `status` does too. Left as it is.

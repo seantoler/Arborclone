@@ -186,11 +186,11 @@ function Invoke-Rpc {
     param([string]$Method, $Params = @{}, [int]$TimeoutSec = 180, [switch]$Setup)
     if (-not $Setup) {
         if ($script:AllowedMethods -notcontains $Method) { throw "the kit does not call '$Method'" }
-        # Of the settings, only Keep this computer awake (check 16), put
-        # back as it was afterwards.
+        # Of the settings, only Keep this computer awake (check 16) and
+        # Detailed logging (check 14), each put back as it was afterwards.
         if ($Method -eq 'settings.set') {
             $keys = @($Params.Keys)
-            if ($keys.Count -ne 1 -or $keys[0] -ne 'keep_awake') { throw "the kit sets no setting but keep_awake (asked: $($keys -join ', '))" }
+            if ($keys.Count -ne 1 -or @('keep_awake', 'detailed_logging') -notcontains $keys[0]) { throw "the kit sets no setting but keep_awake and detailed_logging (asked: $($keys -join ', '))" }
         }
         if ($Method -eq 'trash.empty') {
             # Never the whole Trash: only entries of this run, by ID.
@@ -2564,8 +2564,9 @@ function Invoke-Check14 {
         $made = @()
         $D = @($script:AllDrives | Where-Object { -not $_.Broken })[0]
         if ($D) {
+            $before = [bool](Invoke-Rpc 'settings.get').detailed_logging
             [void](Invoke-Rpc 'settings.set' @{ detailed_logging = $true })
-            $detailed = $true
+            $detailed = -not $before
             $one = "c14/qzxfolder in brackets (2)/qzxfirst's, one $($script:Stamp).txt"
             $two = "c14/qzxfolder in brackets (2)/qzxsecond & last $($script:Stamp).txt"
             $made = @('qzxfolder', 'qzxfirst', 'qzxsecond')
@@ -2609,7 +2610,8 @@ function Invoke-Check14 {
             try { $lines = (New-Object System.IO.StreamReader($fs, [Text.Encoding]::UTF8)).ReadToEnd() -split "`r?`n" } finally { $fs.Dispose() }
             foreach ($n in (Get-RcloneLogNames $lines)) {
                 if ($n.Length -ge 5 -and $n -match '[^A-Za-z]' -and $n -notmatch '^[0-9a-f-]+$') { $logged[$n] = $true }
-                $stem = [IO.Path]::GetFileNameWithoutExtension($n)
+                # Not .NET's own: it refuses names only a cloud can hold (new|.txt).
+                $stem = $n -replace '(?<=.)\.[^.]*$', ''
                 if ($stem.Length -ge 5 -and $stem -match '[^A-Za-z]' -and $stem -notmatch '^[0-9a-f-]+$') { $logged[$stem] = $true }
             }
         }

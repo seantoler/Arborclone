@@ -53,7 +53,8 @@ function Find-InReport([hashtable]$Texts, $Look) {
     $found = @()
     foreach ($l in $Look) {
         foreach ($k in @($Texts.Keys | Sort-Object)) {
-            $text = $Texts[$k]
+            # The report's own codes do not count: f.txt is not in f-85b9cf.txt.
+            $text = [regex]::Replace($Texts[$k], '(?<![A-Za-z0-9])f-[0-9a-f]{6}(?![A-Za-z0-9])', '~~~~~~~~')
             $at = New-Object System.Collections.ArrayList
             $line = 1; $from = 0
             $i = $text.IndexOf($l.Text, [StringComparison]::OrdinalIgnoreCase)

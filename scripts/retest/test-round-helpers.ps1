@@ -229,6 +229,8 @@ try {
         Need (($f -join ' ') -notlike '*SECRETabc*') 'it told the secret'
         $none = Find-InReport $texts @(@{ Label = 'x'; Text = 'qzx' })
         Need ($none.Count -eq 0) "nothing there: $($none -join ' | ')"
+        $codes = Find-InReport @{ 'a.log' = "c1/f-85b9cf.txt`nf-85b9cf/f.txt" } @(@{ Label = 'the name'; Text = 'f.txt'; Name = $true })
+        Need (($codes -join '|') -ceq 'the name is in a.log, 1 place(s): line 2') "a code's end is no name, a name beside a code is: $($codes -join '|')"
     }
 
     Check 'kit: check 14 reads the names of deleted and renamed files from rclone''s log' {

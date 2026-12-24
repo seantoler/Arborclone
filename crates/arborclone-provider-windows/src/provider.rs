@@ -59,6 +59,11 @@ pub struct WindowsProviderConfig {
     pub list_wait: Duration,
     /// The hydration policy registered (D-067).
     pub hydration: Hydration,
+    /// The folder was moved here a moment ago (D-101): the other place
+    /// Windows may still have on its list is not released first. On the
+    /// same disk it is gone; on another disk it stays whole until the new
+    /// one is in use.
+    pub moved: bool,
 }
 
 impl WindowsProviderConfig {
@@ -73,6 +78,7 @@ impl WindowsProviderConfig {
             icon,
             list_wait: Duration::from_secs(20),
             hydration: Hydration::Full,
+            moved: false,
         }
     }
 }
@@ -542,15 +548,21 @@ impl Inner {
     }
 
     pub fn is_populated_path(&self, path: &Path) -> bool {
-        match win::attributes(path) {
-            None => false,
-            Some(a) if !a.reparse() => true,
-            Some(_) => match Placeholder::open(path).and_then(|p| p.state()) {
-                Ok(Some(st)) => !st.partial(),
-                Ok(None) => true,
-                Err(_) => false,
-            },
-        }
+        is_populated_dir(path)
+    }
+}
+
+/// Whether the folder at `path` has been filled: an ordinary folder is, a
+/// cloud folder once it was opened.
+pub(crate) fn is_populated_dir(path: &Path) -> bool {
+    match win::attributes(path) {
+        None => false,
+        Some(a) if !a.reparse() => true,
+        Some(_) => match Placeholder::open(path).and_then(|p| p.state()) {
+            Ok(Some(st)) => !st.partial(),
+            Ok(None) => true,
+            Err(_) => false,
+        },
     }
 }
 
@@ -600,7 +612,11 @@ impl WindowsProvider {
         let id = root_id(&cfg.account)?;
         if id.is_registered()? {
             let at = id.info().map(|i| i.path()).ok();
-            if at.as_deref().map(paths::key) != Some(paths::key(&root)) {
+            // Gone: nothing is left there to release (E1).
+            let gone = at.as_deref().is_some_and(|p| {
+                std::fs::symlink_metadata(p).is_err_and(|e| arborclone_core::folder::clearly_absent(&e))
+            });
+            if !cfg.moved && !gone && at.as_deref().map(paths::key) != Some(paths::key(&root)) {
                 // Windows refuses while another process is still connected
                 // to the old folder (0x8007017C, "the cloud operation is
                 // invalid"): a service that is still on its way out. Give

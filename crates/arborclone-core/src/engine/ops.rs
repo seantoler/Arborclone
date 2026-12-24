@@ -93,7 +93,7 @@ impl Engine {
                 break;
             }
             if r.executed == 0 {
-                if !self.folder_there() {
+                if self.moving() || !self.folder_there() {
                     break;
                 }
                 // Nothing ran. Steps due now are in another runner's hands
@@ -185,6 +185,10 @@ impl Engine {
     pub async fn run_due(&self) -> Result<RunReport> {
         if !self.folder_there() {
             // Every step waits for the Arborclone folder (D-092).
+            return Ok(RunReport::default());
+        }
+        if self.moving() {
+            // And for its move (D-101).
             return Ok(RunReport::default());
         }
         let now = self.now();
@@ -292,7 +296,7 @@ impl Engine {
     pub async fn run_until_idle(&self, include_future: bool, max_rounds: usize) -> Result<RunReport> {
         let mut total = RunReport::default();
         for _ in 0..max_rounds {
-            if !self.folder_there() {
+            if self.moving() || !self.folder_there() {
                 // Not even the times of the waiting steps change (D-092).
                 break;
             }
@@ -318,6 +322,10 @@ impl Engine {
         // Released when this returns, and also if the caller stops waiting
         // for it half-way.
         let Some(_claim) = self.claim(op.drive_id, &op.path) else {
+            return Ok(OpResult::Skipped);
+        };
+        // The folder is being moved: the step stays as it is (D-101).
+        let Some(_work) = self.begin_work() else {
             return Ok(OpResult::Skipped);
         };
         self.run_op_inner(&op).await

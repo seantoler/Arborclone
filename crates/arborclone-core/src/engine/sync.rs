@@ -624,6 +624,9 @@ impl Engine {
     /// difference (startup, and the stub provider's change detection).
     pub fn scan_drive(&self, drive_id: DriveId) -> Result<usize> {
         let d = self.drive(drive_id)?;
+        let Some(_work) = self.begin_work() else {
+            return Ok(0);
+        };
         if d.state != DriveState::Connected || !self.folder_there() {
             return Ok(0);
         }

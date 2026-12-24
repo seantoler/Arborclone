@@ -18,6 +18,7 @@ pub mod hot;
 pub mod index;
 pub mod interval;
 pub mod logging;
+pub mod move_hold;
 pub mod moves;
 pub mod ops;
 pub mod progress;
@@ -203,6 +204,8 @@ pub struct Engine {
     pub(crate) folder_was_missing: Arc<std::sync::atomic::AtomicBool>,
     /// The last look at the Arborclone folder, for showing only (D-095).
     pub(crate) folder_seen: Arc<hold::FolderSeen>,
+    /// The Arborclone folder is being moved: nothing new begins (D-101).
+    pub(crate) move_hold: move_hold::MoveHold,
     /// Files being uploaded or downloaded now, with their bytes (D-062).
     pub transfers: Arc<progress::Transfers>,
 }
@@ -247,6 +250,7 @@ impl Engine {
             closed: Default::default(),
             folder_was_missing: Default::default(),
             folder_seen: Default::default(),
+            move_hold: Default::default(),
             transfers,
         })
     }

@@ -232,16 +232,21 @@ fn a_file_missing_in_the_new_folder_is_copied_again() {
 }
 
 #[test]
-fn going_back_is_allowed_only_while_nothing_new_is_in_the_new_folder() {
+fn going_back_takes_only_the_copies_out_again() {
     let mut t = t();
     t.all();
-    assert!(nothing_new(&t.disk, &t.work, &t.list));
     std::fs::write(t.work.join("Drive/new.txt"), "x").unwrap();
-    assert!(!nothing_new(&t.disk, &t.work, &t.list));
-    // Undoing never takes it along.
-    discard(&t.work, &t.list);
+    let p = t.work.join("Drive/a.txt");
+    let was = mtime(&p);
+    std::fs::write(&p, "bbb").unwrap();
+    set_mtime(&p, was);
+    assert!(!discard(&t.work, &t.list));
     assert!(t.work.join("Drive/new.txt").exists());
-    assert!(!t.work.join("Drive/a.txt").exists());
+    assert_eq!(std::fs::read(&p).unwrap(), b"bbb", "changed there, with its old time");
+    assert!(!t.work.join("loose.txt").exists());
+    std::fs::remove_file(&p).unwrap();
+    std::fs::remove_file(t.work.join("Drive/new.txt")).unwrap();
+    assert!(discard(&t.work, &t.list));
 }
 
 #[test]

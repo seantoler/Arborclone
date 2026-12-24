@@ -30,6 +30,15 @@ pub enum Kind {
 pub trait MoveDisk: Send + Sync {
     /// What `p` is. Must not download anything.
     fn kind(&self, p: &Path, m: &std::fs::Metadata) -> Kind;
+    /// The path a record gives what is at `p` on disk (the stand-in marks
+    /// cloud-only files by an ending of their name).
+    fn name_shown(&self, p: &Path) -> PathBuf {
+        p.to_path_buf()
+    }
+    /// Names that differ only in case are one here.
+    fn names_fold_case(&self) -> bool {
+        cfg!(windows)
+    }
     /// Whether two folders that are there are on one volume, so that one
     /// can be renamed into the other.
     fn same_disk(&self, a: &Path, b: &Path) -> Result<bool>;

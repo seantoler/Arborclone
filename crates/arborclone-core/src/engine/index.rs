@@ -109,6 +109,9 @@ impl Engine {
     /// Crawl the whole drive and apply every difference (one poll).
     pub async fn poll_drive(&self, drive_id: DriveId) -> Result<PollReport> {
         let drive = self.drive(drive_id)?;
+        let Some(_work) = self.begin_work() else {
+            return Ok(PollReport::default());
+        };
         if drive.state != DriveState::Connected || !self.folder_there() {
             return Ok(PollReport::default());
         }
@@ -130,6 +133,11 @@ impl Engine {
             pinned: root_pinned,
         });
         while let Some(task) = queue.pop_front() {
+            if self.moving() {
+                // The folder is about to be moved: the look after the move
+                // is a whole one (D-101). Nothing is taken for gone.
+                return Ok(report);
+            }
             let subdirs = self.list_and_diff(&drive, &task, &mut report, &mut missing).await?;
             for (p, pinned) in subdirs {
                 queue.push_back(DirTask { path: p, pinned });

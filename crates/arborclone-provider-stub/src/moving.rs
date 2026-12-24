@@ -75,6 +75,13 @@ impl MoveDisk for StubDisk {
             Kind::File
         }
     }
+    fn name_shown(&self, p: &Path) -> PathBuf {
+        let s = p.to_string_lossy();
+        PathBuf::from(s.strip_suffix(STUB_EXT).unwrap_or(&s))
+    }
+    fn names_fold_case(&self) -> bool {
+        false
+    }
     fn same_disk(&self, a: &Path, b: &Path) -> Result<bool> {
         let t = self.told.lock().unwrap();
         let disk = |p: &Path| t.other_disks.iter().position(|d| p.starts_with(d));

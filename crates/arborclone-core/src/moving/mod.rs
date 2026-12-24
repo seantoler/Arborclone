@@ -35,9 +35,11 @@ pub enum Stage {
     /// Nothing is connected: the last changes are copied and the folder
     /// gets its new name.
     Switching,
-    /// The new folder is the one in use, not looked through yet.
+    /// The new folder has everything and was never connected: if it cannot
+    /// be, back to the old one.
     Settling,
-    /// The new folder is complete. The old files go. Only forward from here.
+    /// The new folder is in use: cloud-only files are put back, then the
+    /// old files go. Only forward from here.
     Clearing,
     /// The new folder could not be used: back to the old one.
     Undoing,
@@ -171,6 +173,10 @@ impl Entry {
     pub fn is_file(&self) -> bool {
         self.kind == "file"
     }
+    /// Whether a file as `fp` describes it is the one that was copied.
+    pub fn is(&self, fp: &LocalFingerprint) -> bool {
+        self.stamp() == *fp
+    }
     fn stamp(&self) -> LocalFingerprint {
         LocalFingerprint {
             size: self.size,
@@ -201,6 +207,50 @@ pub fn load_list(state: &Path) -> Result<List> {
             Ok((e.path.clone(), e))
         })
         .collect()
+}
+
+/// What was where in the old folder, found by the names the records use.
+#[derive(Debug, Default)]
+pub struct Places {
+    kinds: HashMap<String, String>,
+    fold_case: bool,
+}
+
+impl Places {
+    pub fn new(disk: &dyn MoveDisk, list: &List) -> Self {
+        let mut p = Self {
+            kinds: HashMap::new(),
+            fold_case: disk.names_fold_case(),
+        };
+        for e in list.values() {
+            let k = p.key(&disk.name_shown(&e.path));
+            p.kinds.insert(k, e.kind.clone());
+        }
+        p
+    }
+    /// The form `path`, seen from the Arborclone folder, is kept in.
+    pub fn key(&self, path: &Path) -> String {
+        let s = path
+            .components()
+            .map(|c| c.as_os_str().to_string_lossy())
+            .collect::<Vec<_>>()
+            .join("/");
+        if self.fold_case {
+            s.to_lowercase()
+        } else {
+            s
+        }
+    }
+    /// "file", "cloud" or "dir"; `None` for what was not there.
+    pub fn kind(&self, key: &str) -> Option<&str> {
+        self.kinds.get(key).map(String::as_str)
+    }
+    pub fn cloud_only(&self) -> impl Iterator<Item = &str> {
+        self.kinds
+            .iter()
+            .filter(|(_, k)| *k == "cloud")
+            .map(|(p, _)| p.as_str())
+    }
 }
 
 /// The size of the files with content, all that is copied.
@@ -379,20 +429,6 @@ pub fn complete(from: &Path, to: &Path, list: &List, on: &dyn Fn(i64) -> Result<
     Ok(())
 }
 
-/// Whether the new folder holds only what the move put there, so that going
-/// back loses nothing (change K). When in doubt: no.
-pub fn nothing_new(disk: &dyn MoveDisk, to: &Path, list: &List) -> bool {
-    let Ok(found) = disk::walk(disk, to, &|| Ok(())) else {
-        return false;
-    };
-    found.iter().all(|f| match f.kind {
-        // Made by the move or by Windows; nothing is lost with them.
-        Kind::Dir | Kind::CloudOnly => true,
-        Kind::File => list.get(&f.path).is_some_and(|e| e.is_file() && e.stamp() == f.stamp),
-        Kind::Link | Kind::Encrypted => false,
-    })
-}
-
 /// Why a file stayed in the old folder.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -488,16 +524,20 @@ fn remove_empty(dir: &Path) {
     let _ = std::fs::remove_dir(dir);
 }
 
-/// Undo what was made at `to` or in the working folder: only files on the
-/// list that are still as copied, and folders left empty.
-pub fn discard(dir: &Path, list: &List) {
+/// Going back to the old folder, which is whole: take the copies out of the
+/// new one again. Only what is still exactly as copied goes; anything new or
+/// changed in there stays (change K). Whether nothing was left.
+pub fn discard(dir: &Path, list: &List) -> bool {
     for e in list.values().filter(|e| e.is_file()) {
         let at = dir.join(&e.path);
-        if std::fs::symlink_metadata(&at).is_ok_and(|m| disk::stamp(&m) == e.stamp()) {
+        let same = std::fs::symlink_metadata(&at).is_ok_and(|m| disk::stamp(&m) == e.stamp())
+            && disk::sum(&at, false, &|_| Ok(())).is_ok_and(|s| s == e.sum);
+        if same {
             disk::remove_ours(&at);
         }
     }
     remove_empty(dir);
+    matches!(std::fs::symlink_metadata(dir), Err(e) if clearly_absent(&e))
 }
 
 /// Remove the move's own working folder, which nobody else uses: its name

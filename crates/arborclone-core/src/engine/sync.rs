@@ -811,6 +811,20 @@ impl Engine {
             }
         }
         let item = self.db.item(d.id, p)?;
+        // It went with a folder above it that was deleted here. Clearly gone
+        // (`status_here`), so the cloud need not be asked about each file:
+        // the folder's own step asks about the folder and takes everything
+        // in it to the Trash (81 questions for 80 files until D-099). Not
+        // for one with a change the cloud does not have.
+        if let (LocalStatus::Absent, Some(it)) = (local, &item) {
+            let in_cloud = it.remote.is_some() && (it.synced.is_some() || it.local_state == LocalState::Placeholder);
+            if in_cloud && !it.dirty && want != Want::Download {
+                if let Some(folder) = self.deleted_folder_above(d, p)? {
+                    self.enqueue_reconcile(d.id, &folder, 0)?;
+                    return Ok(Outcome::Done);
+                }
+            }
+        }
         let remote = self.stat_remote(d, p).await?;
         let is_dir = matches!(local, LocalStatus::Dir)
             || remote.as_ref().map(|r| r.is_dir).unwrap_or(false)

@@ -8,6 +8,11 @@ What changed for people who use Arborclone. The release notes on the [Releases p
 
 - **Save a report** hides more: your user name and the names of files and folders in every form they are written in the logs, also of files that are long gone, and this computer's name. In 0.1.0-alpha.4 a report can still show some of them, so look through one before you share it.
 - The panel no longer calls a file "Downloaded" when a program, such as File Explorer making a preview, asked for it in the background and Arborclone did not download it.
+- Disconnecting a drive changes nothing on record if the Arborclone folder's disk goes away at that moment.
+
+### Changed
+
+- Deleting a folder with many files reaches Arborclone's Trash faster: the cloud is asked about the folder, not about every file in it.
 
 ## 0.1.0-alpha.4 (23 December 2026)
 

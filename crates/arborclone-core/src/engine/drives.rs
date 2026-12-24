@@ -624,6 +624,11 @@ impl Engine {
         let fresh = self.provider.local_status(&d, &RelPath::root())? == LocalStatus::Absent;
         if fresh {
             self.db.clear_drive_state(d.id)?;
+        } else {
+            // Kept only when disconnecting could not look at the folder: the
+            // scan below finds the same work, and until it has put the
+            // cloud-only files back, a step would take them for deleted.
+            self.db.clear_ops(d.id)?;
         }
         d.state = DriveState::Connected;
         d.attention = None;
@@ -952,15 +957,30 @@ impl Engine {
         }
         self.provider.release_drive(&d)?;
         // The records now say what is on disk: anything gone from it was a
-        // cloud-only placeholder, and comes back as one on reconnect.
-        for mut it in self.db.subtree(id, &RelPath::root())? {
-            if it.local_state == LocalState::Trashed {
+        // cloud-only placeholder, and comes back as one on reconnect. Gone
+        // means clearly gone, as everywhere (`status_here`): first all of it
+        // is looked at, and if the drive's folder or the whole folder went
+        // away meanwhile, no record changes and the steps wait on (D-099).
+        let mut gone = Vec::new();
+        let mut folder_away = false;
+        for it in self.db.subtree(id, &RelPath::root())? {
+            if it.local_state == LocalState::Trashed || it.local_state == LocalState::Placeholder {
                 continue;
             }
-            // What cannot be read now is still there: its record stays.
-            if matches!(self.provider.local_status(&d, &it.path), Ok(LocalStatus::Absent))
-                && it.local_state != LocalState::Placeholder
-            {
+            match self.status_here(&d, &it.path) {
+                Ok(LocalStatus::Absent) => gone.push(it),
+                Ok(_) => {}
+                Err(e) if crate::folder::is_folder_missing(&e) || crate::folder::is_drive_folder_missing(&e) => {
+                    tracing::warn!("disconnecting {}: {e:#}; its records stay as they are", d.display_name);
+                    folder_away = true;
+                    break;
+                }
+                // What cannot be read now is still there: its record stays.
+                Err(e) => tracing::info!("disconnecting {}: {e:#}", d.display_name),
+            }
+        }
+        if !folder_away {
+            for mut it in gone {
                 if it.remote.is_none() && it.synced.is_none() {
                     self.db.delete_item(id, &it.path)?;
                     continue;
@@ -970,9 +990,9 @@ impl Engine {
                 it.dirty = false;
                 self.db.upsert_item(&it)?;
             }
+            // Queued work is re-derived on reconnect (a scan and a full poll).
+            self.db.clear_ops(id)?;
         }
-        // Queued work is re-derived on reconnect (a scan and a full poll).
-        self.db.clear_ops(id)?;
         self.db.log_activity(
             Some(id),
             None,

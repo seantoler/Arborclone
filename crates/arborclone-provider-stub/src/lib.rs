@@ -15,6 +15,8 @@ use arborclone_core::provider::{DeletedCopy, LocalEntry, LocalScan, NameRules, P
 use arborclone_core::*;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
 
+pub mod moving;
+
 pub const STUB_EXT: &str = ".sclstub";
 
 /// Run once when Arborclone next asks whether a file is open (tests).

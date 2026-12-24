@@ -246,7 +246,7 @@ impl T {
             .env("ARBORCLONE_DEBOUNCE_MS", "200")
             .env("ARBORCLONE_MOVE_TEST_DIR", self.base.join("steps"))
             .env(
-                "ARBORCLONE_STUB_OTHER_DISK",
+                "ARBORCLONE_MOVE_OTHER_DISK",
                 if self.same_disk() {
                     self.base.join("nowhere")
                 } else {

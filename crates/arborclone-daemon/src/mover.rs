@@ -281,6 +281,47 @@ fn fails(name: &str) -> bool {
     dev_env_os("ARBORCLONE_MOVE_TEST_DIR").is_some_and(|d| Path::new(&d).join(format!("fail-{name}")).exists())
 }
 
+/// `disk`, where everything in `other` counts as another disk (tests).
+pub fn with_another_disk(disk: Arc<dyn MoveDisk>, other: Option<PathBuf>) -> Arc<dyn MoveDisk> {
+    struct Two(Arc<dyn MoveDisk>, PathBuf);
+    impl MoveDisk for Two {
+        fn same_disk(&self, a: &Path, b: &Path) -> Result<bool> {
+            Ok(a.starts_with(&self.1) == b.starts_with(&self.1) && self.0.same_disk(a, b)?)
+        }
+        fn kind(&self, p: &Path, m: &std::fs::Metadata) -> moving::Kind {
+            self.0.kind(p, m)
+        }
+        fn name_shown(&self, p: &Path) -> PathBuf {
+            self.0.name_shown(p)
+        }
+        fn names_fold_case(&self) -> bool {
+            self.0.names_fold_case()
+        }
+        fn free_bytes(&self, p: &Path) -> Result<Option<u64>> {
+            self.0.free_bytes(p)
+        }
+        fn is_open_for_writing(&self, p: &Path) -> Result<bool> {
+            self.0.is_open_for_writing(p)
+        }
+        fn keeps_from_renaming(&self, root: &Path) -> Result<Option<PathBuf>> {
+            self.0.keeps_from_renaming(root)
+        }
+        fn recycle(&self, p: &Path) -> Result<()> {
+            self.0.recycle(p)
+        }
+        fn release_old(&self, old: &Path) -> Result<()> {
+            self.0.release_old(old)
+        }
+        fn make_private(&self, p: &Path) -> Result<()> {
+            self.0.make_private(p)
+        }
+    }
+    match other {
+        Some(o) => Arc::new(Two(disk, o)),
+        None => disk,
+    }
+}
+
 /// What a start found of a move.
 #[derive(Default)]
 pub struct AtStart {

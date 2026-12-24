@@ -54,6 +54,7 @@ pub async fn daemon_with(change: impl FnOnce(&mut Config)) -> D {
         state_dir: tmp.path().join("state"),
         sync_root: tmp.path().join("root"),
         root_given: false,
+        other_disk: None,
         stub_disk: None,
         socket: socket.clone(),
         rclone_config: Some(conf),

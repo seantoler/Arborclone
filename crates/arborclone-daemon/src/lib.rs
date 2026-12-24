@@ -44,8 +44,10 @@ pub struct Config {
     pub sync_root: PathBuf,
     /// The folder was given by `ARBORCLONE_ROOT`: it is not Arborclone's to move.
     pub root_given: bool,
-    /// `ARBORCLONE_STUB_OTHER_DISK`, with the stub: a folder that counts as
-    /// another disk when the Arborclone folder is moved (tests).
+    /// `ARBORCLONE_MOVE_OTHER_DISK`: a folder that counts as another disk
+    /// when the Arborclone folder is moved (tests).
+    pub other_disk: Option<PathBuf>,
+    /// The stub's disk, for a test that tells it what to do.
     pub stub_disk: Option<StubDisk>,
     /// `ARBORCLONE_SOCKET`: socket path (Unix) or pipe name (Windows).
     pub socket: String,
@@ -138,14 +140,10 @@ impl Config {
                 .collect();
             (!list.is_empty()).then_some(list)
         });
-        let stub_disk = env("ARBORCLONE_STUB_OTHER_DISK").map(|p| {
-            let d = StubDisk::new(state_dir.join("recycle"));
-            d.another_disk(p);
-            d
-        });
         Self {
             root_given,
-            stub_disk,
+            other_disk: env("ARBORCLONE_MOVE_OTHER_DISK"),
+            stub_disk: None,
             rclone_config: env("ARBORCLONE_RCLONE_CONFIG"),
             // RCLONE_CONFIG is rclone's own setting: honoured in every build
             // as the place of the person's own file.
@@ -519,6 +517,7 @@ impl Daemon {
                     .unwrap_or_else(|| StubDisk::new(config.state_dir.join("recycle"))),
             ),
         };
+        let disk = mover::with_another_disk(disk, config.other_disk.clone());
         let mut moved = mover::at_start(&mut config, &db, &*disk)?;
         let found = match &moved.hold {
             Some(p) => folder::Found::Missing(Some(p.clone())),

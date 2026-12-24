@@ -1253,7 +1253,7 @@ async fn refused_downloads_do_not_push_real_files_out_of_the_panel() {
             "{what}: {rows:?}"
         );
     }
-    assert!(LATEST_ASKED < ACTIVITY_LIMIT);
+    const { assert!(LATEST_ASKED < ACTIVITY_LIMIT) };
     let all = d.client.call("activity", json!({"limit": 1000})).await.unwrap();
     let kept = all.as_array().unwrap().iter().filter(|r| {
         r["message"].as_str().unwrap().starts_with("Not downloaded: ") && r["details"] == "Requested by explorer.exe"

@@ -229,6 +229,20 @@ try {
         Need (($f -join ' ') -notlike '*SECRETabc*') 'it told the secret'
         $none = Find-InReport $texts @(@{ Label = 'x'; Text = 'qzx' })
         Need ($none.Count -eq 0) "nothing there: $($none -join ' | ')"
+        $codes = Find-InReport @{ 'a.log' = "c1/f-85b9cf.txt`nf-85b9cf/f.txt" } @(@{ Label = 'the name'; Text = 'f.txt'; Name = $true })
+        Need (($codes -join '|') -ceq 'the name is in a.log, 1 place(s): line 2') "a code's end is no name, a name beside a code is: $($codes -join '|')"
+    }
+
+    Check 'kit: check 14 reads the names of deleted and renamed files from rclone''s log' {
+        . (Join-Path $PSScriptRoot 'kit-helpers.ps1')
+        $n = Get-RcloneLogNames @(
+            '2026/12/23 10:00:00 INFO  : a one.txt: Copied (new) to: run/c1/a two.txt',
+            '2026/12/23 10:00:00 DEBUG : run/b (2), c.txt.1a2b3c4d.partial: renamed to: run/b (2), c.txt',
+            '2026/12/23 10:00:00 INFO  : New folder: Making directory',
+            '2026/12/23 10:00:00 ERROR : rc: "operations/list": error: directory not found',
+            '2026/12/23 10:00:00 NOTICE: Serving remote control on http://127.0.0.1:1/',
+            '  "path": "x"')
+        Need (($n -join '|') -eq (@('a one.txt', 'a two.txt', 'b (2), c.txt', 'b (2), c.txt.1a2b3c4d.partial', 'c1', 'New folder', 'run' | Sort-Object) -join '|')) ($n -join '|')
     }
 
     # A stand-in Arborclone with a clock of its own: $at says when the entry

@@ -7,6 +7,7 @@ pub mod awake;
 pub mod folder;
 pub mod logfiles;
 pub mod loops;
+pub mod redact;
 pub mod report;
 pub mod rpc;
 pub mod take_over;
@@ -676,9 +677,15 @@ impl Daemon {
             &known,
             &accounts,
             key,
-        );
-        let summary = self.report_summary(&mut r, &drives).await?;
+        )
+        .with_people(&user_names(), &arborclone_core::conflict::device_name());
         let logs = report::recent_logs(&self.logs, chrono::Local::now().date_naive(), 3);
+        // First every name in the logs, also of files the database no
+        // longer knows; a log that cannot be read says so below.
+        for l in &logs {
+            let _ = report::learn_file(&mut r, l);
+        }
+        let summary = self.report_summary(&mut r, &drives).await?;
         let part = to.with_file_name(format!(
             "{}.{}-new",
             to.file_name()
@@ -2473,9 +2480,18 @@ fn report_readme() -> String {
          what needs attention and the settings. logs: the last 3 days of {APP_NAME}'s and rclone's logs.\r\n\r\n\
          Nothing in it was sent anywhere. Names of files and folders are short codes (the same name has the\r\n\
          same code throughout this report), your folder is %USERPROFILE%, the {APP_NAME} folder is\r\n\
-         <{APP_NAME} folder>, accounts and e-mail addresses are masked, and tokens and passwords are removed.\r\n\
+         <{APP_NAME} folder>, accounts, e-mail addresses, your user name and this computer's\r\n\
+         name are masked, and tokens and passwords are removed.\r\n\
          The rclone settings file is never included.\r\n"
     )
+}
+
+/// The signed-in person's user name, which can differ from their folder's.
+fn user_names() -> Vec<String> {
+    ["USERNAME", "USER", "LOGNAME"]
+        .iter()
+        .filter_map(|v| std::env::var(v).ok())
+        .collect()
 }
 
 /// Every text in `v` through the redactor; paths as paths.

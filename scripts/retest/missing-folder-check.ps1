@@ -223,13 +223,21 @@ try {
         Wait-For { -not @(Ask 'ops' | ForEach-Object { $_ } | Where-Object { $_.state -ne 'done' }).Count } 180 'the steps to end'
         $before = Get-Clouds
         Add-Type -AssemblyName Microsoft.VisualBasic
+        # How long each deleted folder takes to reach the Trash.
+        $deleted = @{}; $arrived = @{}
         foreach ($d in $script:Drives) {
             $r = Join-Path $root "$($d.name)\$realName"
             Remove-Item -LiteralPath (Join-Path $r 'one.txt')
             [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory((Join-Path $r 'many'), 'OnlyErrorDialogs', 'SendToRecycleBin')
+            $deleted[$d.name] = [Diagnostics.Stopwatch]::StartNew()
         }
         $want = @('one.txt') + @($many | ForEach-Object { "many/$_" })
-        Wait-For { -not @($script:Drives | Where-Object { $t = Get-TrashPaths $_; @($want | Where-Object { -not (Test-Covered $t "$realName/$_") }).Count }).Count } 180 'every deleted file to be in the Trash'
+        try { Wait-For {
+            foreach ($d in $script:Drives) { if (-not $arrived.ContainsKey($d.name) -and $($t = Get-TrashPaths $d; -not @($many | Where-Object { -not (Test-Covered $t "$realName/many/$_") }).Count)) { $arrived[$d.name] = $deleted[$d.name].Elapsed.TotalSeconds } }
+            -not @($script:Drives | Where-Object { $t = Get-TrashPaths $_; @($want | Where-Object { -not (Test-Covered $t "$realName/$_") }).Count }).Count } 180 'every deleted file to be in the Trash'
+        } finally {
+            foreach ($d in $script:Drives) { Add-Line "Deleted folder on $($d.name): $(if ($arrived.ContainsKey($d.name)) { 'in the Trash after {0:0.0} s (looked every 2 s)' -f $arrived[$d.name] } else { 'NOT in the Trash' })" }
+        }
         Wait-For { -not @(Ask 'ops' | ForEach-Object { $_ } | Where-Object { $_.state -ne 'done' }).Count } 180 'the steps after the deletes to end'
         foreach ($d in $script:Drives) {
             $r = Join-Path $root "$($d.name)\$realName"; $t = Get-TrashPaths $d

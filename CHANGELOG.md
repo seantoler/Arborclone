@@ -2,7 +2,13 @@
 
 What changed for people who use Arborclone. The release notes on the [Releases page](https://github.com/seantoler/Arborclone/releases) say the same in fewer words, with how to install.
 
-## 0.1.0-alpha.4 (not released yet)
+## Not released yet
+
+### Fixed
+
+- **Save a report** hides more: your user name and the names of files and folders in every form they are written in the logs, also of files that are long gone, and this computer's name. In 0.1.0-alpha.4 a report can still show some of them, so look through one before you share it.
+
+## 0.1.0-alpha.4 (23 December 2026)
 
 Changes since 0.1.0-alpha.3 (15 December 2026).
 

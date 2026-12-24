@@ -4,529 +4,19 @@
 //! Windows, Arborclone and rclone. Never the rclone settings file, a token,
 //! a key or a password.
 //!
-//! Redaction: the person's folder becomes `%USERPROFILE%` and the
+//! Redaction (how: `redact`): the person's folder becomes `%USERPROFILE%` and the
 //! Arborclone folder `<Arborclone folder>`; every file and folder name in a
 //! drive becomes a short code, the same name the same code throughout the
 //! report (a code is a hash of the name with a key made for this report,
 //! so it cannot be looked up from outside); account names and e-mail
-//! addresses become `<account N>` and `<address N>`; anything shaped like
-//! a token is removed.
+//! addresses become `<account N>` and `<address N>`, the user name and the
+//! computer's name `<user>` and `<computer>`; anything shaped like a token
+//! is removed.
 
-use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 
-use regex::Regex;
-use sha2::{Digest, Sha256};
-
-/// What a removed secret becomes.
-pub const REMOVED: &str = "<removed>";
-
-/// Names kept under the person's folder: Windows' own and Arborclone's
-/// and rclone's, which say nothing about the person.
-const KEPT_UNDER_HOME: &[&str] = &[
-    "AppData",
-    "Local",
-    "LocalLow",
-    "Roaming",
-    "Temp",
-    "Programs",
-    "Microsoft",
-    "Windows",
-    "Arborclone",
-    "rclone",
-    "logs",
-    "Desktop",
-    "Documents",
-    "Downloads",
-    "Pictures",
-    "Music",
-    "Videos",
-    "OneDrive",
-    "rclone.conf",
-    "state.db",
-    "Arborclone.exe",
-    "rclone.exe",
-];
-
-/// rclone's own words in the place of an object's path in its log lines
-/// (`2026/12/21 10:00:00 DEBUG : rc: ...`).
-const RCLONE_WORDS: &[&str] = &[
-    "rc",
-    "fs",
-    "vfs",
-    "webdav",
-    "http",
-    "serve",
-    "config",
-    "Config",
-    "pacer",
-    "union",
-    "hasher",
-    "accounting",
-];
-
-pub struct Redactor {
-    key: [u8; 16],
-    /// The Arborclone folder and the person's folder, as written, longest
-    /// first, each with its other separator.
-    roots: Vec<(String, &'static str)>,
-    remotes: Vec<String>,
-    /// Names known to be in a drive, with a space in them (found by
-    /// themselves), and every known name (found as a word).
-    spaced: Vec<String>,
-    segments: HashSet<String>,
-    accounts: Vec<String>,
-    named: HashMap<String, String>,
-    tokens: Vec<(Regex, &'static str)>,
-    /// Long opaque strings, removed once the paths are coded.
-    opaque: Regex,
-    email: Regex,
-    rclone_line: Regex,
-    quoted_root: Regex,
-}
-
-impl Redactor {
-    pub fn new(
-        home: Option<&Path>,
-        root: &Path,
-        remotes: &[String],
-        known_paths: &[String],
-        accounts: &[String],
-        key: [u8; 16],
-    ) -> Self {
-        let mut roots = Vec::new();
-        for (p, as_) in [(Some(root), "<Arborclone folder>"), (home, "%USERPROFILE%")] {
-            let Some(p) = p else { continue };
-            let s = p.display().to_string();
-            let s = s.trim_end_matches(['\\', '/']).to_string();
-            if s.len() < 3 {
-                continue;
-            }
-            roots.push((s.replace('/', "\\"), as_));
-            roots.push((s.replace('\\', "/"), as_));
-        }
-        roots.sort_by_key(|(s, _)| std::cmp::Reverse(s.len()));
-        let mut segments = HashSet::new();
-        let mut spaced = HashSet::new();
-        for p in known_paths {
-            for seg in p.split(['/', '\\']).filter(|s| !s.is_empty()) {
-                if seg.contains(' ') {
-                    spaced.insert(seg.to_string());
-                }
-                segments.insert(seg.to_string());
-            }
-            if p.contains(' ') {
-                spaced.insert(p.trim_matches('/').to_string());
-            }
-        }
-        let mut spaced: Vec<String> = spaced.into_iter().collect();
-        spaced.sort_by_key(|s| std::cmp::Reverse(s.len()));
-        let mut accounts: Vec<String> = accounts.iter().filter(|a| a.len() >= 3).cloned().collect();
-        accounts.sort_by_key(|s| std::cmp::Reverse(s.len()));
-        let mut remotes: Vec<String> = remotes.to_vec();
-        remotes.sort_by_key(|s| std::cmp::Reverse(s.len()));
-        let r = |s: &str| Regex::new(s).expect("a fixed pattern");
-        Self {
-            key,
-            roots,
-            remotes,
-            spaced,
-            segments,
-            accounts,
-            named: HashMap::new(),
-            tokens: vec![
-                (r(r"(?i)\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=|-]+"), "$1 <removed>"),
-                // "access_token":"…", refresh_token=…, password = …
-                (
-                    r(
-                        r#"(?i)((?:access|refresh|id)_token|token|client_secret|password|pass|api_?key|secret|authorization)(\\?"?\s*[:=]\s*\\?"?)([^"\\\s,}&<]+)"#,
-                    ),
-                    "$1$2<removed>",
-                ),
-                (
-                    r(r"(?i)(--rc-pass|--rc-user|RCLONE_RC_PASS|RCLONE_RC_USER)([= ])\S+"),
-                    "$1$2<removed>",
-                ),
-            ],
-            // Anything long and opaque (Drime's tokens, keys, signatures).
-            opaque: r(r"[A-Za-z0-9_\-+/=|.]{40,}"),
-            email: r(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)+"),
-            rclone_line: r(
-                r"^(\d{4}/\d\d/\d\d \d\d:\d\d:\d\d (?:DEBUG|INFO|NOTICE|ERROR|WARNING|CRITICAL|ALERT|EMERGENCY)\s*:\s)(.+?)(: .*)$",
-            ),
-            quoted_root: r(r"(root|directory|folder|object|file) '([^']+)'"),
-        }
-    }
-
-    /// One name inside a drive: a code, with its extension when it has a
-    /// short one (what kind of file it was often matters).
-    pub fn name(&mut self, seg: &str) -> String {
-        if seg.is_empty() || seg == "." || seg == ".." || is_code(seg) {
-            return seg.to_string();
-        }
-        if let Some(c) = self.named.get(seg) {
-            return c.clone();
-        }
-        let mut h = Sha256::new();
-        h.update(self.key);
-        h.update(seg.as_bytes());
-        let d = h.finalize();
-        let mut code = format!("f-{:02x}{:02x}{:02x}", d[0], d[1], d[2]);
-        if let Some((stem, ext)) = seg.rsplit_once('.') {
-            if !stem.is_empty() && (1..=5).contains(&ext.len()) && ext.chars().all(|c| c.is_ascii_alphanumeric()) {
-                code.push('.');
-                code.push_str(ext);
-            }
-        }
-        self.named.insert(seg.to_string(), code.clone());
-        code
-    }
-
-    /// A path inside a drive, each name coded.
-    pub fn path(&mut self, p: &str) -> String {
-        let mut out = String::with_capacity(p.len());
-        let mut seg = String::new();
-        for ch in p.chars() {
-            if ch == '/' || ch == '\\' {
-                out.push_str(&self.name(&seg));
-                seg.clear();
-                out.push(ch);
-            } else {
-                seg.push(ch);
-            }
-        }
-        out.push_str(&self.name(&seg));
-        out
-    }
-
-    /// One line of a log, or any other text in the report.
-    pub fn line(&mut self, l: &str) -> String {
-        let mut s = l.to_string();
-        for (re, with) in &self.tokens {
-            s = re.replace_all(&s, *with).into_owned();
-        }
-        s = self.addresses(&s);
-        // Known names with spaces first, whole, wherever they are: a path
-        // rule could otherwise end inside one.
-        for name in self.spaced.clone() {
-            if s.contains(&name) {
-                let coded = self.path(&name);
-                s = s.replace(&name, &coded);
-            }
-        }
-        s = self.under_roots(&s);
-        s = self.remote_paths(&s);
-        s = self.quoted(&s);
-        if let Some(c) = self.rclone_line.captures(&s) {
-            let what = c[2].to_string();
-            let said = what.contains(['\'', '"', '<']) || RCLONE_WORDS.contains(&what.as_str());
-            if !said && (!what.contains(' ') || what.contains('/')) {
-                s = format!("{}{}{}", &c[1], self.path(&what), &c[3]);
-            }
-        }
-        let s = self.opaque.replace_all(&s, REMOVED).into_owned();
-        self.words(&s)
-    }
-
-    fn addresses(&mut self, s: &str) -> String {
-        let mut s = s.to_string();
-        for (i, a) in self.accounts.iter().enumerate() {
-            if s.contains(a.as_str()) {
-                s = s.replace(a.as_str(), &format!("<account {}>", i + 1));
-            }
-        }
-        let mut seen: Vec<String> = Vec::new();
-        self.email
-            .replace_all(&s, |c: &regex::Captures| {
-                let a = c[0].to_lowercase();
-                let n = match seen.iter().position(|x| *x == a) {
-                    Some(n) => n,
-                    None => {
-                        seen.push(a);
-                        seen.len() - 1
-                    }
-                };
-                format!("<address {}>", n + 1)
-            })
-            .into_owned()
-    }
-
-    /// The Arborclone folder and the person's folder, and the path after
-    /// them up to where a path ends in a log line.
-    fn under_roots(&mut self, s: &str) -> String {
-        let mut s = s.to_string();
-        for (root, as_) in self.roots.clone() {
-            let mut from = 0;
-            while let Some(i) = find_ci(&s[from..], &root).map(|i| i + from) {
-                let after = i + root.len();
-                // Only the folder itself, not one whose name starts with it.
-                if s[after..]
-                    .chars()
-                    .next()
-                    .is_some_and(|c| c != '\\' && c != '/' && !ends_path(c))
-                {
-                    from = after;
-                    continue;
-                }
-                let end = after + path_end(&s[after..]);
-                let rest = s[after..end].to_string();
-                let coded = if as_ == "%USERPROFILE%" {
-                    self.home_rest(&rest)
-                } else {
-                    self.path(&rest)
-                };
-                s.replace_range(i..end, &format!("{as_}{coded}"));
-                from = i + as_.len() + coded.len();
-            }
-        }
-        s
-    }
-
-    fn home_rest(&mut self, rest: &str) -> String {
-        let mut out = String::new();
-        for (n, seg) in rest.split(['\\', '/']).enumerate() {
-            if n > 0 {
-                out.push(if rest.contains('/') { '/' } else { '\\' });
-            }
-            if KEPT_UNDER_HOME.iter().any(|k| k.eq_ignore_ascii_case(seg)) || is_code(seg) {
-                out.push_str(seg);
-            } else if !seg.is_empty() && !seg.starts_with('<') && !seg.starts_with('%') {
-                out.push_str(&self.name(seg));
-            }
-        }
-        out
-    }
-
-    /// `remote:path` for the drives' sign-ins.
-    fn remote_paths(&mut self, s: &str) -> String {
-        let mut s = s.to_string();
-        for r in self.remotes.clone() {
-            let pat = format!("{r}:");
-            let mut from = 0;
-            while let Some(i) = s[from..].find(&pat).map(|i| i + from) {
-                let before_ok = i == 0
-                    || s[..i]
-                        .chars()
-                        .last()
-                        .is_some_and(|c| !c.is_alphanumeric() && c != '-' && c != '_');
-                let after = i + pat.len();
-                if !before_ok {
-                    from = after;
-                    continue;
-                }
-                let end = after + path_end(&s[after..]);
-                let rest = s[after..end].to_string();
-                let coded = self.path(&rest);
-                s.replace_range(after..end, &coded);
-                from = after + coded.len();
-            }
-        }
-        s
-    }
-
-    /// rclone's "root 'a/b'", "object 'c'".
-    fn quoted(&mut self, s: &str) -> String {
-        let caps: Vec<(String, String)> = self
-            .quoted_root
-            .captures_iter(s)
-            .map(|c| (c[0].to_string(), format!("{} '{}'", &c[1], &c[2])))
-            .collect();
-        let mut s = s.to_string();
-        for (whole, _) in caps {
-            if let Some(c) = self.quoted_root.captures(&whole) {
-                let (kind, p) = (c[1].to_string(), c[2].to_string());
-                let coded = format!("{kind} '{}'", self.path(&p));
-                s = s.replace(&whole, &coded);
-            }
-        }
-        s
-    }
-
-    /// Words that are paths (with a slash) or known names. A path's last
-    /// name may hold spaces: a path word takes the next words with it when
-    /// one of the next few ends in a file extension or a ":" (where a
-    /// message goes on), so "a/notes to self (2).txt" is coded whole.
-    fn words(&mut self, s: &str) -> String {
-        // Words with the spaces before them.
-        let mut parts: Vec<(String, String)> = Vec::new();
-        let mut gap = String::new();
-        let mut word = String::new();
-        for ch in s.chars() {
-            if ch.is_whitespace() {
-                if !word.is_empty() {
-                    parts.push((std::mem::take(&mut gap), std::mem::take(&mut word)));
-                }
-                gap.push(ch);
-            } else {
-                word.push(ch);
-            }
-        }
-        if !word.is_empty() {
-            parts.push((std::mem::take(&mut gap), word));
-        }
-        let mut out = String::with_capacity(s.len());
-        let mut i = 0;
-        while i < parts.len() {
-            let (pre, core, post) = split_punct(&parts[i].1);
-            let pathy = self.pathy(&core);
-            let mut last = i;
-            if pathy && post.is_empty() {
-                for (j, (_, w)) in parts.iter().enumerate().take((i + 7).min(parts.len())).skip(i + 1) {
-                    let (_, c, p) = split_punct(w);
-                    if c.starts_with('<') || c.contains('/') || c.contains('\\') {
-                        break;
-                    }
-                    if has_extension(&c) || p.starts_with(':') {
-                        last = j;
-                        break;
-                    }
-                }
-            }
-            out.push_str(&parts[i].0);
-            if last > i {
-                let mut whole = core.clone();
-                for (g, w) in &parts[i + 1..=last] {
-                    whole.push_str(g);
-                    whole.push_str(w);
-                }
-                let (_, _, tail) = split_punct(&parts[last].1);
-                let whole = whole[..whole.len() - tail.len()].to_string();
-                out.push_str(&pre);
-                out.push_str(&self.path(&whole));
-                out.push_str(&tail);
-                i = last + 1;
-                continue;
-            }
-            out.push_str(&pre);
-            out.push_str(
-                &if pathy || (core.chars().count() >= 3 && self.segments.contains(&core) && !is_code(&core)) {
-                    self.path(&core)
-                } else {
-                    core.clone()
-                },
-            );
-            out.push_str(&post);
-            i += 1;
-        }
-        out
-    }
-
-    /// A word that is a path inside a drive.
-    fn pathy(&self, core: &str) -> bool {
-        !(core.is_empty()
-            || core.starts_with('<')
-            || core.starts_with('%')
-            || core.contains("://")
-            || is_rc_method(core))
-            && core.contains('/')
-            && !core
-                .chars()
-                .all(|c| c == '/' || c.is_ascii_digit() || c == ':' || c == '.')
-            && !core.split('/').all(|seg| seg.is_empty() || is_code(seg))
-    }
-}
-
-/// A word's punctuation before and after it, and what is between.
-fn split_punct(w: &str) -> (String, String, String) {
-    const LEAD: &str = "([{\"'";
-    const TRAIL: &str = ")]},;:\"'";
-    let lead = w
-        .chars()
-        .take_while(|c| LEAD.contains(*c))
-        .map(char::len_utf8)
-        .sum::<usize>();
-    let rest = &w[lead..];
-    let trail = rest
-        .chars()
-        .rev()
-        .take_while(|c| TRAIL.contains(*c))
-        .map(char::len_utf8)
-        .sum::<usize>();
-    let core = &rest[..rest.len() - trail];
-    (
-        w[..lead].to_string(),
-        core.to_string(),
-        rest[rest.len() - trail..].to_string(),
-    )
-}
-
-/// "report.pdf", "(2).txt": a name that ends in a file extension.
-fn has_extension(w: &str) -> bool {
-    w.rsplit_once('.').is_some_and(|(stem, ext)| {
-        !stem.is_empty() && (1..=5).contains(&ext.len()) && ext.chars().all(|c| c.is_ascii_alphanumeric())
-    })
-}
-
-/// An rclone rc method ("operations/list", "config/get"): kept, it says
-/// what was asked.
-fn is_rc_method(s: &str) -> bool {
-    const GROUPS: &[&str] = &[
-        "operations",
-        "config",
-        "core",
-        "options",
-        "vfs",
-        "job",
-        "sync",
-        "rc",
-        "mount",
-        "backend",
-        "cache",
-        "fscache",
-        "debug",
-        "pluginsjob",
-    ];
-    let s = s.trim_matches('"');
-    s.split_once('/').is_some_and(|(g, m)| {
-        GROUPS.contains(&g) && !m.is_empty() && m.chars().all(|c| c.is_ascii_lowercase() || c == '/' || c == '_')
-    })
-}
-
-fn is_code(s: &str) -> bool {
-    let base = s.split('.').next().unwrap_or("");
-    base.len() == 8 && base.starts_with("f-") && base[2..].chars().all(|c| c.is_ascii_hexdigit())
-}
-
-/// Characters that end a path in a log line.
-fn ends_path(c: char) -> bool {
-    matches!(
-        c,
-        '"' | '\'' | ']' | '}' | ')' | ',' | '\t' | '\r' | '\n' | '>' | '|' | '`'
-    )
-}
-
-/// Where a path that starts `s` ends: at a character above, at ": ",
-/// "; ", " (" or " -> ", or at the end of the line. Names may hold spaces, so a
-/// space alone does not end it; what follows in the line may then be
-/// coded with it, which hides more, never less.
-fn path_end(s: &str) -> usize {
-    for (i, c) in s.char_indices() {
-        if ends_path(c) {
-            return i;
-        }
-        let rest = &s[i..];
-        if rest.starts_with(": ") || rest.starts_with("; ") || rest.starts_with(" (") || rest.starts_with(" -> ") {
-            return i;
-        }
-    }
-    s.len()
-}
-
-fn find_ci(hay: &str, needle: &str) -> Option<usize> {
-    if needle.is_empty() || hay.len() < needle.len() {
-        return None;
-    }
-    let n = needle.to_lowercase();
-    let h = hay.to_lowercase();
-    // Lower-casing keeps byte offsets for the ASCII paths this matches; if
-    // it changed a length, look for it as written.
-    if h.len() == hay.len() && n.len() == needle.len() {
-        h.find(&n)
-    } else {
-        hay.find(needle)
-    }
-}
+pub use crate::redact::{Redactor, REMOVED};
 
 // ------------------------------------------------------------------ zip
 
@@ -691,8 +181,22 @@ pub fn recent_logs(logs: &Path, today: chrono::NaiveDate, days: i64) -> Vec<Path
 
 /// Copy a log through the redactor, line by line.
 pub fn redact_file(r: &mut Redactor, from: &Path, to: &mut dyn Write) -> std::io::Result<()> {
-    let f = std::fs::File::open(from)?;
-    let mut rd = std::io::BufReader::new(f);
+    each_line(from, |line| {
+        to.write_all(r.line(line).as_bytes())?;
+        to.write_all(b"\r\n")
+    })
+}
+
+/// Read a log for the names in it, before anything is written.
+pub fn learn_file(r: &mut Redactor, from: &Path) -> std::io::Result<()> {
+    each_line(from, |line| {
+        r.learn(line);
+        Ok(())
+    })
+}
+
+fn each_line(from: &Path, mut f: impl FnMut(&str) -> std::io::Result<()>) -> std::io::Result<()> {
+    let mut rd = std::io::BufReader::new(std::fs::File::open(from)?);
     let mut buf = Vec::new();
     loop {
         buf.clear();
@@ -701,8 +205,7 @@ pub fn redact_file(r: &mut Redactor, from: &Path, to: &mut dyn Write) -> std::io
         }
         let line = String::from_utf8_lossy(&buf);
         let line = line.trim_end_matches(['\r', '\n']);
-        to.write_all(r.line(line).as_bytes())?;
-        to.write_all(b"\r\n")?;
+        f(line)?;
     }
     Ok(())
 }
@@ -738,6 +241,7 @@ pub fn windows_version() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::HashMap;
 
     const KEY: [u8; 16] = [7; 16];
 

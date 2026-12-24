@@ -74,10 +74,7 @@ pub fn run() {
             let page = page_arg(args.into_iter()).unwrap_or_else(|| "settings".into());
             open_page(app, &page, None);
         }))
-        .plugin(tauri_plugin_autostart::init(
-            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
-            Some(vec!["--background"]),
-        ))
+        .plugin(autostart_plugin())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
@@ -196,7 +193,7 @@ pub fn run() {
             });
             Ok(())
         })
-        .build(tauri::generate_context!())
+        .build(context())
         .expect("building the app");
     app.run(move |app, ev| {
         if let RunEvent::ExitRequested { api, code, .. } = ev {
@@ -207,6 +204,29 @@ pub fn run() {
             }
         }
     });
+}
+
+/// Tauri's description of the app. A developer build has an identifier of
+/// its own, so that it and an installed copy are two programs to Windows:
+/// the lock that allows one running copy, and the windows' data folder in
+/// `%LOCALAPPDATA%`, go by the identifier (D-097).
+fn context() -> tauri::Context<tauri::Wry> {
+    let mut c = tauri::generate_context!();
+    let own = arborclone_app::own_identifier(&c.config().identifier, arborclone_core::DISTRIBUTION);
+    c.config_mut().identifier = own;
+    c
+}
+
+/// Start at sign-in. The entry goes by the app's name: a developer build
+/// has its own, or it would point an installed copy's entry at itself, or
+/// remove it (D-097).
+fn autostart_plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
+    let b = tauri_plugin_autostart::Builder::new()
+        .args(["--background"])
+        .app_name(arborclone_app::own_name(arborclone_core::DISTRIBUTION));
+    #[cfg(target_os = "macos")]
+    let b = b.macos_launcher(tauri_plugin_autostart::MacosLauncher::LaunchAgent);
+    b.build()
 }
 
 /// `--open=<page>` or `--open <page>` (tests, a second start). WebDriver
@@ -607,10 +627,13 @@ fn click_at_start(app: &AppHandle) {
     }
 }
 
-/// Installed, not a build run from `target\` (which has no identity of its
-/// own with Windows).
+/// An installed copy: a build for users, not run from `target\` (which has
+/// no identity of its own with Windows).
 #[cfg(windows)]
 fn installed() -> bool {
+    if !arborclone_core::DISTRIBUTION {
+        return false;
+    }
     let dir = std::env::current_exe()
         .ok()
         .and_then(|e| e.parent().map(|p| p.to_path_buf()));

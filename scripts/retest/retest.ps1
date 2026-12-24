@@ -162,6 +162,9 @@ if (-not $script:Only.Count) { $script:Only = $null }
 $script:LocalMode = [bool]$Local
 $script:RcloneConfigArgs = @()
 $script:LocalService = $null
+. (Join-Path $PSScriptRoot 'test-machine-only.ps1')
+# -Local starts a service of its own, under names of its own.
+if (-not $Local -or $InstalledCopy) { Assert-TestMachine }
 . (Join-Path $PSScriptRoot 'test-accounts.ps1')
 . (Join-Path $PSScriptRoot 'kit-helpers.ps1')
 $script:TestAccountRecord = Read-TestAccountRecord $TestAccounts

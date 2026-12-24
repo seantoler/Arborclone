@@ -161,6 +161,8 @@ cargo test --workspace
 
 `arborclonectl` exposes every operation (connecting cloud storage, downloading, freeing space, the trash queue, conflicts). Run `arborclonectl --help`. Paths are written as they appear in the Arborclone folder: `"<cloud drive>/<path>"`.
 
+A build of your own keeps away from an installed Arborclone: it stops with an error until it has names of its own. Set `ARBORCLONE_SOCKET` (on Windows a pipe, for example `\\.\pipe\arborclone-dev`), `ARBORCLONE_STATE_DIR` and `ARBORCLONE_ROOT` (two folders), and on Windows `ARBORCLONE_SYNC_ROOT_ACCOUNT` (any name but `default`) first.
+
 ```bash
 arborclonectl daemon
 ```

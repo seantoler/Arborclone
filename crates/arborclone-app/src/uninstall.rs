@@ -123,6 +123,10 @@ fn starts_at_sign_in() -> Option<bool> {
 /// and anything that went wrong is in `problems` (and the returned text).
 pub async fn run(config: &arborclone_daemon::Config, opts: Options) -> Outcome {
     let mut out = Outcome::default();
+    if let Err(e) = arborclone_daemon::installed::check(config) {
+        out.problems.push(format!("{e:#}"));
+        return out;
+    }
     tracing::info!("uninstall: starting ({opts:?})");
     let client = Client::new(config.socket.clone());
     if crate::daemon::is_running(&client).await {
@@ -193,7 +197,10 @@ pub async fn run(config: &arborclone_daemon::Config, opts: Options) -> Outcome {
     // The uninstaller hides this program's output: leave a log where a
     // person can find it, and with the kept data.
     let _ = std::fs::write(
-        std::env::temp_dir().join(format!("{} uninstall.log", arborclone_core::APP_NAME)),
+        std::env::temp_dir().join(format!(
+            "{} uninstall.log",
+            crate::own_name(arborclone_core::DISTRIBUTION)
+        )),
         &text,
     );
     if !out.data_deleted && config.state_dir.is_dir() {

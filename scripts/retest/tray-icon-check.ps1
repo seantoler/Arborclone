@@ -58,6 +58,8 @@ param(
     [string]$Png
 )
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'test-machine-only.ps1')
+Assert-TestMachine
 . (Join-Path $PSScriptRoot 'display-scale.ps1')
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing
 

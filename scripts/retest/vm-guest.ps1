@@ -26,6 +26,8 @@ param(
     [ValidateSet('Folder', 'WholeCloud')][string]$Mode = 'Folder'
 )
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'test-machine-only.ps1')
+Assert-TestMachine
 # Time for deadlines and durations: a start time plus a stopwatch, which a
 # change of the machine's clock cannot move (after a snapshot was restored
 # the test machine's clock jumped between two times 21 hours apart, and a

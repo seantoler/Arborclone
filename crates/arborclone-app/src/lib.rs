@@ -20,7 +20,28 @@ pub mod window_icon;
 pub mod windows;
 
 use anyhow::{bail, Result};
+use arborclone_core::APP_NAME;
 use serde_json::Value;
+
+/// The name this build uses with Windows where names must differ between
+/// programs (the startup entry): a developer build is not the installed
+/// copy, and must not write or remove its entries (D-097).
+pub fn own_name(distribution: bool) -> String {
+    if distribution {
+        APP_NAME.to_string()
+    } else {
+        format!("{APP_NAME} (developer build)")
+    }
+}
+
+/// The app's identifier for this build, from the one in `tauri.conf.json`.
+pub fn own_identifier(configured: &str, distribution: bool) -> String {
+    if distribution {
+        configured.to_string()
+    } else {
+        format!("{configured}.dev")
+    }
+}
 
 /// The RPC methods windows may call. Anything else (e.g. `shutdown`, which
 /// only the app's Quit uses) is refused, so the web view cannot reach it.
@@ -149,5 +170,25 @@ impl Client {
             }
         })
         .await
+    }
+}
+
+#[cfg(test)]
+mod own_names {
+    use super::*;
+
+    /// The names an installed copy uses with Windows are never a developer
+    /// build's (D-097): the startup entry, the lock that allows one running
+    /// copy and the windows' data folder.
+    #[test]
+    fn a_developer_build_is_another_program_to_windows() {
+        let installed = toast::APP_USER_MODEL_ID;
+        assert_eq!(own_name(true), APP_NAME);
+        assert_eq!(own_identifier(installed, true), installed);
+        assert_ne!(own_name(false), APP_NAME);
+        assert_ne!(own_identifier(installed, false), installed);
+        // As scripts/desktop-run-lib.ps1 knows them, to clean them up.
+        assert!(own_name(false).ends_with("(developer build)"));
+        assert!(own_identifier(installed, false).ends_with(".desktop.dev"));
     }
 }

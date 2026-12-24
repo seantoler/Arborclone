@@ -84,6 +84,12 @@ jobs:
         if: ${{ !cancelled() && steps.rclone.outcome == 'success' && runner.os == 'Windows' }}
         shell: powershell
         run: ./scripts/retest/test-round-helpers.ps1
+      # D-097: the clean-up after a test run never removes anything of an
+      # installed Arborclone, checked with stand-in folders and keys.
+      - name: The clean-up of test runs (Windows)
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        shell: powershell
+        run: ./scripts/test-desktop-run.ps1
       - name: Keep the retest kit's report
         if: always() && runner.os == 'Windows'
         uses: actions/upload-artifact@v7

@@ -5,6 +5,7 @@
 pub mod attention;
 pub mod awake;
 pub mod folder;
+pub mod installed;
 pub mod logfiles;
 pub mod loops;
 pub mod redact;
@@ -401,6 +402,7 @@ pub struct Daemon {
 impl Daemon {
     /// Start rclone and the engine (no background loops yet).
     pub async fn start(config: Config) -> Result<Arc<Self>> {
+        installed::check_service(&config)?;
         std::fs::create_dir_all(&config.state_dir)?;
         let rclone_bin = config
             .rclone
@@ -2595,6 +2597,8 @@ pub async fn run_from_env() -> Result<()> {
     let mut back_tries = 0;
     loop {
         let config = Config::from_env();
+        // Before the data folder is opened or made (D-097).
+        installed::check_service(&config)?;
         let logs = config.state_dir.join("logs");
         std::fs::create_dir_all(&logs)?;
         log_to_files(&logs);

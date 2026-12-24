@@ -39,6 +39,8 @@
 #>
 param([string]$OutRoot, [string]$TestAccounts, [string]$Snapshot, [string]$OtherDisk = 'T:\')
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'test-machine-only.ps1')
+Assert-TestMachine
 $script:Stamp = (Get-Date).ToString('yyyyMMdd-HHmmss')
 if (-not $OutRoot) { $OutRoot = $env:PUBLIC }
 $script:OutDir = Join-Path $OutRoot "arborclone-missing-folder-check-$($script:Stamp)"

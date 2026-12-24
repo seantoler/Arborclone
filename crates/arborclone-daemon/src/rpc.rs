@@ -143,6 +143,7 @@ pub async fn call(
     params: Value,
     on_event: &mut (dyn FnMut(&Value) + Send),
 ) -> anyhow::Result<Value> {
+    crate::installed::check_socket(addr)?;
     #[cfg(unix)]
     {
         let s = tokio::net::UnixStream::connect(addr)

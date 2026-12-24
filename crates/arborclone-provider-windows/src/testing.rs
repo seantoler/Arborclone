@@ -101,4 +101,16 @@ mod tests {
             assert!(!is_stale_test_account(keep, |_| false), "{keep}");
         }
     }
+
+    /// D-097. Only the question itself is tried here: a call that would
+    /// act on "default" must not be made on a computer with an installed
+    /// copy, not even to see it refused.
+    #[test]
+    fn a_developer_build_never_touches_the_installed_folder() {
+        assert!(crate::provider::not_the_installed_folder("default").is_err());
+        assert!(crate::provider::not_the_installed_folder("Default").is_err());
+        for own in ["test-12-run", "trial"] {
+            assert!(crate::provider::not_the_installed_folder(own).is_ok(), "{own}");
+        }
+    }
 }

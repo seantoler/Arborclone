@@ -574,11 +574,24 @@ fn root_id(account: &str) -> Result<SyncRootId> {
         .build())
 }
 
+/// The installed copy's folder is registered as "default". No other build
+/// registers, moves or releases it (D-097).
+pub(crate) fn not_the_installed_folder(account: &str) -> Result<()> {
+    if !arborclone_core::DISTRIBUTION && account.eq_ignore_ascii_case("default") {
+        bail!(
+            "This is a developer build of {APP_NAME}: it never touches the folder registered as {account:?}, \
+             which is the installed {APP_NAME}'s. Give the folder an account name of its own."
+        );
+    }
+    Ok(())
+}
+
 impl WindowsProvider {
     /// Register the sync root (once per user and account) and connect.
     /// `rclone` is the running `rclone rcd` (hydration streams from its
     /// `--rc-serve`).
     pub fn start(cfg: WindowsProviderConfig, db: Arc<Db>, rclone: Endpoint) -> Result<Self> {
+        not_the_installed_folder(&cfg.account)?;
         if !cloud_filter::root::is_supported().unwrap_or(false) {
             bail!("this version of Windows does not support cloud files (the Cloud Files API)");
         }
@@ -763,6 +776,7 @@ impl WindowsProvider {
 
     /// Remove a sync root registration left behind (tests, uninstall).
     pub fn unregister_account(account: &str) -> Result<()> {
+        not_the_installed_folder(account)?;
         let id = root_id(account)?;
         if id.is_registered()? {
             id.unregister()?;

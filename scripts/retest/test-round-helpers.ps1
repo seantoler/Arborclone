@@ -365,6 +365,21 @@ try {
         $missing = @($calls | Where-Object { $allowed -notcontains $_ })
         Need ($missing.Count -eq 0) "called but not allowed: $($missing -join ', ')"
     }
+
+    # An installed Arborclone on a person's own computer is theirs (D-097).
+    Check 'every script that uses an installed Arborclone runs only in the test machine' {
+        . (Join-Path $PSScriptRoot 'test-machine-only.ps1')
+        Need ($null -eq (Get-NotTestMachine ([pscustomobject]@{ Model = 'Virtual Machine' }))) 'refused in a virtual machine'
+        Need ("$(Get-NotTestMachine ([pscustomobject]@{ Model = 'System Product Name' }))" -match 'not the test machine') 'not refused on a real computer'
+        Need ("$(Get-NotTestMachine ([pscustomobject]@{ Model = '' }))" -match 'not the test machine') 'not refused where Windows does not say'
+        $all = @(Get-ChildItem -LiteralPath (Split-Path $PSScriptRoot -Parent) -Filter *.ps1 -Recurse)
+        # Whatever opens a service's pipe.
+        $users = @($all | Where-Object { [IO.File]::ReadAllText($_.FullName) -match 'New-Object System\.IO\.Pipes\.NamedPipeClientStream' })
+        Need ($users.Count -ge 6) "found only $($users.Count) scripts: the search is wrong"
+        foreach ($f in $users) {
+            Need ([IO.File]::ReadAllText($f.FullName) -match '(?m)^\s*(if \(.*\) \{ )?Assert-TestMachine') "$($f.Name) connects to a service and does not check where it runs"
+        }
+    }
 } finally {
     foreach ($p in $started) { try { if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue } } catch { } }
     Start-Sleep -Seconds 1

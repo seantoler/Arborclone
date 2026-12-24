@@ -25,6 +25,8 @@ param(
     [string[]]$Within = @('rename-state')
 )
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'test-machine-only.ps1')
+Assert-TestMachine
 $PrevName = 'Synclone'
 $NewName = 'Arborclone'
 [void](New-Item -ItemType Directory -Force $Out)

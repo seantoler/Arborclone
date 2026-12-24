@@ -153,7 +153,7 @@ async fn a_leftover_probe_registration_is_swept() {
 async fn an_administrator_release_leaves_a_usable_folder_and_no_registration() {
     require_cloud_files!();
     if !arborclone_provider_windows::uninstall::is_elevated() {
-        eprintln!("SKIPPED: releasing as administrator needs an elevated test run (CI runs elevated)");
+        arborclone_testdir::skipped("releasing as administrator needs an elevated test run (CI runs elevated)");
         return;
     }
     let mut h = harness_with(|c| {

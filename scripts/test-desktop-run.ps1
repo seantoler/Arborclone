@@ -195,3 +195,5 @@ Check 'while it runs, the script starts nothing, cleans nothing, says so and lea
 
 if ($script:Failed) { "RESULT: $($script:Failed) FAILED"; exit 1 }
 'RESULT: PASSED'
+# Its last case ends in a refusal on purpose, and CI reads the last exit code.
+exit 0

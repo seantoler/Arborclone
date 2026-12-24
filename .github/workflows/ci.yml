@@ -46,7 +46,9 @@ jobs:
         env:
           ARBORCLONE_PROPTEST_SEED: fixed
         # Every test program runs, so one failure does not hide later ones.
-        run: cargo test --workspace --no-fail-fast -- --nocapture
+        # The script passes the output and the exit code on, and says how many
+        # were skipped (D-100).
+        run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} scripts/test-totals.py --run cargo test --workspace --no-fail-fast -- --nocapture
       # From here on every check runs even when one before it failed, so one
       # failure does not hide the others. The job is red all the same: a
       # failed step fails it, whatever runs after. Without rclone, or when
@@ -58,6 +60,9 @@ jobs:
       - name: The logo check's unit tests
         if: runner.os == 'Linux'
         run: python3 -m unittest discover -s scripts -p "test_check_logos.py"
+      - name: The test totals' own tests
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        run: python3 -m unittest discover -s scripts -p "test_test_totals.py"
       # D-050: docs/PROVIDER_AUDIT.md is generated from the pinned rclone;
       # it must not drift from it or from the script.
       - name: The provider audit matches the pinned rclone

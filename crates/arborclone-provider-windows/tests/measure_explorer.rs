@@ -17,9 +17,10 @@ mod common;
 use common::*;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "a bench: ARBORCLONE_MEASURE_SCRIPT and --include-ignored"]
 async fn measure() {
     let Ok(script) = std::env::var("ARBORCLONE_MEASURE_SCRIPT") else {
-        eprintln!("SKIPPED: set ARBORCLONE_MEASURE_SCRIPT to a PowerShell script to run this bench");
+        arborclone_testdir::skipped("set ARBORCLONE_MEASURE_SCRIPT to a PowerShell script to run this bench");
         return;
     };
     if !cloud_files_supported() {

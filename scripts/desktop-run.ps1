@@ -100,4 +100,11 @@ try {
     }
     Complete-Run $dir
 }
+# What passed, failed and was skipped, over all the logs of this run.
+$py = Get-Command python, python3 -ErrorAction SilentlyContinue | Where-Object { $_.Source -notmatch 'WindowsApps' } | Select-Object -First 1
+if ($py) {
+    $env:GITHUB_STEP_SUMMARY = ''
+    $t = @(& $py.Source (Join-Path $PSScriptRoot 'test-totals.py') (Join-Path $dir '*.log') | Where-Object { $_ })
+    $t; [IO.File]::AppendAllText((Join-Path $dir 'report.txt'), "$($t -join "`r`n")`r`n")
+} else { 'No Python here, so no totals: scripts/test-totals.py makes them.' }
 exit $failed

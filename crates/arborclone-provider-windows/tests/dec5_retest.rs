@@ -296,12 +296,15 @@ async fn a_folder_made_in_the_arborclone_folder_loses_its_arrows_at_once() {
 /// retest's case (Home > Recent in the test account) did not reproduce on
 /// the development PC and is on the manual checklist (D-045).
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "opens Explorer windows: ARBORCLONE_EXPLORER_WINDOW_TEST=1 and --include-ignored"]
 async fn an_explorer_window_with_thumbnails_downloads_nothing() {
     require_cloud_files!();
     // Opens Explorer windows on the desktop for half a minute: opt-in, as
     // `folders_open_in_explorer_are_checked_often` is.
-    if std::env::var("ARBORCLONE_EXPLORER_WINDOW_TEST").as_deref() != Ok("1") {
-        eprintln!("SKIPPED: set ARBORCLONE_EXPLORER_WINDOW_TEST=1 to open an Explorer window for this test");
+    if !arborclone_testdir::switched_on(
+        "ARBORCLONE_EXPLORER_WINDOW_TEST",
+        "to open Explorer windows for this test",
+    ) {
         return;
     }
     let h = harness_with(|cloud| {
@@ -352,7 +355,7 @@ async fn an_explorer_window_with_thumbnails_downloads_nothing() {
     })
     .await;
     if show(5) == 0 {
-        eprintln!("SKIPPED: no Explorer window could be opened here (no desktop)");
+        arborclone_testdir::skipped("no Explorer window could be opened here (no desktop)");
         return;
     }
     for i in [1, 3] {

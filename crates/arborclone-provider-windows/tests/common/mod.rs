@@ -43,7 +43,7 @@ pub fn rp(s: &str) -> RelPath {
 pub fn cloud_files_supported() -> bool {
     let ok = cloud_filter::root::is_supported().unwrap_or(false);
     if !ok {
-        eprintln!("SKIPPED: the Cloud Files API is not available on this machine");
+        arborclone_testdir::skipped("the Cloud Files API is not available on this machine");
     }
     ok
 }

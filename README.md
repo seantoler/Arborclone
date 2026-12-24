@@ -189,7 +189,7 @@ On Windows the Arborclone folder (`%USERPROFILE%\Arborclone`) is a native cloud 
 cargo build -p arborclone-app
 ```
 
-The WebDriver tests for its windows need `tauri-driver` and `msedgedriver`; `scripts/webdriver-setup.ps1` puts both in `target/tools`, then run them with `ARBORCLONE_WEBDRIVER=1 cargo test -p arborclone-app --test webdriver`.
+The WebDriver tests for its windows need `tauri-driver` and `msedgedriver`; `scripts/webdriver-setup.ps1` puts both in `target/tools`, then run them with `ARBORCLONE_WEBDRIVER=1 cargo test -p arborclone-app --test webdriver -- --include-ignored`. Tests that need a switch like this one are "ignored" without `--include-ignored`; `scripts/test-totals.py` says how many tests passed, failed and were skipped.
 
 Arborclone's rclone runs on its own settings file (`rclone.conf` in Arborclone's state folder; `ARBORCLONE_RCLONE_CONFIG` names another, for tests). `RCLONE_CONFIG` names the person's own file, which is only read, for **Cloud drives from your own rclone setup** (D-090). A developer build reads no person's file unless `RCLONE_CONFIG` is set.
 

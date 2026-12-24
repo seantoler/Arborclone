@@ -21,7 +21,7 @@ Tests, developer builds and scripts have names of their own for each of these. H
 - [x] Part 2: a refused download is no row of the panel (D-098). Three tests seen failing first.
 - [x] Part 3.1: the small tests still open (E2c, E7, E8, E9; results in `docs/design/MOVE-FOLDER.md`). Nothing lost, the plan stands. New: after a power cut the folder's contents can be read only once connected.
 - [x] Disconnect's "clearly gone" rule and the slow delete of large folders (D-099), tests seen failing first. On this code: core 82, stand-in 290 and the property test 3, all passed.
-- [ ] Tests that skip themselves say "skipped".
+- [x] Tests that skip themselves say "skipped" (D-100): `--include-ignored` is now needed with a switch; `scripts/test-totals.py` gives the totals, in CI and after `desktop-run.ps1`.
 - [ ] The move: record and recovery, same disk, another disk, refused places, private folder, blocked actions.
 - [ ] **The screens, approved by the owner on 24 Dec** (`docs/design/DESIGN.md` section 12, the Move section of `FRAMES.md`, 26 frames in `docs/design/frames/`), in this PR. Failing tests first; a WebDriver test for each screen, for Hide and coming back, for Cancel move and for a result that came while the dialog was hidden. Words that would not be true are reported, not built and not reworded.
 - [ ] Kit check 19.

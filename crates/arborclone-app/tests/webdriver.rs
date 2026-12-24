@@ -40,11 +40,7 @@ impl Drop for Driver {
 }
 
 fn enabled() -> bool {
-    if std::env::var("ARBORCLONE_WEBDRIVER").as_deref() != Ok("1") {
-        eprintln!("SKIPPED: set ARBORCLONE_WEBDRIVER=1 to run the WebDriver tests");
-        return false;
-    }
-    true
+    arborclone_testdir::switched_on("ARBORCLONE_WEBDRIVER", "to run the WebDriver tests")
 }
 
 /// A port nothing uses. Windows reserves ranges for Hyper-V that can
@@ -308,6 +304,7 @@ fn assert_no_type_names(said: &str) {
 /// test (D-034 "Just one folder", one sign-in for two folders, retest item
 /// 8 and PR #9 item 2 on the Folder step) to the new steps.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "drives the windows: ARBORCLONE_WEBDRIVER=1 and --include-ignored"]
 async fn first_run_window_then_adding_inside_settings() {
     if !enabled() {
         return;
@@ -827,6 +824,7 @@ async fn b2_standin() -> String {
 /// the owner's sheet review of 21 Dec), with a stand-in on this computer
 /// for B2 itself: no account, nothing sent anywhere else.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "drives the windows: ARBORCLONE_WEBDRIVER=1 and --include-ignored"]
 async fn a_backblaze_b2_drive_is_named_in_cloud_storage() {
     if !enabled() {
         return;
@@ -880,6 +878,7 @@ async fn a_backblaze_b2_drive_is_named_in_cloud_storage() {
 /// page; Rename, Disconnect (busy while it works: retest item 7) and Remove
 /// saying what really happens; the limits as one rate for rclone.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "drives the windows: ARBORCLONE_WEBDRIVER=1 and --include-ignored"]
 async fn settings_window_through_webdriver() {
     if !enabled() {
         return;
@@ -1599,6 +1598,7 @@ async fn settings_window_through_webdriver() {
 /// (ports of the old Trash window's tests), then Quit asks, Cancel keeps it
 /// running and Quit stops the service (port of retest item 6).
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "drives the windows: ARBORCLONE_WEBDRIVER=1 and --include-ignored"]
 async fn panel_trash_and_quit_against_the_service() {
     if !enabled() {
         return;
@@ -1689,6 +1689,7 @@ async fn panel_trash_and_quit_against_the_service() {
 /// that many, 24 for more, and the badge beside the newest leaf, inside the
 /// picture however long the folder's name is, in both windows.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "drives the windows: ARBORCLONE_WEBDRIVER=1 and --include-ignored"]
 async fn all_set_has_a_drawing_for_every_number_of_drives() {
     if !enabled() {
         return;
@@ -1800,8 +1801,9 @@ async fn all_set_has_a_drawing_for_every_number_of_drives() {
 /// search list open, a browser sign-in waiting (no browser opens:
 /// ARBORCLONE_NO_BROWSER), Drime's token step, All set at 20 drives.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "drives the windows: ARBORCLONE_WEBDRIVER=1 and --include-ignored"]
 async fn screens_for_the_sheet() {
-    if !enabled() || std::env::var("ARBORCLONE_WEBDRIVER_SHEET").as_deref() != Ok("1") {
+    if !enabled() || !arborclone_testdir::switched_on("ARBORCLONE_WEBDRIVER_SHEET", "to make the screenshot sheet") {
         return;
     }
     let d = daemon().await;
@@ -1893,6 +1895,7 @@ async fn screens_for_the_sheet() {
 /// uploaded yet; Cancel changes nothing; a new folder disconnects the
 /// drive; nothing is deleted from the cloud.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "drives the windows: ARBORCLONE_WEBDRIVER=1 and --include-ignored"]
 async fn a_missing_folder_is_said_and_a_new_one_only_after_the_question() {
     if !enabled() {
         return;

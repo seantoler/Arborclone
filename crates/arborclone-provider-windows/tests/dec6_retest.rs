@@ -276,10 +276,13 @@ async fn explorer_reading_a_file_by_itself_downloads_nothing() {
 /// tests. (Not through the clipboard: a clipboard manager on the
 /// development PC reads every copied file and downloaded it first.)
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "opens Explorer windows: ARBORCLONE_EXPLORER_WINDOW_TEST=1 and --include-ignored"]
 async fn explorer_copying_or_moving_a_file_out_still_downloads_it() {
     require_cloud_files!();
-    if std::env::var("ARBORCLONE_EXPLORER_WINDOW_TEST").as_deref() != Ok("1") {
-        eprintln!("SKIPPED: set ARBORCLONE_EXPLORER_WINDOW_TEST=1 to open Explorer windows for this test");
+    if !arborclone_testdir::switched_on(
+        "ARBORCLONE_EXPLORER_WINDOW_TEST",
+        "to open Explorer windows for this test",
+    ) {
         return;
     }
     let h = harness_with(|cloud| {
@@ -308,7 +311,7 @@ async fn explorer_copying_or_moving_a_file_out_still_downloads_it() {
         dest.display()
     ));
     if out.trim() == "no windows" {
-        eprintln!("SKIPPED: no Explorer window could be opened here (no desktop)");
+        arborclone_testdir::skipped("no Explorer window could be opened here (no desktop)");
         return;
     }
     assert_eq!(

@@ -10,7 +10,7 @@ use arborclone_core::moving::{Kind, MoveDisk};
 
 use crate::STUB_EXT;
 
-#[derive(Default)]
+#[derive(Debug, Default)]
 struct Told {
     /// Everything in these folders is on another disk than the rest.
     other_disks: Vec<PathBuf>,
@@ -23,7 +23,7 @@ struct Told {
 }
 
 /// See the module. What a test tells it holds for every copy of it.
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 pub struct StubDisk {
     recycle: PathBuf,
     told: Arc<Mutex<Told>>,

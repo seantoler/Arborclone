@@ -52,6 +52,10 @@ impl Options {
     }
 }
 
+/// What `--uninstall` ends with when nothing was uninstalled: the
+/// uninstaller stops (installer-hooks.nsh).
+pub const REFUSED: i32 = 3;
+
 /// What was done, for the uninstall log and tests.
 #[derive(Debug, Default)]
 pub struct Outcome {
@@ -70,6 +74,9 @@ pub struct Outcome {
     /// Drives a later install connects again (data kept).
     pub drives_to_resume: usize,
     pub problems: Vec<String>,
+    /// The folder is being moved: nothing was done, and the uninstaller
+    /// stops ([`REFUSED`]).
+    pub refused: bool,
     /// Plain words for the person, if something needs their attention.
     pub message: Option<String>,
 }
@@ -129,6 +136,15 @@ pub async fn run(config: &arborclone_daemon::Config, opts: Options) -> Outcome {
     }
     tracing::info!("uninstall: starting ({opts:?})");
     let client = Client::new(config.socket.clone());
+    // A move of the folder is finished or cancelled first (D-101).
+    if matches!(client.call("status", serde_json::json!({})).await, Ok(s) if !s["move"].is_null()) {
+        tracing::warn!("uninstall: refused, the {APP_NAME} folder is being moved");
+        out.refused = true;
+        out.message = Some(format!(
+            "The {APP_NAME} folder is being moved. Wait until that is done, or cancel the move in Settings, then uninstall {APP_NAME}.\n\nNothing was removed."
+        ));
+        return out;
+    }
     if crate::daemon::is_running(&client).await {
         crate::daemon::stop(&client).await;
         let t = Instant::now();

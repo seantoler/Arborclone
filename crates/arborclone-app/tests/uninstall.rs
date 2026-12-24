@@ -182,3 +182,51 @@ fn the_uninstallers_arguments_are_read() {
     let o = Options::from_args(["x", "--uninstall", "--all-users"].map(String::from));
     assert!(o.all_users && !o.delete_data);
 }
+
+/// A move of the folder under way (D-101): refused, and nothing is stopped,
+/// released or deleted.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn while_the_folder_is_being_moved_it_is_refused() {
+    let t = Tmp::new("moving");
+    let mut c = config(&t.0);
+    c.provider = arborclone_daemon::ProviderKind::Stub;
+    c.rclone = Some(arborclone_rclone::locate::find_rclone().expect("rclone: run scripts/fetch-rclone"));
+    c.rclone_config = Some(t.0.join("rclone.conf"));
+    c.first_run = false;
+    let disk = arborclone_provider_stub::moving::StubDisk::new(t.0.join("bin"));
+    disk.another_disk(t.0.join("other"));
+    let open = c.sync_root.join("open.txt");
+    std::fs::create_dir_all(&c.sync_root).unwrap();
+    std::fs::write(&open, "x").unwrap();
+    disk.set_writing(&open, true);
+    c.stub_disk = Some(disk);
+    let d = arborclone_daemon::Daemon::start(c.clone()).await.unwrap();
+    let running = tokio::spawn(d.clone().run());
+    let call = |m: &'static str, p: serde_json::Value| {
+        let d = d.clone();
+        async move {
+            let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+            d.dispatch(m, p, tx).await.unwrap()
+        }
+    };
+    let to = t.0.join("other");
+    let m = call("location.move", serde_json::json!({ "path": to })).await;
+    assert_eq!(m["ok"], true, "{m}");
+    let out = run(
+        &c,
+        Options {
+            delete_data: true,
+            ..Default::default()
+        },
+    )
+    .await;
+    assert!(out.refused, "{out:?}");
+    let said = out.message.unwrap();
+    assert!(said.contains("is being moved"), "{said}");
+    assert!(!out.service_stopped && !out.data_deleted);
+    assert!(!call("status", serde_json::json!({})).await["move"].is_null());
+    call("location.move_cancel", serde_json::json!({})).await;
+    d.shutdown();
+    running.await.unwrap().unwrap();
+    assert_eq!(std::fs::read(&open).unwrap(), b"x");
+}

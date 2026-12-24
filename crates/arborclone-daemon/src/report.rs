@@ -280,6 +280,25 @@ mod tests {
         r#"2026-12-21T10:15:14.000001Z  INFO arborclone_core: password = hunter2planted"#,
         r#"2026-12-21T10:15:15.000001Z  INFO arborclone_core::engine::ops: renamed c6/notes to self.txt to c6/notes to self (2).txt in Google upgrade-check"#,
         r#"2026-12-21T10:15:16.000001Z  INFO arborclone_core::engine::ops: uploaded C:\Users\sean.tester\Arborclone\Google upgrade-check\Weekend in Porto\menu card.pdf (3 bytes)"#,
+        // A move of the folder (D-101): names no database or path shows.
+        r#"2026-12-24T10:15:01.000001Z  INFO arborclone_daemon::mover: moving the Arborclone folder from C:\Users\sean.tester\Arborclone to E:\Sailing club\Arborclone"#,
+        r#"2026-12-24T10:15:02.000001Z  WARN arborclone_daemon::mover: moving the Arborclone folder: E:\Sailing club\my last will.docx is open in another program. Close it, then try again."#,
+        r#"2026-12-24T10:15:03.000001Z  WARN arborclone_daemon::mover: the Arborclone folder was not moved: Google upgrade-check/Letters home/dear aunt.txt was renamed or moved here, and the cloud doesn't have that yet. Let syncing finish first."#,
+        r#"2026-12-24T10:15:04.000001Z  INFO arborclone_daemon::mover: the Arborclone folder was moved to E:\Sailing club\Arborclone; 2 file(s) stayed in the old one"#,
+        r#"2026-12-24T10:15:05.000001Z  WARN arborclone_daemon::mover: E:\Sailing club\Arborclone holds something new and stays"#,
+        r#"2026-12-24T10:15:06.000001Z  WARN arborclone_core::moving: E:\Sailing club\Letters home\dear aunt.txt is missing in the new folder; copied again"#,
+        r#"2026-12-24T10:15:07.000001Z  WARN arborclone_core::engine::move_hold: 3 cloud-only item(s) of Letters home/dear aunt are not back yet: the disk is full"#,
+        r#"2026-12-24T10:15:08.000001Z  WARN arborclone_core::engine::move_hold: Letters home/dear aunt.txt could not be put back as a cloud-only item; the next look at the cloud brings it"#,
+        r#"2026-12-24T10:15:09.000001Z  WARN arborclone_core::moving: the Recycle Bin did not take a file of the old folder: E:\Sailing club\my last will.docx is still there"#,
+        r#"2026-12-24T10:15:10.000001Z  WARN arborclone_daemon::mover: finishing the move of the Arborclone folder: reading E:\Sailing club\my last will.docx: Access is denied. (os error 5); trying again"#,
+        r#"2026-12-24T10:15:11.000001Z  WARN arborclone_daemon::mover: moving the Arborclone folder: the copy of E:\Sailing club\my last will.docx is not the same as the file"#,
+        r#"2026-12-24T10:15:11.500001Z  WARN arborclone_daemon::mover: the Arborclone folder was not moved: E:\Sailing club\what is a will.docx is open in another program. Close it, then try again."#,
+        r#"2026-12-24T10:15:12.000001Z  WARN arborclone_daemon::mover: moving the Arborclone folder: E:\Sailing club\my last will.docx changed while it was copied"#,
+        r#"2026-12-24T10:15:13.000001Z  WARN arborclone_daemon::mover: moving the Arborclone folder: E:\Sailing club\my last will.docx is a link to another place. Take it out of the folder first."#,
+        r#"2026-12-24T10:15:14.000001Z  WARN arborclone_daemon::mover: the Arborclone folder was not moved: There is already something at E:\Sailing club\Arborclone."#,
+        r#"2026-12-24T10:15:15.000001Z  WARN arborclone_daemon::mover: making E:\Sailing club\Arborclone private: Access is denied. (os error 5)"#,
+        r#"2026-12-24T10:15:16.000001Z DEBUG arborclone_core::engine::move_hold: the mark of Letters home/dear aunt.txt: busy"#,
+        r#"2026-12-24T10:15:17.000001Z  WARN arborclone_daemon::mover: looking through Letters home: busy"#,
     ];
 
     const PLANTED: &[&str] = &[
@@ -310,6 +329,13 @@ mod tests {
         "photos",
         "picture",
         "Taxes",
+        "Sailing",
+        "club",
+        "last will",
+        "a will",
+        "will.docx",
+        "Letters",
+        "aunt",
     ];
 
     #[test]
@@ -320,6 +346,15 @@ mod tests {
         for p in PLANTED {
             assert!(!all.contains(p), "{p} survived:\n{all}");
         }
+        // Each alone, too: a log may hold only the one.
+        for l in FIXTURE.iter().filter(|l| l.contains("mov")) {
+            let one = redactor().line(l);
+            for p in PLANTED {
+                assert!(!one.contains(p), "{p} survived:\n{one}");
+            }
+        }
+        assert!(all.contains("is open in another program"), "{all}");
+        assert!(all.contains("the cloud doesn't have that yet"), "{all}");
         // What helps a reader is still there.
         assert!(all.contains("<Arborclone folder>\\"), "{all}");
         assert!(

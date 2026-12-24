@@ -63,6 +63,9 @@ pub struct Record {
     /// Why it is being undone, in plain words.
     #[serde(default)]
     pub why: Option<String>,
+    /// The highest folder above the new place that the move made.
+    #[serde(default)]
+    pub made_above: Option<PathBuf>,
 }
 
 pub fn record_file(state: &Path) -> PathBuf {
@@ -95,6 +98,7 @@ impl Record {
             stage: Stage::Copying,
             bytes: 0,
             why: None,
+            made_above: None,
         })
     }
 
@@ -119,6 +123,15 @@ impl Record {
         Ok(Some(
             serde_json::from_slice(&text).with_context(|| format!("{} can't be understood", p.display()))?,
         ))
+    }
+
+    /// What identifies the folder in the new place.
+    pub fn new_id(&self) -> Option<&str> {
+        if self.same_disk {
+            self.from_id.as_deref()
+        } else {
+            self.to_id.as_deref()
+        }
     }
 
     pub fn save(&self, state: &Path) -> Result<()> {
@@ -557,6 +570,25 @@ pub fn remove_work(r: &Record) -> Result<()> {
     match std::fs::symlink_metadata(&work) {
         Err(e) if clearly_absent(&e) => Ok(()),
         _ => bail!("{} could not be removed", work.display()),
+    }
+}
+
+/// The highest folder above `to` that is not there yet, if any.
+pub fn missing_above(to: &Path) -> Option<PathBuf> {
+    to.ancestors()
+        .skip(1)
+        .take_while(|p| std::fs::symlink_metadata(p).is_err_and(|e| clearly_absent(&e)))
+        .last()
+        .map(Path::to_path_buf)
+}
+
+/// The folders made above the new place go again, if nothing is in them.
+pub fn remove_made_above(r: &Record) {
+    let Some(top) = &r.made_above else { return };
+    for p in r.to.ancestors().skip(1) {
+        if !p.starts_with(top) || std::fs::remove_dir(p).is_err() {
+            break;
+        }
     }
 }
 

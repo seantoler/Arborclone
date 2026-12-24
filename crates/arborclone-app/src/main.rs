@@ -77,6 +77,14 @@ fn main() {
         let rt = tokio::runtime::Runtime::new().expect("starting the uninstall runtime");
         let out = rt.block_on(arborclone_app::uninstall::run(&config, opts));
         tracing::info!("uninstall: {out:?}");
+        if out.refused {
+            if let Some(m) = &out.message {
+                if !std::env::args().any(|a| a == "--quiet") {
+                    arborclone_app::uninstall::tell(m);
+                }
+            }
+            std::process::exit(arborclone_app::uninstall::REFUSED);
+        }
         // The notification class registered for this person (SERVICE-BATCH
         // 3.3); an update keeps it (the installer then skips this step). A
         // developer build never registers one, so what is there belongs to

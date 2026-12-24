@@ -53,6 +53,8 @@ pub async fn daemon_with(change: impl FnOnce(&mut Config)) -> D {
     let config = Config {
         state_dir: tmp.path().join("state"),
         sync_root: tmp.path().join("root"),
+        root_given: false,
+        stub_disk: None,
         socket: socket.clone(),
         rclone_config: Some(conf),
         // No person's own rclone file unless a test names a throwaway one.

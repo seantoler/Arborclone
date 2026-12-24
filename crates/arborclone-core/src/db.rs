@@ -540,6 +540,17 @@ impl Db {
         Self::init(conn)
     }
 
+    /// A copy of the whole database as it is now, at `to` (one that is
+    /// there is replaced).
+    pub fn copy_to(&self, to: &Path) -> anyhow::Result<()> {
+        match std::fs::remove_file(to) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
+            _ => {}
+        }
+        self.lock().execute("VACUUM INTO ?1", [to.to_string_lossy()])?;
+        Ok(())
+    }
+
     pub fn open_in_memory() -> DbResult<Self> {
         Self::init(Connection::open_in_memory()?)
     }

@@ -30,6 +30,15 @@
     ${EndIf}
     nsExec::ExecToLog '"$INSTDIR\${MAINBINARYNAME}.exe" --uninstall$R1'
     Pop $0
+    ; The ${PRODUCTNAME} folder is being moved (D-101): it has said so, and
+    ; nothing was removed.
+    ${If} $0 == 3
+      ${If} ${Silent}
+        SetErrorLevel 3
+        Quit
+      ${EndIf}
+      Abort "The ${PRODUCTNAME} folder is being moved. Uninstall ${PRODUCTNAME} when that is done."
+    ${EndIf}
   ${EndIf}
 !macroend
 

@@ -193,6 +193,17 @@ pub fn remember_folder(db: &crate::db::Db, path: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Remember a folder that cannot be looked at now by what is known of it:
+/// it is waited for.
+pub fn remember_folder_as(db: &crate::db::Db, path: &Path, id: Option<&str>) -> Result<()> {
+    let k = KnownFolder {
+        path: path.to_path_buf(),
+        id: id.map(str::to_string),
+    };
+    db.set_setting(KNOWN, &serde_json::to_string(&k)?)?;
+    Ok(())
+}
+
 /// The next folder used is a new one: an uninstall removed the empty one,
 /// or the person chose to start with another.
 pub fn forget_folder(db: &crate::db::Db) -> Result<()> {

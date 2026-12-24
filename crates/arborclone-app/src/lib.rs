@@ -50,6 +50,12 @@ pub const UI_METHODS: &[&str] = &[
     "drive.list",
     "location.check",
     "location.set",
+    // Moving it to another place (D-101).
+    "location.move_check",
+    "location.move",
+    "location.move_cancel",
+    "location.move_retry",
+    "location.move_seen",
     // The Arborclone folder is missing (D-092).
     "folder.retry",
     "folder.start_new",

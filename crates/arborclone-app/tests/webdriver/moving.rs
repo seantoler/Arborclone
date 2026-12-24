@@ -108,7 +108,7 @@ impl Service {
     fn old(&self) -> PathBuf {
         self.base.join("old").join("Arborclone")
     }
-    fn new(&self) -> PathBuf {
+    fn target(&self) -> PathBuf {
         self.base.join("new").join("Arborclone")
     }
     /// Null while it starts again.
@@ -204,7 +204,7 @@ async fn a_move_is_hidden_cancelled_and_told_of_once() {
     click(&c, "#move-root").await;
     let said = dialog(&c, "Move the Arborclone folder?").await;
     assert!(
-        said.contains(&format!("From {} to {}.", s.old().display(), s.new().display())),
+        said.contains(&format!("From {} to {}.", s.old().display(), s.target().display())),
         "{said}"
     );
     assert!(
@@ -213,7 +213,7 @@ async fn a_move_is_hidden_cancelled_and_told_of_once() {
     );
     press(&c, "Cancel").await;
     no_dialog(&c).await;
-    assert!(!s.moving().await && !s.new().exists());
+    assert!(!s.moving().await && !s.target().exists());
 
     // ---- Copying: Esc hides it, the card carries on.
     s.step("wait-copying", true);
@@ -248,7 +248,7 @@ async fn a_move_is_hidden_cancelled_and_told_of_once() {
         json!(false),
         "cancelled: nothing to tell"
     );
-    assert!(s.old().join("OneDrive/Books/Dune.m4b").exists() && !s.new().exists());
+    assert!(s.old().join("OneDrive/Books/Dune.m4b").exists() && !s.target().exists());
 
     // ---- Cancel move in the dialog.
     s.step("wait-copying", true);
@@ -261,7 +261,7 @@ async fn a_move_is_hidden_cancelled_and_told_of_once() {
     s.step("wait-copying", false);
     s.over().await;
     no_dialog(&c).await;
-    assert!(!s.new().exists());
+    assert!(!s.target().exists());
 
     // ---- Hidden, and it ends while Settings is open. No Cancel move
     // during the switch, in the card and in the dialog's place.
@@ -288,7 +288,7 @@ async fn a_move_is_hidden_cancelled_and_told_of_once() {
     assert!(
         said.contains(&format!(
             "It is now at {}, and syncing has started again. The old copies were deleted.",
-            s.new().display()
+            s.target().display()
         )),
         "{said}"
     );
@@ -300,7 +300,7 @@ async fn a_move_is_hidden_cancelled_and_told_of_once() {
         "the new place in the card",
         &format!(
             "return document.getElementById('page').innerText.includes({:?});",
-            s.new().display().to_string()
+            s.target().display().to_string()
         ),
         20,
     )
@@ -399,7 +399,7 @@ async fn a_move_that_meets_trouble_says_so_and_goes_on() {
     );
     press(&c, "Close").await;
     no_dialog(&c).await;
-    assert!(open.exists() && !s.new().exists());
+    assert!(open.exists() && !s.target().exists());
     let _ = c.close().await;
 
     // ---- Needs attention has it, with Try again: Settings opens on it.

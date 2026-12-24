@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 
 pub use disk::{Blocked, Cancelled, Found, Kind, MoveDisk};
 
-use crate::folder::{clearly_absent, is_same_folder, write_safely};
+use crate::folder::{clearly_absent, is_same_folder, remove_patiently, write_safely};
 use crate::types::LocalFingerprint;
 use crate::APP_NAME;
 
@@ -147,12 +147,7 @@ impl Record {
     /// The move is over: its record goes last.
     pub fn done(state: &Path) -> Result<()> {
         for p in [list_file(state), database_copy(state), record_file(state)] {
-            match std::fs::remove_file(&p) {
-                Err(e) if !clearly_absent(&e) => {
-                    return Err(e).with_context(|| format!("removing {}", p.display()));
-                }
-                _ => {}
-            }
+            remove_patiently(&p)?;
         }
         Ok(())
     }
@@ -189,6 +184,10 @@ impl Entry {
     /// Whether a file as `fp` describes it is the one that was copied.
     pub fn is(&self, fp: &LocalFingerprint) -> bool {
         self.stamp() == *fp
+    }
+    /// Whether the cloud has it as it is here (`Engine::uploaded_files`).
+    pub fn is_in(&self, uploaded: &HashMap<String, LocalFingerprint>, places: &Places) -> bool {
+        uploaded.get(&places.key(&self.path)).is_some_and(|fp| self.is(fp))
     }
     fn stamp(&self) -> LocalFingerprint {
         LocalFingerprint {
@@ -264,6 +263,25 @@ impl Places {
             .filter(|(_, k)| *k == "cloud")
             .map(|(p, _)| p.as_str())
     }
+}
+
+/// The files with content, as [`copy_changes`] would list them, without
+/// what is in them.
+pub fn list_of(found: &[Found]) -> List {
+    let files = found.iter().filter(|f| f.kind == Kind::File);
+    files
+        .map(|f| {
+            let e = Entry {
+                path: f.path.clone(),
+                kind: "file".into(),
+                size: f.stamp.size,
+                mtime_ns: f.stamp.mtime_ns,
+                change: f.change,
+                sum: String::new(),
+            };
+            (f.path.clone(), e)
+        })
+        .collect()
 }
 
 /// The size of the files with content, all that is copied.

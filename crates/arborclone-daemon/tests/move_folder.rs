@@ -381,6 +381,9 @@ async fn it_moves_on_the_same_disk_and_to_another_and_syncing_goes_on() {
         } else {
             assert!(bin.is_empty());
         }
+        // The windows say "deleted" only when that is all that happened.
+        assert_eq!(o["recycled"], json!(bin.len()), "{o}");
+        assert_eq!(c["recycles"], json!(bin.len()), "{c}");
         // Shown once.
         r.call("location.move_seen", json!({})).await.unwrap();
         assert!(r.status().await["move_result"].is_null());
@@ -428,6 +431,20 @@ async fn an_open_file_waits_for_the_person_and_cancel_puts_everything_back() {
         assert_eq!(s["move"]["file"], json!(open), "{s}");
         assert_eq!(s["move"]["can_cancel"], true, "{s}");
         assert_eq!(s["state"], "Syncing", "{s}");
+        // It needs the person: said also where no window is open.
+        let a = r.call("attention", json!({})).await.unwrap();
+        let item = a["items"].as_array().unwrap().iter().find(|i| i["kind"] == "move_open");
+        let item = item.unwrap_or_else(|| panic!("{a}"));
+        assert_eq!(item["title"], "A file is open in another program", "{a}");
+        assert_eq!(item["file"], json!(open), "{a}");
+        assert_eq!(
+            item["text"],
+            format!(
+                "Save and close it, then try again. Your folder is still at {}. Syncing stays paused until you try again or cancel.",
+                t.from().display()
+            ),
+            "{a}"
+        );
         // Everything waits meanwhile, and says so.
         let l = r.call("drive.list", json!({})).await.unwrap();
         assert_eq!(l[0]["status"], "paused", "{l}");
@@ -444,6 +461,8 @@ async fn an_open_file_waits_for_the_person_and_cancel_puts_everything_back() {
         assert_eq!(c["cancelled"], true);
         let o = r.over().await;
         assert!(o.is_null(), "the person cancelled: nothing to tell ({o})");
+        let a = r.call("attention", json!({})).await.unwrap();
+        assert!(!a.to_string().contains("move_open"), "{a}");
         assert_eq!(files(&t.from()), had);
         assert!(!t.to().exists());
         t.assert_no_traces("cancelled");

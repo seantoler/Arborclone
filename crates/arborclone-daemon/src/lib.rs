@@ -1424,6 +1424,15 @@ impl Daemon {
                 "text": folder_missing_text(f["path"].as_str()),
             }));
         }
+        // A move that waits for the person to close a file.
+        if let Some(s) = self.mover.shown().filter(|s| s.stage == "open") {
+            items.push(json!({
+                "kind": "move_open",
+                "file": s.file,
+                "title": mover::OPEN_TITLE,
+                "text": mover::open_text(&s),
+            }));
+        }
         // A move of the folder that did not work (D-101).
         if let Some(o) = mover::result(&e.db).filter(|o| !o.ok) {
             items.push(json!({
@@ -1555,6 +1564,7 @@ impl Daemon {
                         (format!("conflict:{id}"), false, id)
                     }
                     "folder" => ("folder".to_string(), true, 0),
+                    "move_open" => ("move_open".to_string(), true, 0),
                     "move" => {
                         let id = v["move_id"].as_str().unwrap_or("");
                         (format!("move:{id}"), false, id.parse().unwrap_or(0))
@@ -2497,8 +2507,9 @@ impl Daemon {
                 );
                 let mut n = 0;
                 for (shown, item) in &all {
-                    // Nothing syncs until the folder is back: that stays.
-                    if item["kind"] == "folder" {
+                    // Nothing syncs until the folder is back, or the file
+                    // is closed: these stay.
+                    if item["kind"] == "folder" || item["kind"] == "move_open" {
                         continue;
                     }
                     if key.is_some_and(|k| k != shown.key) || attention::hidden(&d, shown) {
@@ -2591,6 +2602,7 @@ impl Daemon {
                     Ok(plan) => plan,
                     Err(no) => return Ok(no),
                 };
+                let recycles = self.would_recycle(&plan)?;
                 if method == "location.move" {
                     self.begin_move(&plan)?;
                 }
@@ -2601,6 +2613,7 @@ impl Daemon {
                     "same_disk": plan.same_disk,
                     "bytes": plan.bytes,
                     "long_paths": plan.long_paths,
+                    "recycles": recycles,
                 })
             }
             "location.move_cancel" => json!({ "cancelled": self.mover.cancel() }),

@@ -55,6 +55,16 @@ pub const NOT_DURING_A_MOVE: &[&str] = &[
 
 pub const FAILED_TITLE: &str = concat!("The ", app_name!(), " folder could not be moved");
 
+/// A move waits because something is open; the words of its screen.
+pub const OPEN_TITLE: &str = "A file is open in another program";
+
+pub fn open_text(s: &Shown) -> String {
+    format!(
+        "Save and close it, then try again. Your folder is still at {}. Syncing stays paused until you try again or cancel.",
+        s.from.display()
+    )
+}
+
 /// The words under [`FAILED_TITLE`] in What needs attention.
 pub fn failed_text(o: &Outcome) -> String {
     format!(
@@ -102,6 +112,10 @@ pub struct Outcome {
     /// Files that stayed in the old folder, and why each.
     #[serde(default)]
     pub left: Vec<Left>,
+    /// How many old files went to the Recycle Bin instead of being
+    /// deleted: the cloud does not have them as they are.
+    #[serde(default)]
+    pub recycled: usize,
     /// The old folder could not be looked at: nothing in it was deleted.
     #[serde(default)]
     pub not_cleared: bool,
@@ -560,6 +574,7 @@ fn undo(state: &Path, db: &Db, disk: &dyn MoveDisk, r: &mut Record) -> Result<()
                 same_disk: r.same_disk,
                 why: Some(why.clone()),
                 left: Vec::new(),
+                recycled: 0,
                 not_cleared: false,
                 seen: false,
             },
@@ -622,6 +637,12 @@ pub fn disk_name(p: &Path) -> String {
     }
 }
 
+/// The folder that was there before the move, above the new one, is not.
+fn new_disk_gone(r: &Record) -> bool {
+    let first_made = r.made_above.as_deref().unwrap_or(&r.to);
+    !first_made.parent().is_some_and(Path::is_dir)
+}
+
 /// Why it did not work, for the person.
 fn plain(e: &anyhow::Error, r: &Record) -> String {
     if let Some(b) = e.downcast_ref::<Blocked>() {
@@ -636,7 +657,7 @@ fn plain(e: &anyhow::Error, r: &Record) -> String {
     if full {
         return format!("There isn't enough space left on {}.", disk_name(&r.to));
     }
-    if !r.same_disk && !r.work().is_dir() && !r.to.is_dir() {
+    if !r.same_disk && new_disk_gone(r) {
         return format!("{} was disconnected while files were being copied.", disk_name(&r.to));
     }
     if std::fs::symlink_metadata(&r.from).is_err() {
@@ -650,6 +671,8 @@ pub struct Plan {
     pub to: PathBuf,
     pub same_disk: bool,
     pub bytes: u64,
+    /// Everything with content, for a move to another disk.
+    files: List,
     /// Paths over what some programs can open.
     pub long_paths: bool,
 }
@@ -693,8 +716,14 @@ pub fn check(c: &Config, disk: &dyn MoveDisk, path: &str) -> Result<std::result:
     }
     let base = to.as_os_str().len() + 1;
     let long_paths = cfg!(windows) && found.iter().any(|f| base + f.path.as_os_str().len() >= 260);
+    let files = if same_disk {
+        List::new()
+    } else {
+        moving::list_of(&found)
+    };
     Ok(Ok(Plan {
         to,
+        files,
         same_disk,
         bytes,
         long_paths,
@@ -737,6 +766,16 @@ enum End {
 }
 
 impl Daemon {
+    /// How many old files would go to the Recycle Bin (see `Outcome`).
+    pub fn would_recycle(&self, plan: &Plan) -> Result<usize> {
+        if plan.same_disk {
+            return Ok(0);
+        }
+        let places = Places::new(&*self.mover.disk, &plan.files);
+        let uploaded = self.engine.uploaded_files(&places)?;
+        Ok(plan.files.values().filter(|e| !e.is_in(&uploaded, &places)).count())
+    }
+
     /// Write the move down and begin it. Everything after this goes on
     /// whatever the windows do.
     pub fn begin_move(self: &Arc<Self>, plan: &Plan) -> Result<()> {
@@ -877,6 +916,7 @@ impl Daemon {
             if n != 0 {
                 done.set((done.get() + n).max(0));
                 m.show(|s| {
+                    s.stage = "copying";
                     s.done = done.get() as u64;
                     s.total = s.total.max(s.done);
                 });
@@ -1043,15 +1083,17 @@ impl Daemon {
             std::thread::sleep(Duration::from_secs(1));
         }
         point("settled");
-        let (mut left, mut not_cleared) = (Vec::new(), false);
+        let (mut left, mut recycled, mut not_cleared) = (Vec::new(), 0, false);
         if let Some(places) = &places {
-            let in_cloud = |p: &Path| {
-                uploaded
-                    .get(&places.key(p))
-                    .is_some_and(|fp| list.get(p).is_some_and(|e| e.is(fp)))
-            };
+            let in_cloud = |p: &Path| list.get(p).is_some_and(|e| e.is_in(&uploaded, places));
             match moving::clear_old(&*self.mover.disk, &r.from, &list, &in_cloud) {
-                Ok(l) => left = l,
+                Ok(l) => {
+                    recycled = list
+                        .values()
+                        .filter(|e| e.is_file() && !in_cloud(&e.path) && !l.iter().any(|x| x.path == e.path))
+                        .count();
+                    left = l;
+                }
                 Err(e) => {
                     tracing::warn!("clearing the old folder: {e:#}");
                     not_cleared = !matches!(std::fs::symlink_metadata(&r.from), Err(e) if clearly_absent(&e));
@@ -1074,6 +1116,7 @@ impl Daemon {
                 same_disk: r.same_disk,
                 why: None,
                 left,
+                recycled,
                 not_cleared,
                 seen: false,
             },
@@ -1140,3 +1183,27 @@ impl std::fmt::Display for NotKnown {
 }
 
 impl std::error::Error for NotKnown {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_disk_is_called_disconnected_only_when_it_is() {
+        let t = arborclone_testdir::tempdir().unwrap();
+        let (from, disk) = (t.path().join("Arborclone"), t.path().join("disk"));
+        std::fs::create_dir_all(&from).unwrap();
+        std::fs::create_dir_all(&disk).unwrap();
+        let e = || anyhow!(std::io::Error::from(std::io::ErrorKind::PermissionDenied));
+        for to in [disk.join("Arborclone"), disk.join("a").join("b").join("Arborclone")] {
+            let mut r = Record::new(&from, &to, false).unwrap();
+            r.made_above = moving::missing_above(&to);
+            // Before anything was made there, and after it went again.
+            assert!(!plain(&e(), &r).contains("disconnected"), "{to:?}");
+            let away = t.path().join("unplugged");
+            std::fs::rename(&disk, &away).unwrap();
+            assert!(plain(&e(), &r).contains("was disconnected"), "{to:?}");
+            std::fs::rename(&away, &disk).unwrap();
+        }
+    }
+}

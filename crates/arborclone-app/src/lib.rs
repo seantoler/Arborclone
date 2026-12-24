@@ -8,6 +8,7 @@
 
 pub mod daemon;
 pub mod disk;
+pub mod move_view;
 pub mod notify;
 pub mod panel;
 pub mod panel_window;

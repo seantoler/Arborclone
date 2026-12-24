@@ -10,6 +10,8 @@
 #![cfg(windows)]
 
 mod common;
+#[path = "webdriver/moving.rs"]
+mod moving;
 
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -59,6 +61,11 @@ fn start_driver(d: &D) -> Driver {
 
 /// [`start_driver`] with more of the app's environment (test stand-ins).
 fn start_driver_with(d: &D, env: &[(&str, &std::ffi::OsStr)]) -> Driver {
+    start_driver_on(&d.config.socket, &d.config.state_dir, env)
+}
+
+/// The app, sent to the service at `socket`.
+fn start_driver_on(socket: &str, state_dir: &Path, env: &[(&str, &std::ffi::OsStr)]) -> Driver {
     let td = tool("TAURI_DRIVER", "target/tools/bin/tauri-driver.exe");
     let ed = tool("MSEDGEDRIVER", "target/tools/edgedriver/msedgedriver.exe");
     assert!(td.exists(), "tauri-driver missing at {}", td.display());
@@ -69,9 +76,9 @@ fn start_driver_with(d: &D, env: &[(&str, &std::ffi::OsStr)]) -> Driver {
         .arg("--native-driver")
         .arg(ed)
         // The app finds this test's daemon, and never starts one of its own.
-        .env("ARBORCLONE_SOCKET", &d.config.socket)
-        .env("ARBORCLONE_STATE_DIR", &d.config.state_dir)
-        .env("ARBORCLONE_DAEMON", d.tmp.path().join("no-such-daemon.exe"))
+        .env("ARBORCLONE_SOCKET", socket)
+        .env("ARBORCLONE_STATE_DIR", state_dir)
+        .env("ARBORCLONE_DAEMON", state_dir.join("no-such-daemon.exe"))
         .env("ARBORCLONE_NO_OPEN", "1")
         .env("ARBORCLONE_NO_BROWSER", "1")
         // Offers `alias`, which the test uses as its local cloud.

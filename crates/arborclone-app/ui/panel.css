@@ -97,6 +97,10 @@
 .status .dot { width: 8px; height: 8px; border-radius: var(--radius-full); background: currentColor; flex: none; }
 .status.tone-notsetup .dot { width: auto; height: auto; background: none; }
 .status.tone-muted .dot { background: var(--color-ink-muted); }
+/* A move of the folder: how far, and a bar under it. */
+.footer:has(.footer-bar:not(.hidden)) { flex-wrap: wrap; row-gap: 0; }
+.footer .figure { color: var(--color-ink-muted); padding-right: var(--spacing-1); white-space: nowrap; }
+.footer-bar { flex: 0 0 100%; padding-right: var(--spacing-1); }
 .status .percent { color: var(--color-ink-muted); font-weight: 400; }
 
 @media (prefers-reduced-motion: reduce) {

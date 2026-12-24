@@ -26,6 +26,8 @@ pub(crate) struct AppState {
     trash_seen: std::sync::Mutex<Option<i64>>,
     /// Attention items already told in a notification (UI batch 2).
     attention_seen: std::sync::Mutex<arborclone_app::notify::AttentionWatch>,
+    /// When the service last said that it moves its folder.
+    move_seen: std::sync::Mutex<Option<std::time::Instant>>,
     /// The last finished transfer asked about (None: not asked yet), for
     /// the transfer notifications (SERVICE-BATCH 1.2).
     finished_seen: std::sync::Mutex<Option<u64>>,
@@ -56,6 +58,7 @@ pub fn run() {
         menu_key: Default::default(),
         trash_seen: Default::default(),
         attention_seen: Default::default(),
+        move_seen: Default::default(),
         finished_seen: Default::default(),
         tray_shown: Default::default(),
         panel_toggle: Default::default(),
@@ -96,6 +99,7 @@ pub fn run() {
             wait_service,
             advanced_mode,
             crate::panel_gui::panel_state,
+            crate::panel_gui::move_state,
             crate::panel_gui::panel_wanted,
             crate::panel_gui::panel_hide,
             crate::panel_gui::panel_open_folder,
@@ -411,6 +415,16 @@ pub(crate) async fn drive_action(app: &AppHandle, st: &AppState, id: &str) -> an
 /// (PLAN.md §6.1); the panel asks for its own view (D-087).
 async fn refresh_menu(app: &AppHandle, st: &AppState) {
     let status = st.client.call("status", json!({})).await;
+    // In the middle of a move the service starts again, on the new folder
+    // (D-101): what is shown stays until it answers.
+    {
+        let mut moving = st.move_seen.lock().unwrap();
+        match &status {
+            Ok(s) => *moving = s["move"].is_object().then(std::time::Instant::now),
+            Err(_) if moving.is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(60)) => return,
+            Err(_) => {}
+        }
+    }
     let drives = st.client.call("drive.list", json!({})).await.unwrap_or(json!([]));
     // The tooltip's words (D-083).
     let headline = match &status {
@@ -418,6 +432,7 @@ async fn refresh_menu(app: &AppHandle, st: &AppState) {
             let state = s["state"].as_str().unwrap_or("");
             let pending = s["pending"].as_i64().unwrap_or(0);
             match state {
+                _ if s["move"].is_object() => format!("{APP_NAME} — {}", arborclone_app::move_view::MOVING_TITLE),
                 // Bytes moving: what and how far (D-062).
                 "Syncing" if s["transfer_line"].is_string() => {
                     format!("{APP_NAME} — {}", s["transfer_line"].as_str().unwrap_or(""))

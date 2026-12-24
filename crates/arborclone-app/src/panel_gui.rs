@@ -244,6 +244,15 @@ pub(crate) async fn panel_wanted(state: State<'_, Arc<AppState>>) -> Result<pw::
     Ok(state.panel_wanted.lock().unwrap().ask())
 }
 
+/// A move of the Arborclone folder, for Settings' dialog and card, which
+/// ask more often than the rest is needed.
+#[tauri::command]
+pub(crate) async fn move_state(state: State<'_, Arc<AppState>>) -> Result<Value, String> {
+    let ask = |m| state.client.call(m, json!({}));
+    let (status, drives) = tokio::try_join!(ask("status"), ask("drive.list")).map_err(|e| format!("{e:#}"))?;
+    serde_json::to_value(arborclone_app::move_view::view(&status, &drives)).map_err(|e| e.to_string())
+}
+
 /// Everything the panel shows, worked out from the service's answers.
 #[tauri::command]
 pub(crate) async fn panel_state(

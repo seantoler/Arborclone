@@ -124,6 +124,11 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .file-name { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mark { flex: none; display: inline-flex; width: 24px; justify-content: center; }
 
+/* Progress and Cloud storage used: one bar. */
+.bar { display: block; height: 6px; border-radius: 3px; background: var(--color-line); overflow: hidden; }
+.bar-fill { display: block; height: 100%; border-radius: 3px; background: var(--color-accent); }
+.bar-line { display: flex; justify-content: space-between; gap: var(--spacing-4); margin-top: var(--spacing-2); color: var(--color-ink-muted); font-size: var(--text-sm); line-height: 1.45; }
+
 /* Button. */
 .button {
   height: var(--spacing-control); padding: 0 var(--spacing-4);
@@ -182,6 +187,7 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 }
 .dialog h2 { font-family: var(--font-display); font-weight: 600; font-size: var(--text-lg); margin: 0 0 var(--spacing-3); overflow-wrap: anywhere; }
 .dialog p { margin: 0 0 var(--spacing-3); line-height: 1.45; overflow-wrap: anywhere; }
+.dialog strong { font-weight: 700; }
 .dialog p.small { font-size: var(--text-sm); color: var(--color-ink-muted); }
 .dialog .dialog-buttons { display: flex; justify-content: flex-end; gap: var(--spacing-2); margin-top: var(--spacing-5); }
 .dialog .field { margin-bottom: var(--spacing-2); }

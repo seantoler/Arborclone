@@ -1,6 +1,19 @@
 # Progress
 
-_Last updated: 2026-12-23 (0.1.0-alpha.4 published; saved reports hide every name, merged as #72)._
+_Last updated: 2026-12-24 (Move the Arborclone folder, PR 2, on `move-folder-2`)._
+
+## The owner's own Arborclone on this PC (24 Dec): never stop, change, remove or connect to it
+
+The owner installed the published 0.1.0-alpha.4 in their own Windows account and uses it with their real clouds. **All of this is theirs, also when it is not running, and also after an update or a new install:**
+
+- the program, `%LOCALAPPDATA%\Programs\Arborclone`, and its running programs (Arborclone and its rclone);
+- its data folder, `%LOCALAPPDATA%\Arborclone`, and its windows' data, `%LOCALAPPDATA%\app.arborclone.desktop`;
+- its registered folder, the one with the account name "default" (`Synclone!<person>!default`), and its entry in Explorer's side pane;
+- **`D:\Arborclone`**, the folder itself and everything in it;
+- its startup entry (`Run` and `StartupApproved`, "Arborclone"), its uninstall entry (`Uninstall\Arborclone`), `Software\Arborclone contributors`, its Start menu and desktop shortcuts, and its notification entries (`AppUserModelId\app.arborclone.desktop` and the class `{41C1EDE5-8DFE-4557-99A1-E00E8055A33C}`);
+- its service, on the pipe `arborclone-<user name>`.
+
+Tests, developer builds and scripts have names of their own for each of these. How that is made sure: D-097.
 
 ## Rules for CI (the owner, 23 Dec)
 
@@ -18,7 +31,8 @@ _Last updated: 2026-12-23 (0.1.0-alpha.4 published; saved reports hide every nam
 - [x] Full tests on this PC through `scripts/desktop-run.ps1`, nothing left in the account: fmt, clippy; workspace 780 passed, 0 failed, 1 ignored (live Drime); the app's own tests with the windows really driven, light and dark: 140 passed, 0 failed each (after `scripts/webdriver-setup.ps1`: Edge had updated itself; and one at a time, as the test file says); the kit's helper tests. `-Local`: 57 passed, 1 failed, 4 skipped, 3 not applicable; the one was check 14's new search, which took the end of a code (`f-85b9cf.txt`) for a file called `f.txt`. Fixed in the kit; then `-Only 1,2,3,4,8,14` ran again: 43 passed, 0 failed.
 - [x] The report check in the test machine, not a full round: run `20261223-162721`, from "Agent - Arborclone alpha.4 installed", unsigned installer from 7878946 (SHA-256 53e538bcaccbcb1fa1bb0bb980a79a0351afe381d1ef1a1a68176b59880450d7), `-Mode Folder -Only 1,2,3,4,5,8,14`: **passed**, 69 of 69. Afterwards the whole saved report was searched once more, apart from the kit, for the 131 names in the run's raw logs and database, the user name and the computer's name: none there. Kept on purpose, as before: the names of the sign-ins (`google-drive`). No service asked for a slower pace; lowest free memory on this PC 10.9 GB.
 - [x] PR #72, merged 23 Dec as 3f98ef5 on the owner's word. On 25ff75b Linux, one macOS job and the installer build passed; the other macOS job got no runner; both Windows jobs ran out of their 45 minutes with every test passed (780), one of them in the middle of the kit. The Windows limit is now 60 minutes (bd15896). By the owner's word the merge did not wait for the checks on that commit, nor for CI on main: **look at both first next time.**
-- [ ] Next: Move PR 2, not started. This note is only on the local branch `notes-after-72`.
+- [x] CI on main for 3f98ef5 (run 51470392836), looked at on 24 Dec: Windows and Linux passed every step; the macOS job got no runner (0 steps run). No test failed.
+- [x] Next: Move PR 2, on `move-folder-2` (this note came along from `notes-after-72`).
 
 ## Done: the release PR for 0.1.0-alpha.4 (asked 22 Dec), merged 23 Dec as #71, published 23 Dec
 

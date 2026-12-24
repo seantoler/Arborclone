@@ -2337,6 +2337,7 @@ impl Daemon {
                         .and_then(Value::as_array)
                         .map(|k| k.iter().filter_map(Value::as_str).map(str::to_string).collect()),
                     files_only: p.get("files_only").and_then(Value::as_bool).unwrap_or(false),
+                    without_refusals: p.get("without_refusals").and_then(Value::as_bool).unwrap_or(false),
                     per_drive: p.get("per_drive").and_then(Value::as_u64).map(|n| n.min(100) as usize),
                     limit: p.get("limit").and_then(Value::as_u64).unwrap_or(200).min(5_000) as usize,
                 };

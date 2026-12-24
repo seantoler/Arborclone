@@ -1204,3 +1204,59 @@ async fn the_panel_reads_its_view_from_the_service() {
     assert_eq!(m.notices[0].op_id, Some(op));
     assert_eq!(m.notices[0].tone, "problem");
 }
+
+/// The panel asks for each drive's newest few rows. Programs that look at
+/// many cloud-only files are refused one by one, and those rows must not
+/// push the files that were really synced out of the answer. The refusals
+/// stay in the service's own list, with who asked. Rows as alpha.4 saved
+/// them are in it too.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn refused_downloads_do_not_push_real_files_out_of_the_panel() {
+    use arborclone_app::panel::{gather, ACTIVITY_LIMIT, LATEST_ASKED};
+    let d = daemon().await;
+    let added = d
+        .client
+        .add_drive(
+            json!({"type": "alias", "name": "Cloud", "params": {"remote": d.cloud().display().to_string()}}),
+            &mut |_| {},
+        )
+        .await
+        .unwrap();
+    let id = added["id"].as_i64().unwrap();
+    let db = &d.daemon.engine.db;
+    let path = arborclone_core::RelPath::new("a.txt").unwrap();
+    db.log_activity(Some(id), Some(&path), "download", "Downloaded a.txt", false);
+    for n in 0..ACTIVITY_LIMIT + 5 {
+        let p = arborclone_core::RelPath::new(format!("p{n}.jpg").as_str()).unwrap();
+        let kind = if n % 2 == 0 { "download" } else { "refused" };
+        let said = format!("Not downloaded: File Explorer wanted a preview of {p}");
+        db.log_activity_with(
+            Some(id),
+            Some(&p),
+            kind,
+            &said,
+            Some("Requested by explorer.exe"),
+            false,
+        );
+    }
+    let i = gather(&d.client, None).await.unwrap();
+    for (what, rows) in [("All activity", &i.activity), ("the drive's latest files", &i.latest)] {
+        let rows = rows.as_array().unwrap();
+        assert!(
+            rows.iter().any(|r| r["message"] == "Downloaded a.txt"),
+            "{what}: pushed out: {rows:?}"
+        );
+        assert!(
+            !rows
+                .iter()
+                .any(|r| r["message"].as_str().unwrap().starts_with("Not downloaded: ")),
+            "{what}: {rows:?}"
+        );
+    }
+    assert!(LATEST_ASKED < ACTIVITY_LIMIT);
+    let all = d.client.call("activity", json!({"limit": 1000})).await.unwrap();
+    let kept = all.as_array().unwrap().iter().filter(|r| {
+        r["message"].as_str().unwrap().starts_with("Not downloaded: ") && r["details"] == "Requested by explorer.exe"
+    });
+    assert_eq!(kept.count() as u64, ACTIVITY_LIMIT + 5, "kept in the service's list");
+}

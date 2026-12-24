@@ -181,7 +181,7 @@ impl Inner {
         self.db.log_activity_with(
             Some(d.id),
             Some(rel),
-            "download",
+            arborclone_core::db::REFUSED_KIND,
             &why.line(rel.as_str()),
             Some(&format!(
                 "Requested by {by}. {APP_NAME} downloads a file when you open it, not when a program reads files in the background."

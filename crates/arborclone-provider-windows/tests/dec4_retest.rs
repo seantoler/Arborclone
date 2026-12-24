@@ -76,6 +76,12 @@ async fn background_readers_do_not_download_and_downloads_name_who_asked() {
         "Recent activity says what was refused and who asked: {:?}",
         acts.iter().map(|a| (&a.message, &a.details)).collect::<Vec<_>>()
     );
+    // Filed as what it is: as a "download" the panel called it one.
+    assert!(
+        !acts.iter().any(|a| a.kind == "download"),
+        "a refusal filed as a download: {:?}",
+        acts.iter().map(|a| (&a.kind, &a.message)).collect::<Vec<_>>()
+    );
 
     // A person opening it with an ordinary program downloads it.
     let notepad_like = program_named(&h, "reader.exe");

@@ -235,6 +235,19 @@ pub struct NameHit {
 /// Rows of All activity kept for each drive (and for those of no drive).
 pub const ACTIVITY_KEPT_PER_DRIVE: i64 = 1000;
 
+/// The kind of a row that says a file was NOT downloaded: a program asked
+/// for it in the background and was refused.
+pub const REFUSED_KIND: &str = "refused";
+
+/// How the message of such a row starts. 0.1.0-alpha.4 and before filed
+/// them as "download", so the panel said "Downloaded" (D-098).
+pub const REFUSED_MESSAGE: &str = "Not downloaded: ";
+
+/// Whether an activity row says that a file was not downloaded.
+pub fn is_refusal(kind: &str, message: &str) -> bool {
+    kind == REFUSED_KIND || (kind == "download" && message.starts_with(REFUSED_MESSAGE))
+}
+
 /// What [`Db::activity_query`] gives.
 #[derive(Debug, Clone, Default)]
 pub struct ActivityQuery {
@@ -244,6 +257,10 @@ pub struct ActivityQuery {
     pub kinds: Option<Vec<String>>,
     /// Files only, no folders.
     pub files_only: bool,
+    /// Without the rows of [`is_refusal`]: nothing happened to those files.
+    /// Left out here and not by the reader, so that many of them cannot
+    /// push real rows past the limits.
+    pub without_refusals: bool,
     /// At most this many of each drive's newest (the home page's latest
     /// files).
     pub per_drive: Option<usize>,
@@ -1518,6 +1535,16 @@ impl Db {
         }
         if q.files_only {
             wh.push("is_dir = 0".into());
+        }
+        if q.without_refusals {
+            args.push(REFUSED_KIND.to_string().into());
+            let kind = args.len();
+            args.push(REFUSED_MESSAGE.to_string().into());
+            let start = args.len();
+            // The same rule as `is_refusal`.
+            wh.push(format!(
+                "NOT (kind = ?{kind} OR (kind = 'download' AND substr(message, 1, length(?{start})) = ?{start}))"
+            ));
         }
         let wh = if wh.is_empty() {
             String::new()

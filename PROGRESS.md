@@ -15,6 +15,15 @@ The owner installed the published 0.1.0-alpha.4 in their own Windows account and
 
 Tests, developer builds and scripts have names of their own for each of these. How that is made sure: D-097.
 
+## Now: Move PR 2 (asked 24 Dec), branch `move-folder-2`
+
+- [x] Part 1: tests, developer builds and scripts keep away from the installed copy (D-097, db4198d).
+- [x] Part 2: a refused download is no row of the panel (D-098). Three tests seen failing first.
+- [ ] Part 3.1: the small tests still open in `docs/design/MOVE-FOLDER.md` (another parent folder, open files, a power loss right after; a cloud-only file to another disk with the service running).
+- [ ] Part 3.2: everything except the screens.
+- [ ] Part 3.3: the screens if the frames are ready, else kit check 19 and the tests.
+- [ ] Before the push: tray panel and Explorer window tests, full tests. One full round on the final build, **only after asking the owner**. Never merged without "yes, merge #N".
+
 ## Rules for CI (the owner, 23 Dec)
 
 - A CI job that GitHub canceled, that got no runner, or that ran out of time doesn't hold anything up if every test that ran passed. Don't re-run it and don't ask the owner. Mention it in the report.

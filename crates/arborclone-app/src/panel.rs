@@ -176,7 +176,7 @@ pub async fn gather(client: &crate::Client, drive_id: Option<i64>) -> anyhow::Re
     use serde_json::json;
     // The status says whether the service is there at all.
     let status = client.call("status", json!({})).await?;
-    let mut ask = json!({ "limit": ACTIVITY_LIMIT });
+    let mut ask = json!({ "limit": ACTIVITY_LIMIT, "without_refusals": true });
     if let Some(d) = drive_id {
         ask["drive_id"] = json!(d);
     }
@@ -186,7 +186,7 @@ pub async fn gather(client: &crate::Client, drive_id: Option<i64>) -> anyhow::Re
         client.call("activity", ask),
         client.call(
             "activity",
-            json!({ "per_drive": LATEST_ASKED, "files_only": true, "limit": 1000 })
+            json!({ "per_drive": LATEST_ASKED, "files_only": true, "without_refusals": true, "limit": 1000 })
         ),
         client.call("trash.list", json!({})),
     );
@@ -472,6 +472,10 @@ fn activity_rows(list: &Value, drives: &Value) -> Vec<Done> {
         }
         let kind = a["kind"].as_str().unwrap_or("");
         let msg = a["message"].as_str().unwrap_or("");
+        // A download that was refused: nothing happened to the file.
+        if arborclone_core::db::is_refusal(kind, msg) {
+            continue;
+        }
         let trash = arborclone_core::trash_name();
         let (verb, mark) = if a["is_error"].as_bool().unwrap_or(false) {
             let first = msg.split(". ").next().unwrap_or(msg).trim_end_matches('.');

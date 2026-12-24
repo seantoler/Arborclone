@@ -56,7 +56,12 @@ pub const NOT_DURING_A_MOVE: &[&str] = &[
 pub const FAILED_TITLE: &str = concat!("The ", app_name!(), " folder could not be moved");
 
 /// A move waits because something is open; the words of its screen.
-pub const OPEN_TITLE: &str = "A file is open in another program";
+pub fn open_title(s: &Shown) -> &'static str {
+    match s.file {
+        Some(_) => "A file is open in another program",
+        None => "Something in the folder is open in another program",
+    }
+}
 
 pub fn open_text(s: &Shown) -> String {
     format!(

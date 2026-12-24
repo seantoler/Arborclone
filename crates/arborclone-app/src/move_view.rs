@@ -191,7 +191,7 @@ fn ended(o: &Value, drives: &Value) -> Ended {
             .iter()
             .take(NAMED)
             // Paths in the old folder; the drives are in the new one now.
-            .map(|(p, why)| row(p, "", drives, "none", (!same_reason).then(|| short_reason(why))))
+            .map(|(p, why)| row(p, "", drives, "attention", (!same_reason).then(|| short_reason(why))))
             .collect(),
         more: n.saturating_sub(NAMED),
         count: n,

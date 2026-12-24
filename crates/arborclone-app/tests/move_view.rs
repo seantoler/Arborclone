@@ -204,6 +204,7 @@ fn files_left_behind_say_the_true_reason() {
         (e.left[1].name.as_str(), e.left[1].meta.as_str()),
         ("b.docx", "OneDrive")
     );
+    assert!(e.left.iter().all(|r| r.mark == "attention"), "the amber mark");
     let one = |w| left(&[(r"OneDrive\a.txt", w)]).left_line;
     assert_eq!(
         one("changed"),

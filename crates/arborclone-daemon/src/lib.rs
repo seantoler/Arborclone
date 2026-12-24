@@ -1429,7 +1429,7 @@ impl Daemon {
             items.push(json!({
                 "kind": "move_open",
                 "file": s.file,
-                "title": mover::OPEN_TITLE,
+                "title": mover::open_title(&s),
                 "text": mover::open_text(&s),
             }));
         }

@@ -2,9 +2,29 @@
 
 Doop canvas "Arborclone": https://doop.design/c/pWLvnNwiWy
 Each frame renders publicly as a PNG at https://doop.design/i/<id>.png?scale=2
-Download every PNG below into docs/design/frames/ (file name = the frame name, lower case, spaces as hyphens, then -dark or -light). Download all of them again, including the tray panel ones: every frame has changed since the batch 1 copy.
+PNGs go into docs/design/frames/ (file name = the frame name, lower case, spaces as hyphens, then -dark or -light). On 24 Dec 2026 only the 26 in the Move section are new; the others are already in the repo.
 
-Status on 19 Dec 2026, 1 pm: **every frame in the first three tables is approved by Sean.** Build only from these. Anything on the canvas's "Archive (superseded)" page is not to be built.
+Status on 24 Dec 2026: **every frame in the tables down to "Dialogs and menus" is approved by Sean.** The batch 2 notes below are from 19 Dec and are built. Build only from these. Anything on the canvas's "Archive (superseded)" page is not to be built.
+
+## Move the Arborclone folder (24 Dec 2026, for Move PR 2)
+
+All approved by Sean on 24 Dec. Only these 26 PNGs need downloading; nothing else on the canvas changed. They replace the old "Move the Arborclone folder" picture (delete `move-the-arborclone-folder-dark.png` and `-light.png`). DESIGN.md section 12 has the rules. Sizes, file names and paths on them are examples.
+
+| Frame | Size | Dark | Light |
+|---|---|---|---|
+| Move the Arborclone folder, to another disk | 560 × 328 | 1mPs0rl6Ke | mSY_Y8DZ9H |
+| Move the Arborclone folder, on the same disk | 560 × 287 | ffNUUFaywX | 1WrHWLM7Em |
+| Move, not enough space | 560 × 279 | vM9u_TE6vi | nv4cSm4nO9 |
+| Move, waiting for uploads | 560 × 358 | SrYxmSRug7 | C5UHwp9l5X |
+| Move, a file is open | 560 × 348 | OQGKyCpCcL | xD7Ur_OaoS |
+| Move, copying | 560 × 309 | hbSe7GeovO | 0dA24XBfVN |
+| Settings: General, folder moving | 780 × 640 | ZszdpBNVhU | wsOfvDBQXT |
+| Tray panel: folder moving | 400 × 640 | Umc3nB7CnA | NyNMozTde2 |
+| Move, done | 560 × 277 | _AhEurpNPf | oEfQ123z6H |
+| Move, done with files left in the old folder | 560 × 436 | hbStMVpj78 | IMqsF3HMZ_ |
+| Move, failed | 560 × 279 | gVRTfjdQ3r | UChuYiBwxq |
+| Settings: can't find the Arborclone folder | 780 × 640 | ZPZBsIGZb6 | qUnNiagVtk |
+| Tray panel: can't find the Arborclone folder | 400 × 640 | kQnGu10C2J | 60oTg4nNoq |
 
 ## Tray panel
 
@@ -67,7 +87,6 @@ All new in batch 2.
 | Disconnect a drive | 560 × 279 | 9PjytXn8Bp | JpZ2B8BhRU |
 | Remove a drive | 560 × 326 | 17xzB3uM1- | SrFRlkmnH5 |
 | Discard changes, leaving the wizard | 520 × 279 | 7f5iS4zn_W | lqBD1HHPeU |
-| Move the Arborclone folder | 560 × 308 | 1mPs0rl6Ke | mSY_Y8DZ9H |
 | Rename a drive | 520 × 303 | fTHt4KxHCo | yH9scUjMUm |
 | Files that never upload | 600 × 469 | QG1OI-tBef | Fi90dLPgMk |
 | how a dialog sits over the Settings window | 780 × 640 | nAvfF8yYjm | sg1frctr6J |
@@ -83,11 +102,11 @@ Reference only; already built (#59, #62, #63). Not marked approved on the canvas
 
 ## Components
 
-The canvas's Components page has one frame per component (not marked approved; the screens above are the authority): AppIcon, BellButton, Button, Checkbox, ChoiceCard, Dialog, DriveLine, DriveRow, Field, FileRow, FolderRow, IconButton, Leaf, LeafSteps, LogoLeaf, Menu, MenuItem, NavItem, NoticeRow, SearchField, ServiceOption, ServiceTile, SettingRow, StatusBadge, Tab, Toggle, Tooltip, WindowBar, Wordmark. VineSteps is superseded by LeafSteps. DESIGN.md section 11 says what each is for.
+The canvas's Components page has one frame per component (not marked approved; the screens above are the authority): AppIcon, BellButton, Button, Checkbox, ChoiceCard, Dialog, DriveLine, DriveRow, Field, FileRow, FolderRow, IconButton, Leaf, LeafSteps, LogoLeaf, Menu, MenuItem, NavItem, NoticeRow, ProgressBar, SearchField, ServiceOption, ServiceTile, SettingRow, StatusBadge, Tab, Toggle, Tooltip, WindowBar, Wordmark. VineSteps is superseded by LeafSteps. DESIGN.md section 11 says what each is for.
 
 ## Files beside this one
 
-- DESIGN.md: the design rules, copied from the Project's master on 19 Dec 2026 (the master wins if they ever differ). Replaces the copy in docs/design/.
+- DESIGN.md: the design rules, copied from the Project's master on 24 Dec 2026 (the master wins if they ever differ). Replaces the copy in docs/design/.
 - tokens.css: the canvas tokens, light in :root, dark in [data-theme="dark"]. Unchanged since batch 1.
 - arborclone-mark.svg, arborclone-leaf.svg: unchanged since batch 1.
 - arbor/: the All set arbor drawn for each number of drives from 1 to 24 (SVG, no background; since 22 Dec), `badge.json` (the badge's left and top in percent), `arbor4.py`, and `Arborclone arbor - new strand animation.svg`, which carries the animation's CSS for the 8-drive drawing (the motion itself belongs to the last batch).

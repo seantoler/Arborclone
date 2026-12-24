@@ -19,9 +19,14 @@ Tests, developer builds and scripts have names of their own for each of these. H
 
 - [x] Part 1: tests, developer builds and scripts keep away from the installed copy (D-097, db4198d).
 - [x] Part 2: a refused download is no row of the panel (D-098). Three tests seen failing first.
-- [ ] Part 3.1: the small tests still open in `docs/design/MOVE-FOLDER.md` (another parent folder, open files, a power loss right after; a cloud-only file to another disk with the service running).
-- [ ] Part 3.2: everything except the screens.
-- [ ] Part 3.3: the screens if the frames are ready, else kit check 19 and the tests.
+- [x] Part 3.1: the small tests still open (E2c, E7, E8, E9; results in `docs/design/MOVE-FOLDER.md`). Nothing lost, the plan stands. New: after a power cut the folder's contents can be read only once connected.
+- [x] Disconnect's "clearly gone" rule and the slow delete of large folders (D-099), tests seen failing first. On this code: core 82, stand-in 290 and the property test 3, all passed.
+- [ ] Tests that skip themselves say "skipped".
+- [ ] The move: record and recovery, same disk, another disk, refused places, private folder, blocked actions.
+- [ ] **The screens, approved by the owner on 24 Dec** (`docs/design/DESIGN.md` section 12, the Move section of `FRAMES.md`, 26 frames in `docs/design/frames/`), in this PR. Failing tests first; a WebDriver test for each screen, for Hide and coming back, for Cancel move and for a result that came while the dialog was hidden. Words that would not be true are reported, not built and not reworded.
+- [ ] Kit check 19.
+- [ ] The sheet `move-folder-2` (every Move screen, dark and light, from the real app, and a PDF) before the push. **Then stop and report.**
+- Seen once, not caused by this branch: `sign_in_opens_the_page_once_and_ends_on_a_arborclone_page` (`rcd.rs`) failed in a run of six suites side by side (`IncompleteMessage`), then 12 of 12 alone. Look at it again in the full run.
 - [ ] Before the push: tray panel and Explorer window tests, full tests. One full round on the final build, **only after asking the owner**. Never merged without "yes, merge #N".
 
 ## Rules for CI (the owner, 23 Dec)

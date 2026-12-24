@@ -1,8 +1,13 @@
 # Progress
 
-_Last updated: 2026-12-23 (0.1.0-alpha.4 published; saved reports hide every name, on `report-names`)._
+_Last updated: 2026-12-23 (0.1.0-alpha.4 published; saved reports hide every name, merged as #72)._
 
-## Current work: names in a saved report (asked 23 Dec), branch `report-names`
+## Rules for CI (the owner, 23 Dec)
+
+- A CI job that GitHub canceled, that got no runner, or that ran out of time doesn't hold anything up if every test that ran passed. Don't re-run it and don't ask the owner. Mention it in the report.
+- `large_file_answers` is a known gap. If it's the only failure, carry on. Any other failed test still stops the work.
+
+## Done: names in a saved report (asked 23 Dec), merged 23 Dec as #72
 
 0.1.0-alpha.4 is published. One PR: the notes left over from the release, the known gaps, the kit's timing of deleted folders, the changelog's date, and the fix. **Then stop.** Next, each only when the owner says so: Move PR 2 (`docs/design/MOVE-FOLDER.md`), and the cause of `large_file_answers` with a recorder that never pauses the service.
 
@@ -12,7 +17,8 @@ _Last updated: 2026-12-23 (0.1.0-alpha.4 published; saved reports hide every nam
 - [x] Kit check 14 makes, renames and deletes a file with detailed logging on, and also looks for every name in rclone's logs and the computer's name.
 - [x] Full tests on this PC through `scripts/desktop-run.ps1`, nothing left in the account: fmt, clippy; workspace 780 passed, 0 failed, 1 ignored (live Drime); the app's own tests with the windows really driven, light and dark: 140 passed, 0 failed each (after `scripts/webdriver-setup.ps1`: Edge had updated itself; and one at a time, as the test file says); the kit's helper tests. `-Local`: 57 passed, 1 failed, 4 skipped, 3 not applicable; the one was check 14's new search, which took the end of a code (`f-85b9cf.txt`) for a file called `f.txt`. Fixed in the kit; then `-Only 1,2,3,4,8,14` ran again: 43 passed, 0 failed.
 - [x] The report check in the test machine, not a full round: run `20261223-162721`, from "Agent - Arborclone alpha.4 installed", unsigned installer from 7878946 (SHA-256 53e538bcaccbcb1fa1bb0bb980a79a0351afe381d1ef1a1a68176b59880450d7), `-Mode Folder -Only 1,2,3,4,5,8,14`: **passed**, 69 of 69. Afterwards the whole saved report was searched once more, apart from the kit, for the 131 names in the run's raw logs and database, the user name and the computer's name: none there. Kept on purpose, as before: the names of the sign-ins (`google-drive`). No service asked for a slower pace; lowest free memory on this PC 10.9 GB.
-- [ ] The PR and its CI; the owner merges.
+- [x] PR #72, merged 23 Dec as 3f98ef5 on the owner's word. On 25ff75b Linux, one macOS job and the installer build passed; the other macOS job got no runner; both Windows jobs ran out of their 45 minutes with every test passed (780), one of them in the middle of the kit. The Windows limit is now 60 minutes (bd15896). By the owner's word the merge did not wait for the checks on that commit, nor for CI on main: **look at both first next time.**
+- [ ] Next: Move PR 2, not started. This note is only on the local branch `notes-after-72`.
 
 ## Done: the release PR for 0.1.0-alpha.4 (asked 22 Dec), merged 23 Dec as #71, published 23 Dec
 

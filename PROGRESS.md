@@ -1,6 +1,6 @@
 # Progress
 
-_Last updated: 2026-12-24 (Move the Arborclone folder, PR 2, on `move-folder-2`)._
+_Last updated: 2026-12-25 (Move the Arborclone folder, PR 2, on `move-folder-2`)._
 
 ## The owner's own Arborclone on this PC (24 Dec): never stop, change, remove or connect to it
 
@@ -27,10 +27,13 @@ Tests, developer builds and scripts have names of their own for each of these. H
 - [x] **Windows mixes up registered folders after a move to a longer path on the same disk** (found by a test, 24 Dec): it would have broken folders of OneDrive and others on that disk. Prevented by one short connection first; seen failing 15 of 15 without it, then 12 of 12 right (`a_longer_path_leaves_other_registered_folders_alone`). Arborclone also no longer calls a folder that is not its own empty (D-101).
 - [x] **The screens, approved by the owner on 24 Dec** (`docs/design/DESIGN.md` section 12, the Move section of `FRAMES.md`, 26 frames in `docs/design/frames/`), in this PR. Failing tests first; a WebDriver test for each screen, for Hide and coming back, for Cancel move and for a result that came while the dialog was hidden. Words that would not be true are reported, not built and not reworded.
 - [x] Kit check 19 (19a to 19g), with a second disk made inside the test machine; `-Local` passes. Not run in the test machine yet: that is the round.
-- [ ] The sheet `move-folder-2` (every Move screen, dark and light, from the real app, and a PDF) before the push. **Then stop and report.**
-- Seen once, not caused by this branch: `sign_in_opens_the_page_once_and_ends_on_a_arborclone_page` (`rcd.rs`) failed in a run of six suites side by side (`IncompleteMessage`), then 12 of 12 alone. Look at it again in the full run.
-- [x] **The uninstaller that gets stuck** (asked 24 Dec, before the round; D-102). Reproduced with the published alpha.4 in the test machine, run `20261224-220934`: 13 checks failed, the reported message among them. Fixed: only Arborclone's own programs are closed; what another program holds goes at the restart. Results below.
-- [ ] Before the push: tray panel and Explorer window tests, full tests. One full round on the final build, **only after asking the owner**. Never merged without "yes, merge #N".
+- [x] The sheet `move-folder-2` (every Move screen, dark and light, from the real app, and a PDF) before the push. **Then stop and report.**
+- Seen once, not again in the full run of 24 Dec: `sign_in_opens_the_page_once_and_ends_on_a_arborclone_page` (`rcd.rs`) failed in a run of six suites side by side (`IncompleteMessage`), then 12 of 12 alone.
+- [x] **The uninstaller that gets stuck** (asked 24 Dec, before the round; D-102). Reproduced with the published alpha.4 in the test machine, run `20261224-220934`: 13 checks failed, the reported message among them. Fixed: only Arborclone's own programs are closed; what another program holds goes at the restart.
+- [x] The installer checks on the fixed build, in the test machine, from "Agent - Arborclone alpha.4 installed": unsigned installer from c97f6ac, SHA-256 dbb6d42157da2871345e08a63f0b653e22293a620630baad5d528e9776a90d24. Run `20261224-223246`: upgrade from alpha.4 with work waiting 8 of 8, the sign-ins move, installer check 6 of 6 (not signed: allowed; uninstall with the box not ticked), fresh install 4 of 4 (uninstall with the box ticked). Its uninstall check failed on the check's own reading of the log window. Run `20261224-230202`, the uninstall check with that fixed, same installer: **passed**, just for me 11 of 11, for everyone 9 of 9, and after the restart 10 of 10 (what was held is gone; other files and a copy installed again are still there). In between, run `20261224-225325` failed on two more faults of the check (a "*1" that newer Windows writes in its restart list; a failure message made for a folder already gone).
+- [x] The round's watcher no longer takes another program for an old round (D-082, changed 24 Dec): it had followed the round of the day before, whose process number a graphics service had been given.
+- [x] Full tests on this PC on the final code (1e9c3be; since the installer from c97f6ac only scripts and notes changed), through `scripts/desktop-run.ps1`, nothing left in the account: fmt, clippy; workspace 835 passed, 0 failed, 29 skipped (they need a switch); the app's own tests with the windows and the tray panel really driven, light and dark: 159 passed, 0 failed, 1 skipped (the sheet) each; Explorer window tests 7 passed; the scripts' own tests. `-Local`: 76 passed, 2 failed (19a, both drives), then 78 passed, 0 failed, 4 skipped, 3 not applicable. The two were the kit's: a look at the cloud queued steps at the moment the kit wrote down what waits before the move, and it compares only after waiting for all steps to be done. It now compares only steps that failed for good; that waiting steps come through an interrupted move is checked at 22 points by `move_folder.rs`.
+- [ ] Push, PR (after the owner has seen the report). One full round on the final build, **only after asking the owner**. Never merged without "yes, merge #N".
 
 ## Rules for CI (the owner, 23 Dec)
 

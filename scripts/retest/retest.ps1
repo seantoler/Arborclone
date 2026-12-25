@@ -2268,9 +2268,14 @@ function Get-MoveCloud($D) {
     return @($out | Sort-Object)
 }
 
+# Of the steps only those that failed for good. A step that waits is done by
+# the time of the second look (it is waited for), and a look at the cloud can
+# queue one at the very moment of the first: such a step is no difference
+# (24 Dec). That waiting steps come through a move, also one cut off anywhere,
+# is what cut_off_anywhere_* in move_folder.rs checks.
 function Get-MoveRecords($D) {
     $out = @()
-    $out += @(Get-RunOps $D '' @('pending', 'running', 'failed') | ForEach-Object { "step $($_.kind) $($_.path)" })
+    $out += @(Get-RunOps $D '' @('failed') | ForEach-Object { "step $($_.kind) $($_.path)" })
     $out += @(Get-OwnTrash $D '' | ForEach-Object { "trash $($_.id) $($_.path)" })
     $out += @(Get-OwnConflicts $D '' | ForEach-Object { "conflict $($_.id) $($_.path)" })
     return @($out | Sort-Object)

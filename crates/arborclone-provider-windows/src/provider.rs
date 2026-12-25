@@ -248,6 +248,25 @@ impl Inner {
         self.unregistering.lock().unwrap().contains(&d)
     }
 
+    /// Whether `path` is in the folder of a drive being disconnected or
+    /// removed right now, whatever its record says, and not in that of a
+    /// connected one with the same name.
+    pub fn in_released_drive(&self, path: &Path) -> bool {
+        let name = match paths::place(&self.root, path) {
+            Place::TopLevel(f) => f,
+            Place::Inside { folder, .. } => folder,
+            _ => return false,
+        };
+        if let Some(d) = self.drive_by_folder(&name) {
+            return self.is_unregistering(d.id);
+        }
+        self.db
+            .drives()
+            .unwrap_or_default()
+            .iter()
+            .any(|d| d.display_name.eq_ignore_ascii_case(&name) && self.is_unregistering(d.id))
+    }
+
     pub fn blob(&self, d: &Drive, size: i64, mtime_ns: i64) -> Vec<u8> {
         Blob {
             d: d.id,

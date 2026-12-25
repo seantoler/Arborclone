@@ -122,14 +122,19 @@ impl Engine {
                 continue;
             }
             // Not in the old folder: deleted here, and its step waits.
-            let Some(kind) = places.kind(&self.place_key(places, d, &r.path)) else {
+            let key = self.place_key(places, d, &r.path);
+            let Some(kind) = places.kind(&key) else {
                 continue;
             };
             let st = disk_step(|| self.provider.local_status(d, &r.path))?;
             match (kind, st) {
                 ("cloud", LocalStatus::Absent) => {
                     let parent = r.path.parent().unwrap_or_default();
-                    again.entry(parent).or_default().push(r.meta());
+                    let mut m = r.meta();
+                    if !m.is_dir {
+                        m.mtime_ns = places.time_shown(&key, m.size).or(m.mtime_ns);
+                    }
+                    again.entry(parent).or_default().push(m);
                 }
                 ("file", LocalStatus::File(fp))
                     if r.local_state == LocalState::Downloaded && r.synced.is_some() && r.local_base == Some(fp) =>

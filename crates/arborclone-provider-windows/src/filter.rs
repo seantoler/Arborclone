@@ -665,12 +665,16 @@ impl SyncFilter for Filter {
                 Ok(())
             }
             Place::TopLevel(_) | Place::Inside { .. } => {
+                // Being disconnected: nothing more is coming, and Windows asks
+                // before it makes an unopened folder an ordinary one. Its
+                // drive is no longer among the connected ones, so this goes
+                // before the lookup: refused, the folder stayed behind.
+                if inner.in_released_drive(&path) {
+                    return Ok(());
+                }
                 let Some((d, rel)) = inner.locate(&path) else {
                     return Err(not_ours(&path));
                 };
-                if inner.is_unregistering(d.id) {
-                    return Ok(());
-                }
                 inner.emit(ProviderEvent::FolderEnumerated {
                     drive: d.id,
                     path: rel.clone(),

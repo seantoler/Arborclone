@@ -158,6 +158,21 @@ async fn to_another_place_by_copying_everything_is_as_it_was() {
     let _one = MOVING.lock().await;
     let mut h = one_of_each().await;
     let disk = WindowsDisk;
+    // A cloud-only file whose time here is not the cloud's (Drime sets its
+    // own at an upload): round of 25 Dec.
+    let shown = |p: PathBuf| std::fs::symlink_metadata(p).unwrap().modified().unwrap();
+    let time = shown(h.local("docs/cloud.txt"));
+    let mut it = h.item("docs/cloud.txt").unwrap();
+    let r = it.remote.as_mut().unwrap();
+    r.mtime_ns = r.mtime_ns.map(|t| t + 20_000_000_000);
+    h.eng.db.upsert_item(&it).unwrap();
+    let in_cloud = std::fs::OpenOptions::new()
+        .write(true)
+        .open(h.cloud_path("docs/cloud.txt"))
+        .unwrap();
+    let t = in_cloud.metadata().unwrap().modified().unwrap();
+    in_cloud.set_modified(t + std::time::Duration::from_secs(20)).unwrap();
+    drop(in_cloud);
     let (from, before, cloud) = (h.root.clone(), items(&h), cloud_files(&h));
     let to = h.base.join("new disk").join("Arborclone");
     std::fs::create_dir_all(&to).unwrap();
@@ -190,6 +205,7 @@ async fn to_another_place_by_copying_everything_is_as_it_was() {
         "again, after a cut"
     );
     assert_eq!(items(&h), before, "no record changes");
+    assert_eq!(shown(h.local("docs/cloud.txt")), time, "the time it showed");
     // The old folder is whole until now.
     assert_eq!(
         std::fs::read_to_string(from.join(r"Cloud\docs\plain.txt")).unwrap(),
@@ -348,6 +364,37 @@ async fn a_folder_that_is_not_ours_is_never_said_to_be_empty() {
     h.eng.db.update_drive(&h.d).unwrap();
     assert_eq!(ps(&names), "1");
     assert_eq!(read_elsewhere(&h.local("never/deep.txt")), "deep");
+}
+
+/// A drive disconnected before its folder was ever opened (found in the
+/// round of 25 Dec): Windows asks what is in the folder before it makes it an
+/// ordinary one. The answer was a refusal, so a cloud folder in no drive
+/// stayed behind, and that stopped every move to another disk.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_drive_disconnected_unopened_leaves_an_ordinary_folder_and_no_move_is_stopped() {
+    require_cloud_files!();
+    let _one = MOVING.lock().await;
+    let h = harness_with(|c| {
+        std::fs::create_dir_all(c.join("never")).unwrap();
+        std::fs::write(c.join("never/deep.txt"), "deep").unwrap();
+    })
+    .await;
+    let before = h.cloud_snapshot();
+    h.eng.disconnect(h.d.id, false).await.unwrap();
+    assert_eq!(h.cloud_snapshot(), before, "nothing changed in the cloud");
+    assert!(h.local("").is_dir(), "the folder keeps its place and name");
+    // What a move to another disk makes of it.
+    let to = h.base.join("another disk");
+    std::fs::create_dir_all(&to).unwrap();
+    let mut list = List::new();
+    while copy_changes(&WindowsDisk, &h.root, &to, &mut list, &|_| Ok(()))
+        .unwrap()
+        .is_some()
+    {}
+    let kind = list.get(Path::new("Cloud")).map(|e| e.kind.clone());
+    assert_ne!(kind.as_deref(), Some("cloud"), "it is an ordinary folder");
+    let places = Places::new(&WindowsDisk, &list);
+    assert_eq!(h.eng.not_yet_known_in_cloud(&places).unwrap(), None);
 }
 
 /// The bin that does not take a file must not cost it.

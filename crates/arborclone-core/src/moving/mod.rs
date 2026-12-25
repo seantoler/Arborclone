@@ -235,6 +235,8 @@ pub fn load_list(state: &Path) -> Result<List> {
 #[derive(Debug, Default)]
 pub struct Places {
     kinds: HashMap<String, String>,
+    /// Size and time of the cloud-only files, as the old folder showed them.
+    looked: HashMap<String, (i64, i64)>,
     fold_case: bool,
 }
 
@@ -242,10 +244,14 @@ impl Places {
     pub fn new(disk: &dyn MoveDisk, list: &List) -> Self {
         let mut p = Self {
             kinds: HashMap::new(),
+            looked: HashMap::new(),
             fold_case: disk.names_fold_case(),
         };
         for e in list.values() {
             let k = p.key(&disk.name_shown(&e.path));
+            if e.kind == "cloud" && e.mtime_ns != 0 {
+                p.looked.insert(k.clone(), (e.size, e.mtime_ns));
+            }
             p.kinds.insert(k, e.kind.clone());
         }
         p
@@ -266,6 +272,12 @@ impl Places {
     /// "file", "cloud" or "dir"; `None` for what was not there.
     pub fn kind(&self, key: &str) -> Option<&str> {
         self.kinds.get(key).map(String::as_str)
+    }
+    /// The time the old folder showed for a cloud-only file of `size`. It can
+    /// be another one than the cloud's: a service that sets its own time for
+    /// an upload (Drime), and the file made here and freed since.
+    pub fn time_shown(&self, key: &str, size: i64) -> Option<i64> {
+        self.looked.get(key).filter(|(s, _)| *s == size).map(|(_, t)| *t)
     }
     pub fn cloud_only(&self) -> impl Iterator<Item = &str> {
         self.kinds

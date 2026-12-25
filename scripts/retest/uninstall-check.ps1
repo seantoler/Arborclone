@@ -275,8 +275,9 @@ function Show-Run($R) {
     foreach ($m in $R.Said) { Add-Line "      message: $($m -replace '\s+', ' ')" }
     foreach ($l in $R.Log) { Add-Line "      log: $($l -replace [char]27, '<ESC>')" }
 }
-# What Windows is to remove at the next restart (for everyone).
-function Get-PendingFiles { @((Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager' -Name PendingFileRenameOperations -ErrorAction SilentlyContinue).PendingFileRenameOperations | Where-Object { $_ } | ForEach-Object { $_ -replace '^\\\?\?\\', '' }) }
+# What Windows is to remove at the next restart (for everyone). Newer versions
+# of Windows write "*1" and the like in front of the path.
+function Get-PendingFiles { @((Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager' -Name PendingFileRenameOperations -ErrorAction SilentlyContinue).PendingFileRenameOperations | Where-Object { $_ } | ForEach-Object { $_ -replace '^(\*\d+)?\\\?\?\\', '' }) }
 function Add-Pending([string]$Path, [bool]$Stays) {
     $l = @(); if (Test-Path $pendingFile) { $l = @(Get-Content $pendingFile -Raw | ConvertFrom-Json | ForEach-Object { $_ }) }
     $l += [pscustomobject]@{ path = $Path; stays = $Stays }
@@ -303,7 +304,7 @@ function Test-GoesAtRestart([string]$Program, [bool]$FolderToo) {
     $p = Start-Process $Matches[1] -ArgumentList $Matches[2] -PassThru; [void]$p.WaitForExit(60000)
     $t = [Diagnostics.Stopwatch]::StartNew()
     while ($t.Elapsed.TotalSeconds -lt 60 -and $(if ($FolderToo) { Test-Path -LiteralPath $Program } else { (Get-Ours-In $Program).Count })) { Start-Sleep -Milliseconds 300 }
-    if ($FolderToo) { Need (-not (Test-Path -LiteralPath $Program)) "still there after the sign-in command: $((Get-ChildItem -LiteralPath $Program -Recurse -Force).Name -join ', ')" }
+    if ($FolderToo) { Need (-not (Test-Path -LiteralPath $Program)) "still there after the sign-in command: $((Get-ChildItem -LiteralPath $Program -Recurse -Force -ErrorAction SilentlyContinue).Name -join ', ')" }
     else { Need (-not (Get-Ours-In $Program).Count) "still there after the sign-in command: $((Get-Ours-In $Program) -join ', ')" }
     return 'the command for the next sign-in removed the rest'
 }
@@ -481,6 +482,7 @@ Invoke-Check "H$($n0 + 9)" "uninstalled silently while held, $who" {
     Need ($p.ExitCode -eq 3010) "it ended with $($p.ExitCode), not 3010 (done, and a restart is needed)"
 }
 Invoke-Check "H$($n0 + 8)" "$who, installed again before the restart: nothing of the new copy goes" {
+    if ($everyone) { Need (@(Get-PendingFiles) -contains "$over\Arborclone.exe") "before: Windows was not told to remove $over\Arborclone.exe" }
     [void](Install-To $over)
     if ($everyone) {
         $p = @(Get-PendingFiles | Where-Object { $_ -like "$over*" })

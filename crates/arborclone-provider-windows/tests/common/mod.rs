@@ -348,7 +348,9 @@ impl H {
     pub fn cloud_snapshot(&self) -> Vec<(String, u64, std::time::SystemTime)> {
         fn walk(dir: &Path, base: &Path, out: &mut Vec<(String, u64, std::time::SystemTime)>) {
             for e in std::fs::read_dir(dir).unwrap().flatten() {
-                let m = e.metadata().unwrap();
+                // Of the item itself: what a listing says of a folder's time
+                // can be from before the last file was made in it.
+                let m = std::fs::metadata(e.path()).unwrap();
                 let rel = e.path().strip_prefix(base).unwrap().display().to_string();
                 if m.is_dir() {
                     out.push((rel + "/", 0, m.modified().unwrap()));
@@ -369,6 +371,9 @@ impl H {
 pub fn ps(script: &str) -> String {
     let out = std::process::Command::new("powershell.exe")
         .args(["-NoProfile", "-NonInteractive", "-Command", script])
+        // Started from PowerShell 7 (CI) it could not load its own modules,
+        // such as the one with Get-Acl (D-042). Without this it finds them.
+        .env_remove("PSModulePath")
         .output()
         .expect("powershell runs");
     let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();

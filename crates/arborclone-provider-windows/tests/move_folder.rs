@@ -435,14 +435,7 @@ fn a_private_folder_is_this_persons_alone() {
     let base = arborclone_testdir::removed_at_the_end(base);
     let p = base.join("Arborclone");
     std::fs::create_dir_all(&p).unwrap();
-    let rights = |p: &Path| {
-        let ps = format!("(Get-Acl -LiteralPath '{}').Sddl", p.display());
-        let o = std::process::Command::new("powershell")
-            .args(["-NoProfile", "-Command", &ps])
-            .output()
-            .unwrap();
-        String::from_utf8_lossy(&o.stdout).trim().to_string()
-    };
+    let rights = |p: &Path| ps(&format!("(Get-Acl -LiteralPath {}).Sddl", q(p)));
     let above = rights(&base);
     make_private(&p).unwrap();
     std::fs::write(p.join("x.txt"), "x").unwrap();

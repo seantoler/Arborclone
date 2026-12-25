@@ -2281,6 +2281,19 @@ function Get-MoveRecords($D) {
     return @($out | Sort-Object)
 }
 
+# How many files in the Arborclone folder are in no connected drive: those of
+# drives that were disconnected, and what someone put at the top. No cloud
+# has them, so after a move to another disk their old copies must be in the
+# Recycle Bin, and nothing else (round of 25 Dec: 16 of them).
+function Get-LooseFileCount([string]$Root) {
+    $of = @(Invoke-Rpc 'drive.list' | ForEach-Object { '\\?\' + "$($_.folder)".TrimEnd('\') + '\' })
+    $n = 0
+    foreach ($p in [IO.Directory]::GetFiles('\\?\' + $Root.TrimEnd('\'), '*', 'AllDirectories')) {
+        if (-not @($of | Where-Object { $p.StartsWith($_, [StringComparison]::OrdinalIgnoreCase) }).Count) { $n++ }
+    }
+    return $n
+}
+
 # Where each drive's folder is now.
 function Update-DriveFolders {
     foreach ($d in $script:AllDrives) {
@@ -2340,9 +2353,12 @@ function Invoke-MoveCase {
         } -TimeoutSec 300 -What 'nothing to be waiting before the move' -Detail { foreach ($d in $script:MoveDrives) { Show-Stuck $d '' } }
         $before = @{}
         foreach ($d in $script:MoveDrives) { $before[$d.Id] = @{ Local = Get-MoveLocal $d; Cloud = Get-MoveCloud $d; Records = Get-MoveRecords $d } }
+        $loose = if ($SameDisk) { 0 } else { Get-LooseFileCount $from }
         $check = Invoke-Rpc 'location.move_check' @{ path = $To } 300
         Assert ([bool]$check.ok) "refused: $($check.title) $($check.reason)"
         Assert ([bool]$check.same_disk -eq $SameDisk) "Arborclone says same disk: $($check.same_disk)"
+        Assert ("$($check.path)".TrimEnd('\') -eq $To) "the new place would be $($check.path), expected $To"
+        Assert ([int]$check.recycles -eq $loose) "$($check.recycles) old copies would go to the Recycle Bin, expected the $loose file(s) that are in no drive"
         $was = "$((Get-Status).move_result.id)"
         $how = ''
         if ($Stop) {
@@ -2369,7 +2385,7 @@ function Invoke-MoveCase {
         Assert ("$($s.sync_root)".TrimEnd('\') -eq $want) "the Arborclone folder is $($s.sync_root), expected $want ($($r.why))"
         Assert ([bool]$r.ok -eq (-not $Stop)) "the result says ok: $($r.ok) $($r.why)"
         if ($Stop) { Assert ("$($r.why)" -like '*restarted during the move*') "the reason given: $($r.why)" }
-        else { Assert (@($r.left).Count -eq 0 -and -not $r.not_cleared -and -not [int]$r.recycled) "left behind: $($r | ConvertTo-Json -Compress -Depth 5)" }
+        else { Assert (@($r.left).Count -eq 0 -and -not $r.not_cleared -and [int]$r.recycled -eq $loose) "left behind, or not the $loose file(s) in no drive to the Recycle Bin: $($r | ConvertTo-Json -Compress -Depth 5)" }
         Assert (-not (Test-Path -LiteralPath $gone)) "$gone is still there"
         $half = @(Get-ChildItem -LiteralPath (Split-Path $To -Parent) -Force -ErrorAction SilentlyContinue | Where-Object { $_.FullName -ne $want -and $_.Name -notlike '$*' -and $_.Name -ne 'System Volume Information' })
         if ($SameDisk -eq $false -and $To -like "$($script:MoveOther)*") { Assert ($half.Count -eq 0) "left on the other disk: $(@($half | ForEach-Object Name) -join ', ')" }
@@ -2427,12 +2443,17 @@ function Invoke-Check19 {
     $script:MoveFiles = [ordered]@{ 'c19/only in the cloud.txt' = 1; 'c19/here.txt' = 2; 'c19/always here.txt' = 3; 'c19/one/two/three/deep.txt' = 2; 'c19/one/in the cloud too.txt' = 1; 'c19/zz held open.txt' = 2 }
     try {
         $home19 = "$((Get-Status).sync_root)".TrimEnd('\')
+        # Back home: a folder with another name (the test machine's is from
+        # before the rename, C:\Synclone) gets an Arborclone folder in it.
+        $back19 = if ((Split-Path $home19 -Leaf) -eq 'Arborclone') { $home19 } else { Join-Path $home19 'Arborclone' }
         $aside = Join-Path (Split-Path $home19 -Parent) "Arborclone kit $($script:Stamp)"
         $sameTo = Join-Path $aside 'Arborclone'
         $script:MoveOther = if ($OtherDisk) { $OtherDisk } elseif ($script:LocalMode -and -not $InstalledCopy) { $script:LocalService.Other } else { $null }
         $otherTo = if ($script:MoveOther) { Join-Path $script:MoveOther 'Arborclone' } else { $null }
         foreach ($p in @($sameTo, $otherTo)) { if ($p) { Assert (-not (Test-Path -LiteralPath $p)) "$p is there already" } }
-        $script:MovePlaces = @(@($home19, $sameTo, $otherTo) | Where-Object { $_ })
+        $script:MovePlaces = @(@($home19, $back19, $sameTo, $otherTo) | Where-Object { $_ } | Select-Object -Unique)
+        # On this PC (-Local) no file is made that ends in its Recycle Bin.
+        if (-not $script:LocalMode) { [IO.File]::WriteAllText((Join-Path $home19 "in no drive $($script:Stamp).txt"), 'in no drive') }
         $mark = Get-ActivityMark
         foreach ($d in $script:MoveDrives) {
             foreach ($f in $script:MoveFiles.Keys) { New-RunFolder $d (Split-Path $f -Parent).Replace('\', '/'); Write-RunFile $d $f (Text "for the move: $f`r`n") }
@@ -2465,13 +2486,13 @@ function Invoke-Check19 {
         if ($otherTo) {
             if (-not (Invoke-MoveCase '19a' 'To another disk, stopped in the middle: undone, everything where it was' $otherTo $false -Stop)) { return }
             if (-not (Invoke-MoveCase '19b' 'To another disk' $otherTo $false)) { return }
-            if (-not (Invoke-MoveCase '19c' 'And back' $home19 $false)) { return }
+            if (-not (Invoke-MoveCase '19c' 'And back' $back19 $false)) { return }
         } else {
             foreach ($i in '19a', '19b', '19c') { Add-Result $i '(all drives)' 'N/A' 0 'To another disk and back' 'no second disk was named (-OtherDisk)' }
         }
         if (-not (Invoke-MoveCase '19d' "To another folder on the same disk, stopped in the middle: undone$(if ($installed) { '; no uninstall meanwhile' })" $sameTo $true -Stop -Uninstall:$installed)) { return }
         if (-not (Invoke-MoveCase '19e' 'To another folder on the same disk' $sameTo $true)) { return }
-        if (-not (Invoke-MoveCase '19f' 'And back' $home19 $true)) { return }
+        if (-not (Invoke-MoveCase '19f' 'And back' $back19 $true)) { return }
         # What was only in the cloud still opens, now from its new registration.
         foreach ($d in $script:MoveDrives) {
             $t = Get-Now
@@ -2485,14 +2506,15 @@ function Invoke-Check19 {
         # Home again, also after a failed case.
         try {
             $s = Get-Status
-            if (-not $s.move -and "$($s.sync_root)".TrimEnd('\') -ne $home19 -and -not (Test-Path -LiteralPath $home19)) {
+            if (-not $s.move -and "$($s.sync_root)".TrimEnd('\') -notin $home19, $back19 -and -not (Test-Path -LiteralPath $back19)) {
                 $was = "$($s.move_result.id)"
-                [void](Invoke-Rpc 'location.move' @{ path = $home19 } 300)
+                [void](Invoke-Rpc 'location.move' @{ path = $back19 } 300)
                 Wait-Until { try { $x = Get-Status; -not $x.move -and "$($x.move_result.id)" -ne $was } catch { $false } } -TimeoutSec 1800 -What 'the move back to be over'
             }
             Update-DriveFolders
             $now = "$((Get-Status).sync_root)".TrimEnd('\')
-            if ($now -ne $home19) { [void]$script:Notes.Add("WARNING: the Arborclone folder is at $now, not back at $home19.") }
+            Remove-Item -LiteralPath (Join-Path $now "in no drive $($script:Stamp).txt") -Force -ErrorAction SilentlyContinue
+            if ($now -notin $home19, $back19) { [void]$script:Notes.Add("WARNING: the Arborclone folder is at $now, not back at $back19.") }
             elseif ((Test-Path -LiteralPath $aside) -and -not @(Get-ChildItem -LiteralPath $aside -Force).Count) { [IO.Directory]::Delete($aside) }
         } catch { [void]$script:Notes.Add("WARNING: after check 19 the Arborclone folder may not be back at ${home19}: $(Get-ErrorText $_)") }
     }

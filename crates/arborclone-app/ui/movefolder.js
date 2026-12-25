@@ -55,20 +55,18 @@ const another = { label: 'Choose another folder\u2026', kind: 'primary', run: as
   return 'keep';
 } };
 function askMove(r) {
-  const copied = r.recycles
-    // Files the cloud does not have yet go to the Recycle Bin, so this
-    // does not say that all old copies are deleted.
-    ? `${storageSize(r.bytes)} will be copied and checked.`
-    : `${storageSize(r.bytes)} will be copied and checked, then the old copies are deleted.`;
+  // Files the cloud does not have yet go to the Recycle Bin: "removed", not
+  // "deleted", when there are any.
+  const copied = `${storageSize(r.bytes)} will be copied and checked, then the old copies are ${r.recycles ? 'removed' : 'deleted'}.`;
   const lines = [{ parts: ['From ', { strong: r.from }, ' to ', { strong: r.path }, '.'] }];
   if (r.same_disk) {
     lines.push({ text: 'Nothing is copied, so it is usually quick.' });
-    lines.push({ text: "Syncing pauses until it's done. Nothing in your clouds changes.", small: true });
+    lines.push({ text: "Syncing pauses until it's done. Nothing in your clouds changes." });
   } else {
     lines.push({ text: `${copied} Syncing pauses until it's done.` });
-    lines.push({ text: 'Files that are only in the cloud stay there. Nothing in your clouds changes.', small: true });
+    lines.push({ text: 'Files that are only in the cloud stay there. Nothing in your clouds changes.' });
   }
-  if (r.long_paths) lines.push({ text: 'Some files will have a path longer than 260 characters there. Some programs can\u2019t open those.', small: true });
+  if (r.long_paths) lines.push({ text: 'Some files will have a path longer than 260 characters there. Some programs can\u2019t open those.' });
   moveDialog('question', {
     title: `Move the ${APP} folder?`,
     lines,
@@ -194,7 +192,7 @@ function showEnded(e) {
     });
     return;
   }
-  const lines = [{ parts: ['It is now at ', { strong: e.to }, `${again}.${e.old_deleted ? ' The old copies were deleted.' : ''}`] }];
+  const lines = [{ parts: ['It is now at ', { strong: e.to }, `${again}.${e.old_copies ? ` The old copies were ${e.old_copies}.` : ''}`] }];
   const body = [];
   if (e.count) {
     lines.push({ text: e.left_line });

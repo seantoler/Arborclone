@@ -406,7 +406,7 @@ fn lines_of_a_move_keep_no_name() {
         ),
     ];
     for b in [
-        Blocked::Open(odd.clone()),
+        Blocked::Open(vec![odd.clone(), odd.clone()]),
         Blocked::Unreadable(odd.clone(), "denied".into()),
         Blocked::Link(odd.clone()),
         Blocked::Encrypted(odd.clone()),

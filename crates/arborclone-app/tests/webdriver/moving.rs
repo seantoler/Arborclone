@@ -530,7 +530,7 @@ fn story(theme: &str) -> Value {
 fn going(stage: &str, same_disk: bool) -> Value {
     json!({
         "stage": stage, "from": OLD, "to": NEW, "same_disk": same_disk, "done": 124 * GB / 40, "total": 124 * GB / 10,
-        "file": null, "can_cancel": stage != "switching",
+        "files": [], "can_cancel": stage != "switching",
     })
 }
 
@@ -624,6 +624,16 @@ async fn every_move_screen_says_what_its_frame_says() {
     }
 }
 
+/// Whether each paragraph of the dialog is ordinary body text: the size and
+/// the color of the first.
+async fn plain_paragraphs(c: &Wd) -> Value {
+    js(
+        c,
+        "const p = [...document.querySelectorAll('#dialog p')].map((e) => getComputedStyle(e)); return p.map((s) => s.fontSize === p[0].fontSize && s.color === p[0].color);",
+    )
+    .await
+}
+
 async fn settings_screens(s: &Screens, c: &Wd, calls: &Mutex<Vec<String>>) {
     let another = ["Choose another folder\u{2026}", "Cancel"];
     wait_visible(c, "#move-root", 20).await;
@@ -648,6 +658,7 @@ async fn settings_screens(s: &Screens, c: &Wd, calls: &Mutex<Vec<String>>) {
         &["Move folder", "Cancel"],
     )
     .await;
+    assert_eq!(plain_paragraphs(c).await, json!([true, true, true]));
     press(c, "Cancel").await;
     // Some go to the Recycle Bin: nothing false about it.
     let mut p = plan(false, 124 * GB / 10);
@@ -661,13 +672,14 @@ async fn settings_screens(s: &Screens, c: &Wd, calls: &Mutex<Vec<String>>) {
         title,
         &[
             &from_to,
-            "12.4 GB will be copied and checked. Syncing pauses until it's done.",
+            "12.4 GB will be copied and checked, then the old copies are removed. Syncing pauses until it's done.",
             stay,
             "Some files will have a path longer than 260 characters there. Some programs can\u{2019}t open those.",
         ],
         &["Move folder", "Cancel"],
     )
     .await;
+    assert_eq!(plain_paragraphs(c).await, json!([true, true, true, true]));
     press(c, "Cancel").await;
     s.answer("location.move_check", plan(true, 124 * GB / 10));
     click(c, "#move-root").await;
@@ -683,6 +695,7 @@ async fn settings_screens(s: &Screens, c: &Wd, calls: &Mutex<Vec<String>>) {
         &["Move folder", "Cancel"],
     )
     .await;
+    assert_eq!(plain_paragraphs(c).await, json!([true, true, true]));
     press(c, "Cancel").await;
 
     // ---- Refused.
@@ -763,10 +776,10 @@ async fn settings_screens(s: &Screens, c: &Wd, calls: &Mutex<Vec<String>>) {
     )
     .await;
     let mut open = going("open", false);
-    open["file"] = json!(format!(
+    open["files"] = json!([format!(
         r"{OLD}\Google Drive {} Audiobooks\Recital budget.xlsx",
         '\u{b7}'
-    ));
+    )]);
     s.moving(open.clone());
     let still =
         "Your folder is still at C:\\Users\\Sean\\Arborclone. Syncing stays paused until you try again or cancel.";
@@ -802,6 +815,32 @@ async fn settings_screens(s: &Screens, c: &Wd, calls: &Mutex<Vec<String>>) {
             "Another program keeps saving to it. Close that program, then try again.",
             "Recital budget.xlsx",
             "Google Drive \u{b7} Audiobooks",
+            still,
+        ],
+        &["Try again", "Cancel move"],
+    )
+    .await;
+    open["changing"] = json!(false);
+    open["files"] = json!([
+        format!(r"{OLD}\Google Drive {} Audiobooks\Recital budget.xlsx", '\u{b7}'),
+        format!(r"{OLD}\OneDrive\Scale chart, two octaves.png"),
+        format!(r"{OLD}\OneDrive\New idea.docx"),
+        format!(r"{OLD}\Drime\d.txt"),
+    ]);
+    s.moving(open.clone());
+    s.says(
+        c,
+        "move-several-files-are-open",
+        "4 files are open in another program",
+        &[
+            "Save and close them, then try again.",
+            "Recital budget.xlsx",
+            "Google Drive \u{b7} Audiobooks",
+            "Scale chart, two octaves.png",
+            "OneDrive",
+            "New idea.docx",
+            "OneDrive",
+            "and 1 more",
             still,
         ],
         &["Try again", "Cancel move"],
@@ -881,6 +920,17 @@ async fn settings_screens(s: &Screens, c: &Wd, calls: &Mutex<Vec<String>>) {
         "move-done-same-disk",
         moved,
         &[at, shortcuts],
+        &["Open folder", "Close"],
+    )
+    .await;
+    press(c, "Close").await;
+    end("2b", json!({"recycled": 2}));
+    js(c, next).await;
+    s.says(
+        c,
+        "move-done-some-to-the-recycle-bin",
+        moved,
+        &[&format!("{at} The old copies were removed."), shortcuts],
         &["Open folder", "Close"],
     )
     .await;
@@ -1044,7 +1094,7 @@ async fn panel_screens(s: &Screens, c: &Wd) {
         "attention",
         item(
             "move_open",
-            "A file is open in another program",
+            "Recital budget.xlsx is open in another program",
             format!("Save and close it, then try again. Your folder is still at {OLD}. Syncing stays paused until you try again or cancel."),
         ),
     );
@@ -1054,6 +1104,23 @@ async fn panel_screens(s: &Screens, c: &Wd) {
     assert_eq!(js(c, labels).await, json!(["Try again", "Cancel move"]));
     assert!(!visible(c, ".notice .dismiss").await);
     s.shot(c, "tray-panel-move-a-file-is-open").await;
+    s.answer(
+        "attention",
+        item(
+            "move_open",
+            "4 files are open in another program",
+            format!("Recital budget.xlsx, Scale chart, two octaves.png, New idea.docx and 1 more. Save and close them, then try again. Your folder is still at {OLD}. Syncing stays paused until you try again or cancel."),
+        ),
+    );
+    js(c, "refresh(); return true;").await;
+    wait_js(
+        c,
+        "several files",
+        "const t = document.querySelector('.notice-title'); return !!t && t.textContent.startsWith('4 files');",
+        10,
+    )
+    .await;
+    s.shot(c, "tray-panel-move-several-files-are-open").await;
     s.moving(Value::Null);
     s.answer(
         "attention",

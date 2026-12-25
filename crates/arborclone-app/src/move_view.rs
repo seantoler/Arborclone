@@ -33,9 +33,9 @@ pub struct Moving {
     pub percent: Option<u8>,
     /// "3.1 of 12.4 GB", for the panel's footer.
     pub figure: Option<String>,
-    /// What is waited for, or the file that is open.
+    /// What is waited for, or the files that are open.
     pub rows: Vec<FileRow>,
-    /// Transfers that are not among the rows.
+    /// Those that are not among the rows.
     pub more: usize,
     /// How many uploads and downloads have to finish first.
     pub waiting_for: usize,
@@ -50,8 +50,9 @@ pub struct Ended {
     pub to: String,
     pub same_disk: bool,
     pub why: Option<String>,
-    /// All old copies were deleted, and none went to the Recycle Bin.
-    pub old_deleted: bool,
+    /// What became of all the old copies: "deleted", or "removed" when some
+    /// went to the Recycle Bin. None when some are still there.
+    pub old_copies: Option<&'static str>,
     /// The old folder could not be reached: nothing in it was deleted.
     pub not_cleared: bool,
     /// Something does sync: not every drive is paused or disconnected.
@@ -120,18 +121,25 @@ fn moving(status: &Value, drives: &Value) -> Moving {
         }
         "switching" => v.line = "Switching to the new folder. This can take a minute.".into(),
         "open" => {
-            let file = text(&m["file"]);
+            let files: Vec<String> = m["files"].as_array().into_iter().flatten().map(text).collect();
+            v.more = files.len().saturating_sub(NAMED);
+            v.rows = files
+                .iter()
+                .take(NAMED)
+                .map(|f| row(f, &v.from, drives, "attention", None))
+                .collect();
             v.ask = "Save and close it, then try again.".into();
             if m["changing"] == true {
                 v.title = "A file keeps changing".into();
                 v.ask = "Another program keeps saving to it. Close that program, then try again.".into();
-                v.rows = vec![row(&file, &v.from, drives, "attention", None)];
-            } else if file.is_empty() {
+            } else if files.is_empty() {
                 // Windows refuses, and does not say what is open.
                 v.title = "Something in the folder is open in another program".into();
-            } else {
+            } else if files.len() == 1 {
                 v.title = "A file is open in another program".into();
-                v.rows = vec![row(&file, &v.from, drives, "attention", None)];
+            } else {
+                v.title = format!("{} files are open in another program", files.len());
+                v.ask = "Save and close them, then try again.".into();
             }
         }
         _ if transfers.is_empty() => v.line = "Getting ready".into(),
@@ -187,7 +195,10 @@ fn ended(o: &Value, drives: &Value) -> Ended {
         from: text(&o["from"]),
         same_disk,
         why: o["why"].as_str().map(str::to_string),
-        old_deleted: ok && !same_disk && !not_cleared && n == 0 && o["recycled"].as_u64().unwrap_or(0) == 0,
+        old_copies: (ok && !same_disk && !not_cleared && n == 0).then(|| match o["recycled"].as_u64() {
+            None | Some(0) => "deleted",
+            Some(_) => "removed",
+        }),
         not_cleared,
         syncing: drives
             .as_array()

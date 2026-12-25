@@ -2350,7 +2350,7 @@ function Invoke-MoveCase {
             [void](Invoke-Rpc 'location.move' @{ path = $To } 300)
             Wait-Until { "$((Get-Status).move.stage)" -eq 'open' } -TimeoutSec 600 -What 'the move to wait for the file the kit holds open' -Detail { (Get-Status).move | ConvertTo-Json -Compress } -EveryMs 200
             $m = (Get-Status).move
-            Assert ("$($m.file)" -like '*zz held open.txt') "the move names '$($m.file)' as the open file"
+            Assert (@($m.files).Count -eq 1 -and "$($m.files)" -like '*zz held open.txt') "the move names '$(@($m.files) -join "', '")' as the open file"
             if ($Uninstall) { Assert-UninstallRefused; $how = 'the uninstaller refused (exit code 3) and removed nothing; ' }
             $how += "stopped with $($m.done) of $($m.total) bytes copied"
             Stop-ServiceHard

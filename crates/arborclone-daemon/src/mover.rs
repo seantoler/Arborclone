@@ -55,22 +55,43 @@ pub const NOT_DURING_A_MOVE: &[&str] = &[
 
 pub const FAILED_TITLE: &str = concat!("The ", app_name!(), " folder could not be moved");
 
-/// A move waits because something is open; the words of its screen.
-pub fn open_title(s: &Shown) -> &'static str {
-    match s.file {
-        Some(_) if s.changing => "A file keeps changing",
-        Some(_) => "A file is open in another program",
-        None => "Something in the folder is open in another program",
+/// How many open files Needs attention names before "and 2 more".
+const NAMED: usize = 3;
+
+/// A move waits because something is open: the title of its item on Needs
+/// attention, which names the file.
+pub fn open_title(s: &Shown) -> String {
+    match &s.files[..] {
+        [] => "Something in the folder is open in another program".into(),
+        _ if s.changing => "A file keeps changing".into(),
+        [one] => format!("{} is open in another program", name(one)),
+        all => format!("{} files are open in another program", all.len()),
     }
+}
+
+fn name(p: &Path) -> String {
+    p.file_name().unwrap_or(p.as_os_str()).to_string_lossy().into_owned()
+}
+
+/// "a, b and c", or "a, b, c and 2 more".
+fn first_names(files: &[PathBuf]) -> String {
+    let mut parts: Vec<String> = files.iter().take(NAMED).map(|p| name(p)).collect();
+    let last = match files.len() {
+        n if n > NAMED => format!("{} more", n - NAMED),
+        _ => parts.pop().unwrap_or_default(),
+    };
+    format!("{} and {last}", parts.join(", "))
 }
 
 pub fn open_text(s: &Shown) -> String {
     format!(
         "{} Your folder is still at {}. Syncing stays paused until you try again or cancel.",
         if s.changing {
-            "Another program keeps saving to it. Close that program, then try again."
+            "Another program keeps saving to it. Close that program, then try again.".into()
+        } else if s.files.len() > 1 {
+            format!("{}. Save and close them, then try again.", first_names(&s.files))
         } else {
-            "Save and close it, then try again."
+            "Save and close it, then try again.".to_string()
         },
         s.from.display()
     )
@@ -109,8 +130,9 @@ pub struct Shown {
     pub same_disk: bool,
     pub done: u64,
     pub total: u64,
-    /// The file that is open, where one can be named.
-    pub file: Option<PathBuf>,
+    /// The files that are open, where they can be named; or the one that
+    /// keeps changing.
+    pub files: Vec<PathBuf>,
     /// Not open: a program saves it again and again ("open").
     pub changing: bool,
     pub can_cancel: bool,
@@ -183,7 +205,7 @@ impl Mover {
             same_disk: r.same_disk,
             done: r.bytes,
             total: r.bytes,
-            file: None,
+            files: Vec::new(),
             changing: false,
             can_cancel: false,
         });
@@ -245,19 +267,19 @@ impl Mover {
         self.go_on()?;
         if let Some(s) = g.as_mut() {
             s.stage = "switching";
-            s.file = None;
+            s.files.clear();
             s.can_cancel = false;
         }
         Ok(())
     }
 
-    /// Say which file is open, or keeps changing, and wait for "Try again"
+    /// Say which files are open, or which one keeps changing, and wait for "Try again"
     /// or Cancel.
-    fn wait_for_person(&self, file: Option<PathBuf>, changing: bool) -> Result<()> {
+    fn wait_for_person(&self, files: Vec<PathBuf>, changing: bool) -> Result<()> {
         self.again.store(false, SeqCst);
         self.show(|s| {
             s.stage = "open";
-            s.file = file;
+            s.files = files;
             s.changing = changing;
             s.can_cancel = true;
         });
@@ -266,7 +288,7 @@ impl Mover {
             if self.again.swap(false, SeqCst) {
                 self.show(|s| {
                     s.stage = "checking";
-                    s.file = None;
+                    s.files.clear();
                     s.changing = false;
                 });
                 return Ok(());
@@ -350,7 +372,7 @@ pub fn with_another_disk(disk: Arc<dyn MoveDisk>, other: Option<PathBuf>) -> Arc
         fn is_open_for_writing(&self, p: &Path) -> Result<bool> {
             self.0.is_open_for_writing(p)
         }
-        fn keeps_from_renaming(&self, root: &Path) -> Result<Option<PathBuf>> {
+        fn keeps_from_renaming(&self, root: &Path) -> Result<Vec<PathBuf>> {
             self.0.keeps_from_renaming(root)
         }
         fn recycle(&self, p: &Path) -> Result<()> {
@@ -865,7 +887,7 @@ impl Daemon {
                 same_disk: plan.same_disk,
                 done: 0,
                 total: plan.bytes,
-                file: None,
+                files: Vec::new(),
                 changing: false,
                 can_cancel: true,
             });
@@ -1007,7 +1029,7 @@ impl Daemon {
                     looks += 1;
                     if looks > LOOKS {
                         if since.elapsed() >= CHANGING_FOR {
-                            m.wait_for_person(Some(r.from.join(what)), true)?;
+                            m.wait_for_person(vec![r.from.join(what)], true)?;
                             looks = 0;
                         }
                         std::thread::sleep(Duration::from_millis(200));
@@ -1017,7 +1039,7 @@ impl Daemon {
                 Ok(None) => {}
                 Err(e) => match e.downcast_ref::<Blocked>() {
                     Some(Blocked::Open(p)) => {
-                        m.wait_for_person(Some(p.clone()), false)?;
+                        m.wait_for_person(p.clone(), false)?;
                         looks = 0;
                         continue;
                     }
@@ -1034,9 +1056,14 @@ impl Daemon {
             match self.switch_to_copy(r, &work, &mut list) {
                 Ok(()) => return Ok(()),
                 Err(e) => match e.downcast_ref::<Blocked>() {
-                    Some(b @ (Blocked::Open(p) | Blocked::Changing(p))) => {
+                    Some(Blocked::Open(p)) => {
                         r.at(state, Stage::Copying)?;
-                        m.wait_for_person(Some(p.clone()), matches!(b, Blocked::Changing(_)))?;
+                        m.wait_for_person(p.clone(), false)?;
+                        looks = 0;
+                    }
+                    Some(Blocked::Changing(p)) => {
+                        r.at(state, Stage::Copying)?;
+                        m.wait_for_person(vec![p.clone()], true)?;
                         looks = 0;
                     }
                     _ => return Err(e),
@@ -1072,7 +1099,7 @@ impl Daemon {
                         return Err(Blocked::Taken(r.to.clone()).into())
                     }
                     Err(e) if in_use(&e) => {
-                        if t.elapsed() >= RENAME_TRIES || m.disk.keeps_from_renaming(&r.from)?.is_some() {
+                        if t.elapsed() >= RENAME_TRIES || !m.disk.keeps_from_renaming(&r.from)?.is_empty() {
                             break true;
                         }
                         std::thread::sleep(Duration::from_millis(300));

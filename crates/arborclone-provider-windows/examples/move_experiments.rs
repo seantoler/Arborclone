@@ -1,10 +1,10 @@
 //! What Windows does to a registered sync folder that is renamed, released
-//! or registered elsewhere: experiments E1 to E9 of
+//! or registered elsewhere: experiments E1 to E10 of
 //! `docs/design/MOVE-FOLDER.md`. For the test machine only: it registers
 //! its own sync roots (`test-<pid>-<n>`), in throwaway folders, with content
 //! made here. No cloud, no rclone, no Arborclone data.
 //!
-//! `move_experiments <e1|e2|e3|e5|e6|e7|e8run|e8check|e9|copy> <base folder> [<base on another volume>]`
+//! `move_experiments <e1|e2|e3|e5|e6|e7|e8run|e8check|e9|e10serve|e10break|copy> <base folder> [<base on another volume>]`
 
 #[cfg(not(windows))]
 fn main() {}
@@ -14,7 +14,7 @@ fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
     if a.len() < 2 {
         eprintln!(
-            "move_experiments <e1|e2|e3|e5|e6|e7|e8run|e8check|e9|copy> <base folder> [<base on another volume>]"
+            "move_experiments <e1|e2|e3|e5|e6|e7|e8run|e8check|e9|e10serve|e10break|copy> <base folder> [<base on another volume>]"
         );
         std::process::exit(2);
     }
@@ -354,6 +354,8 @@ mod x {
             "e8run" => e8run(base),
             "e8check" => e8check(base),
             "e9" => e9(base, other.expect("another volume")),
+            "e10serve" => e10serve(base),
+            "e10break" => e10break(base),
             "copy" => copy(base, other.expect("another volume")),
             _ => panic!("unknown experiment {what}"),
         }
@@ -961,6 +963,64 @@ mod x {
         }
         done("unregister", i.unregister());
         say(format!("  RESULT: {}", if good { "GOOD" } else { "BAD" }));
+    }
+
+    /// Another sync program, with its own registered folder, that serves its
+    /// files until `stop` is there: 60 folders nobody has opened, each with
+    /// cloud-only files. Started again after a power cut it goes on.
+    fn e10serve(base: &Path) {
+        let root = base.join("Other sync program");
+        let new = !root.exists();
+        std::fs::create_dir_all(&root).unwrap();
+        let i = SyncRootIdBuilder::new("OtherSyncProgram")
+            .user_security_id(SecurityId::current_user().unwrap())
+            .account_name("test-1-e10")
+            .build();
+        if new {
+            register(&i, &root).unwrap();
+        }
+        let c = Arc::new(Counts::default());
+        let k = connect(&root, &c, 2).unwrap();
+        if new {
+            for n in 0..60 {
+                phdir(&format!("ondemand-{n:02}")).create(&root).unwrap();
+            }
+        }
+        say("READY");
+        std::fs::write(base.join("ready"), "").unwrap();
+        while !base.join("stop").exists() {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        say(format!(
+            "  asked for {} folders and {} files",
+            c.listed.load(Ordering::SeqCst),
+            c.fetched.load(Ordering::SeqCst)
+        ));
+        drop(k);
+    }
+
+    /// The control: a folder renamed to a longer path and connected without
+    /// the short connection before it, which is what must not happen.
+    fn e10break(base: &Path) {
+        let c = Arc::new(Counts::default());
+        let (a, b) = (base.join("A"), base.join("a longer path/A"));
+        std::fs::create_dir_all(&a).unwrap();
+        std::fs::create_dir_all(b.parent().unwrap()).unwrap();
+        let i = id("e10");
+        register(&i, &a).unwrap();
+        let k = connect(&a, &c, 3).unwrap();
+        fill(&a);
+        drop(k);
+        move_no_overwrite(&a, &b).unwrap();
+        register(&i, &b).unwrap();
+        let k = connect(&b, &c, 3).unwrap();
+        say("READY");
+        std::fs::write(base.join("ready"), "").unwrap();
+        while !base.join("stop").exists() {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        drop(k);
+        done("unregister", i.unregister());
     }
 
     /// The move to another disk: the same ID registered there while the old

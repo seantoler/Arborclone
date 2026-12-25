@@ -1437,7 +1437,7 @@ impl Daemon {
         if let Some(s) = self.mover.shown().filter(|s| s.stage == "open") {
             items.push(json!({
                 "kind": "move_open",
-                "file": s.file,
+                "files": s.files,
                 "title": mover::open_title(&s),
                 "text": mover::open_text(&s),
             }));

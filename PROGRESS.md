@@ -33,7 +33,22 @@ Tests, developer builds and scripts have names of their own for each of these. H
 - [x] The installer checks on the fixed build, in the test machine, from "Agent - Arborclone alpha.4 installed": unsigned installer from c97f6ac, SHA-256 dbb6d42157da2871345e08a63f0b653e22293a620630baad5d528e9776a90d24. Run `20261224-223246`: upgrade from alpha.4 with work waiting 8 of 8, the sign-ins move, installer check 6 of 6 (not signed: allowed; uninstall with the box not ticked), fresh install 4 of 4 (uninstall with the box ticked). Its uninstall check failed on the check's own reading of the log window. Run `20261224-230202`, the uninstall check with that fixed, same installer: **passed**, just for me 11 of 11, for everyone 9 of 9, and after the restart 10 of 10 (what was held is gone; other files and a copy installed again are still there). In between, run `20261224-225325` failed on two more faults of the check (a "*1" that newer Windows writes in its restart list; a failure message made for a folder already gone).
 - [x] The round's watcher no longer takes another program for an old round (D-082, changed 24 Dec): it had followed the round of the day before, whose process number a graphics service had been given.
 - [x] Full tests on this PC on the final code (1e9c3be; since the installer from c97f6ac only scripts and notes changed), through `scripts/desktop-run.ps1`, nothing left in the account: fmt, clippy; workspace 835 passed, 0 failed, 29 skipped (they need a switch); the app's own tests with the windows and the tray panel really driven, light and dark: 159 passed, 0 failed, 1 skipped (the sheet) each; Explorer window tests 7 passed; the scripts' own tests. `-Local`: 76 passed, 2 failed (19a, both drives), then 78 passed, 0 failed, 4 skipped, 3 not applicable. The two were the kit's: a look at the cloud queued steps at the moment the kit wrote down what waits before the move, and it compares only after waiting for all steps to be done. It now compares only steps that failed for good; that waiting steps come through an interrupted move is checked at 22 points by `move_folder.rs`.
-- [ ] Push, PR (after the owner has seen the report). One full round on the final build, **only after asking the owner**. Never merged without "yes, merge #N".
+- [x] The sheet is approved (the owner, 25 Dec), with three text fixes, made (D-101, "Three wordings"); the changed pictures are replaced. Tests after them, nothing left in the account: fmt, clippy; workspace 836 passed, 0 failed, 29 skipped; the three window tests of the move, light and dark, passed; kit check 19 `-Local` (it reads the new `files`) passed. The other window tests did not run again.
+- [ ] Push and PR, once (allowed 25 Dec). One full round on the pushed commit, allowed for the night of 25 Dec if it starts by 4 am, else the next night; its own installer checks are enough. Never merged without "yes, merge #N".
+- [ ] After the round, in the test machine, same build: a real power cut after the rename to a longer path and before the short connection, with another sync program's folder on that disk; and on alpha.4, whether renaming a held Arborclone.exe lets the uninstaller finish.
+- [x] Looked at only: the owner's own copy had no startup entry before the tests began. alpha.4 did make it at its first start (23 Dec 18:23); the `Run` value was removed later, at the latest 24 Dec 12:51, when none of our scripts or tests had run since the install. What removes it that way is Arborclone's own switch "Start Arborclone when I sign in", or another program; alpha.4 does not log it.
+
+### For the next batch: rows of All activity whose label says something else than what happened
+
+Found 24 Dec while fixing the false "Downloaded" row (D-098); the owner wants them later. The label comes from the row's kind (`activity_rows` in `panel.rs`), the message from the place named here.
+
+- "Fetched ... again from the cloud" (`sync.rs`) is written before the download starts, so it shows as done although it can still fail.
+- "Copied N files of A from X to Y" (`moves.rs`) shows "Moved out of Y".
+- "... was saved by replacing it; not renamed in the cloud" (`sync.rs`) shows "Renamed".
+- "Restored ... from the Windows Recycle Bin" (`trash.rs`) shows only "Arborclone's Trash".
+- "... was deleted and restored in the cloud" (`hot.rs`) shows "Deleted in the cloud".
+- Conflicts (`sync.rs`) are saved as errors, so the label "Changed in two places" is never reached.
+- "Always keep on this device" rows stay at "Saving to this device" after they are done.
 
 ## Rules for CI (the owner, 23 Dec)
 

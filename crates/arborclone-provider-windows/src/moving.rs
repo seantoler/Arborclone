@@ -77,7 +77,8 @@ impl MoveDisk for WindowsDisk {
     }
 
     /// Any open file does (E7), whatever its program allows others.
-    fn keeps_from_renaming(&self, root: &Path) -> Result<Option<PathBuf>> {
+    fn keeps_from_renaming(&self, root: &Path) -> Result<Vec<PathBuf>> {
+        let mut open = Vec::new();
         for f in arborclone_core::moving::disk::walk(self, root, &|| Ok(()))? {
             // Never a cloud-only one: asked for alone, Windows downloads it.
             if f.kind != Kind::File {
@@ -90,10 +91,10 @@ impl MoveDisk for WindowsDisk {
                 .custom_flags(FILE_FLAG_OPEN_NO_RECALL.0 | FILE_FLAG_OPEN_REPARSE_POINT.0)
                 .open(&at);
             if r.is_err_and(|e| e.raw_os_error() == Some(ERROR_SHARING_VIOLATION.0 as i32)) {
-                return Ok(Some(at));
+                open.push(at);
             }
         }
-        Ok(None)
+        Ok(open)
     }
 
     /// Windows deletes a file for good, without a word, when the bin is off,

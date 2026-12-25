@@ -134,7 +134,7 @@ fn a_file_being_written_is_named_and_the_others_are_copied_meanwhile() {
     let open = t.from.join("Drive/a.txt");
     t.disk.set_writing(&open, true);
     let e = t.copy().unwrap_err();
-    assert_eq!(e.downcast_ref::<Blocked>(), Some(&Blocked::Open(open.clone())));
+    assert_eq!(e.downcast_ref::<Blocked>(), Some(&Blocked::Open(vec![open.clone()])));
     assert!(t.work.join("Drive/sub/b.txt").exists());
     t.disk.set_writing(&open, false);
     t.all();

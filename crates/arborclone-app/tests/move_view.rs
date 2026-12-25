@@ -32,7 +32,7 @@ fn going(stage: &str, same_disk: bool) -> Value {
     json!({
         "stage": stage, "from": OLD, "to": NEW, "same_disk": same_disk,
         "done": 124 * GB / 40, "total": 124 * GB / 10,
-        "file": null, "can_cancel": stage != "switching",
+        "files": [], "can_cancel": stage != "switching",
     })
 }
 
@@ -152,7 +152,7 @@ fn many_transfers_are_three_rows_and_a_number() {
 #[test]
 fn an_open_file_is_named_with_its_drive() {
     let mut g = going("open", false);
-    g["file"] = json!(format!(r"{OLD}\Audiobooks\Money\Recital budget.xlsx"));
+    g["files"] = json!([format!(r"{OLD}\Audiobooks\Money\Recital budget.xlsx")]);
     let m = moving(&status(g.clone()));
     assert_eq!(m.title, "A file is open in another program");
     assert_eq!(m.rows.len(), 1);
@@ -160,7 +160,7 @@ fn an_open_file_is_named_with_its_drive() {
     assert_eq!(m.rows[0].meta, "Google Drive \u{b7} Audiobooks");
     assert_eq!(m.rows[0].mark, "attention");
     // Beside the drives.
-    g["file"] = json!(format!(r"{OLD}\my notes.txt"));
+    g["files"] = json!([format!(r"{OLD}\my notes.txt")]);
     assert_eq!(moving(&status(g.clone())).rows[0].meta, "Arborclone folder");
     assert_eq!(m.ask, "Save and close it, then try again.");
     // Never open when it is looked at, and never the same twice.
@@ -174,27 +174,36 @@ fn an_open_file_is_named_with_its_drive() {
     assert_eq!(c.rows.len(), 1);
     g["changing"] = json!(false);
     // Windows does not say which.
-    g["file"] = Value::Null;
+    g["files"] = json!([]);
     let m = moving(&status(g));
     assert!(m.rows.is_empty());
     assert_eq!(m.title, "Something in the folder is open in another program");
+    // Several: how many, and the first ones.
+    let mut g = going("open", false);
+    g["files"] = (0..5).map(|n| json!(format!(r"{OLD}\{n}.txt"))).collect();
+    let m = moving(&status(g));
+    assert_eq!(m.title, "5 files are open in another program");
+    assert_eq!(m.ask, "Save and close them, then try again.");
+    assert_eq!((m.rows.len(), m.more, m.waiting_for), (3, 2, 0));
 }
 
 #[test]
 fn how_it_ended() {
     let e = ended(json!({"ok": true}));
-    assert!(e.ok && e.old_deleted && e.syncing && !e.seen);
+    assert!(e.ok && e.syncing && !e.seen);
+    assert_eq!(e.old_copies, Some("deleted"));
     assert_eq!((e.to.as_str(), e.from.as_str()), (NEW, OLD));
     // The words "were deleted" only when that is what happened.
-    assert!(!ended(json!({"ok": true, "same_disk": true})).old_deleted);
-    assert!(!ended(json!({"ok": true, "recycled": 2})).old_deleted);
-    assert!(!ended(json!({"ok": true, "not_cleared": true})).old_deleted);
+    assert_eq!(ended(json!({"ok": true, "same_disk": true})).old_copies, None);
+    assert_eq!(ended(json!({"ok": true, "recycled": 2})).old_copies, Some("removed"));
+    assert_eq!(ended(json!({"ok": true, "not_cleared": true})).old_copies, None);
     let e = ended(json!({"ok": false, "why": "D: was disconnected while files were being copied."}));
     assert_eq!(
         e.why.as_deref(),
         Some("D: was disconnected while files were being copied.")
     );
-    assert!(!e.ok && !e.old_deleted);
+    assert!(!e.ok);
+    assert_eq!(e.old_copies, None);
 }
 
 #[test]
@@ -204,7 +213,7 @@ fn files_left_behind_say_the_true_reason() {
         ended(json!({"ok": true, "left": l}))
     };
     let e = left(&[(r"Audiobooks\a.txt", "changed"), (r"OneDrive\in\b.docx", "changed")]);
-    assert!(!e.old_deleted);
+    assert_eq!(e.old_copies, None);
     assert_eq!(
         e.left_line,
         "2 files were left in the old folder, because they changed after they were copied:"
@@ -300,7 +309,7 @@ fn needs_attention_offers_to_try_again() {
         [("move_again", "Try again")]
     );
     i.attention = json!({"items": [
-        {"kind": "move_open", "key": "move_open", "title": "A file is open in another program", "text": "Close it.", "file": null},
+        {"kind": "move_open", "key": "move_open", "title": "a.txt is open in another program", "text": "Close it.", "files": ["a.txt"]},
     ]});
     let m = panel::model(&i, &Clock::default(), &Filter::default());
     let n = &m.notices[0];

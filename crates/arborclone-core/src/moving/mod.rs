@@ -386,7 +386,7 @@ pub fn copy_changes(
         list.remove(&e.path);
         changed = Some(e.path);
     }
-    let mut open = None;
+    let mut open = Vec::new();
     for f in &found {
         on(0)?;
         let (src, dst) = (from.join(&f.path), work.join(&f.path));
@@ -416,7 +416,7 @@ pub fn copy_changes(
             Kind::File => {
                 if disk.is_open_for_writing(&src)? {
                     // The others are copied meanwhile.
-                    open.get_or_insert(src);
+                    open.push(src);
                     continue;
                 }
                 if let Some(e) = list.get_mut(&f.path) {
@@ -454,9 +454,10 @@ pub fn copy_changes(
             Kind::Link | Kind::Encrypted | Kind::OddName => unreachable!("stopped above"),
         }
     }
-    match open {
-        Some(p) => Err(Blocked::Open(p).into()),
-        None => Ok(changed),
+    if open.is_empty() {
+        Ok(changed)
+    } else {
+        Err(Blocked::Open(open).into())
     }
 }
 

@@ -53,10 +53,10 @@ pub trait MoveDisk: Send + Sync {
     fn is_open_for_writing(&self, _p: &Path) -> Result<bool> {
         Ok(false)
     }
-    /// Something in the folder that is open and keeps Windows from renaming
-    /// the folder, if one can be named.
-    fn keeps_from_renaming(&self, _root: &Path) -> Result<Option<PathBuf>> {
-        Ok(None)
+    /// The files in the folder that are open and keep Windows from renaming
+    /// the folder, those that can be named.
+    fn keeps_from_renaming(&self, _root: &Path) -> Result<Vec<PathBuf>> {
+        Ok(Vec::new())
     }
     /// Move an ordinary file to the Recycle Bin. An error, with the file
     /// still there, when the bin cannot take it: never delete it instead.
@@ -76,8 +76,8 @@ pub trait MoveDisk: Send + Sync {
 /// Something in the folder that keeps it from being moved now.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Blocked {
-    /// Open in another program.
-    Open(PathBuf),
+    /// Open in another program: all that were found, at least one.
+    Open(Vec<PathBuf>),
     /// It cannot be read.
     Unreadable(PathBuf, String),
     /// A link or junction.
@@ -100,7 +100,7 @@ impl std::fmt::Display for Blocked {
             Blocked::Open(p) => write!(
                 f,
                 "{} is open in another program. Close it, then try again.",
-                p.display()
+                p.first().map(|p| p.display().to_string()).unwrap_or_default()
             ),
             Blocked::Unreadable(p, _) => write!(f, "{} can't be read.", p.display()),
             Blocked::Link(p) => write!(

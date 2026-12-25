@@ -428,15 +428,15 @@ async fn an_open_file_waits_for_the_person_and_cancel_puts_everything_back() {
         r.call("location.move", to.clone()).await.unwrap();
         until("it says that a file is open", || async { r.stage().await == "open" }).await;
         let s = r.status().await;
-        assert_eq!(s["move"]["file"], json!(open), "{s}");
+        assert_eq!(s["move"]["files"], json!([open]), "{s}");
         assert_eq!(s["move"]["can_cancel"], true, "{s}");
         assert_eq!(s["state"], "Syncing", "{s}");
         // It needs the person: said also where no window is open.
         let a = r.call("attention", json!({})).await.unwrap();
         let item = a["items"].as_array().unwrap().iter().find(|i| i["kind"] == "move_open");
         let item = item.unwrap_or_else(|| panic!("{a}"));
-        assert_eq!(item["title"], "A file is open in another program", "{a}");
-        assert_eq!(item["file"], json!(open), "{a}");
+        assert_eq!(item["title"], "my notes.txt is open in another program", "{a}");
+        assert_eq!(item["files"], json!([open]), "{a}");
         assert_eq!(
             item["text"],
             format!(
@@ -479,6 +479,53 @@ async fn an_open_file_waits_for_the_person_and_cancel_puts_everything_back() {
         assert_eq!(t.cloud(), cloud);
         r.stop().await;
     }
+}
+
+/// Several files are open: Needs attention says how many and names them.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn several_open_files_are_counted_and_named() {
+    let t = T::new("open-several", true);
+    let r = t.in_use().await;
+    let drive = r.d().engine.drives().unwrap().remove(0).display_name;
+    let open = [
+        t.from().join("my notes.txt"),
+        t.from().join(&drive).join("e.txt"),
+        t.from().join(&drive).join("docs").join("a.txt"),
+    ];
+    for p in &open {
+        t.disk.set_writing(p, true);
+    }
+    r.call("location.move", json!({ "path": t.to() })).await.unwrap();
+    until("it says that files are open", || async { r.stage().await == "open" }).await;
+    let s = r.status().await;
+    let files = s["move"]["files"].as_array().unwrap().clone();
+    assert_eq!(files.len(), 3, "{s}");
+    assert!(open.iter().all(|p| files.contains(&json!(p))), "{s}");
+    let names: Vec<&str> = files
+        .iter()
+        .map(|f| Path::new(f.as_str().unwrap()).file_name().unwrap().to_str().unwrap())
+        .collect();
+    let a = r.call("attention", json!({})).await.unwrap();
+    let item = a["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["kind"] == "move_open")
+        .unwrap()
+        .clone();
+    assert_eq!(item["title"], "3 files are open in another program", "{a}");
+    assert_eq!(
+        item["text"],
+        format!(
+            "{}, {} and {}. Save and close them, then try again. Your folder is still at {}. Syncing stays paused until you try again or cancel.",
+            names[0], names[1], names[2],
+            t.from().display()
+        ),
+        "{a}"
+    );
+    r.call("location.move_cancel", json!({})).await.unwrap();
+    r.over().await;
+    r.stop().await;
 }
 
 fn hold_open(disk: &StubDisk, p: Option<&PathBuf>) {
@@ -778,7 +825,7 @@ async fn a_file_that_keeps_changing_is_named_and_never_left_out() {
         })
         .await;
         let s = r.call("status", json!({})).await.unwrap();
-        assert_eq!(s["move"]["file"], json!(file), "{step}: {s}");
+        assert_eq!(s["move"]["files"], json!([file]), "{step}: {s}");
         assert_eq!(s["move"]["changing"], true, "{step}: {s}");
         assert_eq!(s["move"]["can_cancel"], true, "{step}: {s}");
         let a = r.call("attention", json!({})).await.unwrap();

@@ -98,8 +98,9 @@ impl MoveDisk for StubDisk {
     fn is_open_for_writing(&self, p: &Path) -> Result<bool> {
         Ok(self.told.lock().unwrap().writing.contains(p))
     }
-    fn keeps_from_renaming(&self, root: &Path) -> Result<Option<PathBuf>> {
-        Ok(self.told.lock().unwrap().open.clone().filter(|p| p.starts_with(root)))
+    fn keeps_from_renaming(&self, root: &Path) -> Result<Vec<PathBuf>> {
+        let open = self.told.lock().unwrap().open.clone();
+        Ok(open.into_iter().filter(|p| p.starts_with(root)).collect())
     }
     fn recycle(&self, p: &Path) -> Result<()> {
         let mut t = self.told.lock().unwrap();

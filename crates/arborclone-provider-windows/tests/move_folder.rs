@@ -239,11 +239,11 @@ async fn on_the_same_disk_the_folder_is_renamed_while_it_is_served() {
     assert!(disk::rename_no_replace(&from, &to).is_err(), "a file is open");
     assert_eq!(
         disk.keeps_from_renaming(&from).unwrap(),
-        Some(h.local("docs/plain.txt"))
+        vec![h.local("docs/plain.txt")]
     );
     assert!(from.exists() && !to.exists());
     drop(open);
-    assert_eq!(disk.keeps_from_renaming(&from).unwrap(), None);
+    assert!(disk.keeps_from_renaming(&from).unwrap().is_empty());
     disk::rename_no_replace(&from, &to).unwrap();
     h.prov.disconnect();
     start_on(&mut h, &to);

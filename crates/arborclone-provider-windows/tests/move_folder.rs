@@ -436,6 +436,20 @@ fn a_private_folder_is_this_persons_alone() {
     let p = base.join("Arborclone");
     std::fs::create_dir_all(&p).unwrap();
     let rights = |p: &Path| ps(&format!("(Get-Acl -LiteralPath {}).Sddl", q(p)));
+    // By number: Windows shortens some accounts in the text above, such as
+    // the built-in administrator (LA), who runs the tests in CI.
+    let who = |p: &Path| {
+        let mut who: Vec<String> = ps(&format!(
+            "(Get-Acl -LiteralPath {}).GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) \
+             | ForEach-Object {{ $_.IdentityReference.Value }}",
+            q(p)
+        ))
+        .lines()
+        .map(|l| l.trim().to_string())
+        .collect();
+        who.sort();
+        who
+    };
     let above = rights(&base);
     make_private(&p).unwrap();
     std::fs::write(p.join("x.txt"), "x").unwrap();
@@ -448,17 +462,10 @@ fn a_private_folder_is_this_persons_alone() {
             !inherited,
             "{s}"
         );
-        let who: Vec<&str> = dacl
-            .split('(')
-            .skip(1)
-            .map(|a| a.trim_end_matches(')').rsplit(';').next().unwrap())
-            .collect();
-        assert_eq!(who.len(), 3, "{s}");
-        assert!(
-            who.iter()
-                .all(|w| ["SY", "BA", me.as_str()].contains(w) || w.starts_with("S-1-5-21")),
-            "{s}"
-        );
+        // SYSTEM, Administrators and this person; nobody else.
+        let mut only = vec!["S-1-5-18".to_string(), "S-1-5-32-544".to_string(), me.clone()];
+        only.sort();
+        assert_eq!(who(&at), only, "{s}");
     }
     assert_eq!(rights(&base), above, "the folder above is not touched");
 }

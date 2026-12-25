@@ -63,7 +63,7 @@ The record of the move is `move.json` in Arborclone's data folder, which does no
 - **Files open for writing:** it waits and names the file, with Try again and Cancel.
 - **Conflicts and Arborclone's Trash:** no obstacle. Both versions move; the Trash is a list of what is still in the cloud.
 - **Paused drives:** moved, still paused. **Disconnected drives:** their kept files move, and they stay disconnected.
-- An install, update or uninstall during a move: an update finishes the move at its first start; an uninstall is refused until it is done.
+- An install, update or uninstall during a move: an update stops Arborclone, so its first start undoes the move while files were still being copied, and finishes it after the switch (as after a power loss); an uninstall is refused until it is done.
 - After a move, Restore from the Trash may not find the old copy in the Recycle Bin (it looks by the old path). It then comes back cloud-only.
 
 ## 5. Places refused
@@ -231,6 +231,20 @@ None of this shows that the move can't work or could lose a file. What it adds t
 - After a power loss in a same-disk move, **where** the folder is can be told at once, by its file ID; **what is in it** only after connecting. So the new place is registered and connected with everything held, then looked at, and only then does syncing carry on.
 - 0x801F0005 is one more "can't tell", never "gone" (change C; `clearly_absent` has it right).
 - An open file is looked for before the switch and answered with "close it", since the rename is refused as a whole.
+
+## What was learned while building it (24 Dec)
+
+Decisions: D-101. Traps, for whoever changes this code:
+
+- **Windows does not serve cloud-only files to the service's own process.** A test in that process that opens one gets an error; read through another program.
+- **Opening a cloud-only file for itself alone** (sharing nothing) makes Windows download it. Looking whether a file is in use must skip those.
+- **A virus scanner opens new files for a moment**, `move.json` too. Everything written, renamed or removed in a move tries again for a few seconds.
+- **Before the folder is connected its files can't be read after a power loss** (0x801F0005, E8). So: register, connect with everything held, look, then go on.
+- **After a rename to a longer path, connect twice.** The first connection makes Windows take every other registered folder on the disk for ours, for good; the second is right (`connect_once_before`, D-101). E1 and E7 did not see it: they had one registered folder.
+- **Never answer a request for a folder that is not ours with "nothing in it".** Windows keeps that answer for good.
+- **The record goes first when a move ends.** Every other file of it can be cleared by any later start.
+- **Look once more after the last copy**, until a look finds nothing changed; only then switch.
+- **The service starts again in the same process at the switch.** Whoever watches it (panel, windows, tray, the kit) sees it gone for a few seconds and must not take that for the end of the move.
 
 ## For the session that builds it
 

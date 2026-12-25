@@ -187,18 +187,53 @@ function Push-BoxButton([int]$ProcessId, [IntPtr]$Main, [string]$Text) {
         return
     }
 }
-# The lines of the log list on the installing page.
+# The lines of the log list on the installing page. The text of a list's line
+# has to be asked for with memory of the program that owns it (32-bit, as every
+# NSIS program); accessibility shows the list without its lines in some
+# PowerShell processes (found 24 Dec).
+if (-not ('ArborcloneGui.LogList' -as [type])) {
+    Add-Type -Namespace ArborcloneGui -Name LogList -MemberDefinition @'
+    [DllImport("kernel32.dll", SetLastError = true)] static extern System.IntPtr OpenProcess(uint access, bool inherit, uint pid);
+    [DllImport("kernel32.dll")] static extern bool CloseHandle(System.IntPtr h);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern System.IntPtr VirtualAllocEx(System.IntPtr p, System.IntPtr a, System.IntPtr size, uint type, uint protect);
+    [DllImport("kernel32.dll")] static extern bool VirtualFreeEx(System.IntPtr p, System.IntPtr a, System.IntPtr size, uint type);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern bool WriteProcessMemory(System.IntPtr p, System.IntPtr a, byte[] b, System.IntPtr n, out System.IntPtr done);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern bool ReadProcessMemory(System.IntPtr p, System.IntPtr a, byte[] b, System.IntPtr n, out System.IntPtr done);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(System.IntPtr h, out uint pid);
+    [DllImport("user32.dll")] static extern System.IntPtr SendMessageTimeout(System.IntPtr h, uint m, System.IntPtr w, System.IntPtr l, uint flags, uint ms, out System.IntPtr r);
+    static long Ask(System.IntPtr h, uint m, long w, System.IntPtr l) {
+        System.IntPtr r; if (SendMessageTimeout(h, m, (System.IntPtr)w, l, 2, 5000, out r) == System.IntPtr.Zero) throw new System.Exception("the list did not answer"); return r.ToInt64();
+    }
+    public static string[] Lines(System.IntPtr list) {
+        const int chars = 1024, head = 64;
+        uint pid; GetWindowThreadProcessId(list, out pid);
+        System.IntPtr p = OpenProcess(0x0438, false, pid); // query, memory: operation, read, write
+        if (p == System.IntPtr.Zero) throw new System.ComponentModel.Win32Exception();
+        System.IntPtr a = System.IntPtr.Zero;
+        try {
+            a = VirtualAllocEx(p, System.IntPtr.Zero, (System.IntPtr)(head + chars * 2), 0x3000, 4);
+            if (a == System.IntPtr.Zero) throw new System.ComponentModel.Win32Exception();
+            var lines = new string[Ask(list, 0x1004, 0, System.IntPtr.Zero)]; // LVM_GETITEMCOUNT
+            for (int i = 0; i < lines.Length; i++) {
+                var item = new byte[head]; System.IntPtr done; // LVITEMW of a 32-bit program
+                System.BitConverter.GetBytes((int)(a.ToInt64() + head)).CopyTo(item, 20); // pszText
+                System.BitConverter.GetBytes(chars).CopyTo(item, 24); // cchTextMax
+                if (!WriteProcessMemory(p, a, item, (System.IntPtr)head, out done)) throw new System.ComponentModel.Win32Exception();
+                int n = (int)Ask(list, 0x1073, i, a); // LVM_GETITEMTEXTW
+                var text = new byte[n * 2];
+                if (n > 0 && !ReadProcessMemory(p, (System.IntPtr)(a.ToInt64() + head), text, (System.IntPtr)text.Length, out done)) throw new System.ComponentModel.Win32Exception();
+                lines[i] = System.Text.Encoding.Unicode.GetString(text);
+            }
+            return lines;
+        } finally { if (a != System.IntPtr.Zero) VirtualFreeEx(p, a, System.IntPtr.Zero, 0x8000); CloseHandle(p); }
+    }
+'@
+}
 function Get-LogLines([IntPtr]$Window) {
-    # Reading another program's list needs memory in that program; the log
-    # is asked for through accessibility instead.
     try {
-        $show = Find-Control $Window 'Show &details'
-        if ($show -ne [IntPtr]::Zero) { [void][ArborcloneGui.Win]::Send($show, 0x00F5, 0); Start-Sleep -Milliseconds 500 } # BM_CLICK
-        Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
-        $e = [Windows.Automation.AutomationElement]::FromHandle($Window)
-        # A list with columns has "data items" in it, not "list items".
-        $all = $e.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition)
-        return @($all | Where-Object { $_.Current.ControlType -in [Windows.Automation.ControlType]::DataItem, [Windows.Automation.ControlType]::ListItem } | ForEach-Object { $_.Current.Name } | Where-Object { $_ })
+        $list = @([ArborcloneGui.Win]::Children($Window) | Where-Object { [ArborcloneGui.Win]::Class($_) -eq 'SysListView32' })
+        if (-not $list.Count) { return @('(the window has no log)') }
+        return @([ArborcloneGui.LogList]::Lines($list[0]) | Where-Object { $_ })
     } catch { return @("(the log could not be read: $($_.Exception.Message))") }
 }
 # Uninstalls from its window as a person does; answers the messages it

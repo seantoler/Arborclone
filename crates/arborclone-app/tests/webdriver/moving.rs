@@ -801,6 +801,7 @@ async fn settings_screens(s: &Screens, c: &Wd, calls: &Mutex<Vec<String>>) {
         &[
             "Another program keeps saving to it. Close that program, then try again.",
             "Recital budget.xlsx",
+            "Google Drive \u{b7} Audiobooks",
             still,
         ],
         &["Try again", "Cancel move"],

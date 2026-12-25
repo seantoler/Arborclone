@@ -608,7 +608,10 @@ pub(crate) fn not_the_installed_folder(account: &str) -> Result<()> {
 /// again, renaming again or unregistering first do not help; this does, in
 /// about 5 ms. At every start, as nothing tells whether the path got longer
 /// or a service that was cut off had connected.
-fn connect_once_before(root: &Path) {
+///
+/// If it fails, the connection that stays would be the first one, and do the
+/// harm: so there is none then, and the start fails (a move goes back).
+fn connect_once_before(root: &Path) -> Result<()> {
     use windows::Win32::Storage::CloudFilters::{
         CfConnectSyncRoot, CfDisconnectSyncRoot, CF_CALLBACK_REGISTRATION, CF_CALLBACK_TYPE_NONE, CF_CONNECT_FLAG_NONE,
     };
@@ -616,18 +619,30 @@ fn connect_once_before(root: &Path) {
         Type: CF_CALLBACK_TYPE_NONE,
         Callback: None,
     }];
-    let r = unsafe {
-        CfConnectSyncRoot(
-            &windows::core::HSTRING::from(root.as_os_str()),
-            answers_nothing.as_ptr(),
-            None,
-            CF_CONNECT_FLAG_NONE,
-        )
-        .and_then(|key| CfDisconnectSyncRoot(key))
-    };
-    if let Err(e) = r {
-        // The connection that stays says what is wrong, if it fails too.
-        tracing::info!("the first connection to the {APP_NAME} folder: {e}");
+    let path = windows::core::HSTRING::from(root.as_os_str());
+    let key = patient(Duration::from_millis(200), || unsafe {
+        CfConnectSyncRoot(&path, answers_nothing.as_ptr(), None, CF_CONNECT_FLAG_NONE)
+    })?;
+    // It was made, which is what counts.
+    if let Err(e) = unsafe { CfDisconnectSyncRoot(key) } {
+        tracing::warn!("letting go of the first connection to the {APP_NAME} folder: {e}");
+    }
+    Ok(())
+}
+
+/// `f`, tried up to 10 times.
+fn patient<T>(wait: Duration, mut f: impl FnMut() -> windows::core::Result<T>) -> Result<T> {
+    let mut tries = 1;
+    loop {
+        match f() {
+            Ok(v) => return Ok(v),
+            Err(e) if tries < 10 => {
+                tracing::info!("connecting to the {APP_NAME} folder (attempt {tries}): {e}");
+                tries += 1;
+                std::thread::sleep(wait);
+            }
+            Err(e) => return Err(e.into()),
+        }
     }
 }
 
@@ -740,7 +755,7 @@ impl WindowsProvider {
             progress_reports: Default::default(),
             check_passed_us: Default::default(),
         });
-        connect_once_before(&root);
+        connect_once_before(&root).with_context(|| format!("connecting to the {APP_NAME} folder"))?;
         let conn = Session::new()
             .connect(&root, Filter { inner: inner.clone() })
             .with_context(|| format!("connecting to the {APP_NAME} folder"))?;
@@ -1797,3 +1812,36 @@ pub fn in_sync(path: &Path) -> Option<bool> {
 
 /// Shared with the callbacks.
 pub(crate) type SharedInner = Arc<Inner>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows::Win32::Foundation::E_FAIL;
+
+    #[test]
+    fn a_first_connection_that_fails_is_tried_again_and_never_passed_over() {
+        let mut n = 0;
+        let r = patient(Duration::ZERO, || {
+            n += 1;
+            if n < 4 {
+                Err(E_FAIL.into())
+            } else {
+                Ok(n)
+            }
+        });
+        assert_eq!(r.unwrap(), 4);
+        let mut n = 0;
+        let r: Result<()> = patient(Duration::ZERO, || {
+            n += 1;
+            Err(E_FAIL.into())
+        });
+        assert!(r.is_err());
+        assert_eq!(n, 10);
+        // A folder that is not registered can't be connected: the start ends there.
+        let dir = std::env::temp_dir().join(format!("arborclone-not-registered-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let r = connect_once_before(&dir);
+        std::fs::remove_dir(&dir).unwrap();
+        assert!(r.is_err());
+    }
+}

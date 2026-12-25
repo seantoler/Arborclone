@@ -337,6 +337,32 @@ function Invoke-OnDesktop {
     return [pscustomobject]@{ Exit = $code; Lines = @($all) }
 }
 
+# Another disk inside the machine only, on T:, a virtual one, for the kit's
+# check 19 (moving the Arborclone folder) and for M4 to M7 of the missing-
+# folder check, with two tasks for tester to take it away and put it back.
+# Made once in a round.
+function Add-OtherDisk {
+    if ($script:OtherDiskMade) { return }
+    $disk = Invoke-Command -Session $script:Session -ScriptBlock {
+        $dir = 'C:\Users\Public\arborclone-kit-disk'; $vhd = "$dir\other.vhdx"
+        if (Test-Path 'T:\') { throw 'T: is taken' }
+        [void](New-Item -ItemType Directory -Force $dir)
+        [IO.File]::WriteAllText("$dir\make.txt", "create vdisk file=$vhd maximum=8192 type=expandable`r`nattach vdisk`r`ncreate partition primary`r`nformat fs=ntfs quick label=Other`r`nassign letter=T`r`n")
+        [IO.File]::WriteAllText("$dir\detach.txt", "select vdisk file=$vhd`r`ndetach vdisk`r`n")
+        [IO.File]::WriteAllText("$dir\attach.txt", "select vdisk file=$vhd`r`nattach vdisk`r`n")
+        $o = & diskpart.exe /s "$dir\make.txt" | Out-String
+        if (-not (Test-Path 'T:\')) { throw "the disk was not made: $o" }
+        foreach ($w in 'detach', 'attach') {
+            $a = New-ScheduledTaskAction -Execute diskpart.exe -Argument "/s $dir\$w.txt"
+            $who = New-ScheduledTaskPrincipal -UserId "$env:COMPUTERNAME\$env:USERNAME" -LogonType Interactive -RunLevel Highest
+            [void](Register-ScheduledTask -TaskName "arborclone-kit-disk-$w" -Action $a -Principal $who -Force)
+        }
+        'T: made (an 8 GB virtual disk that grows as it is used)'
+    }
+    $script:OtherDiskMade = $true
+    Say $disk
+}
+
 function Invoke-Step([string]$Title, [string]$Script, [int]$TimeoutSec, [string]$Name) {
     Say ''
     Say "== $Title"
@@ -540,6 +566,7 @@ try {
             if ($Drives) { $a += " -Drives $(($Drives | ForEach-Object { "'$($_ -replace "'", "''")'" }) -join ',')" }
             if ($Only) { $a += " -Only $(($Only | ForEach-Object { "'$_'" }) -join ',')" }
             if ($LargeFile) { $a += ' -LargeFile' }
+            if (-not $Only -or (($Only -join ',') -split '[,\s]+') -contains '19') { Add-OtherDisk; $a += " -OtherDisk 'T:\'" }
             [void](Invoke-Step "Retest kit ($what)" "& powershell.exe -NoProfile -ExecutionPolicy Bypass -File '$guestKit\retest.ps1' $a; exit `$LASTEXITCODE" 14400 "retest-$m")
         }
         if (-not $SkipDesktopChecks -and (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'desktop-checks.ps1'))) {
@@ -570,25 +597,7 @@ try {
         [void](Invoke-Step 'App icon check' "& powershell.exe -NoProfile -ExecutionPolicy Bypass -File '$guestKit\app-icon-check.ps1' $a; exit `$LASTEXITCODE" 3600 'app-icon')
     }
     if ($MissingFolderCheck) {
-        # Another disk for M4 to M7: a virtual one, inside the machine only,
-        # and two tasks for tester to take it away and put it back.
-        $disk = Invoke-Command -Session $script:Session -ScriptBlock {
-            $dir = 'C:\Users\Public\arborclone-kit-disk'; $vhd = "$dir\other.vhdx"
-            if (Test-Path 'T:\') { throw 'T: is taken' }
-            [void](New-Item -ItemType Directory -Force $dir)
-            [IO.File]::WriteAllText("$dir\make.txt", "create vdisk file=$vhd maximum=2048 type=expandable`r`nattach vdisk`r`ncreate partition primary`r`nformat fs=ntfs quick label=Other`r`nassign letter=T`r`n")
-            [IO.File]::WriteAllText("$dir\detach.txt", "select vdisk file=$vhd`r`ndetach vdisk`r`n")
-            [IO.File]::WriteAllText("$dir\attach.txt", "select vdisk file=$vhd`r`nattach vdisk`r`n")
-            $o = & diskpart.exe /s "$dir\make.txt" | Out-String
-            if (-not (Test-Path 'T:\')) { throw "the disk was not made: $o" }
-            foreach ($w in 'detach', 'attach') {
-                $a = New-ScheduledTaskAction -Execute diskpart.exe -Argument "/s $dir\$w.txt"
-                $who = New-ScheduledTaskPrincipal -UserId "$env:COMPUTERNAME\$env:USERNAME" -LogonType Interactive -RunLevel Highest
-                [void](Register-ScheduledTask -TaskName "arborclone-kit-disk-$w" -Action $a -Principal $who -Force)
-            }
-            'T: made (a 2 GB virtual disk)'
-        }
-        Say $disk
+        Add-OtherDisk
         $a = "-OutRoot '$guestRun'"
         if ($guestRecord) { $a += " -TestAccounts '$guestRecord'" }
         if ($guestRecord -and $Snapshot) { $a += " -Snapshot '$($Snapshot -replace "'", "''")'" }

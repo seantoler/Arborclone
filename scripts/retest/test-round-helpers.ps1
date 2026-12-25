@@ -347,6 +347,24 @@ try {
         Need ($null -eq (Get-FileStamp (Join-Path $base 'none.conf'))) 'a missing file has a stamp'
     }
 
+    Check 'kit: the Arborclone folder is moved only to check 19''s own places' {
+        . (Join-Path $PSScriptRoot 'kit-helpers.ps1')
+        $own = @('C:\Users\t\Arborclone', 'T:\Arborclone kit\Arborclone')
+        Need ($null -eq (Get-MoveRefusal @{ path = 'T:\Arborclone kit\Arborclone\' } $own)) 'its own place is refused'
+        Need ([bool](Get-MoveRefusal @{ path = 'D:\Arborclone' } $own)) 'another place is allowed'
+        Need ([bool](Get-MoveRefusal @{ path = '' } $own)) 'no place is allowed'
+        Need ([bool](Get-MoveRefusal @{ path = 'C:\Users\t\Arborclone' } @())) 'allowed before check 19 named its places'
+    }
+    Check 'kit: a file that changed, went or came in a move is told' {
+        . (Join-Path $PSScriptRoot 'kit-helpers.ps1')
+        Need (@(Compare-Lines @('a|1', 'b|2') @('b|2', 'a|1')).Count -eq 0) 'the same files differ'
+        Need (@(Compare-Lines @() @()).Count -eq 0) 'two empty lists differ'
+        Need ((@(Compare-Lines @('a|1') @()) -join '') -eq 'before: a|1') 'an empty list is told as a line'
+        Need (@(Compare-Lines @('A|1') @('a|1')).Count -eq 2) 'a changed letter is not told'
+        Need ((@(Compare-Lines @('a|1', 'b|2') @('a|1')) -join '') -eq 'before: b|2') 'a file that went is not told'
+        Need ((@(Compare-Lines @('a|1') @('a|1', 'c|3')) -join '') -eq 'after: c|3') 'a file that came is not told'
+    }
+
     # Every service call retest.ps1 makes is in its own list of calls, which
     # refuses anything else (the first round of service batch PR 2, 21 Dec:
     # checks 14 and 15 were refused there, as 'the kit does not call ...').

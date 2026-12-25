@@ -598,6 +598,39 @@ pub(crate) fn not_the_installed_folder(account: &str) -> Result<()> {
     Ok(())
 }
 
+/// Connect to `root` and let go of it at once, before the connection that
+/// stays. After a registered folder got a longer path (a move on the same
+/// disk, or a folder above it renamed by hand), the first connection leaves
+/// Windows without the folder's name: it then takes every folder on the disk
+/// that a program opens for part of this one, another sync program's too,
+/// asks us for what is in it, and keeps it broken even after we quit. The
+/// second connection has the name right. Measured 24 Dec (D-101): registering
+/// again, renaming again or unregistering first do not help; this does, in
+/// about 5 ms. At every start, as nothing tells whether the path got longer
+/// or a service that was cut off had connected.
+fn connect_once_before(root: &Path) {
+    use windows::Win32::Storage::CloudFilters::{
+        CfConnectSyncRoot, CfDisconnectSyncRoot, CF_CALLBACK_REGISTRATION, CF_CALLBACK_TYPE_NONE, CF_CONNECT_FLAG_NONE,
+    };
+    let answers_nothing = [CF_CALLBACK_REGISTRATION {
+        Type: CF_CALLBACK_TYPE_NONE,
+        Callback: None,
+    }];
+    let r = unsafe {
+        CfConnectSyncRoot(
+            &windows::core::HSTRING::from(root.as_os_str()),
+            answers_nothing.as_ptr(),
+            None,
+            CF_CONNECT_FLAG_NONE,
+        )
+        .and_then(|key| CfDisconnectSyncRoot(key))
+    };
+    if let Err(e) = r {
+        // The connection that stays says what is wrong, if it fails too.
+        tracing::info!("the first connection to the {APP_NAME} folder: {e}");
+    }
+}
+
 impl WindowsProvider {
     /// Register the sync root (once per user and account) and connect.
     /// `rclone` is the running `rclone rcd` (hydration streams from its
@@ -707,6 +740,7 @@ impl WindowsProvider {
             progress_reports: Default::default(),
             check_passed_us: Default::default(),
         });
+        connect_once_before(&root);
         let conn = Session::new()
             .connect(&root, Filter { inner: inner.clone() })
             .with_context(|| format!("connecting to the {APP_NAME} folder"))?;

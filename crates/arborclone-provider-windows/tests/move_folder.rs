@@ -28,6 +28,12 @@ fn read_elsewhere(p: &Path) -> String {
     ps(&format!("[IO.File]::ReadAllText({})", q(p)))
 }
 
+/// One move at a time: Windows mixes up registered folders for some
+/// milliseconds after one got a longer path (see
+/// `a_longer_path_leaves_other_registered_folders_alone`), and two services
+/// that move at once are not what runs on a PC.
+static MOVING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 /// A drive with one of each, everything settled, its service stopped and
 /// everything held.
 async fn one_of_each() -> H {
@@ -149,6 +155,7 @@ async fn as_it_was(h: &H) {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn to_another_place_by_copying_everything_is_as_it_was() {
     require_cloud_files!();
+    let _one = MOVING.lock().await;
     let mut h = one_of_each().await;
     let disk = WindowsDisk;
     let (from, before, cloud) = (h.root.clone(), items(&h), cloud_files(&h));
@@ -157,7 +164,10 @@ async fn to_another_place_by_copying_everything_is_as_it_was() {
     make_private(&to).unwrap();
     // The service is stopped: listing and copying work without it.
     let mut list = List::new();
-    while copy_changes(&disk, &from, &to, &mut list, &|_| Ok(())).unwrap() {}
+    while copy_changes(&disk, &from, &to, &mut list, &|_| Ok(()))
+        .unwrap()
+        .is_some()
+    {}
     let kind = |p: &str| list.get(Path::new(p)).map(|e| e.kind.clone());
     assert_eq!(kind(r"Cloud\docs\cloud.txt").as_deref(), Some("cloud"));
     assert_eq!(kind(r"Cloud\never").as_deref(), Some("cloud"), "a folder never opened");
@@ -216,6 +226,7 @@ async fn to_another_place_by_copying_everything_is_as_it_was() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn on_the_same_disk_the_folder_is_renamed_while_it_is_served() {
     require_cloud_files!();
+    let _one = MOVING.lock().await;
     let mut h = one_of_each().await;
     let (from, before, cloud) = (h.root.clone(), items(&h), cloud_files(&h));
     // Served again in the old place: the real rename happens then.
@@ -255,12 +266,16 @@ async fn on_the_same_disk_the_folder_is_renamed_while_it_is_served() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn going_back_after_the_new_folder_was_registered() {
     require_cloud_files!();
+    let _one = MOVING.lock().await;
     let mut h = one_of_each().await;
     let (from, before) = (h.root.clone(), items(&h));
     let to = h.base.join("new disk").join("Arborclone");
     std::fs::create_dir_all(&to).unwrap();
     let mut list = List::new();
-    while copy_changes(&WindowsDisk, &from, &to, &mut list, &|_| Ok(())).unwrap() {}
+    while copy_changes(&WindowsDisk, &from, &to, &mut list, &|_| Ok(()))
+        .unwrap()
+        .is_some()
+    {}
     start_on(&mut h, &to);
     h.prov.disconnect();
     WindowsDisk.release_old(&to).unwrap();
@@ -268,6 +283,71 @@ async fn going_back_after_the_new_folder_was_registered() {
     start_on(&mut h, &from);
     assert_eq!(items(&h), before);
     as_it_was(&h).await;
+}
+
+/// The first connection to a registered folder whose path got longer leaves
+/// Windows without its name: from then on it takes every folder on the disk
+/// that a program opens for part of it, also OneDrive's, and those stay
+/// broken (24 Dec). The other folder here is another account's.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_longer_path_leaves_other_registered_folders_alone() {
+    require_cloud_files!();
+    let _one = MOVING.lock().await;
+    let other = harness_with(|c| {
+        for i in 0..20 {
+            std::fs::create_dir_all(c.join(format!("never{i}"))).unwrap();
+            std::fs::write(c.join(format!("never{i}/deep.txt")), "deep").unwrap();
+        }
+    })
+    .await;
+    other.eng.poll_drive(other.d.id).await.unwrap();
+    let count = ps(&format!("(Get-ChildItem -LiteralPath {}).Count", q(&other.local(""))));
+    assert_eq!(count, "20");
+    let mut h = one_of_each().await;
+    let (from, before) = (h.root.clone(), items(&h));
+    let to = h.base.join("a longer path").join("Arborclone");
+    make_way(&to).unwrap();
+    disk::rename_no_replace(&from, &to).unwrap();
+    start_on(&mut h, &to);
+    let all = format!(
+        "$ok = 0; foreach ($i in 0..19) {{ try {{ if ([IO.File]::ReadAllText((Join-Path {} \"never$i\\deep.txt\")) -eq 'deep') {{ $ok++ }} }} catch {{ }} }}; $ok",
+        q(&other.local(""))
+    );
+    let ok = tokio::task::spawn_blocking(move || ps(&all)).await.unwrap();
+    assert_eq!(ok, "20", "files the other folder's own program could still give");
+    assert_eq!(items(&h), before);
+    as_it_was(&h).await;
+}
+
+/// Windows can send a request for a folder in another registered folder to
+/// this one (see above; seen between two programs, 24 Dec). "Nothing is in
+/// it" would be kept for good: the folder looks empty, and its own program
+/// is never asked again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_folder_that_is_not_ours_is_never_said_to_be_empty() {
+    require_cloud_files!();
+    let _one = MOVING.lock().await;
+    let h = harness_with(|c| {
+        std::fs::create_dir_all(c.join("never")).unwrap();
+        std::fs::write(c.join("never/deep.txt"), "deep").unwrap();
+    })
+    .await;
+    h.eng.poll_drive(h.d.id).await.unwrap();
+    assert_eq!(
+        ps(&format!("(Get-ChildItem -LiteralPath {}).Name", q(&h.local("")))),
+        "never"
+    );
+    // To the provider this folder is now in no drive of its own.
+    let mut away = h.d.clone();
+    away.display_name = "Another".into();
+    h.eng.db.update_drive(&away).unwrap();
+    let names = format!("[IO.Directory]::GetFileSystemEntries({}).Count", q(&h.local("never")));
+    let said = ps(&format!("try {{ {names} }} catch {{ 'refused' }}"));
+    assert_eq!(said, "refused");
+    // The next one to ask gets what is in it.
+    h.eng.db.update_drive(&h.d).unwrap();
+    assert_eq!(ps(&names), "1");
+    assert_eq!(read_elsewhere(&h.local("never/deep.txt")), "deep");
 }
 
 /// The bin that does not take a file must not cost it.

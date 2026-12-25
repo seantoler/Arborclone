@@ -812,9 +812,10 @@ fn keep_writing(p: PathBuf) -> (Arc<std::sync::atomic::AtomicBool>, std::thread:
 /// says which file, instead of looking again for ever or going on without
 /// it. The file would then look deleted here, and go to the Trash.
 ///
-/// On a slow computer the program itself can rest for a moment (CI on
-/// macOS, 25 Dec). The move may then go on, and what was saved is checked
-/// for that too; but the file has to be named in one of a few tries.
+/// One look that finds nothing changed is enough for the move to go on, and
+/// on any system a look can fall between two saves (CI on macOS and Linux,
+/// 25 Dec). What was saved is checked for that too; but the file has to be
+/// named in one of a few tries.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_file_that_keeps_changing_is_named_and_never_left_out() {
     for step in ["checking", "disconnected"] {
@@ -827,7 +828,8 @@ async fn a_file_that_keeps_changing_is_named_and_never_left_out() {
 }
 
 /// One move with a program that saves a file all the time from `step` on.
-/// `false`: the program rested, and the move went on, with nothing lost.
+/// `false`: a look fell between two saves, and the move went on, with
+/// nothing lost.
 async fn named_while_it_changes(step: &str, n: u32) -> bool {
     let t = T::new(&format!("changing-{step}-{n}"), true);
     let r = t.in_use().await;
@@ -869,12 +871,13 @@ async fn named_while_it_changes(step: &str, n: u32) -> bool {
     let o = r.over().await;
     assert_eq!(o["ok"], true, "{step}: {o}");
     let now = std::fs::read_to_string(t.to().join(&name).join("e.txt")).unwrap();
+    let old = if file.exists() { "there" } else { "gone" };
+    println!("{step}, try {n}: named {named}, moved as \"{now}\", last \"{last}\", the old file is {old}");
     if named || !file.exists() {
         assert!(o["left"].as_array().unwrap().is_empty(), "{step}: {o}");
         assert_eq!(now, last, "{step}: as last saved");
     } else {
         // Saved on after the switch: that stays in the old folder, and is said.
-        println!("{step}, try {n}: the program rested at \"{now}\", and the move went on");
         assert!(
             now.starts_with("saved "),
             "{step}: whole, as it was saved once: {now:?}"

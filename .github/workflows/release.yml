@@ -14,7 +14,7 @@ name: Windows release
 # federated credential trusts. Pull requests always build unsigned. Signed:
 # rclone.exe (MIT licensed, published unsigned), Arborclone.exe, the
 # uninstaller and the installer, each timestamped by Microsoft.
-# HUMAN_TODO 8 has the Azure and GitHub setup.
+# docs/MAINTAINING.md has the Azure and GitHub setup.
 
 on:
   push:
@@ -301,7 +301,7 @@ jobs:
       - name: Put the retest kit together
         shell: pwsh
         # What the owner downloads next to the installer and runs in the
-        # test account (HUMAN_TODO 6). A workflow artifact only: it is not
+        # test account (scripts/retest/README.md). A workflow artifact only: it is not
         # part of dist/, so it never becomes a release asset.
         run: |
           New-Item -ItemType Directory -Force kit | Out-Null

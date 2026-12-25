@@ -1,6 +1,6 @@
 # Retest kit
 
-Does the file work of a retest round in the test account, checks the results and writes one report (DECISIONS.md D-049). The steps for the owner are in `HUMAN_TODO.md` item 6; what a script cannot do is on one page, `docs/RETEST_MANUAL.md` (`MANUAL-CHECKS.md` in the downloaded kit).
+Does the file work of a retest round in the test account, checks the results and writes one report (DECISIONS.md D-049). The agent runs the rounds; what a script cannot do is on one page, `docs/RETEST_MANUAL.md` (`MANUAL-CHECKS.md` in the downloaded kit).
 
 | File | What it is |
 | --- | --- |

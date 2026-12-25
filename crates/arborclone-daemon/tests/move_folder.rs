@@ -120,6 +120,19 @@ impl There {
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
     }
+    /// A move in which the service is made to crash. It can end before its
+    /// answer is out: a cut connection is allowed, an answer that says no is
+    /// not.
+    async fn move_and_end(&mut self, to: &Path) {
+        match self.call("location.move", json!({ "path": to })).await {
+            Ok(a) => assert_eq!(a["ok"], true, "{a}"),
+            Err(e) => assert!(
+                e.is::<std::io::Error>() || e.to_string().ends_with("closed the connection"),
+                "{e:#}"
+            ),
+        }
+        self.ended().await;
+    }
     async fn stop(mut self) {
         self.call("shutdown", json!({})).await.unwrap();
         self.ended().await;
@@ -636,8 +649,7 @@ async fn cut_off(t: T, step: &str, other: bool, moved: bool, fail: bool) {
     }
     let mut r = t.there();
     r.ready().await;
-    r.call("location.move", json!({ "path": t.to() })).await.unwrap();
-    r.ended().await;
+    r.move_and_end(&t.to()).await;
     // Every byte is in the old folder or in the new one.
     let (a, b) = (files(&t.from()), files(&t.to()));
     let recycled: Vec<Vec<u8>> = files(&t.state().join("recycle")).into_values().collect();
@@ -916,8 +928,7 @@ async fn going_back_to_a_place_that_was_taken() {
         }
         let mut r = t.there();
         r.ready().await;
-        r.call("location.move", json!({ "path": t.to() })).await.unwrap();
-        r.ended().await;
+        r.move_and_end(&t.to()).await;
         assert!(t.to().exists() && !t.from().exists());
         std::fs::create_dir(t.from()).unwrap();
         if theirs {
@@ -968,8 +979,7 @@ async fn the_new_disk_gone_after_the_switch_is_waited_for() {
     std::fs::write(&stop, "").unwrap();
     let mut r = t.there();
     r.ready().await;
-    r.call("location.move", json!({ "path": t.to() })).await.unwrap();
-    r.ended().await;
+    r.move_and_end(&t.to()).await;
     std::fs::remove_file(&stop).unwrap();
     std::fs::rename(t.base.join("new place"), t.base.join("unplugged")).unwrap();
     let r = t.there();

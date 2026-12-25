@@ -376,3 +376,65 @@ fn learning_the_names_leaves_the_messages() {
     let out = r.line("2026-12-23T09:00:00Z  INFO arborclone_daemon: about Lisbon trip and more");
     assert!(!out.contains("Lisbon") && out.ends_with(" and more"), "{out}");
 }
+
+/// What a move of the Arborclone folder writes (D-101), with names of the
+/// person's own that nothing else in the logs or the database has.
+#[test]
+fn lines_of_a_move_keep_no_name() {
+    use arborclone_core::moving::Blocked;
+    let odd = std::path::PathBuf::from(r"E:\Orchard plans\Arborclone\Quince photos\Medlar, one & two.");
+    let from = std::path::Path::new(r"E:\Orchard plans\Arborclone");
+    let to = std::path::Path::new(r"F:\Walnut shed\Arborclone");
+    let mut lines = vec![
+        format!(
+            "INFO arborclone_daemon::mover: moving the Arborclone folder from {} to {}",
+            from.display(),
+            to.display()
+        ),
+        format!(
+            "WARN arborclone_daemon: the move from {} to {} was given up with it; what is at either place stays there",
+            from.display(),
+            to.display()
+        ),
+        format!(
+            "WARN arborclone_daemon::mover: letting go of the copies in {}: Access is denied. (os error 5)",
+            to.display()
+        ),
+        format!(
+            "INFO arborclone_provider_windows::filter: refused listing {}: it is in no connected cloud drive",
+            odd.display()
+        ),
+    ];
+    for b in [
+        Blocked::Open(odd.clone()),
+        Blocked::Unreadable(odd.clone(), "denied".into()),
+        Blocked::Link(odd.clone()),
+        Blocked::Encrypted(odd.clone()),
+        Blocked::Taken(odd.clone()),
+        Blocked::OddName(odd.clone()),
+        Blocked::Twin(odd.clone()),
+    ] {
+        lines.push(format!(
+            "WARN arborclone_daemon::mover: moving the Arborclone folder: {b}"
+        ));
+        lines.push(format!(
+            "WARN arborclone_daemon::mover: the Arborclone folder was not moved: {b}"
+        ));
+    }
+    let out = through(
+        redactor(&[]),
+        &lines
+            .iter()
+            .map(|l| format!("2026-12-24T23:58:45.692254Z  {l}\n"))
+            .collect::<String>(),
+    );
+    assert_clean(&out, &["Orchard", "Quince", "Medlar", "one & two", "Walnut", "shed"]);
+    for kept in [
+        "given up with it",
+        "most programs can't open",
+        "capital letters",
+        "os error 5",
+    ] {
+        assert!(out.contains(kept), "{kept}: {out}");
+    }
+}

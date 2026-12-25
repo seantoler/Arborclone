@@ -1156,10 +1156,19 @@ impl Daemon {
         let mut missing = false;
         loop {
             tokio::time::sleep(FOLDER_LOOK).await;
-            // On its way to its new place.
             if self.mid_move() {
-                self.engine.take_folder_was_missing();
-                continue;
+                if self.mover.unfinished.is_none() {
+                    // In the old place still, or on its way to the new one.
+                    if !self.engine.folder_there() {
+                        self.mover.needs_a_start();
+                    }
+                    self.engine.take_folder_was_missing();
+                    continue;
+                }
+                // In its new place, which is being put in order.
+                if !self.engine.folder_there() {
+                    self.mover.folder_went_away();
+                }
             }
             // Also when it was gone only between two looks here: a step
             // may have met it, and Windows let go of it.
@@ -1651,7 +1660,13 @@ impl Daemon {
         // Nothing begins while the folder is being moved, and a move waits
         // for what is under way (D-101).
         let _work = if mover::NOT_DURING_A_MOVE.contains(&method) {
-            Some(e.begin_work().ok_or_else(|| anyhow!(mover::being_moved()))?)
+            let work = e.begin_work();
+            // With the folder gone for good in the middle of a move, a new
+            // one is the only way on: the move is given up with it.
+            if work.is_none() && !(method == "folder.start_new" && self.folder_missing()) {
+                bail!(mover::being_moved());
+            }
+            work
         } else {
             None
         };
@@ -1813,6 +1828,13 @@ impl Daemon {
                     checked.display()
                 );
                 // A move that waited for the missing folder is given up with it.
+                if let Some(r) = &self.mover.unfinished {
+                    tracing::warn!(
+                        "the move from {} to {} was given up with it; what is at either place stays there",
+                        r.from.display(),
+                        r.to.display()
+                    );
+                }
                 arborclone_core::moving::Record::done(&self.config.state_dir)?;
                 self.restart_soon(false);
                 json!({ "ok": true, "path": checked, "changed": true })

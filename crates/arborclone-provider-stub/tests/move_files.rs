@@ -36,7 +36,7 @@ fn t() -> T {
 
 impl T {
     fn copy(&mut self) -> anyhow::Result<bool> {
-        copy_changes(&self.disk, &self.from, &self.work, &mut self.list, &|_| Ok(()))
+        copy_changes(&self.disk, &self.from, &self.work, &mut self.list, &|_| Ok(())).map(|c| c.is_some())
     }
     fn all(&mut self) {
         while self.copy().unwrap() {}
@@ -70,7 +70,8 @@ fn everything_with_content_is_copied_with_its_time_and_nothing_from_the_cloud() 
         sum.set(sum.get() + n);
         Ok(())
     })
-    .unwrap());
+    .unwrap()
+    .is_some());
     assert_eq!(sum.get(), 10 + 3 + 3_000_001, "the bytes copied");
     assert!(!t.copy().unwrap(), "a second look finds nothing new");
     assert_eq!(std::fs::read(work.join("loose.txt")).unwrap(), b"at the top");
@@ -284,6 +285,88 @@ fn a_chosen_folder_with_something_in_it_is_never_replaced() {
     assert_eq!(e.downcast_ref::<Blocked>(), Some(&Blocked::Taken(to.clone())));
     assert!(disk::rename_no_replace(&t.from, &to).is_err());
     assert!(to.join("mine.txt").exists() && t.from.exists());
+}
+
+/// Cut off, or refused a delete, in the middle of putting its own files
+/// away: the move is over all the same. A record without its list could
+/// never be finished.
+#[test]
+fn a_finished_move_never_leaves_a_record_without_its_list() {
+    let mut t = t();
+    t.all();
+    let state = t.tmp.path().join("state");
+    std::fs::create_dir(&state).unwrap();
+    let mut r = Record::new(&t.from, &t.tmp.path().join("to"), false).unwrap();
+    r.at(&state, Stage::Clearing).unwrap();
+    // A folder in its place: no program can delete that as a file.
+    std::fs::create_dir_all(database_copy(&state).join("held")).unwrap();
+    save_list(&state, &t.list).unwrap();
+    let _ = Record::done(&state);
+    assert!(
+        Record::load(&state).unwrap().is_none() || load_list(&state).is_ok(),
+        "a record, and no list to finish it with"
+    );
+}
+
+#[test]
+fn two_names_that_differ_only_in_case_are_never_copied_over_each_other() {
+    let t = t();
+    let f = |p: &str| Found {
+        path: PathBuf::from(p),
+        kind: Kind::File,
+        stamp: arborclone_core::types::LocalFingerprint { size: 1, mtime_ns: 1 },
+        change: 1,
+    };
+    let two = [f("Drive/A.txt"), f("Drive/b.txt"), f("Drive/a.txt")];
+    assert_eq!(
+        stopped_by(&t.disk, &t.from, &two),
+        None,
+        "two files where names keep their case"
+    );
+    t.disk.folds_case(true);
+    assert_eq!(
+        stopped_by(&t.disk, &t.from, &two),
+        Some(Blocked::Twin(t.from.join("Drive/a.txt")))
+    );
+    // Not one name for Windows: "ß" has no capital of one letter.
+    assert_eq!(stopped_by(&t.disk, &t.from, &[f("Maß.txt"), f("MASS.txt")]), None);
+}
+
+#[test]
+fn a_disk_that_went_away_is_not_taken_for_a_cleared_folder() {
+    let mut t = t();
+    let disk = t.tmp.path().join("old disk");
+    std::fs::create_dir(&disk).unwrap();
+    std::fs::rename(&t.from, disk.join("old")).unwrap();
+    t.from = disk.join("old");
+    t.all();
+    std::fs::rename(&disk, t.tmp.path().join("unplugged")).unwrap();
+    assert!(clear_old(&t.disk, &t.from, &t.list, &|_| true).is_err());
+    std::fs::rename(t.tmp.path().join("unplugged"), &disk).unwrap();
+    std::fs::remove_dir_all(&t.from).unwrap();
+    assert!(t.clear().is_empty(), "cleared before it was cut off");
+}
+
+/// A name that ends in a dot or a space: Windows drops the ending from an
+/// ordinary path and then says that nothing is there.
+#[cfg(windows)]
+#[test]
+fn a_name_that_windows_changes_stops_the_copy_and_is_never_passed_over() {
+    for name in ["notes.", "photo ", "NUL"] {
+        let mut t = t();
+        let raw = PathBuf::from(format!(r"\\?\{}\Drive\{name}", t.from.display()));
+        std::fs::write(&raw, "only here").unwrap();
+        let e = t.copy().expect_err(name);
+        assert!(e.to_string().contains("Drive"), "{name}: {e}");
+        std::fs::remove_file(&raw).unwrap();
+        t.all();
+        // One that came after the copies: named, not said to be deleted.
+        std::fs::write(&raw, "only here").unwrap();
+        let left = t.clear();
+        assert_eq!(left.len(), 1, "{name}: {left:?}");
+        assert_eq!(std::fs::read(&raw).unwrap(), b"only here");
+        std::fs::remove_file(&raw).unwrap();
+    }
 }
 
 #[test]

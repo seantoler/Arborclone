@@ -137,7 +137,7 @@ function showMoving(m) {
   }
   const lines = [];
   if (waits) lines.push({ parts: ['The move to ', { strong: m.to }, ` starts by itself when ${m.waiting_for === 1 ? 'it is' : 'they are'} done.`] });
-  else if (m.stage === 'open') lines.push({ text: 'Save and close it, then try again.' });
+  else if (m.stage === 'open') lines.push({ text: m.ask });
   else lines.push({ parts: ['To ', { strong: m.to }, ". Syncing is paused until it's done."] });
   const body = [el('div', { class: 'move-live' }, ...moveProgress(m))];
   if (m.stage === 'open') body.push(el('p', { class: 'small', text: `Your folder is still at ${m.from}. Syncing stays paused until you try again or cancel.` }));
@@ -161,7 +161,7 @@ function movingCard() {
   cancel.id = 'move-cancel';
   const again = button('secondary', 'Try again', () => { again.disabled = true; retryMove().catch(fail); });
   again.id = 'move-retry';
-  const words = m.stage === 'open' ? `${m.title}. Save and close it, then try again.` : `Moving to ${m.to}. Syncing is paused until it's done.`;
+  const words = m.stage === 'open' ? `${m.title}. ${m.ask}` : `Moving to ${m.to}. Syncing is paused until it's done.`;
   const box = rows(row(`${APP} folder`, words, ...(m.stage === 'open' ? [again] : []), ...(m.can_cancel ? [cancel] : [])));
   box.id = 'move-card';
   box.append(el('div', { class: 'move-card' }, ...(m.waiting_for
@@ -201,7 +201,7 @@ function showEnded(e) {
     body.push(el('div', { class: 'move-live' }, ...e.left.map(fileRow), ...(e.more ? [el('p', { class: 'move-more', text: `and ${e.more} more` })] : [])));
     body.push(el('p', { class: 'small', text: `Look through ${e.count === 1 ? 'it' : 'them'} before you delete the old folder.` }));
   } else {
-    if (e.not_cleared) lines.push({ parts: ['The old folder at ', { strong: e.from }, ' could not be reached, so nothing in it was deleted.'] });
+    if (e.not_cleared) lines.push({ parts: ['The old folder at ', { strong: e.from }, ' could not be reached. The old copies may still be there.'] });
     lines.push({ text: 'Shortcuts and recent files in other programs may still point to the old place.', small: true });
   }
   const open = (label, path) => ({ label, kind: 'primary', run: async () => { await invoke('open_path', { path }); } });

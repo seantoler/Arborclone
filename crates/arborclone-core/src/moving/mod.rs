@@ -144,12 +144,22 @@ impl Record {
         self.save(state).inspect_err(|_| self.stage = before)
     }
 
-    /// The move is over: its record goes last.
+    /// The move is over. Its record goes first: with a record and no list,
+    /// no start could ever finish it. What is left of the rest after that
+    /// is of no use to anyone, and goes at a later start.
     pub fn done(state: &Path) -> Result<()> {
-        for p in [list_file(state), database_copy(state), record_file(state)] {
-            remove_patiently(&p)?;
-        }
+        remove_patiently(&record_file(state))?;
+        Self::clear_rest(state);
         Ok(())
+    }
+
+    /// The other files of a move that is over. Only with no record there.
+    pub fn clear_rest(state: &Path) {
+        for p in [list_file(state), database_copy(state)] {
+            if let Err(e) = remove_patiently(&p) {
+                tracing::warn!("{e:#}; tried again at the next start");
+            }
+        }
     }
 
     /// Where the copies are put together, beside the new place, so that
@@ -299,32 +309,61 @@ pub fn needed(bytes: u64) -> u64 {
     bytes + (bytes / 20).max(1_000_000_000)
 }
 
-/// What stops a move whatever is copied: links and encrypted files.
-pub fn stopped_by(root: &Path, found: &[Found]) -> Option<Blocked> {
-    found.iter().find_map(|f| match f.kind {
+/// What stops a move whatever is copied: links, encrypted files, and names
+/// that the new folder could not hold as they are.
+pub fn stopped_by(disk: &dyn MoveDisk, root: &Path, found: &[Found]) -> Option<Blocked> {
+    let other = found.iter().find_map(|f| match f.kind {
         Kind::Link => Some(Blocked::Link(root.join(&f.path))),
         Kind::Encrypted => Some(Blocked::Encrypted(root.join(&f.path))),
+        Kind::OddName => Some(Blocked::OddName(root.join(&f.path))),
         _ => None,
-    })
+    });
+    if other.is_some() || !disk.names_fold_case() {
+        return other;
+    }
+    // A folder can be told to hold "A.txt" and "a.txt" at once; a new one
+    // is not, and the second copy would take the first one's place.
+    let mut names = std::collections::HashSet::with_capacity(found.len());
+    found
+        .iter()
+        .find(|f| !names.insert(as_the_disk_compares(&f.path)))
+        .map(|f| Blocked::Twin(root.join(&f.path)))
+}
+
+/// `p` in the form in which Windows takes two names for one: letter by
+/// letter, and only where the capital is one letter too.
+fn as_the_disk_compares(p: &Path) -> String {
+    p.to_string_lossy()
+        .chars()
+        .map(|c| {
+            let mut up = c.to_uppercase();
+            match (up.next(), up.next()) {
+                (Some(u), None) => u,
+                _ => c,
+            }
+        })
+        .collect()
 }
 
 /// Bring `work` in line with `from`: copy what is new or changed since the
-/// list was made, and take out what is gone. Whether anything was. A file
-/// that a program is writing stops it ([`Blocked::Open`]); what was copied
-/// by then stays on the list. `on` hears of bytes copied, or taken off
-/// again when a file is copied anew, and can stop it.
+/// list was made, and take out what is gone. The answer is something that
+/// was, the last of it: only `None` says that the copies are what is in
+/// `from`. A file that changes under its copying is not copied, and is that
+/// something. A file that a program is writing stops it ([`Blocked::Open`]);
+/// what was copied by then stays on the list. `on` hears of bytes copied, or
+/// taken off again when a file is copied anew, and can stop it.
 pub fn copy_changes(
     disk: &dyn MoveDisk,
     from: &Path,
     work: &Path,
     list: &mut List,
     on: &dyn Fn(i64) -> Result<()>,
-) -> Result<bool> {
+) -> Result<Option<PathBuf>> {
     let found = disk::walk(disk, from, &|| on(0))?;
-    if let Some(b) = stopped_by(from, &found) {
+    if let Some(b) = stopped_by(disk, from, &found) {
         return Err(b.into());
     }
-    let mut changed = false;
+    let mut changed = None;
     let now: HashMap<&PathBuf, &str> = found.iter().map(|f| (&f.path, kind_name(f.kind))).collect();
     // What is gone, from the inside out; also what is of another kind now.
     let gone: Vec<Entry> = list
@@ -345,7 +384,7 @@ pub fn copy_changes(
             _ => {}
         }
         list.remove(&e.path);
-        changed = true;
+        changed = Some(e.path);
     }
     let mut open = None;
     for f in &found {
@@ -366,12 +405,12 @@ pub fn copy_changes(
                     entry.size = 0;
                     entry.mtime_ns = 0;
                     list.insert(f.path.clone(), entry);
-                    changed = true;
+                    changed = Some(f.path.clone());
                 }
             }
             Kind::CloudOnly => {
                 if list.insert(f.path.clone(), entry).is_none() {
-                    changed = true;
+                    changed = Some(f.path.clone());
                 }
             }
             Kind::File => {
@@ -389,7 +428,7 @@ pub fn copy_changes(
                     list.remove(&f.path);
                 }
                 disk::remove_ours(&dst);
-                changed = true;
+                changed = Some(f.path.clone());
                 let copied = std::cell::Cell::new(0i64);
                 let r = disk::copy(&src, &dst, &|n| {
                     copied.set(copied.get() + n as i64);
@@ -412,7 +451,7 @@ pub fn copy_changes(
                     }
                 }
             }
-            Kind::Link | Kind::Encrypted => unreachable!("stopped above"),
+            Kind::Link | Kind::Encrypted | Kind::OddName => unreachable!("stopped above"),
         }
     }
     match open {
@@ -426,7 +465,7 @@ fn kind_name(k: Kind) -> &'static str {
         Kind::File => "file",
         Kind::CloudOnly => "cloud",
         Kind::Dir => "dir",
-        Kind::Link | Kind::Encrypted => "other",
+        Kind::Link | Kind::Encrypted | Kind::OddName => "other",
     }
 }
 
@@ -483,19 +522,27 @@ pub struct Left {
 /// The new folder is complete and in use: delete the old files, each only
 /// if it is still exactly the one that was copied. One that `in_cloud` does
 /// not vouch for goes to the Recycle Bin instead. Anything else stays, and
-/// is in the answer. Can be done again after it was cut off.
+/// is in the answer. An error when the folder's disk is away. Can be done
+/// again after it was cut off.
 pub fn clear_old(disk: &dyn MoveDisk, from: &Path, list: &List, in_cloud: &dyn Fn(&Path) -> bool) -> Result<Vec<Left>> {
-    match std::fs::symlink_metadata(from) {
-        Err(e) if clearly_absent(&e) => return Ok(Vec::new()),
-        Err(e) => return Err(e).with_context(|| format!("looking at {}", from.display())),
-        Ok(_) => {}
+    if cleared(from)? {
+        return Ok(Vec::new());
     }
     // Before the system's mark comes off: that touches every file.
     let mut left = Vec::new();
     let mut ours = Vec::new();
     for f in disk::walk(disk, from, &|| Ok(()))? {
-        if f.kind != Kind::File {
-            continue;
+        match f.kind {
+            Kind::File => {}
+            Kind::Dir | Kind::CloudOnly => continue,
+            // They stop a move, so they came later.
+            Kind::Link | Kind::Encrypted | Kind::OddName => {
+                left.push(Left {
+                    path: f.path,
+                    why: Why::New,
+                });
+                continue;
+            }
         }
         let why = match list.get(&f.path).filter(|e| e.is_file()) {
             None => Some(Why::New),
@@ -541,8 +588,19 @@ pub fn clear_old(disk: &dyn MoveDisk, from: &Path, list: &List, in_cloud: &dyn F
         }
     }
     remove_empty(from);
+    // The disk may have gone away under it: then nothing is known.
+    cleared(from)?;
     left.sort_by(|a, b| a.path.cmp(&b.path));
     Ok(left)
+}
+
+/// Whether the old folder is gone, and not merely its disk with it.
+fn cleared(from: &Path) -> Result<bool> {
+    match std::fs::symlink_metadata(from) {
+        Ok(_) => Ok(false),
+        Err(e) if clearly_absent(&e) && from.parent().is_some_and(Path::is_dir) => Ok(true),
+        Err(e) => Err(e).with_context(|| format!("looking at {}", from.display())),
+    }
 }
 
 /// Remove `dir` and the folders in it, as far as nothing is in them.

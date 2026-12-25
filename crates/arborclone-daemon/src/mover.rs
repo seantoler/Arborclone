@@ -58,6 +58,7 @@ pub const FAILED_TITLE: &str = concat!("The ", app_name!(), " folder could not b
 /// A move waits because something is open; the words of its screen.
 pub fn open_title(s: &Shown) -> &'static str {
     match s.file {
+        Some(_) if s.changing => "A file keeps changing",
         Some(_) => "A file is open in another program",
         None => "Something in the folder is open in another program",
     }
@@ -65,7 +66,12 @@ pub fn open_title(s: &Shown) -> &'static str {
 
 pub fn open_text(s: &Shown) -> String {
     format!(
-        "Save and close it, then try again. Your folder is still at {}. Syncing stays paused until you try again or cancel.",
+        "{} Your folder is still at {}. Syncing stays paused until you try again or cancel.",
+        if s.changing {
+            "Another program keeps saving to it. Close that program, then try again."
+        } else {
+            "Save and close it, then try again."
+        },
         s.from.display()
     )
 }
@@ -84,6 +90,10 @@ const RESULT: &str = "move_result";
 /// A working folder that could not be removed (its disk was away).
 const LEFTOVER: &str = "move_leftover";
 
+/// A file that is another one at more looks in a row than this, and for this
+/// long, is one that a program keeps saving: the person is asked.
+const LOOKS: u32 = 4;
+const CHANGING_FOR: Duration = Duration::from_secs(20);
 /// How long a rename that Windows refuses is tried again before it is said
 /// that something is open: Explorer and scanners let go within seconds.
 const RENAME_TRIES: Duration = Duration::from_secs(10);
@@ -101,6 +111,8 @@ pub struct Shown {
     pub total: u64,
     /// The file that is open, where one can be named.
     pub file: Option<PathBuf>,
+    /// Not open: a program saves it again and again ("open").
+    pub changing: bool,
     pub can_cancel: bool,
 }
 
@@ -172,6 +184,7 @@ impl Mover {
             done: r.bytes,
             total: r.bytes,
             file: None,
+            changing: false,
             can_cancel: false,
         });
         Self {
@@ -238,12 +251,14 @@ impl Mover {
         Ok(())
     }
 
-    /// Say which file is open, and wait for "Try again" or Cancel.
-    fn wait_for_person(&self, file: Option<PathBuf>) -> Result<()> {
+    /// Say which file is open, or keeps changing, and wait for "Try again"
+    /// or Cancel.
+    fn wait_for_person(&self, file: Option<PathBuf>, changing: bool) -> Result<()> {
         self.again.store(false, SeqCst);
         self.show(|s| {
             s.stage = "open";
             s.file = file;
+            s.changing = changing;
             s.can_cancel = true;
         });
         loop {
@@ -252,11 +267,24 @@ impl Mover {
                 self.show(|s| {
                     s.stage = "checking";
                     s.file = None;
+                    s.changing = false;
                 });
                 return Ok(());
             }
             std::thread::sleep(Duration::from_millis(50));
         }
+    }
+
+    /// The folder went away while the move is being finished: that is what
+    /// is shown, and waited for, until the start that comes with it.
+    pub(crate) fn folder_went_away(&self) {
+        self.shown.lock().unwrap().take();
+    }
+
+    /// Windows let go of the folder: only a start on it helps, however the
+    /// move ends.
+    pub(crate) fn needs_a_start(&self) {
+        self.away.store(true, SeqCst);
     }
 
     fn over(&self) {
@@ -383,6 +411,7 @@ fn take_lock(state: &Path) -> Result<std::fs::File> {
 pub fn at_start(config: &mut Config, db: &Db, disk: &dyn MoveDisk) -> Result<AtStart> {
     let state = config.state_dir.clone();
     let Some(mut r) = Record::load(&state)? else {
+        Record::clear_rest(&state);
         remove_leftover(db);
         return Ok(AtStart::default());
     };
@@ -432,7 +461,7 @@ pub fn at_start(config: &mut Config, db: &Db, disk: &dyn MoveDisk) -> Result<AtS
             let whole = moving::load_list(&state).and_then(|list| moving::complete(&r.from, &r.to, &list, &|_| Ok(())));
             if let Err(e) = whole {
                 tracing::error!("the new folder is not complete: {e:#}");
-                r.why = Some(plain(&e, &r));
+                r.why = Some(plain(&e, &r, &state, disk));
                 return go_back(config, db, disk, r, lock);
             }
         }
@@ -475,9 +504,19 @@ pub fn worth_another_start(state: &Path) -> bool {
     let Ok(Some(r)) = Record::load(state) else { return false };
     match r.stage {
         Stage::Copying => true,
+        // Back at the old place is no way while something else is there.
+        Stage::Undoing if r.same_disk && moving::place(&r) == Place::New => is_free(&r.from),
         Stage::Undoing | Stage::Switching if r.same_disk => moving::place(&r) != Place::Unknown,
         Stage::Undoing | Stage::Switching => is_same_folder(&r.from, r.from_id.as_deref()),
         Stage::Settling | Stage::Clearing => is_same_folder(&r.to, r.new_id()),
+    }
+}
+
+/// Nothing at `p`, or an empty folder that can give way.
+fn is_free(p: &Path) -> bool {
+    match std::fs::read_dir(p) {
+        Ok(mut d) => d.next().is_none(),
+        Err(e) => clearly_absent(&e),
     }
 }
 
@@ -511,7 +550,7 @@ impl std::error::Error for NotConnected {}
 
 /// For tests: the new folder cannot be connected.
 pub(crate) fn may_connect(found: &AtStart) -> Result<()> {
-    if found.unfinished.is_some() && fails("connect") {
+    if found.unfinished.is_some() && found.hold.is_none() && fails("connect") {
         return Err(anyhow!("a test asked for this").context(NotConnected));
     }
     Ok(())
@@ -547,12 +586,18 @@ fn undo(state: &Path, db: &Db, disk: &dyn MoveDisk, r: &mut Record) -> Result<()
     if r.same_disk {
         match moving::place(r) {
             Place::Old => {}
-            Place::New => rename_patiently(&r.to, &r.from)?,
+            Place::New => {
+                moving::make_way(&r.from)?;
+                rename_patiently(&r.to, &r.from)?;
+            }
             Place::Unknown => bail!("{} is not at either place", r.from.display()),
         }
     } else {
         if r.to_id.is_some() && is_same_folder(&r.to, r.to_id.as_deref()) {
-            disk.release_old(&r.to)?;
+            // Copies, all of them: not worth keeping the old folder waiting.
+            if let Err(e) = patiently_release(disk, &r.to) {
+                tracing::warn!("letting go of the copies in {}: {e:#}", r.to.display());
+            }
             // Without its list nothing is known to be a copy: all of it stays.
             if !moving::discard(&r.to, &moving::load_list(state).unwrap_or_default()) {
                 tracing::warn!("{} holds something new and stays", r.to.display());
@@ -618,6 +663,16 @@ pub fn result_seen(db: &Db) -> Result<()> {
     }
 }
 
+fn patiently_release(disk: &dyn MoveDisk, p: &Path) -> Result<()> {
+    let t = Instant::now();
+    loop {
+        match disk.release_old(p) {
+            Err(_) if t.elapsed() < RENAME_TRIES => std::thread::sleep(Duration::from_millis(300)),
+            done => return done,
+        }
+    }
+}
+
 fn rename_patiently(from: &Path, to: &Path) -> Result<()> {
     let t = Instant::now();
     loop {
@@ -649,7 +704,7 @@ fn new_disk_gone(r: &Record) -> bool {
 }
 
 /// Why it did not work, for the person.
-fn plain(e: &anyhow::Error, r: &Record) -> String {
+fn plain(e: &anyhow::Error, r: &Record, state: &Path, disk: &dyn MoveDisk) -> String {
     if let Some(b) = e.downcast_ref::<Blocked>() {
         return b.to_string();
     }
@@ -659,8 +714,16 @@ fn plain(e: &anyhow::Error, r: &Record) -> String {
     let full = e.chain().filter_map(|c| c.downcast_ref::<std::io::Error>()).any(|e| {
         e.kind() == std::io::ErrorKind::StorageFull || (cfg!(windows) && matches!(e.raw_os_error(), Some(39 | 112)))
     });
-    if full {
-        return format!("There isn't enough space left on {}.", disk_name(&r.to));
+    // SQLite says it in words of its own.
+    if full || format!("{e:#}").contains("database or disk is full") {
+        // The move also writes a little to the data folder, maybe on another
+        // disk: the fuller one of the two it was.
+        let free = |p: &Path| disk.free_bytes(p).ok().flatten();
+        let at = match (free(state), free(&r.to)) {
+            (Some(s), Some(t)) if s < t => state,
+            _ => &r.to,
+        };
+        return format!("There isn't enough space left on {}.", disk_name(at));
     }
     if !r.same_disk && new_disk_gone(r) {
         return format!("{} was disconnected while files were being copied.", disk_name(&r.to));
@@ -702,7 +765,7 @@ pub fn check(c: &Config, disk: &dyn MoveDisk, path: &str) -> Result<std::result:
     let same_disk = disk.same_disk(from, &to)?;
     let found = disk::walk(disk, from, &|| Ok(()))?;
     if !same_disk {
-        if let Some(b) = moving::stopped_by(from, &found) {
+        if let Some(b) = moving::stopped_by(disk, from, &found) {
             return no(b.to_string());
         }
     }
@@ -803,6 +866,7 @@ impl Daemon {
                 done: 0,
                 total: plan.bytes,
                 file: None,
+                changing: false,
                 can_cancel: true,
             });
         }
@@ -876,7 +940,7 @@ impl Daemon {
             tracing::info!("the move of the {APP_NAME} folder was cancelled");
         } else {
             tracing::warn!("moving the {APP_NAME} folder: {e:#}");
-            r.why = Some(plain(&e, r));
+            r.why = Some(plain(&e, r, &self.config.state_dir, &*self.mover.disk));
         }
         match undo(&self.config.state_dir, &self.engine.db, &*self.mover.disk, r) {
             Ok(()) if !self.mover.away.load(SeqCst) => End::Undone,
@@ -930,17 +994,31 @@ impl Daemon {
             Ok(())
         };
         let mut list = List::new();
+        // Looks after the first copy that still found something changed.
+        let (mut looks, mut since) = (0, Instant::now());
         loop {
             match moving::copy_changes(&*m.disk, &r.from, &work, &mut list, &on) {
-                Ok(true) => {
+                Ok(Some(what)) => {
                     m.show(|s| s.stage = "checking");
                     point("checking");
+                    if looks == 0 {
+                        since = Instant::now();
+                    }
+                    looks += 1;
+                    if looks > LOOKS {
+                        if since.elapsed() >= CHANGING_FOR {
+                            m.wait_for_person(Some(r.from.join(what)), true)?;
+                            looks = 0;
+                        }
+                        std::thread::sleep(Duration::from_millis(200));
+                    }
                     continue;
                 }
-                Ok(false) => {}
+                Ok(None) => {}
                 Err(e) => match e.downcast_ref::<Blocked>() {
                     Some(Blocked::Open(p)) => {
-                        m.wait_for_person(Some(p.clone()))?;
+                        m.wait_for_person(Some(p.clone()), false)?;
+                        looks = 0;
                         continue;
                     }
                     _ => return Err(e),
@@ -956,9 +1034,10 @@ impl Daemon {
             match self.switch_to_copy(r, &work, &mut list) {
                 Ok(()) => return Ok(()),
                 Err(e) => match e.downcast_ref::<Blocked>() {
-                    Some(Blocked::Open(p)) => {
+                    Some(b @ (Blocked::Open(p) | Blocked::Changing(p))) => {
                         r.at(state, Stage::Copying)?;
-                        m.wait_for_person(Some(p.clone()))?;
+                        m.wait_for_person(Some(p.clone()), matches!(b, Blocked::Changing(_)))?;
+                        looks = 0;
                     }
                     _ => return Err(e),
                 },
@@ -1007,7 +1086,7 @@ impl Daemon {
                 break;
             }
             r.at(state, Stage::Copying)?;
-            m.wait_for_person(m.disk.keeps_from_renaming(&r.from)?)?;
+            m.wait_for_person(m.disk.keeps_from_renaming(&r.from)?, false)?;
             self.wait_for_rest()?;
         }
         m.away.store(true, SeqCst);
@@ -1030,10 +1109,15 @@ impl Daemon {
         m.away.store(true, SeqCst);
         self.engine.provider.disconnect();
         point("disconnected");
-        for _ in 0..3 {
-            if !moving::copy_changes(&*m.disk, &r.from, work, list, &|_| Ok(()))? {
-                break;
+        // Until a look finds nothing: a file that changed under the last one
+        // would not be in the new folder, and be taken for deleted there.
+        let mut looks = 0;
+        while let Some(what) = moving::copy_changes(&*m.disk, &r.from, work, list, &|_| Ok(()))? {
+            looks += 1;
+            if looks > LOOKS {
+                return Err(Blocked::Changing(r.from.join(what)).into());
             }
+            std::thread::sleep(Duration::from_millis(200));
         }
         self.records_know(list)?;
         moving::save_list(state, list)?;
@@ -1088,6 +1172,10 @@ impl Daemon {
             std::thread::sleep(Duration::from_secs(1));
         }
         point("settled");
+        // The old files go only while the new folder is there to be used.
+        if !self.engine.folder_there() {
+            bail!("{} is away", r.to.display());
+        }
         let (mut left, mut recycled, mut not_cleared) = (Vec::new(), 0, false);
         if let Some(places) = &places {
             let in_cloud = |p: &Path| list.get(p).is_some_and(|e| e.is_in(&uploaded, places));
@@ -1101,7 +1189,7 @@ impl Daemon {
                 }
                 Err(e) => {
                     tracing::warn!("clearing the old folder: {e:#}");
-                    not_cleared = !matches!(std::fs::symlink_metadata(&r.from), Err(e) if clearly_absent(&e));
+                    not_cleared = true;
                 }
             }
         }
@@ -1193,6 +1281,42 @@ impl std::error::Error for NotKnown {}
 mod tests {
     use super::*;
 
+    /// 10 bytes free where the path has "full" in it.
+    struct Free;
+    impl MoveDisk for Free {
+        fn kind(&self, _: &Path, _: &std::fs::Metadata) -> moving::Kind {
+            moving::Kind::File
+        }
+        fn same_disk(&self, _: &Path, _: &Path) -> Result<bool> {
+            Ok(false)
+        }
+        fn recycle(&self, _: &Path) -> Result<()> {
+            Ok(())
+        }
+        fn free_bytes(&self, p: &Path) -> Result<Option<u64>> {
+            Ok(Some(if p.display().to_string().contains("full") {
+                10
+            } else {
+                1 << 40
+            }))
+        }
+    }
+
+    /// The move writes to the data folder too: moving away from a full C: is
+    /// a good reason to move, and must not end with D: being called full.
+    #[cfg(windows)]
+    #[test]
+    fn the_disk_called_full_is_the_one_that_is() {
+        let t = arborclone_testdir::tempdir().unwrap();
+        let state = Path::new(r"C:\full\data");
+        let full = || anyhow!(std::io::Error::from_raw_os_error(112)).context("writing");
+        let r = Record::new(t.path(), Path::new(r"D:\Arborclone"), false).unwrap();
+        assert!(plain(&full(), &r, state, &Free).ends_with("left on C:."));
+        assert!(plain(&anyhow!("database or disk is full"), &r, state, &Free).ends_with("left on C:."));
+        let r = Record::new(t.path(), Path::new(r"D:\full\Arborclone"), false).unwrap();
+        assert!(plain(&full(), &r, Path::new(r"C:\data"), &Free).ends_with("left on D:."));
+    }
+
     #[test]
     fn a_disk_is_called_disconnected_only_when_it_is() {
         let t = arborclone_testdir::tempdir().unwrap();
@@ -1204,10 +1328,10 @@ mod tests {
             let mut r = Record::new(&from, &to, false).unwrap();
             r.made_above = moving::missing_above(&to);
             // Before anything was made there, and after it went again.
-            assert!(!plain(&e(), &r).contains("disconnected"), "{to:?}");
+            assert!(!plain(&e(), &r, t.path(), &Free).contains("disconnected"), "{to:?}");
             let away = t.path().join("unplugged");
             std::fs::rename(&disk, &away).unwrap();
-            assert!(plain(&e(), &r).contains("was disconnected"), "{to:?}");
+            assert!(plain(&e(), &r, t.path(), &Free).contains("was disconnected"), "{to:?}");
             std::fs::rename(&away, &disk).unwrap();
         }
     }

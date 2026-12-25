@@ -24,6 +24,9 @@ pub enum Kind {
     Link,
     /// Encrypted by Windows for this person (EFS): a copy would not be.
     Encrypted,
+    /// Its name is another one in an ordinary path (one that ends in a dot
+    /// or a space, or "NUL"): programs would find nothing, or something else.
+    OddName,
 }
 
 /// What differs between Windows' cloud folders and plain ones.
@@ -83,6 +86,12 @@ pub enum Blocked {
     Encrypted(PathBuf),
     /// Its name or path is already taken in the new place.
     Taken(PathBuf),
+    /// Programs can't open it by its name.
+    OddName(PathBuf),
+    /// Another name beside it differs only in case.
+    Twin(PathBuf),
+    /// Never the same two looks in a row: a program saves it all the time.
+    Changing(PathBuf),
 }
 
 impl std::fmt::Display for Blocked {
@@ -105,6 +114,17 @@ impl std::fmt::Display for Blocked {
                 p.display()
             ),
             Blocked::Taken(p) => write!(f, "There is already something at {}.", p.display()),
+            Blocked::OddName(p) => write!(
+                f,
+                "{} has a name that most programs can't open. Take it out of the folder first.",
+                p.display()
+            ),
+            Blocked::Twin(p) => write!(
+                f,
+                "{} has the same name as something beside it, except for capital letters. Rename one of them first.",
+                p.display()
+            ),
+            Blocked::Changing(p) => write!(f, "Another program keeps saving to {}.", p.display()),
         }
     }
 }
@@ -213,6 +233,17 @@ pub fn walk(disk: &dyn MoveDisk, root: &Path, go_on: &dyn Fn() -> Result<()>) ->
             let e = e.map_err(|e| unreadable(&full, &e))?;
             let path = dir.join(e.file_name());
             let at = root.join(&path);
+            if !name_is_kept(&at) {
+                // Its path leads elsewhere: what the folder says of it.
+                let m = e.metadata().map_err(|e| unreadable(&at, &e))?;
+                out.push(Found {
+                    path,
+                    kind: Kind::OddName,
+                    stamp: stamp(&m),
+                    change: 0,
+                });
+                continue;
+            }
             let m = match std::fs::symlink_metadata(&at) {
                 Ok(m) => m,
                 Err(e) if clearly_absent(&e) => continue,
@@ -239,6 +270,12 @@ pub fn walk(disk: &dyn MoveDisk, root: &Path, go_on: &dyn Fn() -> Result<()>) ->
         }
     }
     Ok(out)
+}
+
+/// Whether an ordinary path leads to `p` under its own name: Windows drops
+/// a dot or space at the end, and takes some names for devices.
+fn name_is_kept(p: &Path) -> bool {
+    !cfg!(windows) || std::path::absolute(p).is_ok_and(|a| a.file_name() == p.file_name())
 }
 
 const PIECE: usize = 1 << 20;

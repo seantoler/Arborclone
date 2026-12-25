@@ -27,6 +27,8 @@ pub struct Moving {
     pub can_cancel: bool,
     /// The line at the bar: how far it is, or what is being done.
     pub line: String,
+    /// What the person is asked to do ("open"), or "".
+    pub ask: String,
     /// The bar; none while nothing is counted.
     pub percent: Option<u8>,
     /// "3.1 of 12.4 GB", for the panel's footer.
@@ -95,6 +97,7 @@ fn moving(status: &Value, drives: &Value) -> Moving {
         same_disk: m["same_disk"].as_bool().unwrap_or(false),
         can_cancel: m["can_cancel"].as_bool().unwrap_or(false),
         line: String::new(),
+        ask: String::new(),
         percent: None,
         figure: None,
         rows: Vec::new(),
@@ -118,7 +121,12 @@ fn moving(status: &Value, drives: &Value) -> Moving {
         "switching" => v.line = "Switching to the new folder. This can take a minute.".into(),
         "open" => {
             let file = text(&m["file"]);
-            if file.is_empty() {
+            v.ask = "Save and close it, then try again.".into();
+            if m["changing"] == true {
+                v.title = "A file keeps changing".into();
+                v.ask = "Another program keeps saving to it. Close that program, then try again.".into();
+                v.rows = vec![row(&file, &v.from, drives, "attention", None)];
+            } else if file.is_empty() {
                 // Windows refuses, and does not say what is open.
                 v.title = "Something in the folder is open in another program".into();
             } else {

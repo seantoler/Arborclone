@@ -792,6 +792,20 @@ async fn settings_screens(s: &Screens, c: &Wd, calls: &Mutex<Vec<String>>) {
         &["Try again", "Cancel move"],
     )
     .await;
+    open["changing"] = json!(true);
+    s.moving(open.clone());
+    s.says(
+        c,
+        "move-a-file-keeps-changing",
+        "A file keeps changing",
+        &[
+            "Another program keeps saving to it. Close that program, then try again.",
+            "Recital budget.xlsx",
+            still,
+        ],
+        &["Try again", "Cancel move"],
+    )
+    .await;
     let mut all = going("checking", false);
     all["done"] = all["total"].clone();
     s.moving(all);
@@ -937,7 +951,7 @@ async fn settings_screens(s: &Screens, c: &Wd, calls: &Mutex<Vec<String>>) {
         moved,
         &[
             at,
-            "The old folder at C:\\Users\\Sean\\Arborclone could not be reached, so nothing in it was deleted.",
+            "The old folder at C:\\Users\\Sean\\Arborclone could not be reached. The old copies may still be there.",
             shortcuts,
         ],
         &["Open folder", "Close"],

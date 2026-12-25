@@ -727,6 +727,188 @@ async fn cancel_while_copying_and_a_second_service_changes_nothing() {
     r.stop().await;
 }
 
+/// Rewrites `p` again and again, as a program that saves all the time does,
+/// until told to stop; the last text it wrote.
+fn keep_writing(p: PathBuf) -> (Arc<std::sync::atomic::AtomicBool>, std::thread::JoinHandle<String>) {
+    let on = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let go = on.clone();
+    let t = std::thread::spawn(move || {
+        let mut last = String::new();
+        for n in 0u64.. {
+            if !go.load(std::sync::atomic::Ordering::SeqCst) {
+                break;
+            }
+            let text = format!("saved {n}");
+            if std::fs::write(&p, &text).is_ok() {
+                last = text;
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        last
+    });
+    (on, t)
+}
+
+/// A program that saves a file without end, never found open: the move
+/// says which file, instead of looking again for ever or going on without
+/// it. The file would then look deleted here, and go to the Trash.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_file_that_keeps_changing_is_named_and_never_left_out() {
+    for step in ["checking", "disconnected"] {
+        let t = T::new(&format!("changing-{step}"), true);
+        let r = t.in_use().await;
+        let name = r.d().engine.drives().unwrap()[0].display_name.clone();
+        r.stop().await;
+        let cloud = t.cloud();
+        let wait = t.base.join("steps").join(format!("wait-{step}"));
+        std::fs::write(&wait, "").unwrap();
+        let r = t.there();
+        r.ready().await;
+        r.call("location.move", json!({ "path": t.to() })).await.unwrap();
+        until("it gets there", || async {
+            t.base.join("steps").join(format!("at-{step}")).exists()
+        })
+        .await;
+        // Synced, and now being changed.
+        let file = t.from().join(&name).join("e.txt");
+        let (on, writer) = keep_writing(file.clone());
+        std::fs::remove_file(&wait).unwrap();
+        until("it names the file", || async {
+            matches!(r.call("status", json!({})).await, Ok(s) if s["move"]["stage"] == "open")
+        })
+        .await;
+        let s = r.call("status", json!({})).await.unwrap();
+        assert_eq!(s["move"]["file"], json!(file), "{step}: {s}");
+        assert_eq!(s["move"]["changing"], true, "{step}: {s}");
+        assert_eq!(s["move"]["can_cancel"], true, "{step}: {s}");
+        let a = r.call("attention", json!({})).await.unwrap();
+        assert!(a.to_string().contains("A file keeps changing"), "{step}: {a}");
+        on.store(false, std::sync::atomic::Ordering::SeqCst);
+        let last = writer.join().unwrap();
+        r.call("location.move_retry", json!({})).await.unwrap();
+        let o = r.over().await;
+        assert_eq!(o["ok"], true, "{step}: {o}");
+        assert!(o["left"].as_array().unwrap().is_empty(), "{step}: {o}");
+        let now = std::fs::read_to_string(t.to().join(&name).join("e.txt")).unwrap();
+        assert_eq!(now, last, "{step}: as last saved");
+        tokio::time::sleep(WAIT).await;
+        let trash = r.call("trash.list", json!({})).await.unwrap();
+        assert_eq!(
+            trash.as_array().unwrap().len(),
+            1,
+            "{step}: only what was there: {trash}"
+        );
+        assert_eq!(t.cloud(), cloud, "{step}");
+        r.stop().await;
+    }
+}
+
+/// What a crash left of the move's own files goes at the next start.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn files_of_a_move_that_is_over_go_at_the_next_start() {
+    let t = T::new("rest", true);
+    for f in ["move-files.jsonl", "state-before-move.db"] {
+        std::fs::write(t.state().join(f), "").unwrap();
+    }
+    let r = t.in_use().await;
+    r.stop().await;
+    t.assert_no_traces("over");
+}
+
+/// The new folder's disk goes away while the running service finishes the
+/// move: that is said, and the folder is connected anew when it is back.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_new_disk_gone_while_finishing_is_said_and_waited_for() {
+    let t = T::new("gone-meanwhile", true);
+    let r = t.in_use().await;
+    r.stop().await;
+    let (cloud, had) = (t.cloud(), files(&t.from()));
+    let wait = t.base.join("steps/wait-started");
+    std::fs::write(&wait, "").unwrap();
+    let r = t.there();
+    r.ready().await;
+    r.call("location.move", json!({ "path": t.to() })).await.unwrap();
+    until("it finishes", || async { t.base.join("steps/at-started").exists() }).await;
+    std::fs::rename(t.base.join("new place"), t.base.join("unplugged")).unwrap();
+    std::fs::remove_file(&wait).unwrap();
+    until("it says that the folder is away", || async {
+        matches!(r.call("status", json!({})).await,
+            Ok(s) if s["folder_missing"]["path"] == json!(t.to()) && s["move"].is_null())
+    })
+    .await;
+    let old = files(&t.from());
+    for (p, c) in had.iter().filter(|(p, _)| !p.ends_with(".sclstub")) {
+        assert_eq!(old.get(p), Some(c), "{p} stays in the old folder");
+    }
+    std::fs::remove_file(t.base.join("steps/at-started")).unwrap();
+    std::fs::rename(t.base.join("unplugged"), t.base.join("new place")).unwrap();
+    until("the move is finished", || async {
+        matches!(r.call("status", json!({})).await, Ok(s) if s["move_result"]["ok"] == true)
+    })
+    .await;
+    assert_eq!(files(&t.to()), had);
+    assert!(!t.from().exists());
+    assert_eq!(t.cloud(), cloud);
+    t.assert_no_traces("finished");
+    r.stop().await;
+}
+
+/// Going back on the same disk, and something was made at the old place
+/// meanwhile. An empty folder gives way. Anything else is never replaced;
+/// the service waits, without starting again and again, and a new folder
+/// can be chosen.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn going_back_to_a_place_that_was_taken() {
+    for theirs in [false, true] {
+        let t = T::new(if theirs { "taken" } else { "taken-empty" }, false);
+        let r = t.in_use().await;
+        r.stop().await;
+        let had = files(&t.from());
+        for f in ["fail-connect", "stop-undoing"] {
+            std::fs::write(t.base.join("steps").join(f), "").unwrap();
+        }
+        let mut r = t.there();
+        r.ready().await;
+        r.call("location.move", json!({ "path": t.to() })).await.unwrap();
+        r.ended().await;
+        assert!(t.to().exists() && !t.from().exists());
+        std::fs::create_dir(t.from()).unwrap();
+        if theirs {
+            std::fs::write(t.from().join("theirs.txt"), "not ours").unwrap();
+        }
+        std::fs::remove_file(t.base.join("steps/stop-undoing")).unwrap();
+        let r = t.there();
+        if !theirs {
+            let o = r.over().await;
+            assert_eq!(o["ok"], false, "{o}");
+            assert_eq!(files(&t.from()), had);
+            assert!(!t.to().exists());
+            r.stop().await;
+            continue;
+        }
+        r.ready().await;
+        let s = r.call("status", json!({})).await.unwrap();
+        assert_eq!(s["folder_missing"]["path"], json!(t.from()), "{s}");
+        // One start is one line in its log.
+        assert!(!arborclone_daemon::mover::worth_another_start(&t.state()));
+        let at = t.base.join("another place").join("Arborclone");
+        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+        let c = r
+            .call("folder.start_new", json!({ "path": at, "confirm": true }))
+            .await
+            .unwrap();
+        assert_eq!(c["ok"], true, "{c}");
+        until("it starts on the new folder", || async {
+            matches!(r.call("status", json!({})).await,
+                Ok(s) if s["folder_missing"].is_null() && s["move"].is_null() && s["sync_root"] == json!(at))
+        })
+        .await;
+        assert_eq!(files(&t.to()), had, "nothing is touched");
+        assert_eq!(std::fs::read(t.from().join("theirs.txt")).unwrap(), b"not ours");
+        r.stop().await;
+    }
+}
+
 /// The new folder's disk goes away in the middle of finishing: everything
 /// waits for it, and nothing of the old folder is deleted.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

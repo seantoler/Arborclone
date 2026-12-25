@@ -162,6 +162,17 @@ fn an_open_file_is_named_with_its_drive() {
     // Beside the drives.
     g["file"] = json!(format!(r"{OLD}\my notes.txt"));
     assert_eq!(moving(&status(g.clone())).rows[0].meta, "Arborclone folder");
+    assert_eq!(m.ask, "Save and close it, then try again.");
+    // Never open when it is looked at, and never the same twice.
+    g["changing"] = json!(true);
+    let c = moving(&status(g.clone()));
+    assert_eq!(c.title, "A file keeps changing");
+    assert_eq!(
+        c.ask,
+        "Another program keeps saving to it. Close that program, then try again."
+    );
+    assert_eq!(c.rows.len(), 1);
+    g["changing"] = json!(false);
     // Windows does not say which.
     g["file"] = Value::Null;
     let m = moving(&status(g));

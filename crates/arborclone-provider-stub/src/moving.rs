@@ -19,6 +19,7 @@ struct Told {
     /// Open at all: the folder cannot be renamed.
     open: Option<PathBuf>,
     bin_refuses: bool,
+    folds_case: bool,
     recycled: Vec<PathBuf>,
 }
 
@@ -57,6 +58,10 @@ impl StubDisk {
     pub fn bin_refuses(&self, on: bool) {
         self.told.lock().unwrap().bin_refuses = on;
     }
+    /// Names that differ only in case are one, as on Windows.
+    pub fn folds_case(&self, on: bool) {
+        self.told.lock().unwrap().folds_case = on;
+    }
     /// What went to the Recycle Bin, by where it was.
     pub fn recycled(&self) -> Vec<PathBuf> {
         self.told.lock().unwrap().recycled.clone()
@@ -80,7 +85,7 @@ impl MoveDisk for StubDisk {
         PathBuf::from(s.strip_suffix(STUB_EXT).unwrap_or(&s))
     }
     fn names_fold_case(&self) -> bool {
-        false
+        self.told.lock().unwrap().folds_case
     }
     fn same_disk(&self, a: &Path, b: &Path) -> Result<bool> {
         let t = self.told.lock().unwrap();

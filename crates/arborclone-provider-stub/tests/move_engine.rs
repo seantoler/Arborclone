@@ -93,7 +93,10 @@ async fn in_the_new_place_everything_is_as_it_was() {
     let to = h.tmp.path().join("new disk").join("Arborclone");
     std::fs::create_dir_all(&to).unwrap();
     let mut list = List::new();
-    while copy_changes(&disk, &from, &to, &mut list, &|_| Ok(())).unwrap() {}
+    while copy_changes(&disk, &from, &to, &mut list, &|_| Ok(()))
+        .unwrap()
+        .is_some()
+    {}
     let places = Places::new(&disk, &list);
     assert_eq!(h.eng.not_yet_known_in_cloud(&places).unwrap(), None);
     let (e, p) = started_on(&h, to.clone());

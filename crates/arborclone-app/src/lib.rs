@@ -12,6 +12,7 @@ pub mod move_view;
 pub mod notify;
 pub mod panel;
 pub mod panel_window;
+pub mod pending;
 pub mod toast;
 pub mod tray;
 pub mod tray_icons;

@@ -79,6 +79,17 @@
   as on a computer that never had it, set up, and one file goes up and one
   comes down on every drive. Never with -SaveSnapshot.
 
+.PARAMETER UninstallCheck
+  Last, uninstall-check.ps1 (D-102): uninstalling and installing over a
+  copy while another program has Arborclone.exe open, in folders of the
+  person's choice, "Just for me" and for everyone; then the machine is
+  restarted once to see that what was left is gone. With the installer of
+  -Installer, or of -UninstallSetup alone (to try an older release). Uses no
+  cloud. It ends with Arborclone uninstalled, so never with -SaveSnapshot.
+
+.PARAMETER SkipDrives
+  No test drives are connected and nothing that needs them is run.
+
 .PARAMETER TrayIconCheck
   Last, tray-icon-check.ps1 (D-083): in each tray state, at 100, 125, 150
   and 200 % scaling (-TrayIconScales for others, such as 175), the icon
@@ -152,6 +163,11 @@ param(
     [switch]$TrayIconCheck,
     [switch]$MissingFolderCheck,
     [switch]$UpgradeCheck,
+    [switch]$UninstallCheck,
+    [string]$UninstallSetup,
+    # Only these of its checks (H1 to H20).
+    [string[]]$UninstallOnly,
+    [switch]$SkipDrives,
     [switch]$AppIconCheck,
     [switch]$TrayPanelCheck,
     # The scalings the tray panel check looks at (its default: 100, 125, 150).
@@ -187,6 +203,8 @@ if ($MissingFolderCheck -and $SaveSnapshot) { throw '-MissingFolderCheck leaves 
 if ($MissingFolderCheck -and $TrayIconCheck) { throw '-MissingFolderCheck and -TrayIconCheck both have to be the last check: run them in two rounds' }
 if ($UpgradeCheck -and $SaveSnapshot) { throw '-UpgradeCheck ends with a fresh install: it cannot be followed by -SaveSnapshot' }
 if ($UpgradeCheck -and -not $Installer) { throw '-UpgradeCheck needs -Installer' }
+if ($UninstallCheck -and $SaveSnapshot) { throw '-UninstallCheck ends with Arborclone uninstalled: it cannot be followed by -SaveSnapshot' }
+if ($UninstallCheck -and -not ($Installer -or $UninstallSetup)) { throw '-UninstallCheck needs -Installer or -UninstallSetup' }
 if ($TrayIconCheck -and $SaveSnapshot) { throw '-TrayIconCheck removes every drive at its end: it cannot be followed by -SaveSnapshot' }
 $repo = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 if (-not $OutRoot) { $OutRoot = Join-Path $repo 'target\vm-runs' }
@@ -283,17 +301,17 @@ function Wait-Desktop($Session, [int]$Seconds = 300) {
 # shown as they come. Returns its exit code (as text; 'TIMEOUT' when it did
 # not end) and all it printed.
 function Invoke-OnDesktop {
-    param($Session, [string]$Script, [int]$TimeoutSec = 600, [string]$Name = 'job', [switch]$Quiet)
+    param($Session, [string]$Script, [int]$TimeoutSec = 600, [string]$Name = 'job', [switch]$Quiet, [switch]$Elevated)
     $id = "$Name-$([Guid]::NewGuid().ToString('N').Substring(0, 8))"
-    $r = Invoke-Command -Session $Session -ArgumentList $guestDir, $id, $Script -ScriptBlock {
-        param($dir, $id, $body)
+    $r = Invoke-Command -Session $Session -ArgumentList $guestDir, $id, $Script, $(if ($Elevated) { 'Highest' } else { 'Limited' }) -ScriptBlock {
+        param($dir, $id, $body, $level)
         [void](New-Item -ItemType Directory -Force $dir)
         $job = Join-Path $dir "$id.ps1"; $out = Join-Path $dir "$id.out.txt"; $done = Join-Path $dir "$id.done"; $wrap = Join-Path $dir "$id.wrap.ps1"
         $utf8 = New-Object Text.UTF8Encoding $true
         [IO.File]::WriteAllText($job, $body, $utf8)
         [IO.File]::WriteAllText($wrap, "& { & '$job' } *> '$out'; `$c = `$LASTEXITCODE; if (`$null -eq `$c) { `$c = 0 }; [IO.File]::WriteAllText('$done', [string]`$c)", $utf8)
         $act = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$wrap`""
-        $who = New-ScheduledTaskPrincipal -UserId "$env:COMPUTERNAME\$env:USERNAME" -LogonType Interactive -RunLevel Limited
+        $who = New-ScheduledTaskPrincipal -UserId "$env:COMPUTERNAME\$env:USERNAME" -LogonType Interactive -RunLevel $level
         $set = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Hours 8)
         [void](Register-ScheduledTask -TaskName "ArborcloneAgent-$id" -Action $act -Principal $who -Settings $set -Force)
         Start-ScheduledTask -TaskName "ArborcloneAgent-$id"
@@ -363,11 +381,11 @@ function Add-OtherDisk {
     Say $disk
 }
 
-function Invoke-Step([string]$Title, [string]$Script, [int]$TimeoutSec, [string]$Name) {
+function Invoke-Step([string]$Title, [string]$Script, [int]$TimeoutSec, [string]$Name, [switch]$Elevated) {
     Say ''
     Say "== $Title"
     $t = Get-Date
-    $r = Invoke-OnDesktop -Session $script:Session -Script $Script -TimeoutSec ([int]($TimeoutSec * $TimeoutScale)) -Name $Name
+    $r = Invoke-OnDesktop -Session $script:Session -Script $Script -TimeoutSec ([int]($TimeoutSec * $TimeoutScale)) -Name $Name -Elevated:$Elevated
     $how = if ($r.Exit -eq '0') { 'done' } elseif ($r.Exit -eq 'TIMEOUT') { "DID NOT END in $([int]($TimeoutSec * $TimeoutScale)) s" } elseif ($r.Exit -eq 'RESTARTED') { 'STOPPED: the machine restarted during the step' } else { "ended with code $($r.Exit)" }
     Say "== ${Title}: $how ($([int]((Get-Date) - $t).TotalMinutes) min)"
     [void]$script:Steps.Add(@{ Title = $Title; Exit = $r.Exit; How = $how })
@@ -537,7 +555,7 @@ try {
         if ($r.Exit -ne '0') { throw 'the accounts could not be marked; nothing else was run' }
     }
 
-    $modes = if ($Mode -eq 'Both') { @('WholeCloud', 'Folder') } else { @($Mode) }
+    $modes = if ($SkipDrives) { @() } elseif ($Mode -eq 'Both') { @('WholeCloud', 'Folder') } else { @($Mode) }
     $first = $true
     foreach ($m in $modes) {
         $what = if ($m -eq 'WholeCloud') { 'whole-cloud drives' } else { 'one-folder drives on _synclone-test' }
@@ -603,7 +621,7 @@ try {
         if ($guestRecord -and $Snapshot) { $a += " -Snapshot '$($Snapshot -replace "'", "''")'" }
         [void](Invoke-Step 'Missing-folder check' "& powershell.exe -NoProfile -ExecutionPolicy Bypass -File '$guestKit\missing-folder-check.ps1' $a; exit `$LASTEXITCODE" 3600 'missing-folder')
     }
-    [void](Invoke-Step 'State at the end' "& '$guest' -Step state" 200 'state')
+    if (-not $UninstallSetup) { [void](Invoke-Step 'State at the end' "& '$guest' -Step state" 200 'state') }
     if ($Installer) {
         [void](Invoke-Step "The tester's rclone folder at the end (D-090)" "& '$guest' -Step signins-end; exit `$LASTEXITCODE" 120 'signins-end')
         if ($UpgradeCheck) {
@@ -614,6 +632,46 @@ try {
             if ($guestRecord -and $Snapshot) { $a += " -Snapshot '$($Snapshot -replace "'", "''")'" }
             [void](Invoke-Step 'Clean up after the fresh install' "& powershell.exe -NoProfile -ExecutionPolicy Bypass -File '$guestKit\retest.ps1' $a; exit `$LASTEXITCODE" 3600 'cleanup-fresh')
         }
+    }
+    if ($UninstallCheck) {
+        Add-OtherDisk
+        $setupThere = $guestSetup
+        if ($UninstallSetup) {
+            $setupThere = "$guestDir\in\Arborclone-other-setup.exe"
+            Copy-Item -ToSession $script:Session -Path (Resolve-Path -LiteralPath $UninstallSetup).Path -Destination $setupThere -Force
+            Say "Installer for the uninstall check: $UninstallSetup"
+        }
+        $check = "$guestKit\uninstall-check.ps1"
+        # For everyone in a folder of the machine's own disk: what Windows
+        # removes at a restart it removes before the virtual disk is there.
+        Invoke-Command -Session $script:Session -ArgumentList $check -ScriptBlock { param($c) & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $c -Part Prepare } | ForEach-Object { Say "    $_" }
+        $a = "-Setup '$setupThere' -OutRoot '$guestRun'"
+        if ($UninstallOnly) { $a += " -Only $(($UninstallOnly | ForEach-Object { "'$_'" }) -join ',')" }
+        [void](Invoke-Step 'Uninstall check, just for me' "& powershell.exe -NoProfile -ExecutionPolicy Bypass -File '$check' -Part User $a; exit `$LASTEXITCODE" 3600 'uninstall-user')
+        [void](Invoke-Step 'Uninstall check, for everyone' "& powershell.exe -NoProfile -ExecutionPolicy Bypass -File '$check' -Part Admin -Disk 'C:\Other disk' $a; exit `$LASTEXITCODE" 3600 'uninstall-admin' -Elevated)
+        Say ''
+        Say '== The restart after the uninstall check'
+        $was = Invoke-Command -Session $script:Session -ScriptBlock { (Get-CimInstance Win32_OperatingSystem).LastBootUpTime }
+        try { Invoke-Command -Session $script:Session -ScriptBlock { Restart-Computer -Force } } catch { }
+        Remove-PSSession $script:Session -ErrorAction SilentlyContinue
+        $clock = [Diagnostics.Stopwatch]::StartNew(); $back = $null
+        while (-not $back) {
+            if ($clock.Elapsed.TotalSeconds -gt 600) { throw 'the machine did not come back in 600 s after the restart' }
+            Start-Sleep -Seconds 5
+            try {
+                $script:Session = New-GuestSession 60
+                $now = Invoke-Command -Session $script:Session -ScriptBlock { (Get-CimInstance Win32_OperatingSystem).LastBootUpTime }
+                if ($now -gt $was.AddSeconds(5)) { $back = $now }
+            } catch { }
+        }
+        $code = Invoke-Command -Session $script:Session -ArgumentList $check, $guestRun -ScriptBlock {
+            param($c, $out)
+            & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $c -Part AfterRestart -OutRoot $out
+            "EXIT $LASTEXITCODE"
+        }
+        $code | ForEach-Object { Say "    $_" }
+        $ok = @($code)[-1] -eq 'EXIT 0'
+        [void]$script:Steps.Add(@{ Title = 'After the restart'; Exit = $(if ($ok) { '0' } else { '1' }); How = $(if ($ok) { 'done' } else { 'ended with failures' }) })
     }
 } catch {
     $failedRun = $true

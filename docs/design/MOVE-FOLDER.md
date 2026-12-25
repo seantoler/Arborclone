@@ -240,7 +240,7 @@ Decisions: D-101. Traps, for whoever changes this code:
 - **Opening a cloud-only file for itself alone** (sharing nothing) makes Windows download it. Looking whether a file is in use must skip those.
 - **A virus scanner opens new files for a moment**, `move.json` too. Everything written, renamed or removed in a move tries again for a few seconds.
 - **Before the folder is connected its files can't be read after a power loss** (0x801F0005, E8). So: register, connect with everything held, look, then go on.
-- **After a rename to a longer path, connect twice.** The first connection makes Windows take every other registered folder on the disk for ours, for good; the second is right (`connect_once_before`, D-101). E1 and E7 did not see it: they had one registered folder.
+- **After a rename to a longer path, connect twice.** The first connection makes Windows take every other registered folder on the disk for ours, for good; the second is right (`connect_once_before`, D-101). If the first one fails ten times, the start fails: without it, the one that stays would do the harm. E1 and E7 did not see it: they had one registered folder.
 - **Never answer a request for a folder that is not ours with "nothing in it".** Windows keeps that answer for good.
 - **The record goes first when a move ends.** Every other file of it can be cleared by any later start.
 - **Look once more after the last copy**, until a look finds nothing changed; only then switch.

@@ -50,6 +50,8 @@ pub(crate) const TRAY: &str = "main";
 pub fn run() {
     let _ = tracing_subscriber::fmt()
         .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
+        // Color codes are for a terminal; anywhere else they are "[2m".
+        .with_ansi(false)
         .try_init();
     let open_at_start = page_arg(std::env::args());
     let state = Arc::new(AppState {

@@ -43,6 +43,10 @@ If you still have Synclone 0.1.0-alpha.2 (Arborclone's old name), install 0.1.0-
 - **If you're upgrading:** your sign-ins move to Arborclone's own settings the first time it starts. You don't have to do anything.
 - **Box, Jottacloud and Proton Drive:** if you set one of these up in your own rclone, Arborclone asks you to sign in to it once more.
 
+### Known issues
+
+- **Uninstalling 0.1.0-alpha.3 or 0.1.0-alpha.4 can get stuck** with "Arborclone is still open and could not be closed", although Arborclone isn't running. It happens when another program, such as a virus scanner or a backup program, has Arborclone's file open. Your files are safe. This version fixes it: install it over your copy, then uninstall. If a program still has the file open, the installer tells you which one. Close it, then click **Retry**.
+
 ### Good to know
 
 - Deleting a file in your Arborclone folder doesn't delete it from the cloud. It waits in Arborclone's Trash until you empty it.

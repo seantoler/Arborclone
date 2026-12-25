@@ -29,6 +29,7 @@ Tests, developer builds and scripts have names of their own for each of these. H
 - [x] Kit check 19 (19a to 19g), with a second disk made inside the test machine; `-Local` passes. Not run in the test machine yet: that is the round.
 - [ ] The sheet `move-folder-2` (every Move screen, dark and light, from the real app, and a PDF) before the push. **Then stop and report.**
 - Seen once, not caused by this branch: `sign_in_opens_the_page_once_and_ends_on_a_arborclone_page` (`rcd.rs`) failed in a run of six suites side by side (`IncompleteMessage`), then 12 of 12 alone. Look at it again in the full run.
+- [x] **The uninstaller that gets stuck** (asked 24 Dec, before the round; D-102). Reproduced with the published alpha.4 in the test machine, run `20261224-220934`: 13 checks failed, the reported message among them. Fixed: only Arborclone's own programs are closed; what another program holds goes at the restart. Results below.
 - [ ] Before the push: tray panel and Explorer window tests, full tests. One full round on the final build, **only after asking the owner**. Never merged without "yes, merge #N".
 
 ## Rules for CI (the owner, 23 Dec)

@@ -115,6 +115,8 @@ Open **Settings** (Windows), then **Apps**, then **Installed apps**, find **Arbo
 
 For a copy installed for **anyone who uses this computer**, the uninstaller runs as administrator and releases every person's Arborclone folder the same way, also for people who are not signed in. If it cannot release someone's folder, it says so at the end and names the person; see Troubleshooting.
 
+If another program, such as a virus scanner or a backup program, has one of Arborclone's files open, the uninstaller removes everything else, names that program, and the file goes the next time you restart the computer. (0.1.0-alpha.3 and 0.1.0-alpha.4 stop there with "Arborclone is still open". Install a newer version over it, then uninstall.)
+
 Items still in Arborclone's Trash were never deleted from the cloud, so they are still there after uninstalling.
 
 ## Troubleshooting

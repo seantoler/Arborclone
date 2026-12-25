@@ -160,67 +160,25 @@ Var AppFromPrevious
 ; Functions built on top of the macros above
 !include "shortcuts.nsh"
 
-; Ours: close the running app without asking, in place of Tauri's
+; Ours: who installs for whom, needed by the next file.
+Var MultiUser.InstallMode ; "AllUsers" or "CurrentUser", as MultiUser.nsh names them
+; Ours: closing the running app without asking, in place of Tauri's
 ; CheckIfAppIsRunning and its message "Arborclone is running! Click OK to
-; kill it" (N1 of the 6 Dec retest; D-046). The person has pressed Install
-; or Uninstall already. Windows' Restart Manager asks the app to close,
-; as it does at shutdown, and only then ends it; nothing is lost, the sync
-; state is kept in a database that survives being stopped at any moment.
-!macro AppCloseApp executablePath
-  !insertmacro AppCloseNamed "${executablePath}" "${PRODUCTNAME}"
-!macroend
+; kill it" (N1 of the 6 Dec retest; D-046), and removing or replacing the
+; program's files while another program has one open (D-102).
+!include "${TAURIDIR}\windows\program-files.nsh"
 
-; Ours: the same for a program called `name` (the previous name, D-078).
-!macro AppCloseNamed executablePath name
-  DetailPrint "Closing ${name}."
-  !insertmacro RestartManager_StartSession $RestartManagerSession
-  ${If} $RestartManagerSession != ""
-    ; `RestartManager_RegisterFile` writes its result to `$0`
-    !insertmacro RestartManager_RegisterFile $RestartManagerSession "${executablePath}"
-    ${If} $0 = 0
-      System::Call 'RSTRTMGR::RmGetList(p $RestartManagerSession, *i .r1, *i .r2, p 0, *i .r3) i .r0'
-      ; ERROR_MORE_DATA: it is running. `$3` holds why it could not be closed, if so.
-      ${If} $0 = ${ERROR_MORE_DATA}
-        IntOp $0 $3 & ${RmRebootReasonPermissionDenied}
-        ${If} $0 = 0
-          System::Call 'RSTRTMGR::RmShutdown(p $RestartManagerSession, i ${RmForceShutdown}, p 0) i .r0'
-        ${EndIf}
-        ${If} $0 <> 0
-          !insertmacro RestartManager_EndSession $RestartManagerSession
-          ${If} ${Silent}
-            !insertmacro WriteErrorToConsole "${name} is still open and could not be closed.$\n"
-            Abort
-          ${EndIf}
-          Abort "${name} is still open and could not be closed. Choose Quit from its icon next to the clock, then try again."
-        ${EndIf}
-      ${EndIf}
-    ${EndIf}
-    !insertmacro RestartManager_EndSession $RestartManagerSession
-  ${EndIf}
-!macroend
-
-; Ours: wait until a program file is no longer in use (up to 15
-; seconds). rclone ends a moment after the app that started it, and a file
-; deleted or replaced before then stays behind: an uninstall left
-; rclone.exe and its folder in Program Files (N6 of the 6 Dec retest).
-!macro AppWaitUntilFree file
-  Push $R8
-  Push $R9
-  StrCpy $R8 0
-  ${DoWhile} ${FileExists} "${file}"
-    ClearErrors
-    FileOpen $R9 "${file}" a
-    ${IfNot} ${Errors}
-      FileClose $R9
-      ${ExitDo}
-    ${EndIf}
-    IntOp $R8 $R8 + 1
-    ${IfThen} $R8 > 60 ${|} ${ExitDo} ${|}
-    Sleep 250
-  ${Loop}
-  ClearErrors
-  Pop $R9
-  Pop $R8
+; Ours: every file of the program, in one order, through a function of
+; program-files.nsh. The uninstaller itself is not among them.
+!macro APP_EACH_PROGRAM_FILE function
+  StrCpy $AppFileBit 1
+  !insertmacro APP_PROGRAM_FILE ${function} "$INSTDIR\${MAINBINARYNAME}.exe"
+  {{#each resources}}
+    !insertmacro APP_PROGRAM_FILE ${function} "$INSTDIR\\{{this.[1]}}"
+  {{/each}}
+  {{#each binaries}}
+    !insertmacro APP_PROGRAM_FILE ${function} "$INSTDIR\\{{this}}"
+  {{/each}}
 !macroend
 
 Name "${PRODUCTNAME}"
@@ -260,7 +218,6 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
   RequestExecutionLevel user
   !include nsDialogs.nsh
   !include LogicLib.nsh
-  Var MultiUser.InstallMode ; "AllUsers" or "CurrentUser", as MultiUser.nsh names them
   Var AppIsAdmin
   Var AppRadioMe
   Var AppRadioAll
@@ -452,7 +409,9 @@ Page custom PageReinstall PageLeaveReinstall
 
 ; 5. Choose install directory page
 ; Ours: not when installing over a copy, which stays where it is (F1).
+; Ours: a folder with files Arborclone would replace is not taken (D-102).
 !define MUI_PAGE_CUSTOMFUNCTION_PRE SkipIfPassiveOrUpgrade
+!define MUI_PAGE_CUSTOMFUNCTION_LEAVE AppDirectoryLeave
 !insertmacro MUI_PAGE_DIRECTORY
 
 ; 6. Start menu shortcut page
@@ -621,18 +580,88 @@ Var InstalledSize
 Var InstalledFileCount
 Var InstalledDirCount
 
+; Ours: the folder chosen for a new install must not hold a file of
+; another program's that Arborclone would overwrite (its own rclone.exe,
+; say). Fills $AppBlockedFile.
+Function AppLookAtFolder
+  StrCpy $AppBlockedFile ""
+  ReadRegStr $0 HKCU "${UNINSTKEY}" "UninstallString"
+  ReadRegStr $1 HKLM "${UNINSTKEY}" "UninstallString"
+  ReadRegStr $2 HKCU "${APP_ONCE_KEY}" "${PRODUCTNAME} cleanup $INSTDIR"
+  ${If} $0 != "$\"$INSTDIR\uninstall.exe$\""
+  ${AndIf} $1 != "$\"$INSTDIR\uninstall.exe$\""
+  ${AndIf} $2 == ""
+  ${AndIfNot} ${FileExists} "$INSTDIR\${MAINBINARYNAME}.exe"
+    !insertmacro APP_EACH_PROGRAM_FILE AppCheckNotTheirs
+    Push "$INSTDIR\uninstall.exe"
+    Call AppCheckNotTheirs
+  ${EndIf}
+FunctionEnd
+
+Function AppDirectoryLeave
+  Call AppLookAtFolder
+  ${If} $AppBlockedFile != ""
+    MessageBox MB_ICONEXCLAMATION "This folder already has a file that ${PRODUCTNAME} would replace:$\r$\n$AppBlockedFile$\r$\n$\r$\nChoose another folder, so that your file stays as it is."
+    Abort
+  ${EndIf}
+FunctionEnd
+
+; Ours: an install over a copy that is given up leaves that copy as it was,
+; running again if it was running.
+Function AppGiveUpInstall
+  ${If} $AppWasOpen = 1
+    nsis_tauri_utils::RunAsUser "$INSTDIR\${MAINBINARYNAME}.exe" "--background"
+  ${EndIf}
+FunctionEnd
+
 Section Install
+  ; Ours: nothing is written before it is known that all of it can be
+  ; (D-102). A folder with another program's files (a silent install; the
+  ; folder page has asked already):
+  Call AppLookAtFolder
+  ${If} $AppBlockedFile != ""
+    !insertmacro WriteErrorToConsole "$AppBlockedFile is not ${PRODUCTNAME}'s and would be replaced. Choose another folder.$\n"
+    SetErrorLevel 2
+    Abort "This folder already has a file that ${PRODUCTNAME} would replace: $AppBlockedFile"
+  ${EndIf}
+  ; A copy that is here already: closed without asking (N1), and each of
+  ; its files must be free to be replaced.
+  StrCpy $AppWasOpen 0
+  ${Do}
+    ${If} ${FileExists} "$INSTDIR\${MAINBINARYNAME}.exe"
+      !insertmacro AppCloseApp "$INSTDIR\${MAINBINARYNAME}.exe"
+      Push "$INSTDIR\rclone.exe"
+      Call AppCloseOurs
+    ${EndIf}
+    StrCpy $AppBlockedFile ""
+    !insertmacro APP_EACH_PROGRAM_FILE AppCheckReplaceable
+    Push "$INSTDIR\uninstall.exe"
+    Call AppCheckReplaceable
+    ${If} $AppBlockedFile == ""
+      ${ExitDo}
+    ${EndIf}
+    ${If} $AppOthers == ""
+      StrCpy $AppOthers "Another program"
+    ${EndIf}
+    ${If} ${Silent}
+    ${OrIf} $PassiveMode = 1
+      Call AppGiveUpInstall
+      !insertmacro WriteErrorToConsole "$AppBlockedFile cannot be replaced. It is open in: $AppOthers. Nothing was changed.$\n"
+      SetErrorLevel 2
+      Abort "$AppBlockedFile cannot be replaced. It is open in: $AppOthers. Nothing was changed."
+    ${EndIf}
+    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "This file cannot be replaced, because another program has it open:$\r$\n$AppBlockedFile$\r$\n$\r$\nOpen in: $AppOthers$\r$\n$\r$\nClose that program, then choose Retry. If you choose Cancel, ${PRODUCTNAME} stays as it was." IDRETRY app_try_again
+    Call AppGiveUpInstall
+    SetErrorLevel 2
+    Abort "Nothing was changed. ${PRODUCTNAME} stays as it was."
+    app_try_again:
+  ${Loop}
+
   SetOutPath $INSTDIR
 
   !ifmacrodef NSIS_HOOK_PREINSTALL
     !insertmacro NSIS_HOOK_PREINSTALL
   !endif
-
-  ; Ours: closed without asking (N1), and rclone has ended before its
-  ; file is replaced.
-  !insertmacro AppCloseApp "$INSTDIR\${MAINBINARYNAME}.exe"
-  !insertmacro AppWaitUntilFree "$INSTDIR\${MAINBINARYNAME}.exe"
-  !insertmacro AppWaitUntilFree "$INSTDIR\rclone.exe"
 
   ; Copy main executable
   File "${MAINBINARYSRCPATH}"
@@ -708,6 +737,10 @@ Section Install
     WriteRegStr SHCTX "${UNINSTKEY}" "HelpLink" "${HOMEPAGE}"
   !endif
 
+  ; Ours: files of a copy uninstalled from here were to go at the next
+  ; sign-in; this is the new copy (for everyone: NSIS_HOOK_POSTINSTALL).
+  DeleteRegValue HKCU "${APP_ONCE_KEY}" "${PRODUCTNAME} cleanup $INSTDIR"
+
   ; Create start menu shortcut
   !insertmacro MUI_STARTMENU_WRITE_BEGIN Application
     Call CreateOrUpdateStartMenuShortcut
@@ -747,8 +780,49 @@ Function .onInstSuccess
   ${EndIf}
 FunctionEnd
 
+; Ours: `uninstall.exe /S /LEFT=<bits>`, at the sign-in after an uninstall
+; that had to leave files another program had open (D-102). Never when
+; Arborclone was installed there again. Up to 10 minutes: the program that
+; had it open may open it again as it starts. If it still has it then, the
+; next sign-in tries again.
+Function un.AppRemoveLeft
+  ReadRegStr $0 HKCU "${UNINSTKEY}" "UninstallString"
+  ReadRegStr $1 HKLM "${UNINSTKEY}" "UninstallString"
+  ${If} $0 == "$\"$INSTDIR\uninstall.exe$\""
+  ${OrIf} $1 == "$\"$INSTDIR\uninstall.exe$\""
+    Return
+  ${EndIf}
+  StrCpy $2 0
+  ${Do}
+    StrCpy $AppBlockedFile ""
+    !insertmacro APP_EACH_PROGRAM_FILE un.AppDeleteLeftFile
+    ${If} $AppBlockedFile == ""
+      Delete "$INSTDIR\uninstall.exe"
+      {{#each resources_ancestors}}
+      RMDir "$INSTDIR\\{{this}}"
+      {{/each}}
+      RMDir "$INSTDIR"
+      Return
+    ${EndIf}
+    IntOp $2 $2 + 1
+    ${If} $2 > 120
+      WriteRegStr HKCU "${APP_ONCE_KEY}" "${PRODUCTNAME} cleanup $INSTDIR" "$\"$INSTDIR\uninstall.exe$\" /S /LEFT=$AppLeftBits"
+      Return
+    ${EndIf}
+    Sleep 5000
+  ${Loop}
+FunctionEnd
+
 Function un.onInit
   !insertmacro SetContext
+
+  ${GetOptions} $CMDLINE "/LEFT=" $AppLeftBits
+  ${IfNot} ${Errors}
+    Call un.AppRemoveLeft
+    Quit
+  ${EndIf}
+  ClearErrors
+  StrCpy $AppLeftBits 0
 
   !if "${INSTALLMODE}" == "both"
     !insertmacro MULTIUSER_UNINIT
@@ -788,25 +862,17 @@ Section Uninstall
 
   ; Ours: closed without asking (N1). `Arborclone.exe --uninstall` (the
   ; hook above) has stopped the service and rclone for everyone already;
-  ; an update does not run it. Either way nothing is deleted while it is
-  ; still in use (N6).
+  ; an update does not run it. Only Arborclone's own programs are closed; a
+  ; file another program has open stays until the restart, and everything
+  ; else goes now (D-102).
   !insertmacro AppCloseApp "$INSTDIR\${MAINBINARYNAME}.exe"
-  !insertmacro AppWaitUntilFree "$INSTDIR\${MAINBINARYNAME}.exe"
-  !insertmacro AppWaitUntilFree "$INSTDIR\rclone.exe"
+  Push "$INSTDIR\rclone.exe"
+  Call un.AppCloseOurs
 
-  ; Delete the app directory and its content from disk
-  ; Copy main executable
-  Delete "$INSTDIR\${MAINBINARYNAME}.exe"
-
-  ; Delete resources
-  {{#each resources}}
-    Delete "$INSTDIR\\{{this.[1]}}"
-  {{/each}}
-
-  ; Delete external binaries
-  {{#each binaries}}
-    Delete "$INSTDIR\\{{this}}"
-  {{/each}}
+  ; Delete the app's files
+  StrCpy $AppBlockedFile ""
+  StrCpy $AppLeftBy ""
+  !insertmacro APP_EACH_PROGRAM_FILE un.AppDeleteFile
 
   ; Delete app associations
   {{#each file_associations as |association| ~}}
@@ -825,12 +891,29 @@ Section Uninstall
 
 
   ; Delete uninstaller
-  Delete "$INSTDIR\uninstall.exe"
+  ; Ours: unless it has to remove the rest at the next sign-in.
+  ${If} $AppBlockedFile == ""
+  ${OrIf} $MultiUser.InstallMode == "AllUsers"
+    Delete "$INSTDIR\uninstall.exe"
+  ${EndIf}
 
+  ; Only ever empty folders: other files in them stay, and so do they.
   {{#each resources_ancestors}}
-  RMDir /REBOOTOK "$INSTDIR\\{{this}}"
+  RMDir "$INSTDIR\\{{this}}"
   {{/each}}
   RMDir "$INSTDIR"
+  ${If} $AppBlockedFile != ""
+    ${If} $MultiUser.InstallMode == "AllUsers"
+      {{#each resources_ancestors}}
+      ${If} ${FileExists} "$INSTDIR\\{{this}}\*.*"
+        RMDir /REBOOTOK "$INSTDIR\\{{this}}"
+      ${EndIf}
+      {{/each}}
+      RMDir /REBOOTOK "$INSTDIR"
+    ${Else}
+      WriteRegStr HKCU "${APP_ONCE_KEY}" "${PRODUCTNAME} cleanup $INSTDIR" "$\"$INSTDIR\uninstall.exe$\" /S /LEFT=$AppLeftBits"
+    ${EndIf}
+  ${EndIf}
 
   ; Remove shortcuts if not updating
   ${If} $UpdateMode <> 1
@@ -899,6 +982,25 @@ Section Uninstall
   !ifmacrodef NSIS_HOOK_POSTUNINSTALL
     !insertmacro NSIS_HOOK_POSTUNINSTALL
   !endif
+
+  ; Ours: what is left, who has it, and when it goes.
+  ${If} $AppBlockedFile != ""
+    ${If} $AppLeftBy == ""
+      StrCpy $AppLeftBy "Another program"
+    ${EndIf}
+    StrCpy $0 "Windows removes it the next time you restart the computer."
+    ${If} $MultiUser.InstallMode != "AllUsers"
+      StrCpy $0 "It is removed the next time you restart the computer and sign in."
+    ${EndIf}
+    DetailPrint "$AppBlockedFile is still open in: $AppLeftBy. $0"
+    ${If} ${Silent}
+      !insertmacro WriteErrorToConsole "${PRODUCTNAME} was uninstalled. $AppBlockedFile is still open in: $AppLeftBy. $0$\n"
+      ; Windows' own number for "done, and a restart is needed".
+      SetErrorLevel 3010
+    ${ElseIf} $PassiveMode <> 1
+      MessageBox MB_OK|MB_ICONINFORMATION "${PRODUCTNAME} was uninstalled.$\r$\n$\r$\nOne file is still there, because another program has it open:$\r$\n$AppBlockedFile$\r$\n$\r$\nOpen in: $AppLeftBy$\r$\n$\r$\n$0"
+    ${EndIf}
+  ${EndIf}
 
   ; Auto close if passive mode or updating
   ${If} $PassiveMode = 1

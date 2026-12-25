@@ -53,6 +53,21 @@ fn main() {
         let rt = tokio::runtime::Runtime::new().expect("starting the take-over runtime");
         std::process::exit(if take_over(&rt, false) { 0 } else { 1 });
     }
+    // The installer, for everyone, right after that (D-102).
+    #[cfg(windows)]
+    if std::env::args().any(|a| a == "--keep-program-files") {
+        arborclone_daemon::init_logging();
+        std::process::exit(match arborclone_app::pending::keep_program_files() {
+            Ok(n) => {
+                tracing::info!("{n} program file(s) will not be removed at the restart after all");
+                0
+            }
+            Err(e) => {
+                tracing::error!("looking at what Windows removes at the restart: {e:#}");
+                1
+            }
+        });
+    }
     // The app starts its background service as `Arborclone --service`.
     if std::env::args().any(|a| a == "--service") {
         arborclone_daemon::init_logging();

@@ -51,6 +51,11 @@ SilentInstall silent
 Name "program files test"
 OutFile "@DIR@\tool.exe"
 !define PRODUCTNAME "Stand-in"
+VIProductVersion "1.0.0.0"
+VIAddVersionKey "ProductName" "${PRODUCTNAME}"
+VIAddVersionKey "FileDescription" "${PRODUCTNAME}"
+VIAddVersionKey "FileVersion" "1.0.0.0"
+VIAddVersionKey "LegalCopyright" "none"
 !include LogicLib.nsh
 !include FileFunc.nsh
 !include x64.nsh
@@ -76,6 +81,11 @@ Section
   ${ElseIf} $3 == replace
     Push $1
     Call AppCheckReplaceable
+  ${ElseIf} $3 == theirs
+    Push $1
+    Call AppCheckNotTheirs
+  ${ElseIf} $3 == uninstaller
+    WriteUninstaller $1
   ${EndIf}
   FileOpen $5 $2 w
   FileWriteUTF16LE /BOM $5 "ours=$AppOursCount$\r$\nothers=$AppOthers$\r$\nblocked=$AppBlockedFile$\r$\nwasopen=$AppWasOpen$\r$\nregisters=$4$R4$\r$\n"
@@ -120,6 +130,20 @@ SectionEnd
     Check ($r.registers -eq 'fourrfour') "registers are kept ($($r.registers))"
     $r = Run look "$app\not there.exe"
     Check ($r.ours -eq '0' -and $r.others -eq '' -and $r.exit -eq 0) 'a file that is not there'
+
+    # A folder without Arborclone.exe: which files are another program's.
+    $left = "$else\uninstall.exe"
+    [void](Run uninstaller $left)
+    Check ((Get-Item $left).VersionInfo.ProductName -eq 'Stand-in') 'an uninstaller of ours says whose it is'
+    $r = Run theirs $left
+    Check ($r.blocked -eq '' -and $r.registers -eq 'fourrfour') "an uninstaller of ours, left alone, is ours ('$($r.blocked)')"
+    $r = Run theirs "$else\Other.exe"
+    Check ($r.blocked -eq "$else\Other.exe") "another program's file is theirs ('$($r.blocked)')"
+    [IO.File]::WriteAllText("$else\plain.exe", 'no program at all')
+    $r = Run theirs "$else\plain.exe"
+    Check ($r.blocked -eq "$else\plain.exe") "a file that says nothing is theirs ('$($r.blocked)')"
+    $r = Run theirs "$else\not there.exe"
+    Check ($r.blocked -eq '') 'a file that is not there belongs to nobody'
 
     $a = Start-It $exe; $b = Start-It $exe
     $other = Start-It "$else\Backup Helper.exe" $exe

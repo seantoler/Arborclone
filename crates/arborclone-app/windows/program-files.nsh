@@ -437,14 +437,63 @@ FunctionEnd
 ; Before a new install: a file in the chosen folder that would be
 ; overwritten now and deleted by an uninstall later. Only for a folder
 ; that Arborclone is not in: with an Arborclone.exe in it, or with a file of
-; ours waiting there for a restart, it is ours.
+; ours waiting there for a restart, it is ours. So is an uninstaller of ours
+; that was left alone there: one run in its own place cannot delete itself.
 Function AppCheckNotTheirs
   Exch $0
+  Push $1
   ${If} $AppBlockedFile == ""
   ${AndIf} ${FileExists} "$0"
-    StrCpy $AppBlockedFile "$0"
+    Push "$0"
+    Call AppProductOf
+    Pop $1
+    ${If} $1 != "${PRODUCTNAME}"
+      StrCpy $AppBlockedFile "$0"
+    ${EndIf}
   ${EndIf}
+  Pop $1
   Pop $0
+FunctionEnd
+
+; The product a program file says it belongs to; empty if it does not say.
+; Path on the stack, answer on the stack.
+Function AppProductOf
+  Exch $0
+  Push $1
+  Push $2
+  Push $3
+  Push $4
+  Push $5
+  StrCpy $5 ""
+  System::Call 'version::GetFileVersionInfoSizeW(w r0, p 0) i .r1'
+  ${If} $1 > 0
+    System::Alloc $1
+    Pop $2
+    System::Call 'version::GetFileVersionInfoW(w r0, i 0, i r1, p r2) i .r3'
+    ${If} $3 <> 0
+      ; The language and code page of its texts come first.
+      System::Call 'version::VerQueryValueW(p r2, w "\VarFileInfo\Translation", *p .r3, *i .r4) i .r1'
+      ${If} $1 <> 0
+      ${AndIf} $4 >= 4
+        System::Call '*$3(&i2 .r1, &i2 .r4)'
+        IntFmt $1 "%04x" $1
+        IntFmt $4 "%04x" $4
+        System::Call 'version::VerQueryValueW(p r2, w "\StringFileInfo\$1$4\ProductName", *p .r3, *i .r4) i .r1'
+        ${If} $1 <> 0
+        ${AndIf} $4 > 0
+          System::Call '*$3(&w${NSIS_MAX_STRLEN} .r5)'
+        ${EndIf}
+      ${EndIf}
+    ${EndIf}
+    System::Free $2
+  ${EndIf}
+  StrCpy $0 $5
+  Pop $5
+  Pop $4
+  Pop $3
+  Pop $2
+  Pop $1
+  Exch $0
 FunctionEnd
 
 ; ---------------------------------------------------------------------

@@ -33,6 +33,7 @@
       removed at the restart stays.
   H9  Uninstalled silently while held.
   H11 With nothing holding it, box ticked: nothing left.
+  H11a Only our own uninstall.exe left in the folder: installs again.
   H10 Held by a program that lets nobody read the file, so that Arborclone
       cannot release its folder: the program is named, with Retry and Cancel.
   -Part Admin, as administrator, for everyone: H12 to H21, the same.
@@ -507,6 +508,24 @@ Invoke-Check "H$($n0 + 7)" "a folder with another program's rclone.exe is refuse
     Need ($now -eq $h) "the folder changed:`n$now"
     Need ($code -ne 0) 'it ended with 0, as if it had installed'
     "ended with $code"
+}
+Invoke-Check "H$($n0 + 11)a" "an uninstaller of ours, left alone in the folder, does not stop a new install, $who" {
+    $again = "$Disk\Program Files\Arborclone again"
+    [void](Install-To $again)
+    # Run in its own place, as scripts do: it cannot delete itself.
+    $a = @('/S'); if ($everyone) { $a += '/ALLUSERS' }
+    $p = Start-Process "$again\uninstall.exe" -ArgumentList (($a -join ' ') + " _?=$again") -PassThru
+    [void]$p.Handle
+    Need ($p.WaitForExit(240000)) 'the uninstaller did not end in 4 minutes'
+    Need ($p.ExitCode -eq 0) "the uninstaller ended with $($p.ExitCode)"
+    $left = Get-Ours-In $again
+    Need (($left -join ',') -eq 'uninstall.exe') "left: $($left -join ', ')"
+    [void](Install-To $again)
+    Need (Test-Path -LiteralPath "$again\Arborclone.exe") 'Arborclone.exe is not there after the new install'
+    [void](Start-Process "$again\uninstall.exe" -ArgumentList $a -PassThru)
+    $t = [Diagnostics.Stopwatch]::StartNew()
+    while ((Test-Path -LiteralPath $again) -and $t.Elapsed.TotalSeconds -lt 120) { Start-Sleep -Milliseconds 300 }
+    Need (-not (Test-Path -LiteralPath $again)) "$again is still there: $((Get-Ours-In $again) -join ', ')"
 }
 Invoke-Check "H$($n0 + 11)" "uninstalled $who with nothing holding it, box ticked: nothing left" {
     $last = "$Disk\Program Files\Arborclone last"

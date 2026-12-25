@@ -202,7 +202,7 @@ jobs:
           $failed = $false
           powershell -NoProfile -ExecutionPolicy Bypass -File $check -Part Prepare
           if ($LASTEXITCODE) { throw 'the program that keeps a file open could not be made' }
-          powershell -NoProfile -ExecutionPolicy Bypass -File $check -Part User -Setup $setup -OutRoot $out -Disk 'C:\Other disk' -Only H2,H3,H4,H5,H6,H7,H8,H9,H10,H11
+          powershell -NoProfile -ExecutionPolicy Bypass -File $check -Part User -Setup $setup -OutRoot $out -Disk 'C:\Other disk' -Only H2,H3,H4,H5,H6,H7,H8,H9,H10,H11,H11a
           if ($LASTEXITCODE) { $failed = $true }
           powershell -NoProfile -ExecutionPolicy Bypass -File $check -Part Admin -Setup $setup -OutRoot $out -Disk 'C:\Other disk'
           if ($LASTEXITCODE) { $failed = $true }

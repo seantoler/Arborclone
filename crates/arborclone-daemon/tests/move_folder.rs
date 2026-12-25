@@ -811,55 +811,89 @@ fn keep_writing(p: PathBuf) -> (Arc<std::sync::atomic::AtomicBool>, std::thread:
 /// A program that saves a file without end, never found open: the move
 /// says which file, instead of looking again for ever or going on without
 /// it. The file would then look deleted here, and go to the Trash.
+///
+/// On a slow computer the program itself can rest for a moment (CI on
+/// macOS, 25 Dec). The move may then go on, and what was saved is checked
+/// for that too; but the file has to be named in one of a few tries.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_file_that_keeps_changing_is_named_and_never_left_out() {
     for step in ["checking", "disconnected"] {
-        let t = T::new(&format!("changing-{step}"), true);
-        let r = t.in_use().await;
-        let name = r.d().engine.drives().unwrap()[0].display_name.clone();
-        r.stop().await;
-        let cloud = t.cloud();
-        let wait = t.base.join("steps").join(format!("wait-{step}"));
-        std::fs::write(&wait, "").unwrap();
-        let r = t.there();
-        r.ready().await;
-        r.call("location.move", json!({ "path": t.to() })).await.unwrap();
-        until("it gets there", || async {
-            t.base.join("steps").join(format!("at-{step}")).exists()
-        })
-        .await;
-        // Synced, and now being changed.
-        let file = t.from().join(&name).join("e.txt");
-        let (on, writer) = keep_writing(file.clone());
-        std::fs::remove_file(&wait).unwrap();
-        until("it names the file", || async {
-            matches!(r.call("status", json!({})).await, Ok(s) if s["move"]["stage"] == "open")
-        })
-        .await;
-        let s = r.call("status", json!({})).await.unwrap();
+        let mut tries = 1;
+        while !named_while_it_changes(step, tries).await {
+            assert!(tries < 5, "{step}: never named in {tries} tries");
+            tries += 1;
+        }
+    }
+}
+
+/// One move with a program that saves a file all the time from `step` on.
+/// `false`: the program rested, and the move went on, with nothing lost.
+async fn named_while_it_changes(step: &str, n: u32) -> bool {
+    let t = T::new(&format!("changing-{step}-{n}"), true);
+    let r = t.in_use().await;
+    let name = r.d().engine.drives().unwrap()[0].display_name.clone();
+    r.stop().await;
+    let cloud = t.cloud();
+    let wait = t.base.join("steps").join(format!("wait-{step}"));
+    std::fs::write(&wait, "").unwrap();
+    let r = t.there();
+    r.ready().await;
+    r.call("location.move", json!({ "path": t.to() })).await.unwrap();
+    until("it gets there", || async {
+        t.base.join("steps").join(format!("at-{step}")).exists()
+    })
+    .await;
+    // Synced, and now being changed.
+    let file = t.from().join(&name).join("e.txt");
+    let (on, writer) = keep_writing(file.clone());
+    std::fs::remove_file(&wait).unwrap();
+    until("it names the file, or is over", || async {
+        matches!(r.call("status", json!({})).await, Ok(s)
+            if s["move"]["stage"] == "open" || (s["move"].is_null() && !s["move_result"].is_null()))
+    })
+    .await;
+    let s = r.call("status", json!({})).await.unwrap();
+    let named = s["move"]["stage"] == "open";
+    if named {
         assert_eq!(s["move"]["files"], json!([file]), "{step}: {s}");
         assert_eq!(s["move"]["changing"], true, "{step}: {s}");
         assert_eq!(s["move"]["can_cancel"], true, "{step}: {s}");
         let a = r.call("attention", json!({})).await.unwrap();
         assert!(a.to_string().contains("A file keeps changing"), "{step}: {a}");
-        on.store(false, std::sync::atomic::Ordering::SeqCst);
-        let last = writer.join().unwrap();
-        r.call("location.move_retry", json!({})).await.unwrap();
-        let o = r.over().await;
-        assert_eq!(o["ok"], true, "{step}: {o}");
-        assert!(o["left"].as_array().unwrap().is_empty(), "{step}: {o}");
-        let now = std::fs::read_to_string(t.to().join(&name).join("e.txt")).unwrap();
-        assert_eq!(now, last, "{step}: as last saved");
-        tokio::time::sleep(WAIT).await;
-        let trash = r.call("trash.list", json!({})).await.unwrap();
-        assert_eq!(
-            trash.as_array().unwrap().len(),
-            1,
-            "{step}: only what was there: {trash}"
-        );
-        assert_eq!(t.cloud(), cloud, "{step}");
-        r.stop().await;
     }
+    on.store(false, std::sync::atomic::Ordering::SeqCst);
+    let last = writer.join().unwrap();
+    if named {
+        r.call("location.move_retry", json!({})).await.unwrap();
+    }
+    let o = r.over().await;
+    assert_eq!(o["ok"], true, "{step}: {o}");
+    let now = std::fs::read_to_string(t.to().join(&name).join("e.txt")).unwrap();
+    if named || !file.exists() {
+        assert!(o["left"].as_array().unwrap().is_empty(), "{step}: {o}");
+        assert_eq!(now, last, "{step}: as last saved");
+    } else {
+        // Saved on after the switch: that stays in the old folder, and is said.
+        println!("{step}, try {n}: the program rested at \"{now}\", and the move went on");
+        assert!(
+            now.starts_with("saved "),
+            "{step}: whole, as it was saved once: {now:?}"
+        );
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), last, "{step}: as last saved");
+        let left = o["left"].as_array().unwrap();
+        assert!(left.len() == 1 && left[0]["why"] == "changed", "{step}: {o}");
+        assert!(left[0]["path"].as_str().unwrap().ends_with("e.txt"), "{step}: {o}");
+    }
+    tokio::time::sleep(WAIT).await;
+    let trash = r.call("trash.list", json!({})).await.unwrap();
+    assert_eq!(
+        trash.as_array().unwrap().len(),
+        1,
+        "{step}: only what was there: {trash}"
+    );
+    assert_eq!(t.cloud(), cloud, "{step}");
+    r.stop().await;
+    named
 }
 
 /// What a crash left of the move's own files goes at the next start.

@@ -43,7 +43,7 @@ $standIn = Join-Path $base 'vm-run.ps1'
 [IO.File]::WriteAllText($standIn, @'
 param([string]$Dir, [string]$Vm, [int]$Lines = 3, [switch]$NoSummary, [int]$LingerSeconds = 0, [int]$EverySeconds = 1)
 [void](New-Item -ItemType Directory -Path $Dir -Force)
-[IO.File]::WriteAllText((Join-Path $Dir 'round.json'), (@{ pid = $PID; vm = $Vm } | ConvertTo-Json))
+[IO.File]::WriteAllText((Join-Path $Dir 'round.json'), (@{ pid = $PID; vm = $Vm; started = (Get-Date).ToString('o') } | ConvertTo-Json))
 $log = Join-Path $Dir 'run.txt'
 function Say($t) { [IO.File]::AppendAllText($log, "$((Get-Date).ToString('HH:mm:ss'))  $t`r`n") }
 Start-Sleep -Seconds 2
@@ -114,6 +114,25 @@ try {
         Need (Wait-Gone $r 10) 'the round was not stopped'
         $t = Read-Out $out
         Need ($t -match 'LOW MEMORY' -and $t -match "STOPPED: the round's process is stopped; the machine '$fake': not shut down") "it did not say what it did: $t"
+    }
+
+    Check 'a process number of an earlier round, now another program''s, is no round: nothing is stopped' {
+        $other = Start-Own 'powershell.exe' @('-NoProfile', '-Command', 'Start-Sleep -Seconds 120 # vm-run.ps1')
+        $d = Join-Path $root '20990101-000006'
+        [void](New-Item -ItemType Directory -Path $d -Force)
+        [IO.File]::WriteAllText((Join-Path $d 'round.json'), (@{ pid = $other.Id; vm = $fake; started = (Get-Date).AddDays(-1).ToString('o') } | ConvertTo-Json))
+        try {
+            foreach ($more in @(), @('-Run', '20990101-000006')) {
+                $out = Join-Path $base "w6-$($more.Count).txt"
+                # Any free memory counts as low: a watcher that took it for a round would stop it.
+                $w = Start-Own 'powershell.exe' (@('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$watch`"", '-RunsRoot', "`"$root`"", '-PollSeconds', '1', '-WaitStartSeconds', '4', '-WarnGB', '1000000', '-StopGB', '1000000') + $more) $out
+                Need (Wait-Gone $w 45) "the watcher still runs: $(Read-Out $out)"
+                Need (-not $other.HasExited) "the other program was stopped: $(Read-Out $out)"
+                Need ((Read-Out $out) -match 'WATCH ENDED' -and (Read-Out $out) -notmatch 'LOW MEMORY') "it followed the other program: $(Read-Out $out)"
+            }
+            [void](Clear-RoundLeftovers -RunsRoot $root)
+            Need (-not $other.HasExited) 'the other program was stopped before a round'
+        } finally { Remove-Item -LiteralPath $d -Recurse -Force }
     }
 
     Check 'before a round: a round still running stops it' {

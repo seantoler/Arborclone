@@ -61,7 +61,7 @@ try {
             $j = Join-Path $c.FullName 'round.json'
             if (-not (Test-Path -LiteralPath $j)) { continue }
             try { $i = Get-Content -LiteralPath $j -Raw | ConvertFrom-Json } catch { continue }
-            if ($Run -or (Get-Process -Id ([int]$i.pid) -ErrorAction SilentlyContinue)) { $dir = $c.FullName; $info = $i; break }
+            if ($Run -or (Test-RoundProcess $i)) { $dir = $c.FullName; $info = $i; break }
         }
         if ($dir) { break }
         if ((Get-Date) -gt $until) { Out-Line "WATCH ENDED: no round started within $WaitStartSeconds s under $RunsRoot"; exit 2 }
@@ -93,7 +93,7 @@ try {
     while ($true) {
         Read-New
         if (Test-Path -LiteralPath $sum) { Read-New; Out-Line 'WATCH ENDED: the round has ended (its summary is written).'; break }
-        if (-not (Get-Process -Id $roundPid -ErrorAction SilentlyContinue)) { Read-New; Out-Line "WATCH ENDED: the round's process $roundPid is gone$(if (-not (Test-Path -LiteralPath $sum)) { ', with no summary written (it was stopped)' })."; break }
+        if (-not (Test-RoundProcess $info)) { Read-New; Out-Line "WATCH ENDED: the round's process $roundPid is gone$(if (-not (Test-Path -LiteralPath $sum)) { ', with no summary written (it was stopped)' })."; break }
         $free = (Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB
         if ($free -lt $StopGB) {
             Out-Line ("LOW MEMORY: {0:N1} GB free at {1:HH:mm:ss}; stopping the round" -f $free, (Get-Date))

@@ -1,0 +1,58 @@
+check,run,cause,what
+2a,20261209-192312,program,"OneDrive's ""not found"" for a new folder was taken as final (D-055)"
+2d,20261209-232213,program,"a newer rename ran before an older one that waited, Drime (D-056)"
+2e,20261208,program,"a half-written upload's .partial file was taken in as a file, in CI (D-050)"
+3a,20261208,program,"a save that replaces a file left a temporary file in the cloud, on local drives (D-049)"
+3b,20261208,program,"a save that replaces a file left a temporary file in the cloud, on local drives (D-049)"
+4,20261208,program,"a conflict copy was itself taken for a conflict, OneDrive (D-051)"
+5,20261209-232213,cloud,Drime told the kit to slow down and the kit did not ask again then (D-056)
+6a,20261213-092006,kit,check 11 replaced the file 6a was waiting on (D-073)
+8a,20261214-123300,program,"a move to another drive went into Arborclone's Trash, Drime (D-081)"
+9a,20261220-215641,kit,the kit looked for the sign-ins in rclone's own file (D-090)
+9a,20261222-034146,program,"the files of a deleted folder waited, so its cleanup never ended (D-092)"
+9b,20261225-032113,program,"""The Arborclone folder could not be moved"" stayed, after 19b (D-101)"
+10b,20261225-032113,program,"""Delete selected"" counted before the deletion was done (D-103)"
+11,20261212-223453,program,"a failed question about the account was never asked again, Drime (D-074)"
+12,20261211-103016,program,an upload went ahead with the size of a file still being written (D-065)
+12,20261212-025023,unknown,Explorer's copy dialog did not move during the download (D-069)
+14,20261223-024110,program,a saved report held the Windows user name (D-096)
+15,20261221-144158,kit,the kit misread rclone's listing
+16,20261225-032113,unknown,Windows still showed the request 10 s after it was let go
+19b,20261225-032113,program,a cloud folder in no drive was left behind and stopped the move (D-101)
+19b,20261225-063002,program,"cloud-only files showed the cloud's time after a move, Drime (D-101)"
+D1,20261209-163552,cloud,OneDrive's sign-in was withdrawn
+D2,20261209-163552,cloud,OneDrive's sign-in was withdrawn
+D3,20261209-192312,kit,"the ""Compressing..."" box was taken for an error (D-055)"
+D4,20261209-163552,cloud,OneDrive's sign-in was withdrawn
+D5,20261209-163552,cloud,OneDrive's sign-in was withdrawn
+D6,20261222-021824,kit,it waited for an empty list while D9b's conflict stood there
+D10,20261219-231219,program,a click on the notification opened nothing
+D10,20261222-021824,kit,it clicked a notification still sliding in
+D10b,20261222-021824,kit,it waited for an empty list while D9b's conflict stood there
+D10c,20261222-131720,program,a click before the panel's page had loaded was lost (D-093)
+H1,20261224-223246,kit,it could not read the installer's log window
+H2,20261224-220934,program,the uninstaller closed another program by force (D-102)
+H2,20261224-225325,kit,its message was made for a folder already gone
+H3,20261224-220934,program,the uninstall got stuck while another program held the file (D-102)
+H3,20261224-225325,kit,its message was made for a folder already gone
+H4,20261224-220934,program,the uninstall got stuck while another program held the file (D-102)
+H4,20261224-223246,kit,it could not read the installer's log window
+H5,20261224-220934,program,installing over a copy took the program that held the file for Arborclone (D-102)
+H7,20261224-220934,program,installing replaced another program's rclone.exe (D-102)
+H9,20261224-220934,program,the silent uninstall did not end while the file was held (D-102)
+H12,20261224-220934,program,the uninstaller closed another program by force (D-102)
+H12,20261224-225325,kit,it did not understand newer Windows' list of what goes at a restart
+H13,20261224-220934,program,the uninstall got stuck while another program held the file (D-102)
+H13,20261224-225325,kit,it did not understand newer Windows' list of what goes at a restart
+H14,20261224-220934,program,the uninstall got stuck while another program held the file (D-102)
+H14,20261224-225325,kit,it did not understand newer Windows' list of what goes at a restart
+H15,20261224-220934,program,installing over a held copy did not say which program held it (D-102)
+H17,20261224-220934,program,installing replaced another program's rclone.exe (D-102)
+H18,20261224-220934,unknown,"counted among the faults of D-102, not explained by itself"
+H19,20261224-220934,program,the silent uninstall did not end while the file was held (D-102)
+app-icon-check,20261215-233650,program,the title bar showed the 32 px icon shrunk (D-085)
+app-icon-check,20261217-012731,unknown,sizes that are not drawn are scaled by Windows; left as it is (D-086)
+missing-folder-check,20261222-034146,program,"the files of a deleted folder waited, so its cleanup never ended (D-092)"
+tray-icon-check,20261215-213500,kit,Windows places the icon off by part of a pixel (D-083)
+tray-panel-check,20261219-144510,kit,it waited for a Quit window that was gone
+desktop-checks,20261209-192312,kit,the files it starts from could not be made (D-055)

@@ -316,7 +316,8 @@ impl T {
         r.call("drive.pause", json!({ "drive_id": d.id })).await.unwrap();
         std::fs::write(dir.join("docs/a.txt"), "edited, not uploaded").unwrap();
         until("the edit waits", || async {
-            !r.d().engine.db.ops(None).unwrap().is_empty()
+            let ops = r.d().engine.db.ops(None).unwrap();
+            ops.iter().any(|o| o.path.as_str() == "docs/a.txt")
         })
         .await;
         std::fs::write(self.from().join("my notes.txt"), "beside the drive").unwrap();

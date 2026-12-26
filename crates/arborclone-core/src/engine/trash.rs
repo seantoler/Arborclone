@@ -2,6 +2,8 @@
 //! cloud until the user empties the trash; entries can be restored.
 
 use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, Result};
 use arborclone_rclone::ListOpts;
@@ -26,6 +28,9 @@ pub struct EmptyReport {
     /// Paths that changed in the cloud after the local delete: kept and restored.
     pub restored: Vec<String>,
 }
+
+/// How often a request to empty the Trash looks whether it is done.
+const EMPTYING_LOOK: Duration = Duration::from_millis(50);
 
 impl Engine {
     /// Rule: local delete of a synced item → trash row; nothing is sent.
@@ -285,6 +290,80 @@ impl Engine {
             )?;
         }
         Ok(s)
+    }
+
+    /// Run the deletions queued for the entries `ids`, and wait until each
+    /// has finished or failed, also those the service's own worker holds
+    /// already; at most for `limit`. `false`: some still go on. The
+    /// deletions run beside this call, and none is cut off when it ends.
+    pub async fn finish_emptying(self: &Arc<Self>, ids: &[i64], limit: Duration) -> Result<bool> {
+        let until = Instant::now() + limit;
+        let (engine, of) = (self.clone(), ids.to_vec());
+        tokio::spawn(async move {
+            loop {
+                if let Err(e) = engine.run_until_idle(false, 10_000).await {
+                    tracing::warn!("emptying the trash: {e:#}");
+                }
+                if Instant::now() >= until || engine.being_emptied(&of).unwrap_or(0) == 0 {
+                    break;
+                }
+                tokio::time::sleep(EMPTYING_LOOK).await;
+            }
+        });
+        loop {
+            if self.being_emptied(ids)? == 0 {
+                return Ok(true);
+            }
+            if Instant::now() >= until {
+                return Ok(false);
+            }
+            tokio::time::sleep(EMPTYING_LOOK).await;
+        }
+    }
+
+    /// For how many of these the deletion runs, or can run now. One that
+    /// failed, that waits for its next try, or whose drive is paused is not
+    /// waited for.
+    pub(crate) fn being_emptied(&self, ids: &[i64]) -> Result<usize> {
+        let mut busy = std::collections::HashSet::new();
+        let mut can_run = Vec::new();
+        for o in self.db.ops(None)? {
+            if o.kind != "empty_trash" {
+                continue;
+            }
+            let Some(id) = o.payload.get("trash_id").and_then(|v| v.as_i64()) else {
+                continue;
+            };
+            if !ids.contains(&id) {
+                continue;
+            }
+            match o.state.as_str() {
+                "running" => {
+                    busy.insert(id);
+                }
+                "pending" if o.not_before <= self.now() => can_run.push((id, o.drive_id)),
+                _ => {}
+            }
+        }
+        if can_run.is_empty() || self.moving() || !self.folder_there() {
+            return Ok(busy.len());
+        }
+        let drives: Vec<DriveId> = self
+            .db
+            .drives()?
+            .into_iter()
+            .filter(|d| !d.paused && d.state == DriveState::Connected && d.attention.is_none())
+            .map(|d| d.id)
+            .collect();
+        // (A second step for an entry that is gone already has nothing to do.)
+        let waiting: Vec<i64> = self.trash_list()?.iter().map(|t| t.id).collect();
+        busy.extend(
+            can_run
+                .iter()
+                .filter(|(id, d)| drives.contains(d) && waiting.contains(id))
+                .map(|(id, _)| *id),
+        );
+        Ok(busy.len())
     }
 
     /// Emptying the Trash is the one thing that deletes from the cloud, so

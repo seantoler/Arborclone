@@ -492,7 +492,27 @@ struct Done {
     size: Option<u64>,
 }
 
+/// "Copied from Drime", for a row "Copied 2 files of … from Drime to
+/// OneDrive"; the drive's name is not read when no drive has it now.
+fn copied_from(msg: &str, drives: &Value) -> String {
+    let names: Vec<&str> = drives
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|d| d["name"].as_str())
+        .collect();
+    // The longest that fits: one drive's name can be the end of another's.
+    names
+        .iter()
+        .filter_map(|to| msg.strip_suffix(&format!(" to {to}")))
+        .flat_map(|rest| names.iter().filter(move |n| rest.ends_with(&format!(" from {n}"))))
+        .max_by_key(|n| n.len())
+        .map_or_else(|| "Copied from another drive".into(), |n| format!("Copied from {n}"))
+}
+
 /// The activity rows about files, newest first, each with what happened.
+/// Every row the engine writes is listed in `tests/panel_model.rs`, those
+/// of 0.1.0-alpha.4 too (D-105).
 fn activity_rows(list: &Value, drives: &Value) -> Vec<Done> {
     let mut out: Vec<Done> = Vec::new();
     for a in list.as_array().into_iter().flatten() {
@@ -502,12 +522,16 @@ fn activity_rows(list: &Value, drives: &Value) -> Vec<Done> {
         }
         let kind = a["kind"].as_str().unwrap_or("");
         let msg = a["message"].as_str().unwrap_or("");
-        // A download that was refused: nothing happened to the file.
-        if arborclone_core::db::is_refusal(kind, msg) {
+        // A download that was refused, for one.
+        if arborclone_core::db::nothing_happened(kind, msg) {
             continue;
         }
         let trash = arborclone_core::trash_name();
-        let (verb, mark) = if a["is_error"].as_bool().unwrap_or(false) {
+        let bin = arborclone_core::system_bin_name();
+        let (verb, mark) = if kind == "conflict" {
+            // (Filed as an error, so that Needs attention can show it.)
+            ("Changed in two places".to_string(), "none")
+        } else if a["is_error"].as_bool().unwrap_or(false) {
             let first = msg.split(". ").next().unwrap_or(msg).trim_end_matches('.');
             if let Some(stem) = first.strip_suffix(" yet") {
                 (format!("{stem} yet, will try again"), "retry")
@@ -522,12 +546,18 @@ fn activity_rows(list: &Value, drives: &Value) -> Vec<Done> {
         } else {
             let v = match kind {
                 "upload" => "Uploaded".to_string(),
+                "download" if msg.starts_with("Fetched ") => "Replaced with the cloud's copy".to_string(),
                 "download" => "Downloaded".to_string(),
                 "rename" => "Renamed".to_string(),
-                "conflict" => "Changed in two places".to_string(),
-                "pin" => "Saving to this device".to_string(),
+                // What was chosen for the folder. The files then have rows
+                // of their own.
+                "pin" => "Always keep on this device".to_string(),
                 "free" => "Removed from this device".to_string(),
+                "remove" if msg.contains(" was deleted and restored in the cloud; ") => {
+                    "Deleted and restored in the cloud".to_string()
+                }
                 "remove" => "Deleted in the cloud".to_string(),
+                "move" if msg.starts_with("Copied ") && !msg.contains(" was moved out of ") => copied_from(msg, drives),
                 "move" => match a["drive_id"].as_i64().and_then(|id| {
                     drives
                         .as_array()
@@ -538,13 +568,16 @@ fn activity_rows(list: &Value, drives: &Value) -> Vec<Done> {
                     None => "Moved to another drive".to_string(),
                 },
                 "trash" if msg.starts_with("Deleted ") => "Deleted from the cloud".to_string(),
+                "trash" if msg.starts_with("Restored ") && msg.ends_with(&format!(" from {bin}")) => {
+                    format!("Restored from {bin}")
+                }
                 "trash" if msg.contains(" was restored") => format!("Restored from {trash}"),
                 "trash" if msg.contains(" was moved out of ") => format!("Taken out of {trash}"),
                 "trash" if msg.contains(&format!(" moved to {trash}")) => format!("Moved to {trash}"),
                 "trash" => trash.clone(),
                 _ => continue,
             };
-            (v, if kind == "conflict" { "none" } else { "ok" })
+            (v, "ok")
         };
         out.push(Done {
             at: a["at"].as_i64().unwrap_or(0),

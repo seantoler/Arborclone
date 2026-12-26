@@ -39,7 +39,7 @@ If you still have Synclone 0.1.0-alpha.2 (Arborclone's old name), install 0.1.0-
 
 ### Signing in
 
-- **Google Drive:** Google hasn't finished checking Arborclone yet, so it says "Google hasn't verified this app". Click **Advanced**, then **Go to Arborclone (unsafe)**, then allow access. Until Google is done, only 100 people in total can sign in this way.
+- **Google Drive:** Google hasn't verified Arborclone, and it hasn't been submitted for review yet, so Google says "Google hasn't verified this app". Click **Advanced**, then **Go to Arborclone (unsafe)**, then allow access. Until Google has verified it, only 100 people in total can sign in this way.
 - **If you're upgrading:** your sign-ins move to Arborclone's own settings the first time it starts. You don't have to do anything.
 - **Box, Jottacloud and Proton Drive:** if you set one of these up in your own rclone, Arborclone asks you to sign in to it once more.
 

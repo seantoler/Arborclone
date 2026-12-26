@@ -52,7 +52,7 @@ pub fn sweep_test_registrations() -> Vec<String> {
     // Orphans: a registry record Windows no longer lists as a sync root,
     // so `Unregister` cannot reach it (left when a registered folder is
     // deleted before unregistering). Only an administrator can delete the record
-    // (CI runs elevated); elsewhere HUMAN_TODO 4 has the command.
+    // (CI runs elevated); elsewhere docs/MAINTAINING.md has the command.
     if crate::uninstall::is_elevated() {
         let me = crate::uninstall::current_user_sid().unwrap_or_default();
         for r in crate::uninstall::registrations() {

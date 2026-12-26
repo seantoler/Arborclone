@@ -368,6 +368,10 @@ pub fn default_socket(state_dir: &Path) -> String {
 /// the work goes on (`wait_secs` in the request overrides it).
 const REFRESH_ANSWER_SECS: u64 = 30;
 
+/// How long Empty Trash and Delete selected wait for their deletions before
+/// they answer that some still go on (`wait_secs` overrides it).
+const EMPTY_TRASH_ANSWER_SECS: u64 = 120;
+
 pub struct Daemon {
     pub engine: Arc<Engine>,
     pub rclone: Arc<RcloneDaemon>,
@@ -2419,8 +2423,18 @@ impl Daemon {
                         summary.total_size
                     );
                 }
+                let wait = p
+                    .get("wait_secs")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(EMPTY_TRASH_ANSWER_SECS)
+                    .min(600);
                 e.request_empty_trash_of(ids.as_deref())?;
-                e.run_until_idle(false, 10_000).await?;
+                let asked: Vec<i64> = entries.iter().map(|t| t.id).collect();
+                let done = e.finish_emptying(&asked, Duration::from_secs(wait)).await?;
+                if !done {
+                    tracing::info!("emptying the trash answered after {wait} s; the deletions go on");
+                    self.wake.notify_one();
+                }
                 // What was really deleted: an item that changed in the
                 // cloud meanwhile is put back instead.
                 let mut deleted = 0;
@@ -2429,7 +2443,7 @@ impl Daemon {
                         deleted += 1;
                     }
                 }
-                json!({"emptied": summary, "deleted": deleted, "left": e.trash_summary()?})
+                json!({"emptied": summary, "deleted": deleted, "still_working": !done, "left": e.trash_summary()?})
             }
             "conflicts.list" => {
                 let all = p.get("all").and_then(Value::as_bool).unwrap_or(false);

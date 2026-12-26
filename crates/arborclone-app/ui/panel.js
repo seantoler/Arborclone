@@ -114,7 +114,14 @@ function fail(e) {
 let refreshes = 0;
 let answered = 0;
 let lastError = '';
+// Several questions can be open at once, and their answers can come in
+// another order. Each has a number: an answer is left alone once a newer
+// question has been answered, whether with a state, "starting" or a failure.
+let asked = 0;
+let handled = 0;
 async function refresh() {
+  const mine = ++asked;
+  const overtaken = () => mine < handled;
   try {
     const r = await invoke('panel_state', {
       utcOffsetMin: -new Date().getTimezoneOffset(),
@@ -122,16 +129,23 @@ async function refresh() {
       kind: filter.kind,
       scale: window.devicePixelRatio || 1,
     });
+    if (overtaken()) { refreshes++; return; }
+    handled = mine;
     // The service is still being started: asked again in a moment.
     if (r.starting) { showStarting(r.starting); refreshes++; soon(); return; }
     model = r.model;
     answered = Date.now();
     helpUrl = r.help_url;
-    if (tab === 'trash') await readSettings();
+    if (tab === 'trash') {
+      await readSettings(overtaken);
+      if (overtaken()) { refreshes++; return; }
+    }
     setMark(r.mark, r.mark_px);
     render();
     lastError = '';
   } catch (e) {
+    if (overtaken()) { refreshes++; return; }
+    handled = mine;
     lastError = errorText(e);
     // In the middle of a move the service starts again on the new folder:
     // what is shown stays until it answers.
@@ -148,9 +162,12 @@ function soon() {
   if (shown) again = setTimeout(refresh, 1000);
 }
 
-async function readSettings() {
+// `overtaken`: whether the question these are read for has been overtaken
+// by a newer one meanwhile; then they are left alone too.
+async function readSettings(overtaken = () => false) {
   try {
     const s = await rpc('settings.get');
+    if (overtaken()) return;
     ui = s.ui || {};
     if (ui.appearance && ui.appearance !== localStorage.getItem(THEME_KEY)) setAppearance(ui.appearance);
   } catch (e) { fail(e); }

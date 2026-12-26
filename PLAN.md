@@ -367,7 +367,7 @@ Windows are thin views over daemon RPC. Test the RPC layer thoroughly; cover the
 
 ### CI
 
-GitHub Actions on `ubuntu-latest`, `windows-latest`, `macos-latest`: fmt, clippy with warnings denied, layers 1–2 everywhere, layer 3 where it works unsigned.
+GitHub Actions on `ubuntu-latest`, `windows-latest` and a Mac (`macos-26-intel` for pull requests, `macos-latest` for main, D-107): fmt, clippy with warnings denied, layers 1–2 everywhere, layer 3 where it works unsigned.
 
 ---
 

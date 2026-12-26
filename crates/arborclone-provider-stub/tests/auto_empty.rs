@@ -156,3 +156,66 @@ async fn set_back_to_never_a_pass_not_started_does_nothing() {
     assert_eq!(deletes(&h), before);
     assert_eq!(status(&h, id), "pending");
 }
+
+fn said(h: &H) -> Vec<String> {
+    h.eng
+        .db
+        .activity(50)
+        .unwrap()
+        .into_iter()
+        .filter(|a| a.message.contains("by itself"))
+        .map(|a| a.message)
+        .collect()
+}
+
+/// D-104: the service's worker has the file in hand when the pass begins.
+/// The pass counted at once, so its row said "Emptied 0 items" although
+/// the file was deleted a moment later.
+#[tokio::test]
+async fn a_deletion_already_in_hand_is_waited_for_and_counted() {
+    let h = harness().await;
+    let id = one_in_the_trash(&h).await;
+    h.eng.set_auto_empty_days(Some(30)).unwrap();
+    h.clock.advance(31 * DAY);
+    let held = h.eng.hold_for_test(h.d.id, &RelPath::new("a.txt").unwrap());
+    let release = tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+        drop(held);
+    });
+    let r = h.eng.auto_empty_pass().await.unwrap().expect("due");
+    release.await.unwrap();
+    assert_eq!((r.emptied, r.put_back), (1, 0), "{:?}", said(&h));
+    assert_eq!(status(&h, id), "emptied");
+    assert!(h.mock.get(FS, "a.txt").is_none(), "deleted from the cloud");
+    assert_eq!(
+        said(&h),
+        ["Emptied 1 item from Arborclone's Trash by itself: deleted on this computer more than 30 days ago."]
+    );
+}
+
+/// D-104: past the time limit the row says what is still going on, and the
+/// deletion is not given up.
+#[tokio::test]
+async fn past_the_time_limit_the_row_says_what_is_still_being_deleted() {
+    let h = harness().await;
+    let id = one_in_the_trash(&h).await;
+    h.eng.set_auto_empty_days(Some(30)).unwrap();
+    h.clock.advance(31 * DAY);
+    let held = h.eng.hold_for_test(h.d.id, &RelPath::new("a.txt").unwrap());
+    let r = h
+        .eng
+        .auto_empty_pass_within(std::time::Duration::from_millis(300))
+        .await
+        .unwrap()
+        .expect("due");
+    assert_eq!((r.emptied, r.put_back, r.going_on), (0, 0, 1));
+    assert_eq!(
+        said(&h),
+        ["Emptied 0 items from Arborclone's Trash by itself: deleted on this computer more than 30 days ago. 1 more is still being deleted."]
+    );
+    assert_eq!(status(&h, id), "pending");
+    drop(held);
+    h.eng.run_until_idle(false, 50).await.unwrap();
+    assert_eq!(status(&h, id), "emptied");
+    assert!(h.mock.get(FS, "a.txt").is_none(), "deleted from the cloud");
+}

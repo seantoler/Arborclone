@@ -65,6 +65,15 @@
 .PARAMETER LargeFile
   Passed to retest.ps1: also check 12, a large file there and back.
 
+.PARAMETER BothModes
+  With -Mode Both, for the last round before a release: the large files
+  and the desktop checks run on both kinds of drives. Without it each of
+  the two runs on one kind and they take turns, round by round (D-106):
+  large files on whole clouds and desktop checks on one-folder drives,
+  the next round the other way round. Whose turn it is stands in
+  target\vm-runs\turns.json; a part that did not run to its end keeps its
+  turn. A round narrowed by -Only, -DesktopOnly or -Drives takes no turns.
+
 .PARAMETER MissingFolderCheck
   Last, missing-folder-check.ps1 (D-092): the Arborclone folder gone at a
   start, an empty one in its place, a new one started with on another
@@ -154,6 +163,7 @@ param(
     [string[]]$Only,
     [string[]]$Drives,
     [switch]$LargeFile,
+    [switch]$BothModes,
     [switch]$AlsoUninstall,
     [switch]$SkipInstallerCheck,
     [switch]$SkipRetest,
@@ -206,9 +216,11 @@ if ($UpgradeCheck -and -not $Installer) { throw '-UpgradeCheck needs -Installer'
 if ($UninstallCheck -and $SaveSnapshot) { throw '-UninstallCheck ends with Arborclone uninstalled: it cannot be followed by -SaveSnapshot' }
 if ($UninstallCheck -and -not ($Installer -or $UninstallSetup)) { throw '-UninstallCheck needs -Installer or -UninstallSetup' }
 if ($TrayIconCheck -and $SaveSnapshot) { throw '-TrayIconCheck removes every drive at its end: it cannot be followed by -SaveSnapshot' }
+if ($BothModes -and ($Mode -ne 'Both' -or -not $LargeFile -or $SkipDrives -or $SkipRetest -or $SkipDesktopChecks -or $Only -or $DesktopOnly -or $Drives)) { throw '-BothModes is for a whole round: with -Mode Both and -LargeFile, and nothing left out' }
 $repo = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 if (-not $OutRoot) { $OutRoot = Join-Path $repo 'target\vm-runs' }
 . (Join-Path $PSScriptRoot 'round-helpers.ps1')
+. (Join-Path $PSScriptRoot 'round-sheet.ps1')
 # Leftovers of earlier rounds (D-082): a round still running stops this
 # one; a watcher, tail, grep and the like still reading the runs folder
 # are stopped; anything else with it open is listed.
@@ -399,24 +411,6 @@ function Invoke-Step([string]$Title, [string]$Script, [int]$TimeoutSec, [string]
     return $r
 }
 
-# One report.txt of the kit, as counts per drive and the failures' reasons.
-function Read-Report([string]$Path) {
-    $rows = @(); $last = $null
-    foreach ($l in [IO.File]::ReadAllLines($Path)) {
-        if ($l -match '^(PASS|FAIL|INCONCLUSIVE|SKIP|N/A)\s+(\S+)\s+(.*?)\s+(\d+\.\d)s\s+(.*)$') {
-            $last = @{ Status = $Matches[1]; Id = $Matches[2]; Drive = $Matches[3].Trim(); Title = $Matches[5]; Reason = '' }
-            $rows += $last
-        } elseif ($l -match '^(PASS|FAIL)\s+(.*)$' -and $l -notmatch '^(PASS|FAIL)ED') {
-            # installer-check.ps1 and desktop-checks.ps1: no drive, no time.
-            $last = @{ Status = $Matches[1]; Id = ''; Drive = ''; Title = $Matches[2].Trim(); Reason = '' }
-            $rows += $last
-        } elseif ($last -and -not $last.Reason -and $l -match '^\s+(WHY: |DID NOT HAPPEN: )?(\S.*)$' -and $last.Status -ne 'PASS') {
-            $last.Reason = $Matches[2]
-        } elseif ($l -notmatch '^\s') { $last = $null }
-    }
-    return $rows
-}
-
 $failedRun = $false
 try {
     Say "Test machine run $stamp (machine '$VmName')"
@@ -556,6 +550,15 @@ try {
     }
 
     $modes = if ($SkipDrives) { @() } elseif ($Mode -eq 'Both') { @('WholeCloud', 'Folder') } else { @($Mode) }
+    # The large files and the desktop checks: one kind of drives each, by turns.
+    $script:Turns = Read-RoundTurns $OutRoot
+    $script:TakeTurns = @($modes).Count -gt 1 -and -not ($BothModes -or $Only -or $DesktopOnly -or $Drives)
+    $largeModes = if ($script:TakeTurns) { @($script:Turns.LargeFiles) } else { @($modes) }
+    $deskModes = if ($script:TakeTurns) { @($script:Turns.Desktop) } else { @($modes) }
+    if ($script:TakeTurns) {
+        if ($LargeFile) { Say "This round: $($script:PartNames.LargeFiles) on $(Get-ModeName $script:Turns.LargeFiles) only (they take turns; -BothModes runs both)" }
+        if (-not $SkipDesktopChecks) { Say "This round: $($script:PartNames.Desktop) on $(Get-ModeName $script:Turns.Desktop) only (they take turns; -BothModes runs both)" }
+    } elseif ($BothModes) { Say 'This round: the large files and the desktop checks on both kinds of drives (-BothModes)' }
     $first = $true
     foreach ($m in $modes) {
         $what = if ($m -eq 'WholeCloud') { 'whole-cloud drives' } else { 'one-folder drives on _synclone-test' }
@@ -583,11 +586,11 @@ try {
             if ($guestRecord -and $Snapshot) { $a += " -Snapshot '$($Snapshot -replace "'", "''")'" }
             if ($Drives) { $a += " -Drives $(($Drives | ForEach-Object { "'$($_ -replace "'", "''")'" }) -join ',')" }
             if ($Only) { $a += " -Only $(($Only | ForEach-Object { "'$_'" }) -join ',')" }
-            if ($LargeFile) { $a += ' -LargeFile' }
+            if ($LargeFile -and $largeModes -contains $m) { $a += ' -LargeFile' }
             if (-not $Only -or (($Only -join ',') -split '[,\s]+') -contains '19') { Add-OtherDisk; $a += " -OtherDisk 'T:\'" }
             [void](Invoke-Step "Retest kit ($what)" "& powershell.exe -NoProfile -ExecutionPolicy Bypass -File '$guestKit\retest.ps1' $a; exit `$LASTEXITCODE" 14400 "retest-$m")
         }
-        if (-not $SkipDesktopChecks -and (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'desktop-checks.ps1'))) {
+        if (-not $SkipDesktopChecks -and $deskModes -contains $m -and (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'desktop-checks.ps1'))) {
             $a = "-OutRoot '$guestRun'"
             if ($m -eq 'WholeCloud') { $a += ' -WholeCloud' }
             if ($DesktopOnly) { $a += " -Only $(($DesktopOnly | ForEach-Object { "'$_'" }) -join ',')" }
@@ -749,6 +752,30 @@ if ($bad.Count) {
     [void]$sum.Add('Steps that did not end with code 0 (a kit ends with 1 when a check failed):')
     foreach ($b in $bad) { [void]$sum.Add("  $($b.Title): $($b.How)"); if ($b.Exit -eq 'TIMEOUT') { $anyFail = $true } }
 }
+# Whose turn it is next, and the time sheet (D-106). Neither can fail a round.
+$turnLines = @(); $sheetLine = $null
+try {
+    if ($script:TakeTurns -or $BothModes) {
+        $ran = Get-PartsRun $outDir
+        if ($script:TakeTurns) {
+            $next = Update-RoundTurns $OutRoot $script:Turns $ran
+            foreach ($k in $next.Keys) {
+                if (($k -eq 'LargeFiles' -and -not $LargeFile) -or ($k -eq 'Desktop' -and $SkipDesktopChecks)) { continue }
+                $turnLines += "Turns: $($script:PartNames[$k]) $(if (@($ran[$k]) -contains $script:Turns[$k]) { 'ran' } else { 'DID NOT RUN TO THE END' }) on $(Get-ModeName $script:Turns[$k]); next round: $(Get-ModeName $next[$k])."
+            }
+        } else {
+            foreach ($k in $script:FirstTurns.Keys) { $turnLines += "Both kinds of drives: $($script:PartNames[$k]) ran to the end on $(if (@($ran[$k]).Count) { @($ran[$k] | ForEach-Object { Get-ModeName $_ }) -join ' and ' } else { 'neither' })." }
+        }
+    }
+} catch { $turnLines += "The turns could not be worked out: $($_.Exception.Message)" }
+if ($reports.Count) {
+    try {
+        $sheet = @(Get-TimeSheetRows $outDir $OutRoot (Join-Path $PSScriptRoot 'caught.csv'))
+        [IO.File]::WriteAllLines((Join-Path $outDir 'time-sheet.txt'), [string[]]@(Format-TimeSheet $outDir $sheet $turnLines), (New-Object Text.UTF8Encoding $true))
+        $sheetLine = "Longest checks, in minutes: $(@($sheet | Select-Object -First 6 | ForEach-Object { "$($_.Check) $(Format-Minutes $_.Total)" }) -join ', '). All of them, and when each last caught something: time-sheet.txt"
+    } catch { $sheetLine = "The time sheet could not be made: $($_.Exception.Message)" }
+}
+if ($turnLines.Count -or $sheetLine) { [void]$sum.Add(''); foreach ($l in @($turnLines) + @($sheetLine)) { if ($l) { [void]$sum.Add($l) } } }
 [void]$sum.Add('')
 [void]$sum.Add("RESULT: $(if ($failedRun) { 'THE RUN STOPPED EARLY' } elseif ($anyFail) { 'FAILED' } elseif (-not $reports.Count) { 'NOTHING WAS CHECKED' } else { 'PASSED' }).  Everything is in $outDir")
 foreach ($l in $sum) { Say $l }

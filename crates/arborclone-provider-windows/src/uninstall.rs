@@ -474,7 +474,7 @@ mod tests {
                 eprintln!("  Windows says {known:?}");
                 // Windows knows it: the same folder. Or the record is an
                 // orphan Windows no longer lists (a killed test service's;
-                // only an administrator can remove it, HUMAN_TODO 4): then
+                // only an administrator can remove it, docs/MAINTAINING.md): then
                 // it is not among Windows' sync roots at all.
                 if known.is_some() {
                     assert_eq!(known, r.path, "{}", r.id);

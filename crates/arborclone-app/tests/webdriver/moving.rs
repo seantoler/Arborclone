@@ -464,10 +464,10 @@ async fn a_move_that_meets_trouble_says_so_and_goes_on() {
 // ------------------------------------------- every screen, with fixed answers
 
 /// What each method answers; `calls` keeps the ones asked for.
-type Answers = Arc<Mutex<Value>>;
+pub(super) type Answers = Arc<Mutex<Value>>;
 
 /// A stand-in service with the frames' own story.
-async fn stand_in(name: String, answers: Answers, calls: Arc<Mutex<Vec<String>>>) {
+pub(super) async fn stand_in(name: String, answers: Answers, calls: Arc<Mutex<Vec<String>>>) {
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
     use tokio::net::windows::named_pipe::ServerOptions;
     let mut server = ServerOptions::new().first_pipe_instance(true).create(&name).unwrap();
@@ -498,7 +498,7 @@ const OLD: &str = r"C:\Users\Sean\Arborclone";
 const NEW: &str = r"D:\Arborclone";
 const GB: u64 = 1 << 30;
 
-fn story(theme: &str) -> Value {
+pub(super) fn story(theme: &str) -> Value {
     let d = |id: i64, name: &str, kind: &str, service: &str| {
         json!({
             "id": id, "name": name, "type": kind, "service_type": kind, "service": service, "remote": format!("r{id}"),

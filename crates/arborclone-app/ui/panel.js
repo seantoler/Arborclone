@@ -84,6 +84,9 @@ async function noticeAction(n, action, id) {
       case 'sign_in': await invoke('sign_in_again', { params: { drive_id: n.drive_id } }); break;
       case 'folder_retry': folderNotFound = !(await rpc('folder.retry')).found; break;
       case 'folder_new': await invoke('panel_hide'); await invoke('open_window', { page: 'settings', section: 'general&ask=new_folder' }); return;
+      case 'move_again': await invoke('panel_hide'); await invoke('open_window', { page: 'settings', section: 'general&ask=move_again' }); return;
+      case 'move_retry': await rpc('location.move_retry'); break;
+      case 'move_cancel': await rpc('location.move_cancel'); break;
       case 'emptied': await rpc('drive.emptied_ok', { drive_id: n.drive_id }); break;
       case 'remove': await invoke('panel_drive', { driveId: n.drive_id, action: 'remove' }); return;
       default: return;
@@ -109,6 +112,7 @@ function fail(e) {
 
 // Finished reads of the service, for tests that wait on the page.
 let refreshes = 0;
+let answered = 0;
 let lastError = '';
 async function refresh() {
   try {
@@ -121,6 +125,7 @@ async function refresh() {
     // The service is still being started: asked again in a moment.
     if (r.starting) { showStarting(r.starting); refreshes++; soon(); return; }
     model = r.model;
+    answered = Date.now();
     helpUrl = r.help_url;
     if (tab === 'trash') await readSettings();
     setMark(r.mark, r.mark_px);
@@ -128,7 +133,9 @@ async function refresh() {
     lastError = '';
   } catch (e) {
     lastError = errorText(e);
-    showDown(lastError);
+    // In the middle of a move the service starts again on the new folder:
+    // what is shown stays until it answers.
+    if (!(model && model.moving.now && Date.now() - answered < 60000)) showDown(lastError);
     soon();
   }
   refreshes++;
@@ -156,6 +163,8 @@ function showDown(text) {
   $('status').className = 'status tone-danger';
   $('status-percent').textContent = '';
   show('pause', false);
+  show('status-figure', false);
+  show('status-bar', false);
 }
 function showStarting(text) {
   showDown(text);
@@ -242,6 +251,11 @@ function render() {
   $('status-text').textContent = f.text;
   $('status-percent').textContent = f.percent === null || f.percent === undefined ? '' : `${f.percent}%`;
   show('pause', !!f.button);
+  show('status-figure', !!f.figure);
+  $('status-figure').textContent = f.figure || '';
+  const bar = f.bar !== null && f.bar !== undefined;
+  show('status-bar', bar);
+  $('status-bar').replaceChildren(...(bar ? [progressBar(f.bar, f.text)] : []));
   $('pause').textContent = f.button === 'resume' ? 'Resume all' : 'Pause all';
   snapMark();
 }

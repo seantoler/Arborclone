@@ -10,6 +10,8 @@
 use serde::Serialize;
 use serde_json::Value;
 
+use crate::move_view::{self, MoveView};
+
 /// The service's answers the panel is built from, as the service sent them.
 #[derive(Debug, Clone, Default)]
 pub struct Inputs {
@@ -50,14 +52,17 @@ pub struct Status {
     pub tone: &'static str,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct Footer {
     pub text: String,
     pub tone: &'static str,
     /// Overall progress of the files moving now, when known.
     pub percent: Option<u8>,
-    /// `pause` or `resume`; none before setup.
+    /// `pause` or `resume`; none before setup and during a move.
     pub button: Option<&'static str>,
+    /// How far a move of the folder is ("3.1 of 12.4 GB"), and its bar.
+    pub figure: Option<String>,
+    pub bar: Option<u8>,
 }
 
 /// One file or folder in a list (FileRow).
@@ -70,7 +75,7 @@ pub struct FileRow {
     pub kind: &'static str,
     /// What happened, when, and (in All activity) on which drive.
     pub meta: String,
-    /// `up`, `down`, `ok`, `problem`, `retry` or `none`.
+    /// `up`, `down`, `ok`, `problem`, `attention`, `retry` or `none`.
     pub mark: &'static str,
     pub drive_id: Option<i64>,
 }
@@ -139,6 +144,8 @@ pub struct Model {
     pub notices: Vec<Notice>,
     /// Uploads moving now: the Quit question says they start again.
     pub uploads: usize,
+    /// A move of the Arborclone folder, under way or over (D-101).
+    pub moving: MoveView,
     /// The Trash tab (UI batch 2), newest first.
     pub trash: Vec<TrashRow>,
     /// The tab's name: "Trash · 4", or "Trash" when it is empty.
@@ -176,7 +183,7 @@ pub async fn gather(client: &crate::Client, drive_id: Option<i64>) -> anyhow::Re
     use serde_json::json;
     // The status says whether the service is there at all.
     let status = client.call("status", json!({})).await?;
-    let mut ask = json!({ "limit": ACTIVITY_LIMIT });
+    let mut ask = json!({ "limit": ACTIVITY_LIMIT, "without_refusals": true });
     if let Some(d) = drive_id {
         ask["drive_id"] = json!(d);
     }
@@ -186,7 +193,7 @@ pub async fn gather(client: &crate::Client, drive_id: Option<i64>) -> anyhow::Re
         client.call("activity", ask),
         client.call(
             "activity",
-            json!({ "per_drive": LATEST_ASKED, "files_only": true, "limit": 1000 })
+            json!({ "per_drive": LATEST_ASKED, "files_only": true, "without_refusals": true, "limit": 1000 })
         ),
         client.call("trash.list", json!({})),
     );
@@ -338,12 +345,29 @@ pub fn model(i: &Inputs, clock: &Clock, filter: &Filter) -> Model {
             t + x["total"].as_u64().unwrap_or(0),
         )
     });
-    let footer = if !set_up {
+    let moving = move_view::view(st, &i.drives);
+    let footer = if let Some(m) = &moving.now {
+        // Pause all is gone, and the drives say Paused (D-101).
+        let waits = m.stage == "open";
+        Footer {
+            text: if waits {
+                "Needs attention"
+            } else {
+                move_view::MOVING_TITLE
+            }
+            .into(),
+            tone: if waits { "warn" } else { "info" },
+            figure: m.figure.clone(),
+            bar: m.percent,
+            ..Default::default()
+        }
+    } else if !set_up {
         Footer {
             text: "Not set up yet".into(),
             tone: "notsetup",
             percent: None,
             button: None,
+            ..Default::default()
         }
     } else {
         let button = Some(if all_paused { "resume" } else { "pause" });
@@ -354,6 +378,7 @@ pub fn model(i: &Inputs, clock: &Clock, filter: &Filter) -> Model {
                 percent: (total > 0 && transfers.iter().all(|t| t["total"].as_u64().unwrap_or(0) > 0))
                     .then(|| ((done.min(total) as u128 * 100) / total as u128) as u8),
                 button,
+                ..Default::default()
             }
         } else if !notices.is_empty() || state == "Attention needed" {
             Footer {
@@ -361,6 +386,7 @@ pub fn model(i: &Inputs, clock: &Clock, filter: &Filter) -> Model {
                 tone: "warn",
                 percent: None,
                 button,
+                ..Default::default()
             }
         } else if all_paused || state == "Paused" {
             Footer {
@@ -368,6 +394,7 @@ pub fn model(i: &Inputs, clock: &Clock, filter: &Filter) -> Model {
                 tone: "muted",
                 percent: None,
                 button,
+                ..Default::default()
             }
         } else if state.starts_with("Waiting for") {
             Footer {
@@ -375,6 +402,7 @@ pub fn model(i: &Inputs, clock: &Clock, filter: &Filter) -> Model {
                 tone: "info",
                 percent: None,
                 button,
+                ..Default::default()
             }
         } else {
             Footer {
@@ -382,6 +410,7 @@ pub fn model(i: &Inputs, clock: &Clock, filter: &Filter) -> Model {
                 tone: "ok",
                 percent: None,
                 button,
+                ..Default::default()
             }
         }
     };
@@ -397,6 +426,7 @@ pub fn model(i: &Inputs, clock: &Clock, filter: &Filter) -> Model {
         groups,
         notices,
         uploads: transfers.iter().filter(|t| t["direction"] == "upload").count(),
+        moving,
         trash,
         trash_tab,
         trash_summary,
@@ -412,14 +442,14 @@ fn count(n: usize, what: &str) -> String {
     format!("{n} {what}{}", if n == 1 { "" } else { "s" })
 }
 
-fn last_segment(path: &str) -> &str {
+pub(crate) fn last_segment(path: &str) -> &str {
     path.trim_end_matches(['/', '\\'])
         .rsplit(['/', '\\'])
         .next()
         .unwrap_or(path)
 }
 
-fn chip(name: &str) -> String {
+pub(crate) fn chip(name: &str) -> String {
     match name.rsplit_once('.') {
         Some((stem, ext)) if !stem.is_empty() && !ext.is_empty() && ext.len() <= 5 => ext.to_uppercase(),
         _ => String::new(),
@@ -472,6 +502,10 @@ fn activity_rows(list: &Value, drives: &Value) -> Vec<Done> {
         }
         let kind = a["kind"].as_str().unwrap_or("");
         let msg = a["message"].as_str().unwrap_or("");
+        // A download that was refused: nothing happened to the file.
+        if arborclone_core::db::is_refusal(kind, msg) {
+            continue;
+        }
         let trash = arborclone_core::trash_name();
         let (verb, mark) = if a["is_error"].as_bool().unwrap_or(false) {
             let first = msg.split(". ").next().unwrap_or(msg).trim_end_matches('.');
@@ -747,6 +781,28 @@ fn notices(i: &Inputs, clock: &Clock) -> Vec<Notice> {
                     },
                 ],
             ),
+            // A move of the folder that did not work: Settings shows it
+            // again. One that waits for a file is settled here too (D-101).
+            "move" => (
+                "problem",
+                vec![Action {
+                    id: "move_again",
+                    label: "Try again",
+                }],
+            ),
+            "move_open" => (
+                "action",
+                vec![
+                    Action {
+                        id: "move_retry",
+                        label: "Try again",
+                    },
+                    Action {
+                        id: "move_cancel",
+                        label: "Cancel move",
+                    },
+                ],
+            ),
             "sign_in" => (
                 "action",
                 vec![Action {
@@ -770,7 +826,10 @@ fn notices(i: &Inputs, clock: &Clock) -> Vec<Notice> {
             _ => ("info", vec![]),
         };
         out.push(Notice {
-            key: a["key"].as_str().filter(|_| kind != "folder").map(str::to_string),
+            key: a["key"]
+                .as_str()
+                .filter(|_| !matches!(kind, "folder" | "move_open"))
+                .map(str::to_string),
             tone,
             title: a["title"].as_str().unwrap_or("").to_string(),
             text: a["text"].as_str().unwrap_or("").to_string(),

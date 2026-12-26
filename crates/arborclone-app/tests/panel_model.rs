@@ -958,3 +958,57 @@ fn a_missing_folder_offers_try_again_and_a_new_folder_and_cannot_be_dismissed() 
     let labels: Vec<&str> = n.actions.iter().map(|a| a.label).collect();
     assert_eq!(labels, ["Try again", "Start with a new folder\u{2026}"]);
 }
+
+/// A download Arborclone refused (Explorer asking for its own display) is
+/// not a download: alpha.4's panel showed a second "Downloaded" row with a
+/// green check for a 687 MB file that had stayed cloud-only. Rows alpha.4
+/// saved are left out too.
+#[test]
+fn a_refused_download_is_no_row_of_the_panel() {
+    let mut i = inputs("Up to date", vec![drive(1, "OneDrive", "onedrive")]);
+    let refused = "Not downloaded: File Explorer wanted a preview of Books/Hail Mary.m4b";
+    let rows = json!([
+        act(9, NOW - MIN, 1, "Books/Hail Mary.m4b", "refused", refused, false),
+        act(8, NOW - 2 * MIN, 1, "Books/Hail Mary.m4b", "download", refused, false),
+        act(
+            7,
+            NOW - 6 * MIN,
+            1,
+            "Books/Hail Mary.m4b",
+            "free",
+            "Removed Books/Hail Mary.m4b from this device",
+            false
+        ),
+        act(
+            6,
+            NOW - 9 * MIN,
+            1,
+            "Books/Hail Mary.m4b",
+            "download",
+            "Downloaded Books/Hail Mary.m4b",
+            false
+        ),
+        // A file with that name was downloaded for real.
+        act(
+            5,
+            NOW - 12 * MIN,
+            1,
+            "Not downloaded: x.txt",
+            "download",
+            "Downloaded Not downloaded: x.txt",
+            false
+        ),
+    ]);
+    i.activity = rows.clone();
+    i.latest = rows;
+    let m = model(&i);
+    let want = [
+        "Removed from this device · 6 min ago",
+        "Downloaded · 9 min ago",
+        "Downloaded · 12 min ago",
+    ];
+    let recent: Vec<&str> = m.drives[0].recent.iter().map(|r| r.meta.as_str()).collect();
+    assert_eq!(recent, want, "the drive's latest files");
+    let all: Vec<&str> = m.groups.iter().flat_map(|d| &d.rows).map(|r| r.meta.as_str()).collect();
+    assert_eq!(all.len(), 3, "All activity: {all:?}");
+}

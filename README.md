@@ -115,6 +115,8 @@ Open **Settings** (Windows), then **Apps**, then **Installed apps**, find **Arbo
 
 For a copy installed for **anyone who uses this computer**, the uninstaller runs as administrator and releases every person's Arborclone folder the same way, also for people who are not signed in. If it cannot release someone's folder, it says so at the end and names the person; see Troubleshooting.
 
+If another program, such as a virus scanner or a backup program, has one of Arborclone's files open, the uninstaller removes everything else, names that program, and the file goes the next time you restart the computer. (0.1.0-alpha.3 and 0.1.0-alpha.4 stop there with "Arborclone is still open". Install a newer version over it, then uninstall.)
+
 Items still in Arborclone's Trash were never deleted from the cloud, so they are still there after uninstalling.
 
 ## Troubleshooting
@@ -161,6 +163,8 @@ cargo test --workspace
 
 `arborclonectl` exposes every operation (connecting cloud storage, downloading, freeing space, the trash queue, conflicts). Run `arborclonectl --help`. Paths are written as they appear in the Arborclone folder: `"<cloud drive>/<path>"`.
 
+A build of your own keeps away from an installed Arborclone: it stops with an error until it has names of its own. Set `ARBORCLONE_SOCKET` (on Windows a pipe, for example `\\.\pipe\arborclone-dev`), `ARBORCLONE_STATE_DIR` and `ARBORCLONE_ROOT` (two folders), and on Windows `ARBORCLONE_SYNC_ROOT_ACCOUNT` (any name but `default`) first.
+
 ```bash
 arborclonectl daemon
 ```
@@ -187,7 +191,7 @@ On Windows the Arborclone folder (`%USERPROFILE%\Arborclone`) is a native cloud 
 cargo build -p arborclone-app
 ```
 
-The WebDriver tests for its windows need `tauri-driver` and `msedgedriver`; `scripts/webdriver-setup.ps1` puts both in `target/tools`, then run them with `ARBORCLONE_WEBDRIVER=1 cargo test -p arborclone-app --test webdriver`.
+The WebDriver tests for its windows need `tauri-driver` and `msedgedriver`; `scripts/webdriver-setup.ps1` puts both in `target/tools`, then run them with `ARBORCLONE_WEBDRIVER=1 cargo test -p arborclone-app --test webdriver -- --include-ignored`. Tests that need a switch like this one are "ignored" without `--include-ignored`; `scripts/test-totals.py` says how many tests passed, failed and were skipped.
 
 Arborclone's rclone runs on its own settings file (`rclone.conf` in Arborclone's state folder; `ARBORCLONE_RCLONE_CONFIG` names another, for tests). `RCLONE_CONFIG` names the person's own file, which is only read, for **Cloud drives from your own rclone setup** (D-090). A developer build reads no person's file unless `RCLONE_CONFIG` is set.
 

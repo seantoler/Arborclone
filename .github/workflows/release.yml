@@ -28,6 +28,7 @@ on:
       - 'scripts/third-party-licenses.py'
       - 'scripts/installer-test.ps1'
       - 'scripts/installer-gui.ps1'
+      - 'scripts/test-program-files.ps1'
       - 'scripts/uninstaller-window-check.ps1'
       - 'scripts/sign-windows.ps1'
       - 'scripts/set-windows-sign-command.ps1'
@@ -186,6 +187,27 @@ jobs:
         # installer's and the uninstaller's real windows, because /S shows
         # no pages and run #31's uninstaller crashed on its first one.
         run: ./scripts/installer-test.ps1 -Setup (Get-ChildItem dist/*-setup.exe)[0].FullName
+      - name: Uninstall and install over while another program has a file open
+        shell: powershell
+        # D-102: someone could not uninstall 0.1.0-alpha.3, because any
+        # program with Arborclone.exe open was taken for Arborclone. The
+        # restart itself is looked at in the test machine only.
+        run: |
+          ./scripts/test-program-files.ps1
+          $env:RCLONE_CONFIG = Join-Path $env:RUNNER_TEMP 'uninstall-check-rclone.conf'
+          $setup = (Get-ChildItem dist/*-setup.exe)[0].FullName
+          $out = Join-Path $env:GITHUB_WORKSPACE 'target\retest-reports'
+          Copy-Item scripts/installer-gui.ps1 scripts/retest/
+          $check = 'scripts/retest/uninstall-check.ps1'
+          $failed = $false
+          powershell -NoProfile -ExecutionPolicy Bypass -File $check -Part Prepare
+          if ($LASTEXITCODE) { throw 'the program that keeps a file open could not be made' }
+          powershell -NoProfile -ExecutionPolicy Bypass -File $check -Part User -Setup $setup -OutRoot $out -Disk 'C:\Other disk' -Only H2,H3,H4,H5,H6,H7,H8,H9,H10,H11,H11a
+          if ($LASTEXITCODE) { $failed = $true }
+          powershell -NoProfile -ExecutionPolicy Bypass -File $check -Part Admin -Setup $setup -OutRoot $out -Disk 'C:\Other disk'
+          if ($LASTEXITCODE) { $failed = $true }
+          Remove-Item scripts/retest/installer-gui.ps1
+          if ($failed) { throw 'the uninstall check reported failures; its report is in the artifact retest-kit-installed-report' }
       - name: Retest kit against the installed copy (local drives)
         shell: powershell
         # D-049: the kit the owner runs in the test account, here against

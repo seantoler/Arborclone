@@ -36,7 +36,7 @@ struct S {
 fn supported() -> bool {
     let ok = arborclone_provider_windows::cloud_files_supported();
     if !ok {
-        eprintln!("SKIPPED: the Cloud Files API is not available on this machine");
+        arborclone_testdir::skipped("the Cloud Files API is not available on this machine");
     }
     ok
 }

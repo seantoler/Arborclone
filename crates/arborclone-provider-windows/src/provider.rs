@@ -59,6 +59,11 @@ pub struct WindowsProviderConfig {
     pub list_wait: Duration,
     /// The hydration policy registered (D-067).
     pub hydration: Hydration,
+    /// The folder was moved here a moment ago (D-101): the other place
+    /// Windows may still have on its list is not released first. On the
+    /// same disk it is gone; on another disk it stays whole until the new
+    /// one is in use.
+    pub moved: bool,
 }
 
 impl WindowsProviderConfig {
@@ -73,6 +78,7 @@ impl WindowsProviderConfig {
             icon,
             list_wait: Duration::from_secs(20),
             hydration: Hydration::Full,
+            moved: false,
         }
     }
 }
@@ -181,7 +187,7 @@ impl Inner {
         self.db.log_activity_with(
             Some(d.id),
             Some(rel),
-            "download",
+            arborclone_core::db::REFUSED_KIND,
             &why.line(rel.as_str()),
             Some(&format!(
                 "Requested by {by}. {APP_NAME} downloads a file when you open it, not when a program reads files in the background."
@@ -240,6 +246,25 @@ impl Inner {
 
     pub fn is_unregistering(&self, d: DriveId) -> bool {
         self.unregistering.lock().unwrap().contains(&d)
+    }
+
+    /// Whether `path` is in the folder of a drive being disconnected or
+    /// removed right now, whatever its record says, and not in that of a
+    /// connected one with the same name.
+    pub fn in_released_drive(&self, path: &Path) -> bool {
+        let name = match paths::place(&self.root, path) {
+            Place::TopLevel(f) => f,
+            Place::Inside { folder, .. } => folder,
+            _ => return false,
+        };
+        if let Some(d) = self.drive_by_folder(&name) {
+            return self.is_unregistering(d.id);
+        }
+        self.db
+            .drives()
+            .unwrap_or_default()
+            .iter()
+            .any(|d| d.display_name.eq_ignore_ascii_case(&name) && self.is_unregistering(d.id))
     }
 
     pub fn blob(&self, d: &Drive, size: i64, mtime_ns: i64) -> Vec<u8> {
@@ -542,15 +567,21 @@ impl Inner {
     }
 
     pub fn is_populated_path(&self, path: &Path) -> bool {
-        match win::attributes(path) {
-            None => false,
-            Some(a) if !a.reparse() => true,
-            Some(_) => match Placeholder::open(path).and_then(|p| p.state()) {
-                Ok(Some(st)) => !st.partial(),
-                Ok(None) => true,
-                Err(_) => false,
-            },
-        }
+        is_populated_dir(path)
+    }
+}
+
+/// Whether the folder at `path` has been filled: an ordinary folder is, a
+/// cloud folder once it was opened.
+pub(crate) fn is_populated_dir(path: &Path) -> bool {
+    match win::attributes(path) {
+        None => false,
+        Some(a) if !a.reparse() => true,
+        Some(_) => match Placeholder::open(path).and_then(|p| p.state()) {
+            Ok(Some(st)) => !st.partial(),
+            Ok(None) => true,
+            Err(_) => false,
+        },
     }
 }
 
@@ -574,11 +605,72 @@ fn root_id(account: &str) -> Result<SyncRootId> {
         .build())
 }
 
+/// The installed copy's folder is registered as "default". No other build
+/// registers, moves or releases it (D-097).
+pub(crate) fn not_the_installed_folder(account: &str) -> Result<()> {
+    if !arborclone_core::DISTRIBUTION && account.eq_ignore_ascii_case("default") {
+        bail!(
+            "This is a developer build of {APP_NAME}: it never touches the folder registered as {account:?}, \
+             which is the installed {APP_NAME}'s. Give the folder an account name of its own."
+        );
+    }
+    Ok(())
+}
+
+/// Connect to `root` and let go of it at once, before the connection that
+/// stays. After a registered folder got a longer path (a move on the same
+/// disk, or a folder above it renamed by hand), the first connection leaves
+/// Windows without the folder's name: it then takes every folder on the disk
+/// that a program opens for part of this one, another sync program's too,
+/// asks us for what is in it, and keeps it broken even after we quit. The
+/// second connection has the name right. Measured 24 Dec (D-101): registering
+/// again, renaming again or unregistering first do not help; this does, in
+/// about 5 ms. At every start, as nothing tells whether the path got longer
+/// or a service that was cut off had connected.
+///
+/// If it fails, the connection that stays would be the first one, and do the
+/// harm: so there is none then, and the start fails (a move goes back).
+fn connect_once_before(root: &Path) -> Result<()> {
+    use windows::Win32::Storage::CloudFilters::{
+        CfConnectSyncRoot, CfDisconnectSyncRoot, CF_CALLBACK_REGISTRATION, CF_CALLBACK_TYPE_NONE, CF_CONNECT_FLAG_NONE,
+    };
+    let answers_nothing = [CF_CALLBACK_REGISTRATION {
+        Type: CF_CALLBACK_TYPE_NONE,
+        Callback: None,
+    }];
+    let path = windows::core::HSTRING::from(root.as_os_str());
+    let key = patient(Duration::from_millis(200), || unsafe {
+        CfConnectSyncRoot(&path, answers_nothing.as_ptr(), None, CF_CONNECT_FLAG_NONE)
+    })?;
+    // It was made, which is what counts.
+    if let Err(e) = unsafe { CfDisconnectSyncRoot(key) } {
+        tracing::warn!("letting go of the first connection to the {APP_NAME} folder: {e}");
+    }
+    Ok(())
+}
+
+/// `f`, tried up to 10 times.
+fn patient<T>(wait: Duration, mut f: impl FnMut() -> windows::core::Result<T>) -> Result<T> {
+    let mut tries = 1;
+    loop {
+        match f() {
+            Ok(v) => return Ok(v),
+            Err(e) if tries < 10 => {
+                tracing::info!("connecting to the {APP_NAME} folder (attempt {tries}): {e}");
+                tries += 1;
+                std::thread::sleep(wait);
+            }
+            Err(e) => return Err(e.into()),
+        }
+    }
+}
+
 impl WindowsProvider {
     /// Register the sync root (once per user and account) and connect.
     /// `rclone` is the running `rclone rcd` (hydration streams from its
     /// `--rc-serve`).
     pub fn start(cfg: WindowsProviderConfig, db: Arc<Db>, rclone: Endpoint) -> Result<Self> {
+        not_the_installed_folder(&cfg.account)?;
         if !cloud_filter::root::is_supported().unwrap_or(false) {
             bail!("this version of Windows does not support cloud files (the Cloud Files API)");
         }
@@ -587,7 +679,11 @@ impl WindowsProvider {
         let id = root_id(&cfg.account)?;
         if id.is_registered()? {
             let at = id.info().map(|i| i.path()).ok();
-            if at.as_deref().map(paths::key) != Some(paths::key(&root)) {
+            // Gone: nothing is left there to release (E1).
+            let gone = at.as_deref().is_some_and(|p| {
+                std::fs::symlink_metadata(p).is_err_and(|e| arborclone_core::folder::clearly_absent(&e))
+            });
+            if !cfg.moved && !gone && at.as_deref().map(paths::key) != Some(paths::key(&root)) {
                 // Windows refuses while another process is still connected
                 // to the old folder (0x8007017C, "the cloud operation is
                 // invalid"): a service that is still on its way out. Give
@@ -678,6 +774,7 @@ impl WindowsProvider {
             progress_reports: Default::default(),
             check_passed_us: Default::default(),
         });
+        connect_once_before(&root).with_context(|| format!("connecting to the {APP_NAME} folder"))?;
         let conn = Session::new()
             .connect(&root, Filter { inner: inner.clone() })
             .with_context(|| format!("connecting to the {APP_NAME} folder"))?;
@@ -763,6 +860,7 @@ impl WindowsProvider {
 
     /// Remove a sync root registration left behind (tests, uninstall).
     pub fn unregister_account(account: &str) -> Result<()> {
+        not_the_installed_folder(account)?;
         let id = root_id(account)?;
         if id.is_registered()? {
             id.unregister()?;
@@ -1733,3 +1831,36 @@ pub fn in_sync(path: &Path) -> Option<bool> {
 
 /// Shared with the callbacks.
 pub(crate) type SharedInner = Arc<Inner>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows::Win32::Foundation::E_FAIL;
+
+    #[test]
+    fn a_first_connection_that_fails_is_tried_again_and_never_passed_over() {
+        let mut n = 0;
+        let r = patient(Duration::ZERO, || {
+            n += 1;
+            if n < 4 {
+                Err(E_FAIL.into())
+            } else {
+                Ok(n)
+            }
+        });
+        assert_eq!(r.unwrap(), 4);
+        let mut n = 0;
+        let r: Result<()> = patient(Duration::ZERO, || {
+            n += 1;
+            Err(E_FAIL.into())
+        });
+        assert!(r.is_err());
+        assert_eq!(n, 10);
+        // A folder that is not registered can't be connected: the start ends there.
+        let dir = std::env::temp_dir().join(format!("arborclone-not-registered-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let r = connect_once_before(&dir);
+        std::fs::remove_dir(&dir).unwrap();
+        assert!(r.is_err());
+    }
+}

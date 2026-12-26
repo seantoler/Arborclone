@@ -52,7 +52,7 @@ fn no_tracked_file_contains_the_client() {
     values.sort();
     values.dedup();
     if values.is_empty() {
-        eprintln!("SKIPPED: no Google client in this build or environment");
+        arborclone_testdir::skipped("no Google client in this build or environment");
         return;
     }
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");

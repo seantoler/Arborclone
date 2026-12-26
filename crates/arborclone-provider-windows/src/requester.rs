@@ -6,6 +6,7 @@
 //! system helpers, Defender scans, services). Only a person opening a file,
 //! in a program they started, downloads it (DECISIONS.md D-044).
 
+use arborclone_core::db::REFUSED_MESSAGE;
 use std::ffi::OsString;
 
 /// The program behind a download request.
@@ -140,9 +141,9 @@ impl Refusal {
     /// The line for Recent activity (T7 of the 7 Dec retest).
     pub fn line(&self, file: &str) -> String {
         if self.for_display {
-            format!("Not downloaded: {} wanted a preview of {file}", self.who)
+            format!("{REFUSED_MESSAGE}{} wanted a preview of {file}", self.who)
         } else {
-            format!("Not downloaded: {} wanted to read {file}", self.who)
+            format!("{REFUSED_MESSAGE}{} wanted to read {file}", self.who)
         }
     }
 

@@ -167,6 +167,32 @@ pub fn write_safely(p: &Path, bytes: &[u8]) -> Result<()> {
     })
 }
 
+/// How long a file that another program looks at is waited for.
+const PATIENCE: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Do `f` again for a while as long as Windows refuses because a program
+/// has the file open: a virus scanner or the search index looks at a file
+/// that was just written, and lets go of it again.
+pub(crate) fn patiently<T>(mut f: impl FnMut() -> std::io::Result<T>) -> std::io::Result<T> {
+    let t = std::time::Instant::now();
+    loop {
+        match f() {
+            Err(e) if cfg!(windows) && matches!(e.raw_os_error(), Some(5 | 32 | 33)) && t.elapsed() < PATIENCE => {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            r => return r,
+        }
+    }
+}
+
+/// Remove `p`, if it is there (see [`patiently`]).
+pub fn remove_patiently(p: &Path) -> Result<()> {
+    match patiently(|| std::fs::remove_file(p)) {
+        Err(e) if !clearly_absent(&e) => Err(e).with_context(|| format!("removing {}", p.display())),
+        _ => Ok(()),
+    }
+}
+
 /// Setting: the Arborclone folder in use, as [`KnownFolder`].
 const KNOWN: &str = "arborclone_folder";
 
@@ -190,6 +216,17 @@ pub fn remember_folder(db: &crate::db::Db, path: &Path) -> Result<()> {
     if known_folder(db)?.as_ref() != Some(&k) {
         db.set_setting(KNOWN, &serde_json::to_string(&k)?)?;
     }
+    Ok(())
+}
+
+/// Remember a folder that cannot be looked at now by what is known of it:
+/// it is waited for.
+pub fn remember_folder_as(db: &crate::db::Db, path: &Path, id: Option<&str>) -> Result<()> {
+    let k = KnownFolder {
+        path: path.to_path_buf(),
+        id: id.map(str::to_string),
+    };
+    db.set_setting(KNOWN, &serde_json::to_string(&k)?)?;
     Ok(())
 }
 
@@ -243,6 +280,34 @@ mod tests {
         write_safely(&p, b"two").unwrap();
         assert_eq!(std::fs::read(&p).unwrap(), b"two");
         assert_eq!(std::fs::read_dir(t.path()).unwrap().count(), 1);
+    }
+
+    /// A virus scanner or the search index looks at a file just written.
+    #[cfg(windows)]
+    #[test]
+    fn a_safe_write_waits_for_a_program_that_looks_at_the_file() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let t = arborclone_testdir::tempdir().unwrap();
+        let p = t.path().join("folder.txt");
+        write_safely(&p, b"one").unwrap();
+        // Read only shared: it can be neither replaced nor deleted.
+        let look = std::fs::OpenOptions::new().read(true).share_mode(1).open(&p).unwrap();
+        let other = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(600));
+            drop(look);
+        });
+        write_safely(&p, b"two").unwrap();
+        other.join().unwrap();
+        assert_eq!(std::fs::read(&p).unwrap(), b"two");
+        let look = std::fs::OpenOptions::new().read(true).share_mode(1).open(&p).unwrap();
+        let other = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(600));
+            drop(look);
+        });
+        remove_patiently(&p).unwrap();
+        other.join().unwrap();
+        assert_eq!(std::fs::read_dir(t.path()).unwrap().count(), 0);
+        remove_patiently(&p).unwrap();
     }
 
     #[test]

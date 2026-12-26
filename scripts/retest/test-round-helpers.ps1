@@ -43,7 +43,7 @@ $standIn = Join-Path $base 'vm-run.ps1'
 [IO.File]::WriteAllText($standIn, @'
 param([string]$Dir, [string]$Vm, [int]$Lines = 3, [switch]$NoSummary, [int]$LingerSeconds = 0, [int]$EverySeconds = 1)
 [void](New-Item -ItemType Directory -Path $Dir -Force)
-[IO.File]::WriteAllText((Join-Path $Dir 'round.json'), (@{ pid = $PID; vm = $Vm } | ConvertTo-Json))
+[IO.File]::WriteAllText((Join-Path $Dir 'round.json'), (@{ pid = $PID; vm = $Vm; started = (Get-Date).ToString('o') } | ConvertTo-Json))
 $log = Join-Path $Dir 'run.txt'
 function Say($t) { [IO.File]::AppendAllText($log, "$((Get-Date).ToString('HH:mm:ss'))  $t`r`n") }
 Start-Sleep -Seconds 2
@@ -114,6 +114,25 @@ try {
         Need (Wait-Gone $r 10) 'the round was not stopped'
         $t = Read-Out $out
         Need ($t -match 'LOW MEMORY' -and $t -match "STOPPED: the round's process is stopped; the machine '$fake': not shut down") "it did not say what it did: $t"
+    }
+
+    Check 'a process number of an earlier round, now another program''s, is no round: nothing is stopped' {
+        $other = Start-Own 'powershell.exe' @('-NoProfile', '-Command', 'Start-Sleep -Seconds 120 # vm-run.ps1')
+        $d = Join-Path $root '20990101-000006'
+        [void](New-Item -ItemType Directory -Path $d -Force)
+        [IO.File]::WriteAllText((Join-Path $d 'round.json'), (@{ pid = $other.Id; vm = $fake; started = (Get-Date).AddDays(-1).ToString('o') } | ConvertTo-Json))
+        try {
+            foreach ($more in @(), @('-Run', '20990101-000006')) {
+                $out = Join-Path $base "w6-$($more.Count).txt"
+                # Any free memory counts as low: a watcher that took it for a round would stop it.
+                $w = Start-Own 'powershell.exe' (@('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$watch`"", '-RunsRoot', "`"$root`"", '-PollSeconds', '1', '-WaitStartSeconds', '4', '-WarnGB', '1000000', '-StopGB', '1000000') + $more) $out
+                Need (Wait-Gone $w 45) "the watcher still runs: $(Read-Out $out)"
+                Need (-not $other.HasExited) "the other program was stopped: $(Read-Out $out)"
+                Need ((Read-Out $out) -match 'WATCH ENDED' -and (Read-Out $out) -notmatch 'LOW MEMORY') "it followed the other program: $(Read-Out $out)"
+            }
+            [void](Clear-RoundLeftovers -RunsRoot $root)
+            Need (-not $other.HasExited) 'the other program was stopped before a round'
+        } finally { Remove-Item -LiteralPath $d -Recurse -Force }
     }
 
     Check 'before a round: a round still running stops it' {
@@ -347,6 +366,24 @@ try {
         Need ($null -eq (Get-FileStamp (Join-Path $base 'none.conf'))) 'a missing file has a stamp'
     }
 
+    Check 'kit: the Arborclone folder is moved only to check 19''s own places' {
+        . (Join-Path $PSScriptRoot 'kit-helpers.ps1')
+        $own = @('C:\Users\t\Arborclone', 'T:\Arborclone kit\Arborclone')
+        Need ($null -eq (Get-MoveRefusal @{ path = 'T:\Arborclone kit\Arborclone\' } $own)) 'its own place is refused'
+        Need ([bool](Get-MoveRefusal @{ path = 'D:\Arborclone' } $own)) 'another place is allowed'
+        Need ([bool](Get-MoveRefusal @{ path = '' } $own)) 'no place is allowed'
+        Need ([bool](Get-MoveRefusal @{ path = 'C:\Users\t\Arborclone' } @())) 'allowed before check 19 named its places'
+    }
+    Check 'kit: a file that changed, went or came in a move is told' {
+        . (Join-Path $PSScriptRoot 'kit-helpers.ps1')
+        Need (@(Compare-Lines @('a|1', 'b|2') @('b|2', 'a|1')).Count -eq 0) 'the same files differ'
+        Need (@(Compare-Lines @() @()).Count -eq 0) 'two empty lists differ'
+        Need ((@(Compare-Lines @('a|1') @()) -join '') -eq 'before: a|1') 'an empty list is told as a line'
+        Need (@(Compare-Lines @('A|1') @('a|1')).Count -eq 2) 'a changed letter is not told'
+        Need ((@(Compare-Lines @('a|1', 'b|2') @('a|1')) -join '') -eq 'before: b|2') 'a file that went is not told'
+        Need ((@(Compare-Lines @('a|1') @('a|1', 'c|3')) -join '') -eq 'after: c|3') 'a file that came is not told'
+    }
+
     # Every service call retest.ps1 makes is in its own list of calls, which
     # refuses anything else (the first round of service batch PR 2, 21 Dec:
     # checks 14 and 15 were refused there, as 'the kit does not call ...').
@@ -364,6 +401,21 @@ try {
         Need ($calls.Count -gt 10) "found only $($calls.Count) calls: the search is wrong"
         $missing = @($calls | Where-Object { $allowed -notcontains $_ })
         Need ($missing.Count -eq 0) "called but not allowed: $($missing -join ', ')"
+    }
+
+    # An installed Arborclone on a person's own computer is theirs (D-097).
+    Check 'every script that uses an installed Arborclone runs only in the test machine' {
+        . (Join-Path $PSScriptRoot 'test-machine-only.ps1')
+        Need ($null -eq (Get-NotTestMachine ([pscustomobject]@{ Model = 'Virtual Machine' }))) 'refused in a virtual machine'
+        Need ("$(Get-NotTestMachine ([pscustomobject]@{ Model = 'System Product Name' }))" -match 'not the test machine') 'not refused on a real computer'
+        Need ("$(Get-NotTestMachine ([pscustomobject]@{ Model = '' }))" -match 'not the test machine') 'not refused where Windows does not say'
+        $all = @(Get-ChildItem -LiteralPath (Split-Path $PSScriptRoot -Parent) -Filter *.ps1 -Recurse)
+        # Whatever opens a service's pipe.
+        $users = @($all | Where-Object { [IO.File]::ReadAllText($_.FullName) -match 'New-Object System\.IO\.Pipes\.NamedPipeClientStream' })
+        Need ($users.Count -ge 6) "found only $($users.Count) scripts: the search is wrong"
+        foreach ($f in $users) {
+            Need ([IO.File]::ReadAllText($f.FullName) -match '(?m)^\s*(if \(.*\) \{ )?Assert-TestMachine') "$($f.Name) connects to a service and does not check where it runs"
+        }
     }
 } finally {
     foreach ($p in $started) { try { if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue } } catch { } }

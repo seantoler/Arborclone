@@ -150,8 +150,8 @@ menu.addEventListener('keydown', (e) => {
 });
 
 // ------------------------------------------------------------ components
-const MARKS = { up: ['up_arrow', 'info'], down: ['down_arrow', 'info'], ok: ['check', 'ok'], problem: ['warning', 'danger'], retry: ['retry', 'info'], local: ['check', 'ok'], cloud: ['cloud', 'muted'] };
-const MARK_NAMES = { up: 'Uploading', down: 'Downloading', ok: 'Done', problem: 'Problem', retry: 'Will try again', local: 'On this computer', cloud: 'Cloud only' };
+const MARKS = { up: ['up_arrow', 'info'], down: ['down_arrow', 'info'], ok: ['check', 'ok'], problem: ['warning', 'danger'], attention: ['warning', 'warn'], retry: ['retry', 'info'], local: ['check', 'ok'], cloud: ['cloud', 'muted'] };
+const MARK_NAMES = { up: 'Uploading', down: 'Downloading', ok: 'Done', problem: 'Problem', attention: 'Needs attention', retry: 'Will try again', local: 'On this computer', cloud: 'Cloud only' };
 
 // FileRow: type chip, name, what happened, state mark.
 function fileRow(f) {
@@ -168,6 +168,15 @@ function fileRow(f) {
     row.append(mk);
   }
   return row;
+}
+
+// Progress: a bar, the storage-used bar's look (DESIGN.md section 12).
+// With `percent` null it is empty.
+function progressBar(percent, label) {
+  const p = Math.max(0, Math.min(100, percent || 0));
+  const fill = el('span', { class: 'bar-fill' });
+  fill.style.width = `${p}%`;
+  return el('div', label ? { class: 'bar', role: 'progressbar', 'aria-label': label, 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(Math.round(p)) } : { class: 'bar', role: 'presentation' }, fill);
 }
 
 // StatusBadge: a dot and a short phrase, in the status colour.
@@ -198,15 +207,18 @@ function iconButton(name, tipText, run) {
 
 // ------------------------------------------------------------------ Dialog
 // A question over a scrim, inside the window. `spec`: { title, lines:
-// [{ text, small }], body: [nodes], wide, checkbox, field: { label, value, placeholder },
+// [{ text, small, parts }], body: [nodes], wide, escape, checkbox, field: { label, value, placeholder },
 // buttons: [{ label, kind, main, run(answer) }] } in Windows' order: the
 // main button first, then Cancel. A main button's `run` gets { checked,
 // value }; while it runs every button is off, so a double click answers
-// once. A thrown error shows in the dialog and the buttons come back.
+// once. `parts` is a line of texts and { strong } texts. `escape` runs
+// before Esc closes the dialog. Opened while another one is, it takes its
+// place. A thrown error shows in the dialog and the buttons come back.
 for (const [id, cls, role] of [['scrim', 'scrim hidden', null], ['dialog', 'dialog hidden', 'alertdialog']]) {
   if (!$(id)) document.body.append(el('div', { id, class: cls, role: role || undefined, 'aria-modal': role ? 'true' : undefined }));
 }
 let dialogBack = null;
+let dialogEscape = null;
 function dialogOpen() {
   return !$('dialog').classList.contains('hidden');
 }
@@ -221,10 +233,15 @@ function closeDialog() {
 function openDialog(spec) {
   if (typeof closeMenu === 'function') closeMenu();
   hideTip();
-  dialogBack = document.activeElement;
+  if (!dialogOpen()) dialogBack = document.activeElement;
+  dialogEscape = spec.escape || null;
   const d = $('dialog');
   const nodes = [el('h2', { id: 'dialog-title', class: 'display', text: spec.title })];
-  for (const l of spec.lines || []) nodes.push(el('p', { class: l.small ? 'small' : undefined, text: l.text }));
+  for (const l of spec.lines || []) {
+    const p = el('p', { class: l.small ? 'small' : undefined, text: l.text });
+    for (const x of l.parts || []) p.append(x.strong ? el('strong', { text: x.strong }) : x);
+    nodes.push(p);
+  }
   for (const n of spec.body || []) nodes.push(n);
   let input = null;
   if (spec.field) {
@@ -278,7 +295,10 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && dialogOpen()) {
     e.preventDefault();
     e.stopImmediatePropagation();
-    if (!$('dialog').querySelector('.dialog-buttons').dataset.busy) closeDialog();
+    if (!$('dialog').querySelector('.dialog-buttons').dataset.busy) {
+      if (dialogEscape) dialogEscape();
+      closeDialog();
+    }
   }
   // Tab stays inside the dialog.
   if (e.key === 'Tab' && dialogOpen()) {

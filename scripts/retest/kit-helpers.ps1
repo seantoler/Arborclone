@@ -121,6 +121,22 @@ function Get-BringInRefusal {
 # Why the kit must not disconnect a drive with these parameters, or $null.
 # It never signs out, and forgets only the whole-cloud drive that bringing
 # the sign-in in has just made.
+# Why the kit may not move the Arborclone folder there, or nothing: only
+# to the places check 19 made its own, never one a person chose.
+function Get-MoveRefusal($Params, $Places) {
+    $to = "$($Params['path'])".TrimEnd('\')
+    if (-not $to) { return 'the kit moves the Arborclone folder only to a place it names' }
+    if (@($Places | Where-Object { $_ -and "$_".TrimEnd('\') -eq $to }).Count) { return $null }
+    return "the kit does not move the Arborclone folder to $to"
+}
+
+# What differs between two lists of "name|...": lines that went and came.
+function Compare-Lines([string[]]$Before, [string[]]$After, [int]$Max = 8) {
+    $d = @(Compare-Object @($Before | Where-Object { $_ }) @($After | Where-Object { $_ }) -CaseSensitive | ForEach-Object { "$(if ($_.SideIndicator -eq '<=') { 'before:' } else { 'after:' }) $($_.InputObject)" })
+    if ($d.Count -gt $Max) { return @($d | Select-Object -First $Max) + "and $($d.Count - $Max) more" }
+    return $d
+}
+
 function Get-DisconnectRefusal {
     param($Params, $Brought)
     if ($Params['sign_out']) { return 'the kit never signs out' }

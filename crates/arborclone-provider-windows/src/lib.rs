@@ -16,6 +16,8 @@ mod filter;
 #[cfg(windows)]
 pub mod location;
 #[cfg(windows)]
+pub mod moving;
+#[cfg(windows)]
 mod paths;
 #[cfg(windows)]
 pub mod previous_install;

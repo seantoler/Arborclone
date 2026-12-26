@@ -7,74 +7,6 @@ mod common;
 use arborclone_core::*;
 use common::*;
 
-/// Everything recorded about files: what must be the same afterwards.
-fn records(e: &Engine) -> Vec<String> {
-    let c = e.db.lock();
-    let mut out = Vec::new();
-    for t in ["drives", "items", "trash", "ops", "conflicts", "freed"] {
-        let mut st = c.prepare(&format!("SELECT * FROM {t}")).unwrap();
-        let n = st.column_count();
-        let mut rows: Vec<String> = st
-            .query_map([], |r| {
-                Ok((0..n)
-                    .map(|i| format!("{:?}", r.get_ref(i).unwrap()))
-                    .collect::<Vec<_>>()
-                    .join("|"))
-            })
-            .unwrap()
-            .map(|r| format!("{t}: {}", r.unwrap()))
-            .collect();
-        rows.sort();
-        out.extend(rows);
-    }
-    out
-}
-
-/// A drive with one of each: downloaded, cloud-only, edited and not
-/// uploaded, new and not uploaded, in Arborclone's Trash with Empty Trash
-/// already asked for, and renamed with the rename still waiting.
-async fn busy_drive() -> H {
-    let h = harness().await;
-    for p in [
-        "docs/kept.txt",
-        "docs/cloud-only.txt",
-        "docs/edited.txt",
-        "docs/gone.txt",
-        "docs/old name.txt",
-    ] {
-        h.put(p, p.as_bytes());
-    }
-    h.sync().await;
-    for p in ["docs/kept.txt", "docs/edited.txt", "docs/gone.txt", "docs/old name.txt"] {
-        h.open(p).await;
-    }
-    h.sync().await;
-    std::fs::remove_file(h.local("docs/gone.txt")).unwrap();
-    h.sync().await;
-    assert_eq!(h.eng.trash_list().unwrap().len(), 1, "a real delete goes to the Trash");
-    // From here on nothing runs: the steps wait.
-    h.write_local("docs/edited.txt", b"edited here, not uploaded");
-    h.write_local("docs/new.txt", b"new here, not uploaded");
-    for p in ["docs/edited.txt", "docs/new.txt"] {
-        h.eng
-            .handle_event(ProviderEvent::LocalModified {
-                drive: h.d.id,
-                path: rp(p),
-            })
-            .unwrap();
-    }
-    std::fs::rename(h.local("docs/old name.txt"), h.local("docs/new name.txt")).unwrap();
-    h.eng
-        .handle_event(ProviderEvent::LocalRenamed {
-            drive: h.d.id,
-            from: rp("docs/old name.txt"),
-            to: rp("docs/new name.txt"),
-        })
-        .unwrap();
-    h.eng.request_empty_trash().unwrap();
-    h
-}
-
 /// Everything the service does by itself and everything a person can ask
 /// for, over and over.
 async fn try_everything(h: &H) {
@@ -548,4 +480,166 @@ async fn what_is_shown_never_waits_for_a_slow_folder() {
     shown_becomes(&h, false).await;
     std::fs::rename(&away, h.stub.root()).unwrap();
     shown_becomes(&h, true).await;
+}
+
+/// Disconnect reads what is on disk after it has let go of the folder. A
+/// folder or disk that goes away just then says nothing about the files:
+/// each record stays as it was, also that of a file never uploaded.
+#[tokio::test]
+async fn the_folder_going_away_while_disconnecting_changes_no_record() {
+    for whole in [false, true] {
+        let h = four_files().await;
+        h.write_local("docs/new.txt", b"never uploaded");
+        h.eng
+            .handle_event(ProviderEvent::LocalModified {
+                drive: h.d.id,
+                path: rp("docs/new.txt"),
+            })
+            .unwrap();
+        // On record, and its upload has not worked so far.
+        h.eng
+            .db
+            .upsert_item(&arborclone_core::db::Item {
+                dirty: true,
+                local_state: LocalState::Downloaded,
+                remote: None,
+                synced: None,
+                ..arborclone_core::db::Item::new_remote(
+                    h.d.id,
+                    rp("docs/new.txt"),
+                    RemoteMeta {
+                        is_dir: false,
+                        size: 14,
+                        mtime_ns: None,
+                        hash: None,
+                        id: None,
+                    },
+                )
+            })
+            .unwrap();
+        let items = |h: &H| -> Vec<String> {
+            let mut v: Vec<String> = h
+                .eng
+                .db
+                .subtree(h.d.id, &RelPath::root())
+                .unwrap()
+                .iter()
+                .map(|i| format!("{i:?}"))
+                .collect();
+            v.sort();
+            v
+        };
+        let steps = |h: &H| h.eng.db.ops_for(h.d.id).unwrap().len();
+        let (before, waiting) = (items(&h), steps(&h));
+        assert!(waiting > 0, "the upload waits");
+        let from = if whole {
+            h.stub.root().to_path_buf()
+        } else {
+            h.stub.drive_dir(&h.d)
+        };
+        let away = h.tmp.path().join("unplugged");
+        let (f, t) = (from.clone(), away.clone());
+        // The first file looked at after the folder was let go.
+        h.stub
+            .when_looked_at(h.d.id, &rp("docs/a.txt"), move || std::fs::rename(f, t).unwrap());
+        let _ = h.eng.disconnect(h.d.id, false).await;
+        assert!(away.exists(), "it went away while the drive was disconnected");
+        assert_eq!(items(&h), before, "whole folder: {whole}");
+        assert_eq!(steps(&h), waiting, "the steps wait on");
+        // Back: everything is there, here and in the cloud.
+        std::fs::rename(&away, &from).unwrap();
+        h.eng.reconnect(h.d.id).await.unwrap();
+        h.clock.advance(60_000);
+        h.sync().await;
+        h.sync().await;
+        assert!(in_trash(&h).is_empty(), "{:?}", in_trash(&h));
+        for p in ["docs/a.txt", "docs/b.txt", "docs/c.txt", "docs/d.txt"] {
+            assert_eq!(h.remote(p).unwrap(), p.as_bytes(), "{p} in the cloud");
+            assert_eq!(std::fs::read(h.local(p)).unwrap(), p.as_bytes(), "{p} here");
+        }
+        assert_eq!(h.remote("docs/new.txt").unwrap(), b"never uploaded");
+    }
+}
+
+/// Calls that ask the cloud about files or folders.
+fn questions(h: &H) -> usize {
+    h.mock.calls().len()
+}
+
+/// 80 files of a folder deleted here, reported as Windows does: each file,
+/// then the folder. The folder is clearly gone, so nothing has to be asked
+/// about each file (81 questions until now, D-093).
+#[tokio::test]
+async fn deleting_a_large_folder_asks_about_the_folder_and_not_about_each_file() {
+    let h = harness().await;
+    let files: Vec<String> = (0..80).map(|n| format!("docs/sub{}/f{n:02}.txt", n % 4)).collect();
+    for p in &files {
+        h.put(p, p.as_bytes());
+    }
+    h.sync().await;
+    // Half of them downloaded, the others only in the cloud.
+    for p in files.iter().step_by(2) {
+        h.open(p).await;
+    }
+    h.sync().await;
+    h.sync().await;
+    std::fs::remove_dir_all(h.local("docs")).unwrap();
+    for p in &files {
+        deleted(&h, p);
+    }
+    for p in ["docs/sub0", "docs/sub1", "docs/sub2", "docs/sub3", "docs"] {
+        deleted(&h, p);
+    }
+    h.mock.clear_calls();
+    // Past the usual short wait, and no longer: no step waits in between.
+    h.clock.advance(h.eng.settings.debounce_ms.max(1_000));
+    while h.eng.run_due().await.unwrap().executed > 0 {}
+    assert_eq!(in_trash(&h), ["docs"], "the folder, whole");
+    let t = &h.eng.db.trash(None).unwrap()[0];
+    let kept = t.snapshot.items.iter().filter(|(_, m)| !m.is_dir).count();
+    assert_eq!(kept, 80, "with every file of it");
+    assert!(h.eng.db.ops_for(h.d.id).unwrap().is_empty(), "nothing waits");
+    assert!(questions(&h) <= 6, "{} questions: {:?}", questions(&h), h.mock.calls());
+    assert_eq!(h.mock.remote_write_calls(), 0);
+    for p in &files {
+        assert_eq!(h.remote(p).unwrap(), p.as_bytes(), "{p} in the cloud");
+    }
+    // Emptied, the folder goes from the cloud; not before.
+    h.eng.request_empty_trash().unwrap();
+    h.eng.run_until_idle(true, 20).await.unwrap();
+    assert!(h.remote(&files[0]).is_none());
+}
+
+/// The same, but one file had a change that is not in the cloud yet: it is
+/// looked at by the usual rules, as before.
+#[tokio::test]
+async fn a_changed_file_in_a_deleted_folder_keeps_its_rules() {
+    let h = four_files().await;
+    h.write_local("docs/b.txt", b"changed here");
+    h.eng
+        .handle_event(ProviderEvent::LocalModified {
+            drive: h.d.id,
+            path: rp("docs/b.txt"),
+        })
+        .unwrap();
+    let mut b = h.item("docs/b.txt").unwrap();
+    b.dirty = true;
+    h.eng.db.upsert_item(&b).unwrap();
+    std::fs::remove_dir_all(h.local("docs")).unwrap();
+    for p in ["docs/a.txt", "docs/b.txt", "docs/c.txt", "docs/d.txt", "docs"] {
+        deleted(&h, p);
+    }
+    h.mock.clear_calls();
+    h.clock.advance(5_000);
+    while h.eng.run_due().await.unwrap().executed > 0 {}
+    assert_eq!(in_trash(&h), ["docs"]);
+    assert_eq!(
+        questions(&h),
+        2,
+        "the folder and the changed file: {:?}",
+        h.mock.calls()
+    );
+    for p in ["docs/a.txt", "docs/b.txt", "docs/c.txt", "docs/d.txt"] {
+        assert_eq!(h.remote(p).unwrap(), p.as_bytes(), "{p} in the cloud");
+    }
 }

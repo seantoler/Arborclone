@@ -13,6 +13,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, bail, Result};
+use arborclone_core::db::DbResult;
 use arborclone_core::provider::ProviderEvent;
 use arborclone_core::*;
 use cloud_filter::error::{CResult, CloudErrorKind};
@@ -390,14 +391,27 @@ impl Filter {
         });
     }
 
-    fn children_infos(&self, d: &Drive, rel: &RelPath, dir: &Path) -> Vec<PlaceholderCreateInfo> {
-        let kids = self.inner.db.children(d.id, rel).unwrap_or_default();
-        kids.into_iter()
+    fn children_infos(&self, d: &Drive, rel: &RelPath, dir: &Path) -> DbResult<Vec<PlaceholderCreateInfo>> {
+        let kids = self.inner.db.children(d.id, rel)?;
+        Ok(kids
+            .into_iter()
             .filter(|c| c.local_state != LocalState::Trashed && c.unsyncable.is_none())
             .filter(|c| !dir.join(&*paths::local_name(c.path.name())).exists())
             .map(|c| self.inner.create_info(d, &c.meta()))
-            .collect()
+            .collect())
     }
+}
+
+/// The answer to a request to list a folder that is in no drive of ours.
+/// Never "nothing is in it": Windows keeps that answer, shows the folder
+/// empty for good and asks nobody again, and what is in it would be taken
+/// for deleted. Right after a registered folder was renamed (a move on the
+/// same disk) Windows can send it a request for another program's folder
+/// (D-101). Refused, the program that asked gets an error once, and the next
+/// request goes to the right place.
+fn not_ours(path: &Path) -> CloudErrorKind {
+    tracing::info!("refused listing {}: it is in no connected cloud drive", path.display());
+    CloudErrorKind::Unsuccessful
 }
 
 /// Whether `p` is in a Recycle Bin (`<volume>\$Recycle.Bin\...`).
@@ -651,12 +665,16 @@ impl SyncFilter for Filter {
                 Ok(())
             }
             Place::TopLevel(_) | Place::Inside { .. } => {
-                let Some((d, rel)) = inner.locate(&path) else {
-                    return Ok(());
-                };
-                if inner.is_unregistering(d.id) {
+                // Being disconnected: nothing more is coming, and Windows asks
+                // before it makes an unopened folder an ordinary one. Its
+                // drive is no longer among the connected ones, so this goes
+                // before the lookup: refused, the folder stayed behind.
+                if inner.in_released_drive(&path) {
                     return Ok(());
                 }
+                let Some((d, rel)) = inner.locate(&path) else {
+                    return Err(not_ours(&path));
+                };
                 inner.emit(ProviderEvent::FolderEnumerated {
                     drive: d.id,
                     path: rel.clone(),
@@ -684,7 +702,11 @@ impl SyncFilter for Filter {
                     .into_iter()
                     .map(|c| c.path.name().to_string())
                     .collect();
-                let mut infos = self.children_infos(&d, &rel, &path);
+                let mut infos = self.children_infos(&d, &rel, &path).map_err(|e| {
+                    // As below: "nothing in it" would be kept for good.
+                    tracing::warn!("listing {}: {e}", path.display());
+                    CloudErrorKind::Unsuccessful
+                })?;
                 if let Err(e) = ticket.pass_with_placeholders(&mut infos) {
                     // Usually a name created meanwhile; the rest went in.
                     tracing::info!("listing {}: {e}", path.display());
@@ -713,7 +735,7 @@ impl SyncFilter for Filter {
                 });
                 Ok(())
             }
-            Place::Outside => Ok(()),
+            Place::Outside => Err(not_ours(&path)),
         }
     }
 

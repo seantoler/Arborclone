@@ -15,6 +15,8 @@ use arborclone_core::provider::{DeletedCopy, LocalEntry, LocalScan, NameRules, P
 use arborclone_core::*;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver, UnboundedSender};
 
+pub mod moving;
+
 pub const STUB_EXT: &str = ".sclstub";
 
 /// Run once when Arborclone next asks whether a file is open (tests).
@@ -580,9 +582,10 @@ impl Provider for StubProvider {
         Ok(out)
     }
 
-    fn is_populated(&self, _drive: &Drive, dir: &RelPath) -> bool {
+    fn is_populated(&self, drive: &Drive, dir: &RelPath) -> bool {
         self.on_disk("is_populated", dir.as_str());
-        true
+        // As Windows: a folder that is not there has not been listed.
+        self.path_of(drive, dir).is_dir()
     }
 
     fn refresh_in_sync(&self, _drive: &Drive, path: &RelPath) -> Result<()> {

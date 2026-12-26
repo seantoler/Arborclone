@@ -69,6 +69,10 @@ enum Cmd {
         #[arg(long, default_value_t = 200)]
         limit: u64,
     },
+    /// Move the Arborclone folder to another place; see `status` for how
+    /// far it is.
+    #[command(subcommand)]
+    Location(LocationCmd),
     /// Items whose names cannot exist on this computer.
     Unsyncable,
     /// What needs attention, each with its key. Dismissing hides an item
@@ -151,6 +155,18 @@ enum DriveCmd {
     Resume {
         drive: String,
     },
+}
+
+#[derive(Subcommand)]
+enum LocationCmd {
+    /// Whether the folder can be moved there; changes nothing.
+    Check { path: String },
+    /// Move it there.
+    Move { path: String },
+    /// Stop the move and leave everything as it was.
+    Cancel,
+    /// Try again after closing the file that is open.
+    Retry,
 }
 
 #[derive(Subcommand)]
@@ -457,6 +473,12 @@ async fn main() -> Result<()> {
             None => ("conflicts.list", json!({"all": all})),
         },
         Cmd::Activity { limit } => ("activity", json!({"limit": limit})),
+        Cmd::Location(l) => match l {
+            LocationCmd::Check { path } => ("location.move_check", json!({ "path": path })),
+            LocationCmd::Move { path } => ("location.move", json!({ "path": path })),
+            LocationCmd::Cancel => ("location.move_cancel", json!({})),
+            LocationCmd::Retry => ("location.move_retry", json!({})),
+        },
         Cmd::Unsyncable => ("unsyncable", json!({})),
         Cmd::Attention { dismiss, dismiss_all } => match (dismiss, dismiss_all) {
             (Some(key), _) => ("attention.dismiss", json!({ "key": key })),

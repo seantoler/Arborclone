@@ -330,14 +330,13 @@ fn report(alias: &str, r: &Result<Vec<(String, Duration)>>) -> String {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "live clouds: ARBORCLONE_LIVE_TEST_REMOTES and --include-ignored"]
 async fn live_cloud_round_trip() {
     let Some(names) = std::env::var("ARBORCLONE_LIVE_TEST_REMOTES")
         .ok()
         .filter(|s| !s.trim().is_empty())
     else {
-        eprintln!(
-            "SKIPPED: set ARBORCLONE_LIVE_TEST_REMOTES (and ARBORCLONE_LIVE_TEST_CONFIG) to run the live cloud tests"
-        );
+        arborclone_testdir::skipped("set ARBORCLONE_LIVE_TEST_REMOTES (and ARBORCLONE_LIVE_TEST_CONFIG)");
         return;
     };
     let conf = std::env::var_os("ARBORCLONE_LIVE_TEST_CONFIG")
@@ -502,12 +501,13 @@ async fn metadata_probe(run: &Run, alias: &str) -> Result<Vec<String>> {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "live clouds: ARBORCLONE_LIVE_TEST_REMOTES and --include-ignored"]
 async fn live_metadata_after_upload() {
     let Some(names) = std::env::var("ARBORCLONE_LIVE_TEST_REMOTES")
         .ok()
         .filter(|s| !s.trim().is_empty())
     else {
-        eprintln!("SKIPPED: set ARBORCLONE_LIVE_TEST_REMOTES (and ARBORCLONE_LIVE_TEST_CONFIG)");
+        arborclone_testdir::skipped("set ARBORCLONE_LIVE_TEST_REMOTES (and ARBORCLONE_LIVE_TEST_CONFIG)");
         return;
     };
     let conf = std::env::var_os("ARBORCLONE_LIVE_TEST_CONFIG").expect("ARBORCLONE_LIVE_TEST_CONFIG");

@@ -63,7 +63,7 @@ The record of the move is `move.json` in Arborclone's data folder, which does no
 - **Files open for writing:** it waits and names the file, with Try again and Cancel.
 - **Conflicts and Arborclone's Trash:** no obstacle. Both versions move; the Trash is a list of what is still in the cloud.
 - **Paused drives:** moved, still paused. **Disconnected drives:** their kept files move, and they stay disconnected.
-- An install, update or uninstall during a move: an update finishes the move at its first start; an uninstall is refused until it is done.
+- An install, update or uninstall during a move: an update stops Arborclone, so its first start undoes the move while files were still being copied, and finishes it after the switch (as after a power loss); an uninstall is refused until it is done.
 - After a move, Restore from the Trash may not find the old copy in the Recycle Bin (it looks by the old path). It then comes back cloud-only.
 
 ## 5. Places refused
@@ -190,7 +190,7 @@ Run in the test machine from its alpha.3 snapshot, Windows build 10.0.26300, thr
 | **E1b** another folder at the same path | Windows' list, which goes by the path, calls the new empty folder registered. The folder has no mark of its own, and connecting is refused (0x80070186). |
 | **E2a** same ID at a second folder | Works without unregistering the first. The list then names the second; both folders carry the mark. No cloud-only file is carried over. |
 | **E2b** a drive's folder moved from one registered folder into the other, neither released | Stopped: refused (362). Running: it moves, but "Always keep" is lost and cloud-only files and unopened folders can no longer be opened. **Never do this.** |
-| **E2c** a cloud-only file to another volume | Renaming is refused (17). Copying with the service stopped is refused (362). Copying with it running: **not measured** in this run (the program copied a downloaded file by mistake; corrected). |
+| **E2c** a cloud-only file to another volume | Renaming is refused (17), service running or not. Copying with the service stopped is refused (362); with it running the file is **downloaded** and the copy is an ordinary file (24 Dec). So the move never reads a cloud-only file. |
 | **E3** what unregistering leaves | Downloaded, edited, kept and never-synced files stay, with content, as ordinary files. Cloud-only files and unopened folders are gone, as Microsoft says; D-078's "broken entries" did not appear. While connected it is refused (0x8007017C) and nothing changes. |
 | **E4** "Always keep" on one file | Lost by Disconnect and Connect, as suspected, and more: on a file already downloaded it was never recorded, and taking the tick off was not recorded either. A file freed inside a kept folder lost its mark too. Fixed in PR 1 (D-092). |
 | **E5** time | 100,000 cloud-only files made at once: 36.5 s. 1,000 unopened folders: 0.27 s. Opening one with 10,000 files: 2.5 s. Unregistering a folder with 110,000 cloud-only files: 50.9 s. |
@@ -213,6 +213,38 @@ None of this shows that the move can't work.
 - **Tests that skip themselves say "skipped", never "passed".** Today they print "SKIPPED" and return, so `cargo test` counts them as passed: the WebDriver tests, the tray panel test, the tests that open Explorer windows, the 5 GB test, the live cloud tests and the measuring bench. The totals must say how many were skipped, on CI too.
 - **The tray panel test and the Explorer window tests run before PR 2 is pushed**, in the test machine or on the owner's PC through `scripts/desktop-run.ps1`, and the report says where and with what result.
 - **Deleting a large folder is slow.** When a folder is deleted here, Windows reports each file and then the folder, and each file's step asks the cloud about that file before it finds that the folder above it is gone: 81 questions for a folder with 80 files, four at a time, 9 to 10 seconds on Drime and OneDrive (D-093). The answer could be known without asking: if the folder above is `clearly_absent` and the drive's own folder is confirmed there (D-092), the files left with it. Everything still goes to Arborclone's Trash, and a file with changes not uploaded yet keeps its rules. Failing test first, counting the questions on the stand-in cloud. What to look out for: the first try at this in PR 1 made every file wait 5 seconds (corrected in a4b6186).
+
+## The experiments that were still open (24 Dec)
+
+Same program, from the alpha.4 snapshot, by `scripts/retest/move-experiments.ps1`, throwaway folders, no cloud. The machine was put back at the snapshot afterwards.
+
+| | Result |
+|---|---|
+| **E7** rename the registered folder into another parent folder | Works with the service running and stopped. Every file keeps its content, its state and its marks; registering at the new place works. An Explorer window in the folder does not stop it. **Any open file does**, whatever its sharing: "Access is denied" (0x80070005), nothing has changed, and it works once the file is closed. A console standing in a folder stops it only with the service stopped. An existing folder at the new place, even an empty one, is refused (0x800700B7). |
+| **E8** the power cut while the folder is renamed there and back without end | Four cuts, 1.3 to 3.1 s into it, each from a fresh snapshot. Each time the folder was in **exactly one** of the two places, the one the record allows, with every kind of file as before and all 500 small files with their content. **But they could be read only once the service was registered and connected.** Until then everything in the folder, ordinary files too, answered 0x801F0005 ("An invalid name request was made"), also after 30 s and after registering alone; the folder itself could be looked at, with its file ID. In two of the four Windows had also lost the registration, and registering again worked. The control, a power cut with no rename before it: everything could be read at once, so it is not the restart alone. |
+| **E9** the new place on another disk registered while the old one is whole | The same ID can be registered there without unregistering the old one, and both can be connected. The old folder stays as it was and can be served again: that is going back. `CfUnregisterSyncRoot` on the old **path** then releases only the old one: files with content become ordinary, cloud-only ones go, and the new folder keeps its registration, its mark and its cloud-only files. |
+
+A first run of E8 said "BAD" for its two cuts: its check looked at the files before connecting and never again, and called every error "gone". A third cut in a row on the same machine then did not come back within 5 minutes and was not looked into; since then each cut starts from the snapshot. A Hyper-V power cut loses what Windows has not written yet; it does not show what a real disk loses from its own memory.
+
+None of this shows that the move can't work or could lose a file. What it adds to the plan:
+
+- After a power loss in a same-disk move, **where** the folder is can be told at once, by its file ID; **what is in it** only after connecting. So the new place is registered and connected with everything held, then looked at, and only then does syncing carry on.
+- 0x801F0005 is one more "can't tell", never "gone" (change C; `clearly_absent` has it right).
+- An open file is looked for before the switch and answered with "close it", since the rename is refused as a whole.
+
+## What was learned while building it (24 Dec)
+
+Decisions: D-101. Traps, for whoever changes this code:
+
+- **Windows does not serve cloud-only files to the service's own process.** A test in that process that opens one gets an error; read through another program.
+- **Opening a cloud-only file for itself alone** (sharing nothing) makes Windows download it. Looking whether a file is in use must skip those.
+- **A virus scanner opens new files for a moment**, `move.json` too. Everything written, renamed or removed in a move tries again for a few seconds.
+- **Before the folder is connected its files can't be read after a power loss** (0x801F0005, E8). So: register, connect with everything held, look, then go on.
+- **After a rename to a longer path, connect twice.** The first connection makes Windows take every other registered folder on the disk for ours, for good; the second is right (`connect_once_before`, D-101). If the first one fails ten times, the start fails: without it, the one that stays would do the harm. E1 and E7 did not see it: they had one registered folder.
+- **Never answer a request for a folder that is not ours with "nothing in it".** Windows keeps that answer for good.
+- **The record goes first when a move ends.** Every other file of it can be cleared by any later start.
+- **Look once more after the last copy**, until a look finds nothing changed; only then switch.
+- **The service starts again in the same process at the switch.** Whoever watches it (panel, windows, tray, the kit) sees it gone for a few seconds and must not take that for the end of the move.
 
 ## For the session that builds it
 

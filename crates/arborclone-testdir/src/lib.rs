@@ -69,6 +69,28 @@ pub fn tempdir() -> std::io::Result<TempDir> {
     Ok(TempDir(d))
 }
 
+/// Says that the test that is running cannot run here, and why; the test
+/// returns right after. Rust's harness calls a test that returns "ok", so
+/// the line goes past its capture to the real output, and
+/// scripts/test-totals.py counts it as skipped instead of passed. A test
+/// that needs a switch is `#[ignore]`d as well, so that `cargo test` itself
+/// says so.
+pub fn skipped(why: &str) {
+    use std::io::Write;
+    let t = std::thread::current();
+    let _ = writeln!(std::io::stderr(), "\nSKIPPED {}: {why}", t.name().unwrap_or("main"));
+}
+
+/// A test that runs only when it is asked for: whether the switch `var` is
+/// set to 1. Says "skipped" when it is not.
+pub fn switched_on(var: &str, why: &str) -> bool {
+    let on = std::env::var(var).as_deref() == Ok("1");
+    if !on {
+        skipped(&format!("set {var}=1 {why}"));
+    }
+    on
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

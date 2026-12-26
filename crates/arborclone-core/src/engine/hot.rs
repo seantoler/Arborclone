@@ -157,6 +157,9 @@ impl Engine {
     pub async fn poll_hot(&self, drive_id: DriveId) -> Result<HotReport> {
         let mut report = HotReport::default();
         let d = self.drive(drive_id)?;
+        let Some(_work) = self.begin_work() else {
+            return Ok(report);
+        };
         if d.state != DriveState::Connected || d.paused || d.attention.is_some() || !self.folder_there() {
             return Ok(report);
         }

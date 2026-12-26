@@ -52,6 +52,10 @@ impl Options {
     }
 }
 
+/// What `--uninstall` ends with when nothing was uninstalled: the
+/// uninstaller stops (installer-hooks.nsh).
+pub const REFUSED: i32 = 3;
+
 /// What was done, for the uninstall log and tests.
 #[derive(Debug, Default)]
 pub struct Outcome {
@@ -70,6 +74,9 @@ pub struct Outcome {
     /// Drives a later install connects again (data kept).
     pub drives_to_resume: usize,
     pub problems: Vec<String>,
+    /// The folder is being moved: nothing was done, and the uninstaller
+    /// stops ([`REFUSED`]).
+    pub refused: bool,
     /// Plain words for the person, if something needs their attention.
     pub message: Option<String>,
 }
@@ -123,8 +130,21 @@ fn starts_at_sign_in() -> Option<bool> {
 /// and anything that went wrong is in `problems` (and the returned text).
 pub async fn run(config: &arborclone_daemon::Config, opts: Options) -> Outcome {
     let mut out = Outcome::default();
+    if let Err(e) = arborclone_daemon::installed::check(config) {
+        out.problems.push(format!("{e:#}"));
+        return out;
+    }
     tracing::info!("uninstall: starting ({opts:?})");
     let client = Client::new(config.socket.clone());
+    // A move of the folder is finished or cancelled first (D-101).
+    if matches!(client.call("status", serde_json::json!({})).await, Ok(s) if !s["move"].is_null()) {
+        tracing::warn!("uninstall: refused, the {APP_NAME} folder is being moved");
+        out.refused = true;
+        out.message = Some(format!(
+            "The {APP_NAME} folder is being moved. Wait until that is done, or cancel the move in Settings, then uninstall {APP_NAME}.\n\nNothing was removed."
+        ));
+        return out;
+    }
     if crate::daemon::is_running(&client).await {
         crate::daemon::stop(&client).await;
         let t = Instant::now();
@@ -193,7 +213,10 @@ pub async fn run(config: &arborclone_daemon::Config, opts: Options) -> Outcome {
     // The uninstaller hides this program's output: leave a log where a
     // person can find it, and with the kept data.
     let _ = std::fs::write(
-        std::env::temp_dir().join(format!("{} uninstall.log", arborclone_core::APP_NAME)),
+        std::env::temp_dir().join(format!(
+            "{} uninstall.log",
+            crate::own_name(arborclone_core::DISTRIBUTION)
+        )),
         &text,
     );
     if !out.data_deleted && config.state_dir.is_dir() {

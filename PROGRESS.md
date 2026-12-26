@@ -1,8 +1,74 @@
 # Progress
 
-_Last updated: 2026-12-23 (0.1.0-alpha.4 published; saved reports hide every name, on `report-names`)._
+_Last updated: 2026-12-25 (Move the Arborclone folder, PR 2, on `move-folder-2`)._
 
-## Current work: names in a saved report (asked 23 Dec), branch `report-names`
+## The owner's own Arborclone on this PC (24 Dec): never stop, change, remove or connect to it
+
+The owner installed the published 0.1.0-alpha.4 in their own Windows account and uses it with their real clouds. **All of this is theirs, also when it is not running, and also after an update or a new install:**
+
+- the program, `%LOCALAPPDATA%\Programs\Arborclone`, and its running programs (Arborclone and its rclone);
+- its data folder, `%LOCALAPPDATA%\Arborclone`, and its windows' data, `%LOCALAPPDATA%\app.arborclone.desktop`;
+- its registered folder, the one with the account name "default" (`Synclone!<person>!default`), and its entry in Explorer's side pane;
+- **`D:\Arborclone`**, the folder itself and everything in it;
+- its startup entry (`Run` and `StartupApproved`, "Arborclone"), its uninstall entry (`Uninstall\Arborclone`), `Software\Arborclone contributors`, its Start menu and desktop shortcuts, and its notification entries (`AppUserModelId\app.arborclone.desktop` and the class `{41C1EDE5-8DFE-4557-99A1-E00E8055A33C}`);
+- its service, on the pipe `arborclone-<user name>`.
+
+Tests, developer builds and scripts have names of their own for each of these. How that is made sure: D-097.
+
+## Now: Move PR 2 (asked 24 Dec), branch `move-folder-2`
+
+- [x] Part 1: tests, developer builds and scripts keep away from the installed copy (D-097, db4198d).
+- [x] Part 2: a refused download is no row of the panel (D-098). Three tests seen failing first.
+- [x] Part 3.1: the small tests still open (E2c, E7, E8, E9; results in `docs/design/MOVE-FOLDER.md`). Nothing lost, the plan stands. New: after a power cut the folder's contents can be read only once connected.
+- [x] Disconnect's "clearly gone" rule and the slow delete of large folders (D-099), tests seen failing first. On this code: core 82, stand-in 290 and the property test 3, all passed.
+- [x] Tests that skip themselves say "skipped" (D-100): `--include-ignored` is now needed with a switch; `scripts/test-totals.py` gives the totals, in CI and after `desktop-run.ps1`.
+- [x] The move: record and recovery, same disk, another disk, refused places, private folder, blocked actions (D-101).
+- [x] An independent review of the move: nine faults found, all fixed, tests seen failing first (D-101).
+- [x] **Windows mixes up registered folders after a move to a longer path on the same disk** (found by a test, 24 Dec): it would have broken folders of OneDrive and others on that disk. Prevented by one short connection first; seen failing 15 of 15 without it, then 12 of 12 right (`a_longer_path_leaves_other_registered_folders_alone`). Arborclone also no longer calls a folder that is not its own empty (D-101).
+- [x] **The screens, approved by the owner on 24 Dec** (`docs/design/DESIGN.md` section 12, the Move section of `FRAMES.md`, 26 frames in `docs/design/frames/`), in this PR. Failing tests first; a WebDriver test for each screen, for Hide and coming back, for Cancel move and for a result that came while the dialog was hidden. Words that would not be true are reported, not built and not reworded.
+- [x] Kit check 19 (19a to 19g), with a second disk made inside the test machine; `-Local` passes. Not run in the test machine yet: that is the round.
+- [x] The sheet `move-folder-2` (every Move screen, dark and light, from the real app, and a PDF) before the push. **Then stop and report.**
+- Seen once, not again in the full run of 24 Dec: `sign_in_opens_the_page_once_and_ends_on_a_arborclone_page` (`rcd.rs`) failed in a run of six suites side by side (`IncompleteMessage`), then 12 of 12 alone.
+- [x] **The uninstaller that gets stuck** (asked 24 Dec, before the round; D-102). Reproduced with the published alpha.4 in the test machine, run `20261224-220934`: 13 checks failed, the reported message among them. Fixed: only Arborclone's own programs are closed; what another program holds goes at the restart.
+- [x] The installer checks on the fixed build, in the test machine, from "Agent - Arborclone alpha.4 installed": unsigned installer from c97f6ac, SHA-256 dbb6d42157da2871345e08a63f0b653e22293a620630baad5d528e9776a90d24. Run `20261224-223246`: upgrade from alpha.4 with work waiting 8 of 8, the sign-ins move, installer check 6 of 6 (not signed: allowed; uninstall with the box not ticked), fresh install 4 of 4 (uninstall with the box ticked). Its uninstall check failed on the check's own reading of the log window. Run `20261224-230202`, the uninstall check with that fixed, same installer: **passed**, just for me 11 of 11, for everyone 9 of 9, and after the restart 10 of 10 (what was held is gone; other files and a copy installed again are still there). In between, run `20261224-225325` failed on two more faults of the check (a "*1" that newer Windows writes in its restart list; a failure message made for a folder already gone).
+- [x] The round's watcher no longer takes another program for an old round (D-082, changed 24 Dec): it had followed the round of the day before, whose process number a graphics service had been given.
+- [x] Full tests on this PC on the final code (1e9c3be; since the installer from c97f6ac only scripts and notes changed), through `scripts/desktop-run.ps1`, nothing left in the account: fmt, clippy; workspace 835 passed, 0 failed, 29 skipped (they need a switch); the app's own tests with the windows and the tray panel really driven, light and dark: 159 passed, 0 failed, 1 skipped (the sheet) each; Explorer window tests 7 passed; the scripts' own tests. `-Local`: 76 passed, 2 failed (19a, both drives), then 78 passed, 0 failed, 4 skipped, 3 not applicable. The two were the kit's: a look at the cloud queued steps at the moment the kit wrote down what waits before the move, and it compares only after waiting for all steps to be done. It now compares only steps that failed for good; that waiting steps come through an interrupted move is checked at 22 points by `move_folder.rs`.
+- [x] The sheet is approved (the owner, 25 Dec), with three text fixes, made (D-101, "Three wordings"); the changed pictures are replaced. Tests after them, nothing left in the account: fmt, clippy; workspace 836 passed, 0 failed, 29 skipped; the three window tests of the move, light and dark, passed; kit check 19 `-Local` (it reads the new `files`) passed. The other window tests did not run again.
+- [x] Push and PR, once (allowed 25 Dec): PR #73 at 9955d2c. **Another push needs the owner's word.** Never merged without "yes, merge #N".
+- [x] CI on 9955d2c is red. Clippy failed on Linux, one macOS job and both Windows jobs: Rust 1.101.0 has a new lint, on older code in `types.rs`; so the normal tests (layers 1-2) did not run there. The other macOS job got no runner. The kit's `-Local` run passed on both Windows jobs. `windows-installer`: the kit against the installed copy passed (70), then the installer check failed on a real fault of D-102 (below).
+- [x] **The one full round on 9955d2c**, run `20261225-032113` (25 Dec, 03:21 to 06:02), from "Agent - Arborclone alpha.4 installed", unsigned installer SHA-256 aa3ecc67c3b59091b1d031e689db553d123db12d766011eee03ad01358a49105, `-Mode Both -LargeFile -AlsoUninstall -TrayPanelCheck -MissingFolderCheck -UpgradeCheck`. **Result: failed**, with these: upgrade 8 of 8, installer 6 of 6, tray panel 20 of 20, missing folder 9 of 9, fresh install 4 of 4; whole clouds 99 passed, 2 failed; one-folder drives 101 passed, 3 failed; desktop checks 23 passed and 2 inconclusive in each pass. The five:
+  - 19b, whole clouds: the kit's expectation was wrong. The 16 old copies in the Recycle Bin were files in no drive, which is right. The kit now counts them first. 19c to 19g did not run after it.
+  - 19b, one-folder drives: **a fault of this PR**, found by check 11 before it: a drive disconnected before its folder was opened left a cloud folder in no drive, and that stopped every move to another disk (D-101). Fixed after the round.
+  - 9b, one-folder drives: follows from that ("The Arborclone folder could not be moved" was still shown).
+  - 10b, Google Drive: "Delete selected" counted 0 although the file was deleted: a worker held the step at that moment, and the count is taken too early. In alpha.4 too; no window shows the number. For the next batch.
+  - 16, Drime, whole cloud: keep awake was let go later than the kit waits. Known since alpha.4; passed in the other pass.
+  - Inconclusive, D9a and D9b: the machine's browser is signed out of Drime's website (HUMAN_TODO 19).
+- [x] Check 19 alone with the corrected kit, both modes, same build, run `20261225-063002`: 36 passed and 1 failed in each. Every move went right on the real clouds (to another disk, back, same disk, back, stopped in the middle). The one, on Drime: cloud-only files showed the cloud's time after the move to another disk. Fixed after the round (D-101).
+- [x] A real power cut, same build, in the test machine (`power-cut-20261225-060623`, `-061714`, `-062459`; `-061205` stopped on a fault of the script): the service stopped about 1 ms after the rename to a longer path, before the connection, then the power off. After the start the folder is at the new place and the move is finished: 58 of 58 items as before. The other sync program's folders all stayed readable, 45 of 45, answered by their own program. That the harm is possible on that machine was shown apart, without a power cut and without the short connection (10 of 10 folders answered by the wrong program); the same control run after the power cut and after Arborclone's start did no harm, why is not known. Snapshot restored each time.
+- [x] alpha.4 with a system program holding `Arborclone.exe`, run `rename-uninstall-20261225-062830`: the uninstaller stops with "still open"; renamed to `Arborclone-old.exe`, the second uninstall finishes and only that file is left. That needs a holder that lets the file be renamed; one that shares only reading makes Windows refuse the rename, and the uninstall stays stuck until it lets go.
+- [x] After the round, each with a test seen failing first where it is code: (1) the disconnect of an unopened drive, (2) the time shown by cloud-only files after a move to another disk, (3) the installer takes its own leftover `uninstall.exe` for its own again (D-102; checks `H11a`, `H21a`), (4) `types.rs` in the order the new lint wants, (5) kit check 19. Tests on this PC on that code, nothing left in the account: fmt, clippy (1.100.1 and 1.101.0); workspace 838 passed, 0 failed, 28 skipped; the three window tests of the move; `scripts/test-program-files.ps1`; kit checks 11 and 19 `-Local` 29 of 29.
+- [x] The installer checks on a build with the fixes (d222a8f, unsigned, SHA-256 b97303b30b9ad6819c8177cb1e3b3da9a3583640e1b1a17ea5102eed76683633), run `20261225-074342`: **passed** (upgrade from alpha.4, installer, uninstall ticked and unticked, new install, uninstall with another program holding `Arborclone.exe`, `H11a` and `H21a`, and after the restart).
+- [ ] Waiting for the owner: another push to PR #73, and the checks to repeat because service and move code changed after the round: kit 11 and 19, both modes, on the d222a8f build.
+- [x] Looked at only: the owner's own copy had no startup entry before the tests began. alpha.4 did make it at its first start (23 Dec 18:23); the `Run` value was removed later, at the latest 24 Dec 12:51, when none of our scripts or tests had run since the install. What removes it that way is Arborclone's own switch "Start Arborclone when I sign in", or another program; alpha.4 does not log it.
+
+### For the next batch: rows of All activity whose label says something else than what happened
+
+Found 24 Dec while fixing the false "Downloaded" row (D-098); the owner wants them later. The label comes from the row's kind (`activity_rows` in `panel.rs`), the message from the place named here.
+
+- "Fetched ... again from the cloud" (`sync.rs`) is written before the download starts, so it shows as done although it can still fail.
+- "Copied N files of A from X to Y" (`moves.rs`) shows "Moved out of Y".
+- "... was saved by replacing it; not renamed in the cloud" (`sync.rs`) shows "Renamed".
+- "Restored ... from the Windows Recycle Bin" (`trash.rs`) shows only "Arborclone's Trash".
+- "... was deleted and restored in the cloud" (`hot.rs`) shows "Deleted in the cloud".
+- Conflicts (`sync.rs`) are saved as errors, so the label "Changed in two places" is never reached.
+- "Always keep on this device" rows stay at "Saving to this device" after they are done.
+
+## Rules for CI (the owner, 23 Dec)
+
+- A CI job that GitHub canceled, that got no runner, or that ran out of time doesn't hold anything up if every test that ran passed. Don't re-run it and don't ask the owner. Mention it in the report.
+- `large_file_answers` is a known gap. If it's the only failure, carry on. Any other failed test still stops the work.
+
+## Done: names in a saved report (asked 23 Dec), merged 23 Dec as #72
 
 0.1.0-alpha.4 is published. One PR: the notes left over from the release, the known gaps, the kit's timing of deleted folders, the changelog's date, and the fix. **Then stop.** Next, each only when the owner says so: Move PR 2 (`docs/design/MOVE-FOLDER.md`), and the cause of `large_file_answers` with a recorder that never pauses the service.
 
@@ -12,7 +78,9 @@ _Last updated: 2026-12-23 (0.1.0-alpha.4 published; saved reports hide every nam
 - [x] Kit check 14 makes, renames and deletes a file with detailed logging on, and also looks for every name in rclone's logs and the computer's name.
 - [x] Full tests on this PC through `scripts/desktop-run.ps1`, nothing left in the account: fmt, clippy; workspace 780 passed, 0 failed, 1 ignored (live Drime); the app's own tests with the windows really driven, light and dark: 140 passed, 0 failed each (after `scripts/webdriver-setup.ps1`: Edge had updated itself; and one at a time, as the test file says); the kit's helper tests. `-Local`: 57 passed, 1 failed, 4 skipped, 3 not applicable; the one was check 14's new search, which took the end of a code (`f-85b9cf.txt`) for a file called `f.txt`. Fixed in the kit; then `-Only 1,2,3,4,8,14` ran again: 43 passed, 0 failed.
 - [x] The report check in the test machine, not a full round: run `20261223-162721`, from "Agent - Arborclone alpha.4 installed", unsigned installer from 7878946 (SHA-256 53e538bcaccbcb1fa1bb0bb980a79a0351afe381d1ef1a1a68176b59880450d7), `-Mode Folder -Only 1,2,3,4,5,8,14`: **passed**, 69 of 69. Afterwards the whole saved report was searched once more, apart from the kit, for the 131 names in the run's raw logs and database, the user name and the computer's name: none there. Kept on purpose, as before: the names of the sign-ins (`google-drive`). No service asked for a slower pace; lowest free memory on this PC 10.9 GB.
-- [ ] The PR and its CI; the owner merges.
+- [x] PR #72, merged 23 Dec as 3f98ef5 on the owner's word. On 25ff75b Linux, one macOS job and the installer build passed; the other macOS job got no runner; both Windows jobs ran out of their 45 minutes with every test passed (780), one of them in the middle of the kit. The Windows limit is now 60 minutes (bd15896). By the owner's word the merge did not wait for the checks on that commit, nor for CI on main: **look at both first next time.**
+- [x] CI on main for 3f98ef5 (run 51470392836), looked at on 24 Dec: Windows and Linux passed every step; the macOS job got no runner (0 steps run). No test failed.
+- [x] Next: Move PR 2, on `move-folder-2` (this note came along from `notes-after-72`).
 
 ## Done: the release PR for 0.1.0-alpha.4 (asked 22 Dec), merged 23 Dec as #71, published 23 Dec
 

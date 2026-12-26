@@ -54,11 +54,10 @@ fn read_with(exe: &Path, file: &Path) -> String {
 }
 
 fn explorer_windows_wanted() -> bool {
-    if std::env::var("ARBORCLONE_EXPLORER_WINDOW_TEST").as_deref() != Ok("1") {
-        eprintln!("SKIPPED: set ARBORCLONE_EXPLORER_WINDOW_TEST=1 to open Explorer windows for this test");
-        return false;
-    }
-    true
+    arborclone_testdir::switched_on(
+        "ARBORCLONE_EXPLORER_WINDOW_TEST",
+        "to open Explorer windows for this test",
+    )
 }
 
 /// Close the Explorer window this test opened on `dir`.
@@ -86,6 +85,7 @@ fn close_window(dir: &Path) {
 /// in it, a program called explorer.exe that reads that file gets it, and
 /// the same read of the file next to it, not selected, is still refused.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "opens Explorer windows: ARBORCLONE_EXPLORER_WINDOW_TEST=1 and --include-ignored"]
 async fn explorer_reading_the_file_a_person_selected_downloads_it() {
     require_cloud_files!();
     if !explorer_windows_wanted() {
@@ -113,7 +113,7 @@ async fn explorer_reading_the_file_a_person_selected_downloads_it() {
         dir.display()
     ));
     if out.trim() == "no windows" {
-        eprintln!("SKIPPED: no Explorer window could be opened here (no desktop)");
+        arborclone_testdir::skipped("no Explorer window could be opened here (no desktop)");
         return;
     }
     assert_eq!(out.trim(), "1", "one file is selected in the window");
@@ -163,6 +163,7 @@ async fn explorer_reading_the_file_a_person_selected_downloads_it() {
 /// an Arborclone file and the kind of read it makes, not the refusal, which
 /// the test above covers.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "opens Explorer windows: ARBORCLONE_EXPLORER_WINDOW_TEST=1 and --include-ignored"]
 async fn the_send_to_zip_target_zips_a_cloud_only_file() {
     require_cloud_files!();
     if !explorer_windows_wanted() {
@@ -261,6 +262,7 @@ fn shown_in_window(dir: &Path) -> Vec<String> {
 /// refresh. Here: a real Explorer window on the folder, the same delete
 /// and restore in the cloud, and the window's own list is read.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "opens Explorer windows: ARBORCLONE_EXPLORER_WINDOW_TEST=1 and --include-ignored"]
 async fn a_file_restored_in_the_cloud_appears_in_the_open_window() {
     require_cloud_files!();
     if !explorer_windows_wanted() {
@@ -285,7 +287,7 @@ async fn a_file_restored_in_the_cloud_appears_in_the_open_window() {
         tokio::time::sleep(Duration::from_millis(250)).await;
     }
     if !seen {
-        eprintln!("SKIPPED: no Explorer window could be opened here (no desktop)");
+        arborclone_testdir::skipped("no Explorer window could be opened here (no desktop)");
         return;
     }
     let result = async {

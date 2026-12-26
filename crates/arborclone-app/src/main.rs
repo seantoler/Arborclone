@@ -36,6 +36,15 @@ fn take_over(rt: &tokio::runtime::Runtime, tell: bool) -> bool {
     }
 }
 
+/// A developer build without names of its own stops here, before it
+/// touches anything of the installed copy (D-097).
+fn keep_to_own_names(config: &arborclone_daemon::Config) {
+    if let Err(e) = arborclone_daemon::installed::check(config) {
+        eprintln!("{e:#}");
+        std::process::exit(2);
+    }
+}
+
 fn main() {
     // The installer runs `Arborclone --take-over` once the program files
     // are in place (D-078).
@@ -43,6 +52,21 @@ fn main() {
         arborclone_daemon::init_logging();
         let rt = tokio::runtime::Runtime::new().expect("starting the take-over runtime");
         std::process::exit(if take_over(&rt, false) { 0 } else { 1 });
+    }
+    // The installer, for everyone, right after that (D-102).
+    #[cfg(windows)]
+    if std::env::args().any(|a| a == "--keep-program-files") {
+        arborclone_daemon::init_logging();
+        std::process::exit(match arborclone_app::pending::keep_program_files() {
+            Ok(n) => {
+                tracing::info!("{n} program file(s) will not be removed at the restart after all");
+                0
+            }
+            Err(e) => {
+                tracing::error!("looking at what Windows removes at the restart: {e:#}");
+                1
+            }
+        });
     }
     // The app starts its background service as `Arborclone --service`.
     if std::env::args().any(|a| a == "--service") {
@@ -62,21 +86,32 @@ fn main() {
     // copy installed for everyone (D-044).
     if std::env::args().any(|a| a == "--uninstall") {
         arborclone_daemon::init_logging();
+        let config = arborclone_daemon::Config::from_env();
+        keep_to_own_names(&config);
         let opts = arborclone_app::uninstall::Options::from_args(std::env::args());
         let rt = tokio::runtime::Runtime::new().expect("starting the uninstall runtime");
-        let out = rt.block_on(arborclone_app::uninstall::run(
-            &arborclone_daemon::Config::from_env(),
-            opts,
-        ));
+        let out = rt.block_on(arborclone_app::uninstall::run(&config, opts));
         tracing::info!("uninstall: {out:?}");
+        if out.refused {
+            if let Some(m) = &out.message {
+                if !std::env::args().any(|a| a == "--quiet") {
+                    arborclone_app::uninstall::tell(m);
+                }
+            }
+            std::process::exit(arborclone_app::uninstall::REFUSED);
+        }
         // The notification class registered for this person (SERVICE-BATCH
-        // 3.3); an update keeps it (the installer then skips this step).
+        // 3.3); an update keeps it (the installer then skips this step). A
+        // developer build never registers one, so what is there belongs to
+        // the installed copy (D-097).
         #[cfg(windows)]
-        if let Err(e) = arborclone_app::toast::unregister(
-            &arborclone_app::toast::clsid_text(),
-            arborclone_app::toast::APP_USER_MODEL_ID,
-        ) {
-            tracing::warn!("removing the notification registration: {e:#}");
+        if arborclone_core::DISTRIBUTION {
+            if let Err(e) = arborclone_app::toast::unregister(
+                &arborclone_app::toast::clsid_text(),
+                arborclone_app::toast::APP_USER_MODEL_ID,
+            ) {
+                tracing::warn!("removing the notification registration: {e:#}");
+            }
         }
         // What needs the person's attention, said plainly; never in a
         // silent uninstall.
@@ -89,6 +124,7 @@ fn main() {
     }
     #[cfg(any(windows, target_os = "macos"))]
     {
+        keep_to_own_names(&arborclone_daemon::Config::from_env());
         let rt = tokio::runtime::Runtime::new().expect("starting the take-over runtime");
         if !take_over(&rt, true) {
             std::process::exit(1);

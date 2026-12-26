@@ -10,6 +10,7 @@
 use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
+use arborclone_core::APP_NAME;
 use windows::core::PCWSTR;
 use windows::Win32::Storage::FileSystem::{GetDriveTypeW, GetVolumeInformationW, GetVolumePathNameW};
 
@@ -123,6 +124,109 @@ pub fn normalize(path: &Path) -> PathBuf {
         }
     }
     out
+}
+
+/// `path` without links, junctions and substituted drive letters on the
+/// way: what is there already is asked of the disk, the rest is added.
+pub fn real_path(path: &Path) -> PathBuf {
+    let path = normalize(path);
+    for a in path.ancestors() {
+        let Ok(real) = std::fs::canonicalize(a) else {
+            continue;
+        };
+        let s = real.display().to_string();
+        let real = match s.strip_prefix(r"\\?\") {
+            Some(r) if r.as_bytes().get(1) == Some(&b':') => PathBuf::from(r),
+            Some(r) if r.starts_with(r"UNC\") => PathBuf::from(format!(r"\\{}", &r[4..])),
+            // A disk without a letter: by the path that leads there.
+            _ => return path,
+        };
+        return match path.strip_prefix(a) {
+            Ok(rest) if !rest.as_os_str().is_empty() => real.join(rest),
+            _ => real,
+        };
+    }
+    path
+}
+
+/// Why the folder cannot be moved to `path`, or the folder it goes to:
+/// `path` itself if it is named as the app is, else such a folder in it.
+/// `own` is the present folder, `data` the folder with the app's data.
+pub fn check_move(path: &Path, own: &Path, data: &Path) -> Result<PathBuf, String> {
+    let f = facts(path, Some(own));
+    if !f.absolute || f.unc || f.network {
+        judge(&f)?;
+    }
+    let mut to = normalize(path);
+    if !to
+        .file_name()
+        .is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case(APP_NAME))
+    {
+        if f.is_file {
+            judge(&f)?;
+        }
+        to.push(APP_NAME);
+    }
+    let to = real_path(&to);
+    let own = real_path(own);
+    if is_under(&to, &own) {
+        return Err(format!(
+            "That is inside the present {APP_NAME} folder. Choose a place outside it."
+        ));
+    }
+    if is_under(&to, &real_path(data)) {
+        return Err(format!("{APP_NAME} keeps its own data there. Choose another place."));
+    }
+    let program = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(Path::to_path_buf));
+    if program.is_some_and(|p| is_under(&to, &real_path(&p))) {
+        return Err(format!("The {APP_NAME} program itself is there. Choose another place."));
+    }
+    for v in ["SystemRoot", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"] {
+        if std::env::var_os(v).is_some_and(|d| is_under(&to, &real_path(Path::new(&d)))) {
+            return Err("Windows keeps programs and its own files there. Choose another place.".into());
+        }
+    }
+    if dropbox_folders().iter().any(|d| is_under(&to, &real_path(d))) {
+        return Err(
+            "That folder is inside Dropbox's folder. Choose a place outside other cloud storage folders.".into(),
+        );
+    }
+    judge(&facts(&to, Some(&own)))?;
+    if !can_make_a_folder_in(&to) {
+        return Err("You don't have permission to make a folder there. Choose another place.".into());
+    }
+    Ok(to)
+}
+
+/// Whether this person may make a folder where `to` will be: tried.
+fn can_make_a_folder_in(to: &Path) -> bool {
+    let Some(at) = to.ancestors().skip(1).find(|a| a.is_dir()) else {
+        return false;
+    };
+    let probe = at.join(format!("{APP_NAME}-check-{}", std::process::id()));
+    let ok = std::fs::create_dir(&probe).is_ok();
+    let _ = std::fs::remove_dir(&probe);
+    ok
+}
+
+/// Dropbox does not always tell Windows about its folder; it writes it down
+/// for other programs (`info.json`, documented by Dropbox).
+fn dropbox_folders() -> Vec<PathBuf> {
+    ["APPDATA", "LOCALAPPDATA"]
+        .iter()
+        .filter_map(std::env::var_os)
+        .filter_map(|d| std::fs::read_to_string(Path::new(&d).join(r"Dropbox\info.json")).ok())
+        .filter_map(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
+        .flat_map(|v| {
+            v.as_object()
+                .into_iter()
+                .flat_map(|o| o.values())
+                .filter_map(|a| a["path"].as_str().map(PathBuf::from))
+                .collect::<Vec<_>>()
+        })
+        .collect()
 }
 
 fn is_under(p: &Path, dir: &Path) -> bool {
@@ -587,6 +691,75 @@ mod tests {
             .unwrap_err()
             .contains("network"));
         assert!(check(Path::new("Arborclone"), None).is_err() || Path::new("Arborclone").is_absolute());
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn places_the_folder_cannot_be_moved_to() {
+        let base = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp/move-places");
+        let _ = std::fs::remove_dir_all(&base);
+        let own = base.join("old").join(APP_NAME);
+        let data = base.join("data");
+        for d in [
+            own.join("Drive"),
+            data.clone(),
+            base.join("other"),
+            base.join("full").join(APP_NAME),
+        ] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        std::fs::write(base.join("full").join(APP_NAME).join("x.txt"), "x").unwrap();
+        std::fs::write(base.join("file.txt"), "x").unwrap();
+        let no = |p: &Path, want: &str| {
+            let r = check_move(p, &own, &data).unwrap_err();
+            assert!(r.contains(want), "{}: {r}", p.display());
+        };
+        no(&own, "inside the present Arborclone folder");
+        no(&own.join("Drive"), "inside the present Arborclone folder");
+        no(&data.join("sub"), "keeps its own data there");
+        no(
+            std::env::current_exe().unwrap().parent().unwrap(),
+            "program itself is there",
+        );
+        no(Path::new(&std::env::var("SystemRoot").unwrap()), "Windows keeps");
+        no(
+            &Path::new(&std::env::var("ProgramFiles").unwrap()).join("New"),
+            "Windows keeps",
+        );
+        no(Path::new(r"\\server\share"), "network location");
+        no(Path::new("somewhere"), "full folder path");
+        no(&base.join("file.txt"), "a file, not a folder");
+        // By a link: a junction to the present folder.
+        let link = base.join("link");
+        let made = std::process::Command::new("cmd")
+            .args(["/c", "mklink", "/J"])
+            .arg(normalize(&link))
+            .arg(normalize(&own))
+            .output()
+            .unwrap();
+        assert!(made.status.success(), "{made:?}");
+        no(&link, "inside the present Arborclone folder");
+        std::fs::remove_dir(&link).unwrap();
+        let ok = check_move(&base.join("other"), &own, &data);
+        if !facts(&base, None).file_system.eq_ignore_ascii_case("NTFS") {
+            assert!(ok.unwrap_err().contains("formatted as"));
+        } else {
+            let real = real_path(&base);
+            assert_eq!(ok, Ok(real.join("other").join(APP_NAME)), "a folder of its own in it");
+            // Named so already, in any case: used as it is.
+            assert_eq!(
+                check_move(&base.join("new").join("ARBORCLONE"), &own, &data),
+                Ok(real.join("new").join("ARBORCLONE"))
+            );
+            no(&base.join("full"), "not empty");
+            // Beside the present one, with a name that begins the same.
+            assert!(check_move(&base.join("old").join("Arborclone2"), &own, &data).is_ok());
+        }
+        assert_eq!(
+            std::fs::read_dir(base.join("other")).unwrap().count(),
+            0,
+            "checking leaves nothing"
+        );
         let _ = std::fs::remove_dir_all(&base);
     }
 

@@ -190,6 +190,7 @@ pub fn stop_programs_in(dir: &Path, names: &[&str], wait: std::time::Duration) -
 /// registered, nothing is touched and `None` is returned. Call with
 /// Arborclone stopped.
 pub fn release_own(account: &str) -> Result<Option<(PathBuf, ReleaseReport)>> {
+    crate::provider::not_the_installed_folder(account)?;
     let Some(path) = WindowsProvider::registered_path(account)? else {
         tracing::info!("uninstall: no Arborclone folder is registered for this user ({account}); nothing to release");
         return Ok(None);
@@ -210,6 +211,7 @@ pub fn release_own(account: &str) -> Result<Option<(PathBuf, ReleaseReport)>> {
 /// `account` (`"default"` for the app). Call with Arborclone stopped, and
 /// only with the folder Windows has registered ([`release_own`]).
 pub fn release_sync_root(root: &Path, account: &str) -> Result<ReleaseReport> {
+    crate::provider::not_the_installed_folder(account)?;
     let mut report = ReleaseReport::default();
     if root.is_dir() {
         walk(root, &mut report);
@@ -244,6 +246,10 @@ pub struct OtherRelease {
 /// usable whatever happens; what could not be done is in `problems`.
 pub fn release_as_administrator(r: &Registration) -> OtherRelease {
     let mut out = OtherRelease::default();
+    if let Err(e) = crate::provider::not_the_installed_folder(&r.account) {
+        out.problems.push(format!("{e:#}"));
+        return out;
+    }
     tracing::info!("uninstall: releasing {} as administrator ({:?})", r.id, r.path);
     if let Some(path) = &r.path {
         if path.is_dir() {

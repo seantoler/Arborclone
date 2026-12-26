@@ -50,6 +50,9 @@ impl Engine {
         let Some(days) = self.auto_empty_days()? else {
             return Ok(None);
         };
+        let Some(_work) = self.begin_work() else {
+            return Ok(None);
+        };
         if !self.folder_there() {
             return Ok(None);
         }

@@ -567,13 +567,11 @@ fn write_in_place(p: &Path, bytes: &[u8], crash: &dyn Fn(Step), written: Step) -
 pub(crate) fn rename_durable(from: &Path, to: &Path) -> Result<()> {
     use windows::core::HSTRING;
     use windows::Win32::Storage::FileSystem::{MoveFileExW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH};
-    unsafe {
-        MoveFileExW(
-            &HSTRING::from(from.as_os_str()),
-            &HSTRING::from(to.as_os_str()),
-            MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
-        )
-    }
+    let (from, target) = (HSTRING::from(from.as_os_str()), HSTRING::from(to.as_os_str()));
+    let flags = MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH;
+    crate::folder::patiently(|| {
+        unsafe { MoveFileExW(&from, &target, flags) }.map_err(|_| std::io::Error::last_os_error())
+    })
     .with_context(|| format!("putting {} in place", to.display()))
 }
 

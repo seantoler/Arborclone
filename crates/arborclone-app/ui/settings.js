@@ -139,6 +139,10 @@ async function general() {
   const builtin = settings.builtin_ignore || [];
   const open = button('secondary', 'Open', () => invoke('open_path', { path: settings.sync_root }).catch(fail));
   open.id = 'open-root';
+  const move = button('secondary', 'Move\u2026', chooseNewPlace);
+  move.id = 'move-root';
+  // Nothing to open or to move until it is found again.
+  open.disabled = move.disabled = !!(status && status.folder_missing);
   const edit = button('secondary', 'Edit list\u2026', editIgnore);
   edit.id = 'edit-ignore';
   return [
@@ -152,7 +156,7 @@ async function general() {
           await setUi({ appearance: v });
         }, 'Appearance')),
     ),
-    rows(row(`${APP} folder`, `${settings.sync_root} \u00b7 every cloud drive is a folder inside it.`, open)),
+    movingCard() || rows(row(`${APP} folder`, `${settings.sync_root} \u00b7 every cloud drive is a folder inside it.`, open, move)),
     rows(
       row('Check each cloud for changes', 'Changes you make on this computer upload within seconds. Opening a folder also checks it.',
         select('poll', polls.map(([m, t]) => [String(m), t]), String(poll), async (v) => { settings = await rpc('settings.set', { poll_minutes: Number(v) }); }, 'Check each cloud for changes')),
@@ -365,14 +369,14 @@ function intervalMenu(d) {
 // service that reports no total leaves the row out.
 function storageRow(d) {
   const figure = el('span', { class: 'tone-muted', id: 'storage-figure' });
-  const fill = el('span', { class: 'storage-fill' });
+  const bar = progressBar(0);
   const r = el('div', { class: 'row storage-row hidden', id: 'storage-row' },
     el('div', { class: 'storage-top' }, el('span', { class: 'title', text: 'Cloud storage used' }), figure),
-    el('div', { class: 'storage-bar', role: 'presentation' }, fill));
+    bar);
   rpc('drive.about', { drive_id: d.id }).then((a) => {
     if (!a || !a.total || a.used === null || a.used === undefined) return;
     figure.textContent = `${storageSize(a.used)} of ${storageSize(a.total)}`;
-    fill.style.width = `${Math.max(1, Math.min(100, (a.used / a.total) * 100)).toFixed(1)}%`;
+    bar.firstChild.style.width = `${Math.max(1, Math.min(100, (a.used / a.total) * 100)).toFixed(1)}%`;
     r.classList.remove('hidden');
   }, () => {});
   return r;
@@ -808,6 +812,7 @@ const NAV_OF = { libraries: 'about', licenses: 'about', add: 'cloud' };
 let refreshes = 0;
 async function refresh() {
   const mine = ++refreshes;
+  const n = ++moveAsked;
   try {
     const [s, d, st, p] = await Promise.all([
       rpc('settings.get'),
@@ -820,6 +825,7 @@ async function refresh() {
     drives = d;
     status = st;
     model = p.model;
+    tookMove(model.moving, n);
     helpUrl = p.help_url;
     $('version').textContent = `${APP} ${st.version}`;
     if (ui().appearance && ui().appearance !== localStorage.getItem(THEME_KEY)) setAppearance(ui().appearance);
@@ -841,6 +847,7 @@ async function render() {
   // A question asked once: drawn again later, the page does not ask again.
   if (ask) place = name;
   if (ask === 'new_folder') setTimeout(askNewFolder);
+  if (ask === 'move_again') setTimeout(moveAgain);
   const top = scroller && scroller.dataset.place === name ? scroller.scrollTop : 0;
   scroller = el('div', { class: 'scroll', id: 'page', 'data-place': name }, ...folderMissing(), ...nodes);
   content.replaceChildren(scroller);

@@ -48,6 +48,9 @@ param(
     [string]$RcloneConfig
 )
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'test-machine-only.ps1')
+# A developer build with a pipe of its own may be tried anywhere.
+if ($PipeName -eq "arborclone-$($env:USERNAME -replace '[^A-Za-z0-9_\-]', '')" -or $Step -eq 'Fresh') { Assert-TestMachine }
 $utf8 = New-Object Text.UTF8Encoding $false
 $data = Join-Path $env:LOCALAPPDATA 'Arborclone'
 $program = Join-Path $env:LOCALAPPDATA 'Programs\Arborclone'

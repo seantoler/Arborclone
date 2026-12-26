@@ -7,6 +7,7 @@ pub mod db;
 pub mod engine;
 pub mod folder;
 pub mod ignore;
+pub mod moving;
 pub mod names;
 pub mod oauth;
 pub mod previous;

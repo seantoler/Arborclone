@@ -14,6 +14,27 @@
 
 !macro NSIS_HOOK_PREUNINSTALL
   ${If} $UpdateMode <> 1
+    ; The program has to be able to start, or its folder would stay
+    ; registered with Windows and nothing could release it any more (D-102).
+    ${Do}
+      Call un.AppCheckStartable
+      ${If} $AppBlockedFile == ""
+        ${ExitDo}
+      ${EndIf}
+      ${If} $AppOthers == ""
+        StrCpy $AppOthers "Another program"
+      ${EndIf}
+      ${If} ${Silent}
+      ${OrIf} $PassiveMode = 1
+        !insertmacro WriteErrorToConsole "$AppBlockedFile cannot be opened. It is open in: $AppOthers. Nothing was removed.$\n"
+        SetErrorLevel 2
+        Abort "$AppBlockedFile cannot be opened. It is open in: $AppOthers. Nothing was removed."
+      ${EndIf}
+      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "${PRODUCTNAME} cannot be uninstalled yet, because another program lets nobody else open this file:$\r$\n$AppBlockedFile$\r$\n$\r$\nOpen in: $AppOthers$\r$\n$\r$\nClose that program, then choose Retry. If you choose Cancel, nothing is removed." IDRETRY app_try_again
+      SetErrorLevel 2
+      Abort "Nothing was removed."
+      app_try_again:
+    ${Loop}
     DetailPrint "Releasing the ${PRODUCTNAME} folder. Files you downloaded stay on this computer."
     ; --delete-data only when the box is ticked (finding 1 of the 4 Dec
     ; retest); --all-users for the copy installed for everyone, which runs
@@ -30,6 +51,15 @@
     ${EndIf}
     nsExec::ExecToLog '"$INSTDIR\${MAINBINARYNAME}.exe" --uninstall$R1'
     Pop $0
+    ; The ${PRODUCTNAME} folder is being moved (D-101): it has said so, and
+    ; nothing was removed.
+    ${If} $0 == 3
+      ${If} ${Silent}
+        SetErrorLevel 3
+        Quit
+      ${EndIf}
+      Abort "The ${PRODUCTNAME} folder is being moved. Uninstall ${PRODUCTNAME} when that is done."
+    ${EndIf}
   ${EndIf}
 !macroend
 
@@ -86,6 +116,16 @@ Var AppHadPreviousDesktopShortcut
   Pop $0
   ${If} $0 != 0
     DetailPrint "${PRODUCTNAME} will finish moving ${PREVIOUSNAME}'s settings when it starts."
+  ${EndIf}
+  ; For everyone, into a folder a copy was uninstalled from while another
+  ; program had a file of it open: Windows was told to remove that file at
+  ; the next restart, and it is the new copy's now (D-102).
+  ${If} $MultiUser.InstallMode == "AllUsers"
+    nsExec::ExecToLog '"$INSTDIR\${MAINBINARYNAME}.exe" --keep-program-files'
+    Pop $0
+    ${If} $0 != 0
+      DetailPrint "Windows may still remove files of ${PRODUCTNAME} at the next restart. If ${PRODUCTNAME} is gone then, install it again."
+    ${EndIf}
   ${EndIf}
   ; Its desktop shortcut was removed with it: this product's takes its place.
   ${If} $AppHadPreviousDesktopShortcut = 1

@@ -26,6 +26,8 @@ pub(crate) struct AppState {
     trash_seen: std::sync::Mutex<Option<i64>>,
     /// Attention items already told in a notification (UI batch 2).
     attention_seen: std::sync::Mutex<arborclone_app::notify::AttentionWatch>,
+    /// When the service last said that it moves its folder.
+    move_seen: std::sync::Mutex<Option<std::time::Instant>>,
     /// The last finished transfer asked about (None: not asked yet), for
     /// the transfer notifications (SERVICE-BATCH 1.2).
     finished_seen: std::sync::Mutex<Option<u64>>,
@@ -48,6 +50,8 @@ pub(crate) const TRAY: &str = "main";
 pub fn run() {
     let _ = tracing_subscriber::fmt()
         .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
+        // Color codes are for a terminal; anywhere else they are "[2m".
+        .with_ansi(false)
         .try_init();
     let open_at_start = page_arg(std::env::args());
     let state = Arc::new(AppState {
@@ -56,6 +60,7 @@ pub fn run() {
         menu_key: Default::default(),
         trash_seen: Default::default(),
         attention_seen: Default::default(),
+        move_seen: Default::default(),
         finished_seen: Default::default(),
         tray_shown: Default::default(),
         panel_toggle: Default::default(),
@@ -74,10 +79,7 @@ pub fn run() {
             let page = page_arg(args.into_iter()).unwrap_or_else(|| "settings".into());
             open_page(app, &page, None);
         }))
-        .plugin(tauri_plugin_autostart::init(
-            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
-            Some(vec!["--background"]),
-        ))
+        .plugin(autostart_plugin())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
@@ -99,6 +101,7 @@ pub fn run() {
             wait_service,
             advanced_mode,
             crate::panel_gui::panel_state,
+            crate::panel_gui::move_state,
             crate::panel_gui::panel_wanted,
             crate::panel_gui::panel_hide,
             crate::panel_gui::panel_open_folder,
@@ -196,7 +199,7 @@ pub fn run() {
             });
             Ok(())
         })
-        .build(tauri::generate_context!())
+        .build(context())
         .expect("building the app");
     app.run(move |app, ev| {
         if let RunEvent::ExitRequested { api, code, .. } = ev {
@@ -207,6 +210,29 @@ pub fn run() {
             }
         }
     });
+}
+
+/// Tauri's description of the app. A developer build has an identifier of
+/// its own, so that it and an installed copy are two programs to Windows:
+/// the lock that allows one running copy, and the windows' data folder in
+/// `%LOCALAPPDATA%`, go by the identifier (D-097).
+fn context() -> tauri::Context<tauri::Wry> {
+    let mut c = tauri::generate_context!();
+    let own = arborclone_app::own_identifier(&c.config().identifier, arborclone_core::DISTRIBUTION);
+    c.config_mut().identifier = own;
+    c
+}
+
+/// Start at sign-in. The entry goes by the app's name: a developer build
+/// has its own, or it would point an installed copy's entry at itself, or
+/// remove it (D-097).
+fn autostart_plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
+    let b = tauri_plugin_autostart::Builder::new()
+        .args(["--background"])
+        .app_name(arborclone_app::own_name(arborclone_core::DISTRIBUTION));
+    #[cfg(target_os = "macos")]
+    let b = b.macos_launcher(tauri_plugin_autostart::MacosLauncher::LaunchAgent);
+    b.build()
 }
 
 /// `--open=<page>` or `--open <page>` (tests, a second start). WebDriver
@@ -391,6 +417,16 @@ pub(crate) async fn drive_action(app: &AppHandle, st: &AppState, id: &str) -> an
 /// (PLAN.md §6.1); the panel asks for its own view (D-087).
 async fn refresh_menu(app: &AppHandle, st: &AppState) {
     let status = st.client.call("status", json!({})).await;
+    // In the middle of a move the service starts again, on the new folder
+    // (D-101): what is shown stays until it answers.
+    {
+        let mut moving = st.move_seen.lock().unwrap();
+        match &status {
+            Ok(s) => *moving = s["move"].is_object().then(std::time::Instant::now),
+            Err(_) if moving.is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(60)) => return,
+            Err(_) => {}
+        }
+    }
     let drives = st.client.call("drive.list", json!({})).await.unwrap_or(json!([]));
     // The tooltip's words (D-083).
     let headline = match &status {
@@ -398,6 +434,7 @@ async fn refresh_menu(app: &AppHandle, st: &AppState) {
             let state = s["state"].as_str().unwrap_or("");
             let pending = s["pending"].as_i64().unwrap_or(0);
             match state {
+                _ if s["move"].is_object() => format!("{APP_NAME} — {}", arborclone_app::move_view::MOVING_TITLE),
                 // Bytes moving: what and how far (D-062).
                 "Syncing" if s["transfer_line"].is_string() => {
                     format!("{APP_NAME} — {}", s["transfer_line"].as_str().unwrap_or(""))
@@ -607,10 +644,13 @@ fn click_at_start(app: &AppHandle) {
     }
 }
 
-/// Installed, not a build run from `target\` (which has no identity of its
-/// own with Windows).
+/// An installed copy: a build for users, not run from `target\` (which has
+/// no identity of its own with Windows).
 #[cfg(windows)]
 fn installed() -> bool {
+    if !arborclone_core::DISTRIBUTION {
+        return false;
+    }
     let dir = std::env::current_exe()
         .ok()
         .and_then(|e| e.parent().map(|p| p.to_path_buf()));

@@ -25,12 +25,8 @@ fn repo() -> PathBuf {
 }
 
 fn enabled() -> bool {
-    let on = std::env::var("ARBORCLONE_WEBDRIVER").as_deref() == Ok("1")
-        && std::env::var("ARBORCLONE_WEBDRIVER_PANEL").as_deref() == Ok("1");
-    if !on {
-        eprintln!("SKIPPED: set ARBORCLONE_WEBDRIVER=1 and ARBORCLONE_WEBDRIVER_PANEL=1 to drive the tray panel");
-    }
-    on
+    arborclone_testdir::switched_on("ARBORCLONE_WEBDRIVER", "to run the WebDriver tests")
+        && arborclone_testdir::switched_on("ARBORCLONE_WEBDRIVER_PANEL", "to drive the tray panel")
 }
 
 // ------------------------------------------------------------ the service
@@ -520,6 +516,7 @@ fn called(calls: &Calls, method: &str) -> Vec<Value> {
 const HOME: &str = "setPage('home'); setTab('drives'); closeMenu(); hideTip(); openDrives.clear()";
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "drives the tray panel: ARBORCLONE_WEBDRIVER=1, ARBORCLONE_WEBDRIVER_PANEL=1 and --include-ignored"]
 async fn the_tray_panel_in_every_state_and_both_themes() {
     if !enabled() {
         return;
@@ -1379,6 +1376,7 @@ async fn early_click(click: &str, slow: Duration, followed: impl Fn(&Value) -> b
 
 /// D10c of the 22 Dec run: a notification clicked with Arborclone closed.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "drives the tray panel: ARBORCLONE_WEBDRIVER=1, ARBORCLONE_WEBDRIVER_PANEL=1 and --include-ignored"]
 async fn a_notification_click_that_starts_the_app_opens_its_page() {
     if !enabled() {
         return;
@@ -1395,6 +1393,7 @@ async fn a_notification_click_that_starts_the_app_opens_its_page() {
 
 /// The tray icon clicked right after the start, and the tray menu's Quit.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "drives the tray panel: ARBORCLONE_WEBDRIVER=1, ARBORCLONE_WEBDRIVER_PANEL=1 and --include-ignored"]
 async fn a_tray_click_right_after_the_start_is_followed() {
     if !enabled() {
         return;
@@ -1409,6 +1408,7 @@ async fn a_tray_click_right_after_the_start_is_followed() {
 /// The service that cannot be started: the panel says so, and stops saying
 /// it by itself once a service answers.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "drives the tray panel: ARBORCLONE_WEBDRIVER=1, ARBORCLONE_WEBDRIVER_PANEL=1 and --include-ignored"]
 async fn not_running_is_said_only_while_it_is_true() {
     if !enabled() {
         return;

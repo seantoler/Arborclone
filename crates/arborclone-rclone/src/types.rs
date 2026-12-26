@@ -422,6 +422,17 @@ pub struct ConfigPaths {
     pub temp: String,
 }
 
+/// Requests made to one cloud sign-in since the service started (D-055):
+/// how many, and how many of them the service answered by asking for a
+/// slower pace or by refusing the account. One request here is one request
+/// to rclone, which may make several to the service.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct CallCount {
+    pub calls: u64,
+    pub told_to_slow_down: u64,
+    pub refused: u64,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -493,15 +504,4 @@ mod tests {
         let e: RemoteEntry = serde_json::from_str(r#"{"Path":"W","Name":"W","IsDir":true}"#).unwrap();
         assert_eq!(e.mod_time, None);
     }
-}
-
-/// Requests made to one cloud sign-in since the service started (D-055):
-/// how many, and how many of them the service answered by asking for a
-/// slower pace or by refusing the account. One request here is one request
-/// to rclone, which may make several to the service.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct CallCount {
-    pub calls: u64,
-    pub told_to_slow_down: u64,
-    pub refused: u64,
 }

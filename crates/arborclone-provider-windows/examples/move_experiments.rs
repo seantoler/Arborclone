@@ -1,10 +1,10 @@
 //! What Windows does to a registered sync folder that is renamed, released
-//! or registered elsewhere: experiments E1 to E6 of
+//! or registered elsewhere: experiments E1 to E10 of
 //! `docs/design/MOVE-FOLDER.md`. For the test machine only: it registers
 //! its own sync roots (`test-<pid>-<n>`), in throwaway folders, with content
 //! made here. No cloud, no rclone, no Arborclone data.
 //!
-//! `move_experiments <e1|e2|e3|e5|e6|copy> <base folder> [<base on another volume>]`
+//! `move_experiments <e1|e2|e3|e5|e6|e7|e8run|e8check|e9|e10serve|e10break|copy> <base folder> [<base on another volume>]`
 
 #[cfg(not(windows))]
 fn main() {}
@@ -13,7 +13,9 @@ fn main() {}
 fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
     if a.len() < 2 {
-        eprintln!("move_experiments <e1|e2|e3|e5|e6|copy> <base folder> [<base on another volume>]");
+        eprintln!(
+            "move_experiments <e1|e2|e3|e5|e6|e7|e8run|e8check|e9|e10serve|e10break|copy> <base folder> [<base on another volume>]"
+        );
         std::process::exit(2);
     }
     let other = a.get(2).map(std::path::PathBuf::from);
@@ -348,6 +350,12 @@ mod x {
             "e3" => e3(base),
             "e5" => e5(base),
             "e6" => e6(base),
+            "e7" => e7(base),
+            "e8run" => e8run(base),
+            "e8check" => e8check(base),
+            "e9" => e9(base, other.expect("another volume")),
+            "e10serve" => e10serve(base),
+            "e10break" => e10break(base),
             "copy" => copy(base, other.expect("another volume")),
             _ => panic!("unknown experiment {what}"),
         }
@@ -638,6 +646,462 @@ mod x {
         wait("B");
         done("unregister", i.unregister());
         wait("end");
+    }
+
+    /// The move's own rename: never over anything that is there.
+    fn move_no_overwrite(from: &Path, to: &Path) -> Result<(), String> {
+        use windows::core::HSTRING;
+        use windows::Win32::Storage::FileSystem::{MoveFileExW, MOVEFILE_WRITE_THROUGH};
+        unsafe {
+            MoveFileExW(
+                &HSTRING::from(from.as_os_str()),
+                &HSTRING::from(to.as_os_str()),
+                MOVEFILE_WRITE_THROUGH,
+            )
+        }
+        .map_err(|e| e.to_string())
+    }
+
+    fn states(drive: &Path) -> Vec<(String, String)> {
+        KINDS.iter().map(|n| (n.to_string(), state(&drive.join(n)))).collect()
+    }
+
+    fn differences(before: &[(String, String)], after: &[(String, String)]) -> bool {
+        let mut same = true;
+        for (b, a) in before.iter().zip(after) {
+            if a != b {
+                same = false;
+                say(format!("     CHANGED {}: {}  ->  {}", b.0, b.1, a.1));
+            }
+        }
+        if same {
+            say("     every kind of file exactly as before");
+        }
+        same
+    }
+
+    fn where_is(a: &Path, b: &Path) -> String {
+        match (a.exists(), b.exists()) {
+            (true, false) => "the old place only".into(),
+            (false, true) => "the new place only".into(),
+            (true, true) => "BOTH PLACES".into(),
+            (false, false) => "NEITHER PLACE".into(),
+        }
+    }
+
+    /// The registered folder into another parent folder, with things open.
+    fn e7(base: &Path) {
+        let c = Arc::new(Counts::default());
+        let cases = [
+            "nothing open",
+            "a file open, all sharing",
+            "a file open for reading, no delete sharing",
+            "a file open for writing",
+            "a console standing in a folder",
+            "an Explorer window",
+        ];
+        for connected in [true, false] {
+            for (n, case) in cases.iter().enumerate() {
+                let service = if connected { "running" } else { "stopped" };
+                say(format!("E7 into another parent, service {service}, {case}"));
+                let own = base.join(format!("e7-{service}-{n}"));
+                let (a, b) = (own.join("p1/A"), own.join("p2/deeper/A"));
+                std::fs::create_dir_all(&a).unwrap();
+                std::fs::create_dir_all(b.parent().unwrap()).unwrap();
+                let i = id(&format!("e7{service}{n}"));
+                register(&i, &a).unwrap();
+                let mut k = Some(connect(&a, &c, 3).unwrap());
+                let d = fill(&a);
+                let before = states(&d);
+                if !connected {
+                    k.take();
+                }
+                let f = d.join("downloaded.bin");
+                let mut file = None;
+                let mut program = None;
+                match n {
+                    1 => file = Some(std::fs::OpenOptions::new().read(true).share_mode(7).open(&f).unwrap()),
+                    2 => file = Some(std::fs::OpenOptions::new().read(true).share_mode(1).open(&f).unwrap()),
+                    3 => file = Some(std::fs::OpenOptions::new().append(true).share_mode(1).open(&f).unwrap()),
+                    4 => {
+                        program = Some(
+                            Command::new("ping.exe")
+                                .args(["-n", "60", "127.0.0.1"])
+                                .current_dir(d.join("made-here"))
+                                .stdout(std::process::Stdio::null())
+                                .spawn()
+                                .unwrap(),
+                        )
+                    }
+                    5 => {
+                        let _ = Command::new("explorer.exe").arg(d.join("made-here")).status();
+                        std::thread::sleep(std::time::Duration::from_secs(4));
+                    }
+                    _ => {}
+                }
+                let ok = done("rename", move_no_overwrite(&a, &b));
+                say(format!("  the folder is in {}", where_is(&a, &b)));
+                if !ok {
+                    differences(&before, &states(&d));
+                    drop(file.take());
+                    if let Some(mut p) = program.take() {
+                        let _ = p.kill();
+                        let _ = p.wait();
+                    }
+                    if n == 5 {
+                        close_explorer_windows();
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(500));
+                    done("rename again, nothing open now", move_no_overwrite(&a, &b));
+                    say(format!("  the folder is in {}", where_is(&a, &b)));
+                }
+                if b.exists() {
+                    differences(&before, &states(&b.join("Drive")));
+                    k.take();
+                    done("register at the new place", register(&i, &b));
+                    match connect(&b, &c, 3) {
+                        Ok(k2) => {
+                            for f in ["cloud-only.bin", "edited.bin", "opened/cloud-only.bin"] {
+                                say(format!("  open {f}: {}", read_elsewhere(&b.join("Drive").join(f))));
+                            }
+                            say(format!(
+                                "  open ondemand/: {}",
+                                read_elsewhere(&b.join("Drive/ondemand/listed-000000.bin"))
+                            ));
+                            drop(k2);
+                        }
+                        Err(e) => say(format!("  connecting: REFUSED: {e}")),
+                    }
+                }
+                drop(file);
+                if let Some(mut p) = program {
+                    let _ = p.kill();
+                    let _ = p.wait();
+                }
+                if n == 5 {
+                    close_explorer_windows();
+                }
+                drop(k);
+                done("unregister", i.unregister());
+            }
+        }
+        // Something in the way: never overwritten.
+        let (a, b) = (base.join("e7-way/A"), base.join("e7-way/B"));
+        std::fs::create_dir_all(&a).unwrap();
+        std::fs::create_dir_all(&b).unwrap();
+        done("rename onto an empty folder", move_no_overwrite(&a, &b));
+    }
+
+    fn close_explorer_windows() {
+        let _ = Command::new("powershell.exe")
+            .args(["-NoProfile", "-NonInteractive", "-Command"])
+            .arg("(New-Object -ComObject Shell.Application).Windows() | ForEach-Object { $_.Quit() }")
+            .output();
+    }
+
+    /// A small file written so that it is there after a power loss.
+    fn write_safely(p: &Path, text: &str) {
+        let t = p.with_extension("new");
+        let mut f = std::fs::File::create(&t).unwrap();
+        f.write_all(text.as_bytes()).unwrap();
+        f.sync_all().unwrap();
+        drop(f);
+        std::fs::rename(&t, p).unwrap();
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(p)
+            .unwrap()
+            .sync_all()
+            .unwrap();
+    }
+
+    fn e8_id() -> SyncRootId {
+        SyncRootIdBuilder::new("Synclone")
+            .user_security_id(SecurityId::current_user().unwrap())
+            .account_name("test-1-e8")
+            .build()
+    }
+
+    fn many(d: &Path) -> PathBuf {
+        d.join("made-here")
+    }
+
+    /// Moves the folder there and back without end, each rename written down
+    /// before and after, as the move will do it. The host cuts the power.
+    fn e8run(base: &Path) {
+        let c = Arc::new(Counts::default());
+        let (a, b) = (base.join("p1/A"), base.join("p2/deeper/A"));
+        std::fs::create_dir_all(&a).unwrap();
+        std::fs::create_dir_all(b.parent().unwrap()).unwrap();
+        let i = e8_id();
+        register(&i, &a).unwrap();
+        let mut k = connect(&a, &c, 3).unwrap();
+        let d = fill(&a);
+        for n in 0..500 {
+            let mut f = std::fs::File::create(many(&d).join(format!("m{n:03}.txt"))).unwrap();
+            f.write_all(format!("content of {n}").as_bytes()).unwrap();
+            f.sync_all().unwrap();
+        }
+        let list: String = states(&d).iter().map(|(n, s)| format!("{n}\t{s}\n")).collect();
+        write_safely(&base.join("expect.txt"), &list);
+        say("READY");
+        std::fs::write(base.join("ready"), "").unwrap();
+        while !base.join("go").exists() {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        let mut n = 0u32;
+        loop {
+            n += 1;
+            let (from, to) = if n % 2 == 1 { (&a, &b) } else { (&b, &a) };
+            write_safely(&base.join("before.txt"), &format!("{n}"));
+            move_no_overwrite(from, to).unwrap();
+            drop(k);
+            register(&i, to).unwrap();
+            k = connect(to, &c, 3).unwrap();
+            write_safely(&base.join("after.txt"), &format!("{n}"));
+        }
+    }
+
+    /// After the power loss: is the folder in exactly one place, the one the
+    /// record allows, and whole?
+    fn e8check(base: &Path) {
+        let (a, b) = (base.join("p1/A"), base.join("p2/deeper/A"));
+        let num = |n: &str| {
+            std::fs::read_to_string(base.join(n))
+                .ok()
+                .and_then(|t| t.trim().parse::<u32>().ok())
+        };
+        // The control: the power was cut with no rename ever begun.
+        let control = base.ends_with("e8-0");
+        let (mut before, mut after) = (num("before.txt"), num("after.txt"));
+        say(format!("  written down: started {before:?}, finished {after:?}"));
+        if control {
+            before = before.or(Some(0));
+            after = after.or(Some(0));
+        }
+        // `exists` calls every error "not there": say which one it is.
+        for p in [&a, &b] {
+            say(format!(
+                "  {}: {:?}",
+                p.display(),
+                std::fs::symlink_metadata(p).map(|m| m.file_attributes())
+            ));
+        }
+        say(format!("  the folder is in {}", where_is(&a, &b)));
+        let (Some(before), true) = (before, a.exists() != b.exists()) else {
+            say("  RESULT: BAD");
+            return;
+        };
+        let at = if b.exists() { &b } else { &a };
+        // Odd renames end at B, even ones at A.
+        let fits = |n: u32| (n % 2 == 1) == b.exists();
+        let mut good = if after == Some(before) {
+            fits(before)
+        } else {
+            after.unwrap_or(0) + 1 == before
+        };
+        say(format!("  the record fits: {good}"));
+        let want: Vec<(String, String)> = std::fs::read_to_string(base.join("expect.txt"))
+            .unwrap()
+            .lines()
+            .filter_map(|l| l.split_once('\t').map(|(n, s)| (n.to_string(), s.to_string())))
+            .collect();
+        let d = at.join("Drive");
+        // Everything as it was, and every small file with its content?
+        let look = |when: &str| {
+            say(format!("  -- {when}"));
+            let same = differences(&want, &states(&d));
+            let mut whole = 0;
+            let mut errors = std::collections::BTreeMap::<String, u32>::new();
+            for n in 0..500 {
+                match std::fs::read_to_string(many(&d).join(format!("m{n:03}.txt"))) {
+                    Ok(t) if t == format!("content of {n}") => whole += 1,
+                    Ok(_) => *errors.entry("OTHER CONTENT".into()).or_default() += 1,
+                    Err(e) => *errors.entry(e.to_string()).or_default() += 1,
+                }
+            }
+            say(format!("  small files with their content: {whole} of 500 {errors:?}"));
+            say(format!(
+                "  LOOK {when}: {}",
+                if same && whole == 500 { "ALL THERE" } else { "NOT ALL" }
+            ));
+            same && whole == 500
+        };
+        let i = e8_id();
+        windows_says(&i, &[&a, &b]);
+        if !look("at once, nothing registered or connected") {
+            say(format!(
+                "  another program reads ordinary.txt: {}",
+                read_elsewhere(&d.join("ordinary.txt"))
+            ));
+            std::thread::sleep(std::time::Duration::from_secs(30));
+            look("30 s later, still nothing done");
+        }
+        let c = Arc::new(Counts::default());
+        good &= done("register where it was found", register(&i, at));
+        look("registered, not connected");
+        match connect(at, &c, 3) {
+            Ok(k) => {
+                // What counts: this is how the service will see it.
+                good &= look("registered and connected");
+                for f in [
+                    "cloud-only.bin",
+                    "freed.bin",
+                    "edited.bin",
+                    "ondemand/listed-000000.bin",
+                ] {
+                    let r = read_elsewhere(&d.join(f));
+                    good &= r.starts_with("read ");
+                    say(format!("  open {f}: {r}"));
+                }
+                drop(k);
+            }
+            Err(e) => {
+                good = false;
+                say(format!("  connecting: REFUSED: {e}"));
+            }
+        }
+        done("unregister", i.unregister());
+        say(format!("  RESULT: {}", if good { "GOOD" } else { "BAD" }));
+    }
+
+    /// Another sync program, with its own registered folder, that serves its
+    /// files until `stop` is there: 60 folders nobody has opened, each with
+    /// cloud-only files. Started again after a power cut it goes on.
+    fn e10serve(base: &Path) {
+        let root = base.join("Other sync program");
+        let new = !root.exists();
+        std::fs::create_dir_all(&root).unwrap();
+        let i = SyncRootIdBuilder::new("OtherSyncProgram")
+            .user_security_id(SecurityId::current_user().unwrap())
+            .account_name("test-1-e10")
+            .build();
+        if new {
+            register(&i, &root).unwrap();
+        }
+        let c = Arc::new(Counts::default());
+        let k = connect(&root, &c, 2).unwrap();
+        if new {
+            for n in 0..60 {
+                phdir(&format!("ondemand-{n:02}")).create(&root).unwrap();
+            }
+        }
+        say("READY");
+        std::fs::write(base.join("ready"), "").unwrap();
+        while !base.join("stop").exists() {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        say(format!(
+            "  asked for {} folders and {} files",
+            c.listed.load(Ordering::SeqCst),
+            c.fetched.load(Ordering::SeqCst)
+        ));
+        drop(k);
+    }
+
+    /// The control: a folder renamed to a longer path and connected without
+    /// the short connection before it, which is what must not happen.
+    fn e10break(base: &Path) {
+        let c = Arc::new(Counts::default());
+        let (a, b) = (base.join("A"), base.join("a longer path/A"));
+        std::fs::create_dir_all(&a).unwrap();
+        std::fs::create_dir_all(b.parent().unwrap()).unwrap();
+        let i = id("e10");
+        register(&i, &a).unwrap();
+        let k = connect(&a, &c, 3).unwrap();
+        fill(&a);
+        drop(k);
+        move_no_overwrite(&a, &b).unwrap();
+        register(&i, &b).unwrap();
+        let k = connect(&b, &c, 3).unwrap();
+        say("READY");
+        std::fs::write(base.join("ready"), "").unwrap();
+        while !base.join("stop").exists() {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        drop(k);
+        done("unregister", i.unregister());
+    }
+
+    /// The move to another disk: the same ID registered there while the old
+    /// folder is whole; can the old one then be released by its path, and
+    /// does the new one stay as it is?
+    fn e9(base: &Path, other: &Path) {
+        for old_running in [false, true] {
+            let c = Arc::new(Counts::default());
+            let n = if old_running { "running" } else { "stopped" };
+            say(format!("E9 the new place registered with the old service {n}"));
+            let (a, b) = (base.join(format!("e9-{n}")), other.join(format!("e9-{n}")));
+            std::fs::create_dir_all(&a).unwrap();
+            std::fs::create_dir_all(&b).unwrap();
+            let i = id(&format!("e9{n}"));
+            register(&i, &a).unwrap();
+            let mut old = Some(connect(&a, &c, 3).unwrap());
+            let d = fill(&a);
+            let before = states(&d);
+            if !old_running {
+                old.take();
+            }
+            if !done("register the same ID on the other disk", register(&i, &b)) {
+                let _ = i.unregister();
+                continue;
+            }
+            windows_says(&i, &[&a, &b]);
+            let new = connect(&b, &c, 3);
+            say(format!(
+                "  connect to the new one: {}",
+                new.as_ref()
+                    .map(|_| "OK".to_string())
+                    .unwrap_or_else(|e| format!("REFUSED: {e}"))
+            ));
+            phdir("Drive").has_no_children().create(&b).unwrap();
+            ph("cloud-only.bin", SIZE).create(b.join("Drive")).unwrap();
+            ph("second.bin", SIZE).create(b.join("Drive")).unwrap();
+            say("  the old folder meanwhile:");
+            differences(&before, &states(&d));
+            if old_running {
+                say(format!(
+                    "  open a cloud-only file in the old one: {}",
+                    read_elsewhere(&d.join("cloud-only.bin"))
+                ));
+                old.take();
+            } else {
+                // Going back: the old one can be served again as it is.
+                match connect(&a, &c, 3) {
+                    Ok(k) => {
+                        say(format!(
+                            "  going back, open a cloud-only file in the old one: {}",
+                            read_elsewhere(&d.join("cloud-only.bin"))
+                        ));
+                        drop(k);
+                    }
+                    Err(e) => say(format!("  going back: connecting to the old one REFUSED: {e}")),
+                }
+            }
+            done("release the old one by its path (CfUnregisterSyncRoot)", unsafe {
+                windows::Win32::Storage::CloudFilters::CfUnregisterSyncRoot(&windows::core::HSTRING::from(
+                    a.as_os_str(),
+                ))
+            });
+            show("the old folder now", &d);
+            windows_says(&i, &[&a, &b]);
+            say(format!(
+                "  open a cloud-only file in the new one: {}",
+                read_elsewhere(&b.join("Drive/cloud-only.bin"))
+            ));
+            drop(new);
+            match connect(&b, &c, 3) {
+                Ok(k) => {
+                    say(format!(
+                        "  connected to the new one again; open another: {}",
+                        read_elsewhere(&b.join("Drive/second.bin"))
+                    ));
+                    drop(k);
+                }
+                Err(e) => say(format!("  connecting to the new one again: REFUSED: {e}")),
+            }
+            done("unregister", i.unregister());
+        }
     }
 
     /// File times on a copy to another volume, and who may open a new

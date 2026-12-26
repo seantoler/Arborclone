@@ -116,7 +116,11 @@ param(
     # they do not match the signed-in account, no service's own trash is
     # ever emptied (test-accounts.ps1, D-064).
     [string]$TestAccounts,
-    [string]$Snapshot
+    [string]$Snapshot,
+    # Check 19: the top of a second disk (vm-run.ps1 makes one inside the
+    # test machine). Without it, and without -Local, only the move on the
+    # same disk is checked.
+    [string]$OtherDisk
 )
 
 $ErrorActionPreference = 'Stop'
@@ -162,6 +166,9 @@ if (-not $script:Only.Count) { $script:Only = $null }
 $script:LocalMode = [bool]$Local
 $script:RcloneConfigArgs = @()
 $script:LocalService = $null
+. (Join-Path $PSScriptRoot 'test-machine-only.ps1')
+# -Local starts a service of its own, under names of its own.
+if (-not $Local -or $InstalledCopy) { Assert-TestMachine }
 . (Join-Path $PSScriptRoot 'test-accounts.ps1')
 . (Join-Path $PSScriptRoot 'kit-helpers.ps1')
 $script:TestAccountRecord = Read-TestAccountRecord $TestAccounts
@@ -172,8 +179,11 @@ $script:AllowedMethods = @(
     'status', 'drive.list', 'settings.get', 'activity', 'ops', 'attention', 'trash.list', 'conflicts.list',
     'sync', 'drive.pause', 'drive.resume', 'drive.remove', 'drive.connect', 'trash.restore', 'trash.empty',
     'conflicts.resolve', 'cloud.calls', 'drive.remove_preview', 'drive.remove_for_good', 'drive.emptied_ok', 'transfers',
-    'unsyncable', 'update.check', 'report.save', 'drive.web_url', 'settings.set', 'drive.bring_in'
+    'unsyncable', 'update.check', 'report.save', 'drive.web_url', 'settings.set', 'drive.bring_in',
+    'location.move_check', 'location.move', 'location.move_seen'
 )
+# Where check 19 may move the Arborclone folder: its own places, and home.
+$script:MovePlaces = @()
 
 function Say([string]$text) {
     Write-Host ("[{0}] {1}" -f (Get-Date).ToString('HH:mm:ss'), $text)
@@ -214,6 +224,10 @@ function Invoke-Rpc {
         }
         if ($Method -eq 'drive.remove') {
             $no = Get-DisconnectRefusal $Params $script:Brought
+            if ($no) { throw $no }
+        }
+        if ($Method -eq 'location.move_check' -or $Method -eq 'location.move') {
+            $no = Get-MoveRefusal $Params $script:MovePlaces
             if ($no) { throw $no }
         }
         if ($Method -eq 'drive.bring_in') {
@@ -842,6 +856,19 @@ function Invoke-Check {
 # -Local: a service of its own on two drives backed by rclone's local
 # backend. Its folder, settings, pipe and Explorer entry are its own.
 
+function Start-LocalProcess {
+    $s = $script:LocalService
+    # Through cmd only so that the service's log goes to a file; no window.
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = $env:ComSpec
+    $psi.Arguments = '/d /s /c ""' + $s.Exe + '" ' + $s.Arg + ' 2>>"' + $s.Log + '""'
+    $psi.UseShellExecute = $false
+    $psi.CreateNoWindow = $true
+    foreach ($k in $s.Vars.Keys) { $psi.EnvironmentVariables[$k] = "$($s.Vars[$k])" }
+    $s.Process = [System.Diagnostics.Process]::Start($psi)
+    return $s.Process
+}
+
 function Start-LocalService {
     if (-not $ServiceExe) { throw '-Local needs -ServiceExe (a developer build: target\debug\arborclonectl.exe or Arborclone.exe)' }
     $exe = (Resolve-Path -LiteralPath $ServiceExe).Path
@@ -869,7 +896,8 @@ function Start-LocalService {
     $root = Join-Path $base 'Arborclone'
     $state = if ($InstalledCopy) { Join-Path $env:LOCALAPPDATA 'Arborclone' } else { Join-Path $base 'state' }
     foreach ($p in $base, $state, (Join-Path $state 'logs')) { [void](New-Item -ItemType Directory -Path $p -Force) }
-    if (-not $InstalledCopy) { [void](New-Item -ItemType Directory -Path $root -Force) }
+    $other = Join-Path $base 'other disk'
+    if (-not $InstalledCopy) { [void](New-Item -ItemType Directory -Path $root, $other -Force) }
     # Each "cloud" is a folder, reached through an rclone alias. The alias
     # points below a folder named _synclone-test, which Arborclone never
     # takes over by itself as a drive (the live-test rule, D-034); the
@@ -891,25 +919,22 @@ function Start-LocalService {
     } else {
         $script:PipeName = "arborclone-retest-$PID"
         $vars = @{
-            ARBORCLONE_STATE_DIR = $state; ARBORCLONE_ROOT = $root; ARBORCLONE_SOCKET = "\\.\pipe\$($script:PipeName)"
+            ARBORCLONE_STATE_DIR = $state; ARBORCLONE_SOCKET = "\\.\pipe\$($script:PipeName)"
             ARBORCLONE_RCLONE_CONFIG = $conf; ARBORCLONE_RCLONE = $script:RcloneExe; ARBORCLONE_SYNC_ROOT_ACCOUNT = $account
             RCLONE_CONFIG = $conf
             # A folder on this disk is copied in no time; a limit makes an
             # upload last long enough to be renamed while it runs.
             ARBORCLONE_RCLONE_ARGS = '--bwlimit 3M'
+            # For check 19 this folder counts as another disk.
+            ARBORCLONE_MOVE_OTHER_DISK = $other
         }
+        # Its folder is written down as a chosen one is: a folder given by
+        # ARBORCLONE_ROOT is not Arborclone's to move (check 19).
+        [IO.File]::WriteAllText((Join-Path $state 'folder.txt'), $root, (New-Object System.Text.UTF8Encoding($false)))
     }
     $arg = if ((Split-Path $exe -Leaf) -like 'arborclonectl*') { 'daemon' } else { '--service' }
-    $script:LocalService = @{ Base = $base; BaseRoot = (Resolve-Path -LiteralPath $baseRoot).Path; Account = $account; Exe = $exe; Process = $null; Installed = [bool]$InstalledCopy }
-    # Through cmd only so that the service's log goes to a file; no window.
-    $psi = New-Object System.Diagnostics.ProcessStartInfo
-    $psi.FileName = $env:ComSpec
-    $psi.Arguments = '/d /s /c ""' + $exe + '" ' + $arg + ' 2>>"' + (Join-Path $state 'logs\daemon.log') + '""'
-    $psi.UseShellExecute = $false
-    $psi.CreateNoWindow = $true
-    foreach ($k in $vars.Keys) { $psi.EnvironmentVariables[$k] = "$($vars[$k])" }
-    $proc = [System.Diagnostics.Process]::Start($psi)
-    $script:LocalService.Process = $proc
+    $script:LocalService = @{ Base = $base; BaseRoot = (Resolve-Path -LiteralPath $baseRoot).Path; Account = $account; Exe = $exe; Process = $null; Installed = [bool]$InstalledCopy; Other = $other; Arg = $arg; Vars = $vars; Log = (Join-Path $state 'logs\daemon.log') }
+    $proc = Start-LocalProcess
     $script:StateDir = $state
     Say "Local mode: started $(Split-Path $exe -Leaf) (process $($proc.Id)) on $base"
     # The first registration of an Arborclone folder can be refused for a
@@ -2193,6 +2218,308 @@ function Invoke-Check11 {
     )
 }
 
+# ---------------------------------------------------------------------
+# Check 19 (D-101): the Arborclone folder is moved to another disk and
+# back, and to another folder on its disk and back. Before and after each:
+# every file and folder of the run with its size, time, state and (with
+# content here) SHA-256, the cloud, and what Arborclone has on record.
+# In the middle of the first of each kind Arborclone is stopped from
+# outside, as by a power cut: the move must be undone, whole, at its start.
+# One file is held open by the kit meanwhile, so that the stop always
+# falls inside the move.
+
+function Get-MoveLocal($D) {
+    # On the long form of the path: the run has names over 260 characters.
+    $top = '\\?\' + $D.RunLocal.TrimEnd('\') + '\'
+    $out = New-Object System.Collections.ArrayList
+    foreach ($p in [IO.Directory]::GetDirectories($top, '*', 'AllDirectories')) {
+        $a = [int][IO.File]::GetAttributes($p)
+        [void]$out.Add("$($p.Substring($top.Length))\|kept=$([bool]($a -band 0x80000))")
+    }
+    foreach ($p in [IO.Directory]::GetFiles($top, '*', 'AllDirectories')) {
+        $a = [int][IO.File]::GetAttributes($p)
+        $f = New-Object IO.FileInfo $p
+        # Reading a file that is only in the cloud would download it.
+        $sha = 'cloud only'
+        if (-not ($a -band 0x400000)) {
+            $s = [IO.File]::Open($p, 'Open', 'Read', 'ReadWrite, Delete')
+            $h = [Security.Cryptography.SHA256]::Create()
+            try { $sha = ([BitConverter]::ToString($h.ComputeHash($s))) -replace '-', '' } finally { $h.Dispose(); $s.Dispose() }
+        }
+        [void]$out.Add("$($p.Substring($top.Length))|$($f.Length)|$($f.LastWriteTimeUtc.ToString('yyyy-MM-dd HH:mm:ss'))|kept=$([bool]($a -band 0x80000))|freed=$([bool]($a -band 0x100000))|$($a -band 7)|$sha")
+    }
+    return @($out | Sort-Object)
+}
+
+# Path, size, ID and time of everything in the cloud: the whole folder of a
+# one-folder drive; of a whole cloud the run's folder and what is at its top.
+function Get-MoveCloud($D) {
+    # Filled one by one: PowerShell takes a list of one list apart.
+    $asked = New-Object System.Collections.ArrayList
+    if ($D.CloudFolder) { [void]$asked.Add(@('-R', "$($D.Remote):$($D.CloudFolder)")) }
+    else { [void]$asked.Add(@('-R', (Get-CloudPath $D ''))); [void]$asked.Add(@('--max-depth=1', "$($D.Remote):")) }
+    $out = @()
+    foreach ($a in $asked) {
+        $r = Invoke-Rclone (@('lsf', '--format', 'psit') + $a) 600
+        if ($r.Code -ne 0) { throw "could not list the cloud of $($D.Name): $(Get-LastLine $r.Err)" }
+        # A folder's own time is the service's business, not a file's.
+        $out += @($r.Out -split "`r?`n" | Where-Object { $_ } | ForEach-Object { if ($_ -match '^[^;]*/;') { ($_ -split ';')[0, 2] -join ';' } else { $_ } })
+    }
+    return @($out | Sort-Object)
+}
+
+# Of the steps only those that failed for good. A step that waits is done by
+# the time of the second look (it is waited for), and a look at the cloud can
+# queue one at the very moment of the first: such a step is no difference
+# (24 Dec). That waiting steps come through a move, also one cut off anywhere,
+# is what cut_off_anywhere_* in move_folder.rs checks.
+function Get-MoveRecords($D) {
+    $out = @()
+    $out += @(Get-RunOps $D '' @('failed') | ForEach-Object { "step $($_.kind) $($_.path)" })
+    $out += @(Get-OwnTrash $D '' | ForEach-Object { "trash $($_.id) $($_.path)" })
+    $out += @(Get-OwnConflicts $D '' | ForEach-Object { "conflict $($_.id) $($_.path)" })
+    return @($out | Sort-Object)
+}
+
+# How many files in the Arborclone folder are in no connected drive: those of
+# drives that were disconnected, and what someone put at the top. No cloud
+# has them, so after a move to another disk their old copies must be in the
+# Recycle Bin, and nothing else (round of 25 Dec: 16 of them).
+function Get-LooseFileCount([string]$Root) {
+    $of = @(Invoke-Rpc 'drive.list' | ForEach-Object { '\\?\' + "$($_.folder)".TrimEnd('\') + '\' })
+    $n = 0
+    foreach ($p in [IO.Directory]::GetFiles('\\?\' + $Root.TrimEnd('\'), '*', 'AllDirectories')) {
+        if (-not @($of | Where-Object { $p.StartsWith($_, [StringComparison]::OrdinalIgnoreCase) }).Count) { $n++ }
+    }
+    return $n
+}
+
+# Where each drive's folder is now.
+function Update-DriveFolders {
+    foreach ($d in $script:AllDrives) {
+        $now = Get-DriveNow $d
+        if ($now) { $d.Folder = "$($now.folder)"; $d.RunLocal = Join-Path $d.Folder $script:RunName }
+    }
+}
+
+# Stopped as by a power cut: no word to it, its rclone goes with it.
+function Stop-ServiceHard {
+    if ($script:LocalMode) {
+        [void](Start-Tool (Join-Path $env:SystemRoot 'System32\taskkill.exe') @('/PID', "$($script:LocalService.Process.Id)", '/T', '/F') 30)
+        Assert ($script:LocalService.Process.WaitForExit(20000)) 'the service did not stop'
+    } else {
+        Get-Process -Name Arborclone -ErrorAction SilentlyContinue | Stop-Process -Force
+        Wait-Until { -not (Get-Process -Name Arborclone -ErrorAction SilentlyContinue) } -TimeoutSec 20 -What 'Arborclone to be stopped'
+    }
+}
+
+function Start-ServiceAgain {
+    if ($script:LocalMode) { [void](Start-LocalProcess) } else { Start-Process $script:ArborcloneExe -ArgumentList '--background' }
+    Wait-Until { try { [void](Get-Status); $true } catch { $false } } -TimeoutSec 180 -What 'Arborclone to answer after it was started again'
+}
+
+# The uninstaller while a move is on (D-101): it says no and touches nothing.
+function Assert-UninstallRefused {
+    $dir = Split-Path $script:ArborcloneExe -Parent
+    $u = Join-Path $dir 'uninstall.exe'
+    Assert (Test-Path -LiteralPath $u) "no uninstaller beside $($script:ArborcloneExe)"
+    $before = @(Get-ChildItem -LiteralPath $dir -Recurse -File | ForEach-Object { "$($_.FullName)|$($_.Length)" })
+    # With _?= it runs from its place, so its exit code is its own.
+    $p = Start-Process $u -ArgumentList '/S', "_?=$dir" -PassThru
+    [void]$p.Handle
+    Assert ($p.WaitForExit(120000)) 'the uninstaller did not end'
+    Assert ($p.ExitCode -eq 3) "the uninstaller ended with $($p.ExitCode) during a move, expected 3 (refused)"
+    $diff = @(Compare-Lines $before @(Get-ChildItem -LiteralPath $dir -Recurse -File | ForEach-Object { "$($_.FullName)|$($_.Length)" }))
+    Assert ($diff.Count -eq 0) "the refused uninstall changed the program folder: $($diff -join '; ')"
+    Assert ([bool](Get-Status).move) 'the move is not on any more after the refused uninstall'
+}
+
+# One move. -Stop: Arborclone is stopped in the middle and must be back
+# where it was. Otherwise it must be at $To. Then everything is compared.
+function Invoke-MoveCase {
+    param([string]$Id, [string]$Title, [string]$To, [bool]$SameDisk, [switch]$Stop, [switch]$Uninstall)
+    $t = Get-Now
+    $held = $null
+    $mark = Get-ActivityMark
+    $logFrom = Get-LogLength
+    try {
+        $from = "$((Get-Status).sync_root)".TrimEnd('\')
+        # A look at a cloud queues steps for a few seconds later: nothing may
+        # be waiting for twice that long, or it is done meanwhile and missed.
+        $idle = @{ Since = Get-Now }
+        Wait-Until {
+            foreach ($d in $script:MoveDrives) { if (@(Get-RunOps $d '').Count) { $idle.Since = Get-Now } }
+            ((Get-Now) - $idle.Since).TotalSeconds -ge 7
+        } -TimeoutSec 300 -What 'nothing to be waiting before the move' -Detail { foreach ($d in $script:MoveDrives) { Show-Stuck $d '' } }
+        $before = @{}
+        foreach ($d in $script:MoveDrives) { $before[$d.Id] = @{ Local = Get-MoveLocal $d; Cloud = Get-MoveCloud $d; Records = Get-MoveRecords $d } }
+        $loose = if ($SameDisk) { 0 } else { Get-LooseFileCount $from }
+        $check = Invoke-Rpc 'location.move_check' @{ path = $To } 300
+        Assert ([bool]$check.ok) "refused: $($check.title) $($check.reason)"
+        Assert ([bool]$check.same_disk -eq $SameDisk) "Arborclone says same disk: $($check.same_disk)"
+        Assert ("$($check.path)".TrimEnd('\') -eq $To) "the new place would be $($check.path), expected $To"
+        Assert ([int]$check.recycles -eq $loose) "$($check.recycles) old copies would go to the Recycle Bin, expected the $loose file(s) that are in no drive"
+        $was = "$((Get-Status).move_result.id)"
+        $how = ''
+        if ($Stop) {
+            $held = [IO.File]::Open((Get-LocalPath $script:MoveDrives[0] 'c19/zz held open.txt'), 'Open', 'ReadWrite', 'None')
+            [void](Invoke-Rpc 'location.move' @{ path = $To } 300)
+            Wait-Until { "$((Get-Status).move.stage)" -eq 'open' } -TimeoutSec 600 -What 'the move to wait for the file the kit holds open' -Detail { (Get-Status).move | ConvertTo-Json -Compress } -EveryMs 200
+            $m = (Get-Status).move
+            Assert (@($m.files).Count -eq 1 -and "$($m.files)" -like '*zz held open.txt') "the move names '$(@($m.files) -join "', '")' as the open file"
+            if ($Uninstall) { Assert-UninstallRefused; $how = 'the uninstaller refused (exit code 3) and removed nothing; ' }
+            $how += "stopped with $($m.done) of $($m.total) bytes copied"
+            Stop-ServiceHard
+            $held.Dispose(); $held = $null
+            Start-ServiceAgain
+        } else {
+            [void](Invoke-Rpc 'location.move' @{ path = $To } 300)
+        }
+        $over = { try { $s = Get-Status; $s -and -not $s.move -and "$($s.move_result.id)" -ne $was } catch { $false } }
+        Wait-Until $over -TimeoutSec 1800 -What 'the move to be over' -Detail { (Get-Status).move | ConvertTo-Json -Compress }
+        $took = ((Get-Now) - $t).TotalSeconds
+        $s = Get-Status
+        $r = $s.move_result
+        $want = if ($Stop) { $from } else { $To }
+        $gone = if ($Stop) { $To } else { $from }
+        Assert ("$($s.sync_root)".TrimEnd('\') -eq $want) "the Arborclone folder is $($s.sync_root), expected $want ($($r.why))"
+        Assert ([bool]$r.ok -eq (-not $Stop)) "the result says ok: $($r.ok) $($r.why)"
+        if ($Stop) { Assert ("$($r.why)" -like '*restarted during the move*') "the reason given: $($r.why)" }
+        else { Assert (@($r.left).Count -eq 0 -and -not $r.not_cleared -and [int]$r.recycled -eq $loose) "left behind, or not the $loose file(s) in no drive to the Recycle Bin: $($r | ConvertTo-Json -Compress -Depth 5)" }
+        Assert (-not (Test-Path -LiteralPath $gone)) "$gone is still there"
+        $half = @(Get-ChildItem -LiteralPath (Split-Path $To -Parent) -Force -ErrorAction SilentlyContinue | Where-Object { $_.FullName -ne $want -and $_.Name -notlike '$*' -and $_.Name -ne 'System Volume Information' })
+        if ($SameDisk -eq $false -and $To -like "$($script:MoveOther)*") { Assert ($half.Count -eq 0) "left on the other disk: $(@($half | ForEach-Object Name) -join ', ')" }
+        [void](Invoke-Rpc 'location.move_seen')
+        Update-DriveFolders
+        $root = Get-Acl -LiteralPath $want
+        $mine = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+        $others = @($root.Access | ForEach-Object { try { $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value } catch { "$($_.IdentityReference)" } } | Where-Object { $_ -notin $mine, 'S-1-5-18', 'S-1-5-32-544', 'S-1-3-0', 'S-1-3-4' } | Sort-Object -Unique)
+        if (-not $Stop) { Assert ($others.Count -eq 0) "others can open the moved folder: $($others -join ', ')" }
+        Add-Result $Id '(all drives)' 'PASS' ((Get-Now) - $t).TotalSeconds $Title ("{0}{1:0} s; {2:0.0} MB with content" -f $(if ($how) { "$how; " } else { '' }), $took, ([int64]$check.bytes / 1MB))
+    } catch {
+        $why = Get-ErrorText $_
+        if ($held) { $held.Dispose() }
+        try { Update-DriveFolders } catch { }
+        Add-Result $Id '(all drives)' 'FAIL' ((Get-Now) - $t).TotalSeconds $Title $why @(Get-LogLines $logFrom @('move', 'moving') 12)
+        return $false
+    }
+    foreach ($d in $script:MoveDrives) {
+        $t = Get-Now
+        $what = 'Every file, the cloud and the records are as before'
+        try {
+            # Nothing may still be on its way when it is compared.
+            Wait-Until { try { @(Get-RunOps $d '').Count -eq 0 -and [IO.Directory]::Exists($d.RunLocal) } catch { $false } } -TimeoutSec 180 -What 'the drive to be idle after the move' -Detail { Show-Stuck $d '' }
+            Invoke-Refresh $d
+            $b = $before[$d.Id]
+            $now = Get-MoveLocal $d
+            $diff = @(Compare-Lines $b.Local $now)
+            Assert ($diff.Count -eq 0) "files on this PC differ: $($diff -join '; ')"
+            $diff = @(Compare-Lines $b.Cloud (Get-MoveCloud $d))
+            Assert ($diff.Count -eq 0) "the cloud differs: $($diff -join '; ')"
+            $diff = @(Compare-Lines $b.Records (Get-MoveRecords $d))
+            Assert ($diff.Count -eq 0) "Arborclone's records differ: $($diff -join '; ')"
+            $acts = @(Get-Act $d '' -Kind @('upload', 'download', 'trash', 'delete', 'rename', 'move', 'conflict') -Mark $mark -Under)
+            Assert ($acts.Count -eq 0) "Arborclone did something with the files: $(@($acts | Select-Object -First 5 | ForEach-Object { $_.line }) -join '; ')"
+            foreach ($f in $script:MoveFiles.Keys) { Wait-Icon $d $f @($script:MoveFiles[$f]) 'after the move' }
+            $n = @($now | Where-Object { $_ -notmatch '\\\|kept=' })
+            Add-Result $Id $d.Name 'PASS' ((Get-Now) - $t).TotalSeconds $what "$($n.Count) file(s), $(@($n | Where-Object { $_ -like '*|cloud only' }).Count) of them only in the cloud; $($b.Cloud.Count) in the cloud"
+        } catch {
+            Add-Result $Id $d.Name 'FAIL' ((Get-Now) - $t).TotalSeconds $what (Get-ErrorText $_) (Get-FailureContext $d $mark $logFrom 'c19')
+        }
+    }
+    # The folder is where it should be: the next move can be tried too.
+    return $true
+}
+
+function Invoke-Check19 {
+    if (-not (Test-Wanted '19')) { return }
+    if (-not $script:LocalMode -and $PauseBetweenChecksSec -gt 0) { Start-Sleep -Seconds $PauseBetweenChecksSec }
+    Test-ServiceHolds
+    $script:MoveDrives = @($script:AllDrives | Where-Object { -not $_.Broken })
+    if (-not $script:MoveDrives.Count) { Add-Result '19' '(all drives)' 'SKIP' 0 'The Arborclone folder is moved and back' 'not run: no drive to use'; return }
+    $t = Get-Now
+    $home19 = $null
+    # 1 cloud, 2 on this device, 3 always kept.
+    $script:MoveFiles = [ordered]@{ 'c19/only in the cloud.txt' = 1; 'c19/here.txt' = 2; 'c19/always here.txt' = 3; 'c19/one/two/three/deep.txt' = 2; 'c19/one/in the cloud too.txt' = 1; 'c19/zz held open.txt' = 2 }
+    try {
+        $home19 = "$((Get-Status).sync_root)".TrimEnd('\')
+        # Back home: a folder with another name (the test machine's is from
+        # before the rename, C:\Synclone) gets an Arborclone folder in it.
+        $back19 = if ((Split-Path $home19 -Leaf) -eq 'Arborclone') { $home19 } else { Join-Path $home19 'Arborclone' }
+        $aside = Join-Path (Split-Path $home19 -Parent) "Arborclone kit $($script:Stamp)"
+        $sameTo = Join-Path $aside 'Arborclone'
+        $script:MoveOther = if ($OtherDisk) { $OtherDisk } elseif ($script:LocalMode -and -not $InstalledCopy) { $script:LocalService.Other } else { $null }
+        $otherTo = if ($script:MoveOther) { Join-Path $script:MoveOther 'Arborclone' } else { $null }
+        foreach ($p in @($sameTo, $otherTo)) { if ($p) { Assert (-not (Test-Path -LiteralPath $p)) "$p is there already" } }
+        $script:MovePlaces = @(@($home19, $back19, $sameTo, $otherTo) | Where-Object { $_ } | Select-Object -Unique)
+        # On this PC (-Local) no file is made that ends in its Recycle Bin.
+        if (-not $script:LocalMode) { [IO.File]::WriteAllText((Join-Path $home19 "in no drive $($script:Stamp).txt"), 'in no drive') }
+        $mark = Get-ActivityMark
+        foreach ($d in $script:MoveDrives) {
+            foreach ($f in $script:MoveFiles.Keys) { New-RunFolder $d (Split-Path $f -Parent).Replace('\', '/'); Write-RunFile $d $f (Text "for the move: $f`r`n") }
+            # Enough to be copied for a moment.
+            Write-RunFile $d 'c19/bigger.bin' (New-Bytes (12 * 1024 * 1024) 19)
+        }
+        foreach ($d in $script:MoveDrives) {
+            Wait-Uploaded $d 'c19/bigger.bin' (12 * 1024 * 1024) $mark 600
+            Wait-Until { @(Get-RunOps $d '').Count -eq 0 } -TimeoutSec 300 -What 'the drive to be idle before the move' -Detail { Show-Stuck $d '' }
+            foreach ($f in $script:MoveFiles.Keys) {
+                Wait-Icon $d $f @(2, 3) 'after its upload'
+                if ($script:MoveFiles[$f] -eq 1) { Set-FreeUpSpace $d $f }
+                if ($script:MoveFiles[$f] -eq 3) {
+                    $r = Start-Tool (Join-Path $env:SystemRoot 'System32\attrib.exe') @('+P', '-U', (Get-LocalPath $d $f)) 60
+                    Assert ($r.Code -eq 0 -and -not $r.Out.Trim()) "Always keep on this device was refused: $($r.Out.Trim())"
+                }
+            }
+            # Check 12's gigabytes stay in the cloud during the moves.
+            if (Test-RunFile $d 'c12/large.bin') { Set-FreeUpSpace $d 'c12/large.bin'; Wait-Until { Test-CloudOnly $d 'c12/large.bin' } -TimeoutSec 120 -What 'the large file to be cloud-only' }
+            foreach ($f in $script:MoveFiles.Keys) { Wait-Icon $d $f @($script:MoveFiles[$f]) 'before the move' }
+        }
+        # A last look at each cloud, so that no time or size is still new.
+        foreach ($d in $script:MoveDrives) { Invoke-Refresh $d; Wait-Until { @(Get-RunOps $d '').Count -eq 0 } -TimeoutSec 180 -What 'the drive to be idle' }
+    } catch {
+        Add-Result '19' '(all drives)' 'FAIL' ((Get-Now) - $t).TotalSeconds 'The files for the moves' (Get-ErrorText $_)
+        return
+    }
+    $installed = -not $script:LocalMode -or $InstalledCopy
+    try {
+        if ($otherTo) {
+            if (-not (Invoke-MoveCase '19a' 'To another disk, stopped in the middle: undone, everything where it was' $otherTo $false -Stop)) { return }
+            if (-not (Invoke-MoveCase '19b' 'To another disk' $otherTo $false)) { return }
+            if (-not (Invoke-MoveCase '19c' 'And back' $back19 $false)) { return }
+        } else {
+            foreach ($i in '19a', '19b', '19c') { Add-Result $i '(all drives)' 'N/A' 0 'To another disk and back' 'no second disk was named (-OtherDisk)' }
+        }
+        if (-not (Invoke-MoveCase '19d' "To another folder on the same disk, stopped in the middle: undone$(if ($installed) { '; no uninstall meanwhile' })" $sameTo $true -Stop -Uninstall:$installed)) { return }
+        if (-not (Invoke-MoveCase '19e' 'To another folder on the same disk' $sameTo $true)) { return }
+        if (-not (Invoke-MoveCase '19f' 'And back' $back19 $true)) { return }
+        # What was only in the cloud still opens, now from its new registration.
+        foreach ($d in $script:MoveDrives) {
+            $t = Get-Now
+            try {
+                $f = 'c19/only in the cloud.txt'
+                Assert ((Get-Sha (Read-RunFile $d $f)) -eq (Get-Sha (Text "for the move: $f`r`n"))) 'the content is not what was written'
+                Add-Result '19g' $d.Name 'PASS' ((Get-Now) - $t).TotalSeconds 'A file that was only in the cloud opens after the moves' ''
+            } catch { Add-Result '19g' $d.Name 'FAIL' ((Get-Now) - $t).TotalSeconds 'A file that was only in the cloud opens after the moves' (Get-ErrorText $_) }
+        }
+    } finally {
+        # Home again, also after a failed case.
+        try {
+            $s = Get-Status
+            if (-not $s.move -and "$($s.sync_root)".TrimEnd('\') -notin $home19, $back19 -and -not (Test-Path -LiteralPath $back19)) {
+                $was = "$($s.move_result.id)"
+                [void](Invoke-Rpc 'location.move' @{ path = $back19 } 300)
+                Wait-Until { try { $x = Get-Status; -not $x.move -and "$($x.move_result.id)" -ne $was } catch { $false } } -TimeoutSec 1800 -What 'the move back to be over'
+            }
+            Update-DriveFolders
+            $now = "$((Get-Status).sync_root)".TrimEnd('\')
+            Remove-Item -LiteralPath (Join-Path $now "in no drive $($script:Stamp).txt") -Force -ErrorAction SilentlyContinue
+            if ($now -notin $home19, $back19) { [void]$script:Notes.Add("WARNING: the Arborclone folder is at $now, not back at $back19.") }
+            elseif ((Test-Path -LiteralPath $aside) -and -not @(Get-ChildItem -LiteralPath $aside -Force).Count) { [IO.Directory]::Delete($aside) }
+        } catch { [void]$script:Notes.Add("WARNING: after check 19 the Arborclone folder may not be back at ${home19}: $(Get-ErrorText $_)") }
+    }
+}
+
 function Invoke-Check8 {
     if ((Test-Wanted '8a')) {
         $ok = @($script:AllDrives | Where-Object { -not $_.Broken })
@@ -2999,6 +3326,8 @@ try {
     # downloaded files (6a's among them) in the Recycle Bin, and 6a would
     # then read a new placeholder showing Drime's own time (D-073).
     Invoke-Check11
+    # Before 14, so that what a move writes in the log is looked through too.
+    Invoke-Check19
     # With the run's files still there to look for.
     Invoke-Check14
     Invoke-Check15

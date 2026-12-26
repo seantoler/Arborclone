@@ -284,3 +284,10 @@ The tray panel shows eleven cloud service logos, bundled with the app. Where eac
 
 Nothing is replaced automatically: the weekly check (`Logo check (weekly)` in Actions) opens an issue when a source changes.
 
+## 19. Sign in to Drime's website again inside the test machine (round of 25 Dec)
+
+The test machine's Edge is signed out of `app.drime.cloud`, so the two checks of Drime's website editor (D9a, D9b) showed nothing in both passes. Arborclone's own sign-in to Drime is not affected, and no release waits for this.
+
+1. Tell the agent first, so that no round is running and the machine is at "Agent - Arborclone alpha.4 installed". Open its window (Hyper-V Manager, Arborclone-Test, Connect); tester is at the desktop.
+2. In Edge open `https://app.drime.cloud` and sign in to the throwaway Drime account.
+3. Leave tester signed in, close the window, don't shut the machine down, and tell the agent. It takes a new snapshot with the sign-in and runs D9a and D9b.

@@ -771,3 +771,37 @@ fn attention_lists_and_dismisses() {
     assert_eq!(e.ctl(&["status"])["state"], "Attention needed");
     assert!(e.try_ctl(&["attention", "--dismiss", "no-such-item"]).is_err());
 }
+
+/// D-097: a developer build with no service of its own named stops with an
+/// error; it never connects to the installed Arborclone's. The installed
+/// one here is a stand-in: the name goes by the user name, and this test
+/// makes one up, so that not even a broken check could reach a real one.
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_developer_build_never_talks_to_the_installed_service() {
+    use tokio::net::windows::named_pipe::ServerOptions;
+    let user = format!("nobody-{}", std::process::id());
+    let pipe = format!(r"\\.\pipe\arborclone-{user}");
+    let stand_in = ServerOptions::new().first_pipe_instance(true).create(&pipe).unwrap();
+    let e = Env::new();
+    for named in [false, true] {
+        let mut cmd = e.cmd();
+        cmd.env("USERNAME", &user).arg("status");
+        if named {
+            cmd.env("ARBORCLONE_SOCKET", &pipe);
+        } else {
+            cmd.env_remove("ARBORCLONE_SOCKET");
+        }
+        let out = tokio::task::spawn_blocking(move || cmd.output().unwrap())
+            .await
+            .unwrap();
+        let said = String::from_utf8_lossy(&out.stderr).to_string();
+        assert!(!out.status.success(), "it went on: {said}");
+        assert!(
+            said.contains("developer build") && said.contains("ARBORCLONE_SOCKET"),
+            "{said}"
+        );
+    }
+    let knocked = tokio::time::timeout(Duration::from_millis(200), stand_in.connect()).await;
+    assert!(knocked.is_err(), "something connected to the installed service's name");
+}

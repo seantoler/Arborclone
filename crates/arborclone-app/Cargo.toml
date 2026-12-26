@@ -46,6 +46,7 @@ tauri-build = { version = "2", features = [] }
 
 [dev-dependencies]
 fantoccini = "0.22"
+arborclone-provider-stub.workspace = true
 serde_json.workspace = true
 arborclone-rclone.workspace = true
 arborclone-testdir.workspace = true

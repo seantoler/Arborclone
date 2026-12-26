@@ -29,11 +29,10 @@ macro_rules! require_cloud_files {
 }
 
 fn explorer_windows_wanted() -> bool {
-    if std::env::var("ARBORCLONE_EXPLORER_WINDOW_TEST").as_deref() != Ok("1") {
-        eprintln!("SKIPPED: set ARBORCLONE_EXPLORER_WINDOW_TEST=1 to open Explorer windows for this test");
-        return false;
-    }
-    true
+    arborclone_testdir::switched_on(
+        "ARBORCLONE_EXPLORER_WINDOW_TEST",
+        "to open Explorer windows for this test",
+    )
 }
 
 fn same(a: &Path, b: &Path) -> bool {
@@ -52,6 +51,7 @@ fn close_window(dir: &Path) {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "opens Explorer windows: ARBORCLONE_EXPLORER_WINDOW_TEST=1 and --include-ignored"]
 async fn open_folder_shows_the_drives_folder_in_explorer() {
     require_cloud_files!();
     if !explorer_windows_wanted() {
@@ -72,6 +72,7 @@ async fn open_folder_shows_the_drives_folder_in_explorer() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "opens Explorer windows: ARBORCLONE_EXPLORER_WINDOW_TEST=1 and --include-ignored"]
 async fn show_in_folder_selects_a_conflict_copy() {
     require_cloud_files!();
     if !explorer_windows_wanted() {
@@ -121,6 +122,7 @@ async fn show_in_folder_selects_a_conflict_copy() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "opens Explorer windows: ARBORCLONE_EXPLORER_WINDOW_TEST=1 and --include-ignored"]
 async fn show_in_folder_selects_a_cloud_only_file_and_leaves_it_in_the_cloud() {
     require_cloud_files!();
     if !explorer_windows_wanted() {

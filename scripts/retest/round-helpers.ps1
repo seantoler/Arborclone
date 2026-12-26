@@ -9,8 +9,23 @@
 # Every process once, with what the checks below need.
 function Get-HostProcesses {
     @(Get-CimInstance Win32_Process | ForEach-Object {
-        [pscustomobject]@{ Id = [int]$_.ProcessId; Parent = [int]$_.ParentProcessId; Name = "$($_.Name)"; CommandLine = "$($_.CommandLine)" }
+        [pscustomobject]@{ Id = [int]$_.ProcessId; Parent = [int]$_.ParentProcessId; Name = "$($_.Name)"; CommandLine = "$($_.CommandLine)"; Started = $_.CreationDate }
     })
+}
+
+# Whether the process a round.json names is still that round. Windows gives
+# the number of a process that has ended to another program (on 24 Dec a
+# round of the day before had the number of a graphics service), so the process
+# must be there since before the round wrote its file. A file without the
+# time (rounds before D-082's last change): by its command line.
+function Test-RoundProcess($Info, [object[]]$All) {
+    if (-not $Info -or -not $Info.pid) { return $false }
+    if ($All) { $p = $All | Where-Object { $_.Id -eq [int]$Info.pid } | Select-Object -First 1 }
+    else { $p = Get-CimInstance Win32_Process -Filter "ProcessId=$([int]$Info.pid)" -ErrorAction SilentlyContinue | ForEach-Object { [pscustomobject]@{ CommandLine = "$($_.CommandLine)"; Started = $_.CreationDate } } }
+    if (-not $p) { return $false }
+    if (-not $Info.started) { return $p.CommandLine -match 'vm-run\.ps1' }
+    $at = if ($Info.started -is [datetime]) { $Info.started } else { [datetime]::Parse("$($Info.started)", [Globalization.CultureInfo]::InvariantCulture, 'RoundtripKind') }
+    return [bool]($p.Started -and $p.Started.ToUniversalTime() -le $at.ToUniversalTime().AddSeconds(1))
 }
 
 # This process and the ones that started it: never counted as leftovers.
@@ -42,9 +57,9 @@ function Find-RoundLeftovers {
     foreach ($id in $mine) { [void]$seen.Add($id) }
     if (Test-Path -LiteralPath $RunsRoot) {
         foreach ($j in @(Get-ChildItem -LiteralPath $RunsRoot -Directory -ErrorAction SilentlyContinue | ForEach-Object { Join-Path $_.FullName 'round.json' } | Where-Object { Test-Path -LiteralPath $_ })) {
-            try { $id = [int]((Get-Content -LiteralPath $j -Raw | ConvertFrom-Json).pid) } catch { continue }
+            try { $info = Get-Content -LiteralPath $j -Raw | ConvertFrom-Json; $id = [int]$info.pid } catch { continue }
             $p = $byId[$id]
-            if ($p -and $p.CommandLine -match 'vm-run\.ps1' -and $seen.Add($id)) { $r.Rounds += $p }
+            if ($p -and (Test-RoundProcess $info @($p)) -and $seen.Add($id)) { $r.Rounds += $p }
         }
         $wd = Join-Path $RunsRoot '.watchers'
         foreach ($f in @(Get-ChildItem -LiteralPath $wd -File -ErrorAction SilentlyContinue)) {

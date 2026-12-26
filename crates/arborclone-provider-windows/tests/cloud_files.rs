@@ -452,10 +452,13 @@ fn md5_of(path: &std::path::Path) -> String {
 /// from rclone) and a 5 GB local file uploads, both intact. Writes about
 /// 20 GB, so it runs only with ARBORCLONE_BIG_FILE_TEST=1.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "writes 20 GB: ARBORCLONE_BIG_FILE_TEST=1 and --include-ignored"]
 async fn five_gigabyte_file_hydrates_and_uploads() {
     require_cloud_files!();
-    if std::env::var("ARBORCLONE_BIG_FILE_TEST").as_deref() != Ok("1") {
-        eprintln!("SKIPPED: set ARBORCLONE_BIG_FILE_TEST=1 to run the 5 GB test (needs about 20 GB free)");
+    if !arborclone_testdir::switched_on(
+        "ARBORCLONE_BIG_FILE_TEST",
+        "to run the 5 GB test (needs about 20 GB free)",
+    ) {
         return;
     }
     const GIB: u64 = 5;
@@ -504,10 +507,13 @@ async fn five_gigabyte_file_hydrates_and_uploads() {
 /// and a cloud change there shows up without a full poll. Opens a real
 /// Explorer window for a few seconds, so it is opt-in.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "opens Explorer windows: ARBORCLONE_EXPLORER_WINDOW_TEST=1 and --include-ignored"]
 async fn folders_open_in_explorer_are_checked_often() {
     require_cloud_files!();
-    if std::env::var("ARBORCLONE_EXPLORER_WINDOW_TEST").as_deref() != Ok("1") {
-        eprintln!("SKIPPED: set ARBORCLONE_EXPLORER_WINDOW_TEST=1 to open an Explorer window for this test");
+    if !arborclone_testdir::switched_on(
+        "ARBORCLONE_EXPLORER_WINDOW_TEST",
+        "to open Explorer windows for this test",
+    ) {
         return;
     }
     let h = harness_with(|c| {

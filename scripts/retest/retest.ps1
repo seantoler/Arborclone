@@ -120,7 +120,14 @@ param(
     # Check 19: the top of a second disk (vm-run.ps1 makes one inside the
     # test machine). Without it, and without -Local, only the move on the
     # same disk is checked.
-    [string]$OtherDisk
+    [string]$OtherDisk,
+    # Check 2e: the size of the file renamed while it uploads. 0: 96 MB with
+    # -Local, 16 MB otherwise. The Drime trial gives 96 (D-110).
+    [int]$RenameUploadMB = 0,
+    # A line of JSON for each finished check, as it finishes, and the counts
+    # of requests, for drime-trial.ps1 (D-110). It holds what report.txt
+    # holds, so it is not for anyone else either.
+    [string]$ResultsFile
 )
 
 $ErrorActionPreference = 'Stop'
@@ -440,19 +447,49 @@ function Get-ServiceCalls {
     try { return (Invoke-Rpc 'cloud.calls' @{} 30) } catch { return $null }
 }
 
+# Its count begins anew when the service starts again (check 19 stops it, and
+# every move restarts it), so it is added up here: what came since the last
+# look. Looked at before every check and right before and after each such
+# restart; only requests between two such looks can be missing, so it is
+# "at least".
+function Update-CallTotals {
+    $now = Get-ServiceCalls
+    if (-not $now) { return }
+    # The first look is where the run's own count begins.
+    if (-not $script:CallTotals) { $script:CallTotals = @{}; $script:CallLast = @{}; $script:CallRestarts = 0 }
+    $anew = $false
+    foreach ($n in @($script:AllDrives | ForEach-Object { $_.Remote } | Select-Object -Unique)) {
+        $r = Add-CallCount $script:CallTotals[$n] $script:CallLast[$n] $now.$n
+        $script:CallTotals[$n] = $r.Total; $script:CallLast[$n] = $r.Last
+        if ($r.Restarted) { $anew = $true }
+    }
+    if ($anew) { $script:CallRestarts++ }
+}
+
+function Write-CallsFile {
+    if (-not $ResultsFile -or -not $script:CallTotals -or -not $script:KitCalls) { return }
+    foreach ($n in @($script:CallTotals.Keys)) {
+        $t = $script:CallTotals[$n]
+        Write-ResultsLine @{ calls = @{ remote = $n; arborclone = $t.calls; slowed = $t.told_to_slow_down; refused = $t.refused; kit = [int]$script:KitCalls[$n]; kit_slowed = [int]$script:KitSlowed[$n] } }
+    }
+}
+
+function Write-ResultsLine($Row) {
+    if (-not $ResultsFile) { return }
+    [IO.File]::AppendAllText($ResultsFile, ($Row | ConvertTo-Json -Compress -Depth 4) + "`n", (New-Object Text.UTF8Encoding $false))
+}
+
 function Get-CallLines {
     $out = @()
-    $now = Get-ServiceCalls
+    Update-CallTotals
+    Write-CallsFile
     $names = @($script:AllDrives | ForEach-Object { $_.Remote } | Select-Object -Unique)
     foreach ($n in $names) {
         $kit = [int]$script:KitCalls[$n]
         $kind = "$((@($script:AllDrives | Where-Object { $_.Remote -eq $n }) | Select-Object -First 1).Type)"
-        if ($now -and $now.$n) {
-            $b = if ($script:CallsBefore -and $script:CallsBefore.$n) { $script:CallsBefore.$n } else { @{ calls = 0; told_to_slow_down = 0; refused = 0 } }
-            # The service started again during the run: its count began anew.
-            $again = [int64]$now.$n.calls -lt [int64]$b.calls
-            if ($again) { $b = @{ calls = 0; told_to_slow_down = 0; refused = 0 } }
-            $out += "CALLS  $n ($kind): Arborclone $([int64]$now.$n.calls - [int64]$b.calls), the kit $kit, told to slow down $([int64]$now.$n.told_to_slow_down - [int64]$b.told_to_slow_down), refused $([int64]$now.$n.refused - [int64]$b.refused), the kit told to slow down $([int]$script:KitSlowed[$n])$(if ($again) { ' (the service started again during the run; counted from then)' })"
+        $t = if ($script:CallTotals) { $script:CallTotals[$n] }
+        if ($t) {
+            $out += "CALLS  $n ($kind): Arborclone $($t.calls), the kit $kit, told to slow down $($t.told_to_slow_down), refused $($t.refused), the kit told to slow down $([int]$script:KitSlowed[$n])$(if ($script:CallRestarts) { " (the service started again $($script:CallRestarts) time(s) during the run; added up)" })"
         } else {
             $out += "CALLS  $n ($kind): Arborclone not counted (a build before the count), the kit $kit, the kit told to slow down $([int]$script:KitSlowed[$n])"
         }
@@ -746,6 +783,7 @@ function Get-LogLines([int64]$From, [string[]]$Needles, [int]$Max = 12) {
 function Add-Result {
     param([string]$Id, [string]$Drive, [string]$Status, [double]$Seconds, [string]$Title, [string]$Reason, [string[]]$Context)
     [void]$script:Results.Add(@{ Id = $Id; Drive = $Drive; Status = $Status; Seconds = $Seconds; Title = $Title; Reason = $Reason; Context = @($Context) })
+    Write-ResultsLine @{ id = $Id; drive = $Drive; status = $Status; seconds = [Math]::Round($Seconds, 1); title = $Title; reason = $Reason }
     $line = "{0,-4}  {1,-4} {2,-26} {3,6:0.0}s  {4}" -f $Status, $Id, $Drive, $Seconds, $Title
     Say $line
     if ($Status -ne 'PASS' -and $Reason) { Write-Host "             $Reason" }
@@ -779,8 +817,9 @@ function Get-FailureContext($D, [int64]$Mark, [int64]$LogFrom, [string]$Folder) 
 # 3 times, told to slow down 30 times, or the kit told to slow down 3 times
 # (each of those already waited 15, 30 and 60 s).
 function Test-ServiceHolds {
+    Update-CallTotals
+    Write-CallsFile
     if ($script:LocalMode) { return }
-    $now = Get-ServiceCalls
     $waiting = @{}
     try { foreach ($x in @(Invoke-Rpc 'drive.list')) { if ($x -and $x.waiting) { $waiting[[int64]$x.id] = $true } } } catch { }
     foreach ($d in $script:AllDrives) {
@@ -788,14 +827,12 @@ function Test-ServiceHolds {
         $n = $d.Remote
         $why = $null
         if ($waiting[[int64]$d.Id]) { $why = 'the service is holding the account (Arborclone says it is waiting for it)' }
-        elseif ($now -and $now.$n) {
-            $b = if ($script:CallsBefore -and $script:CallsBefore.$n) { $script:CallsBefore.$n } else { @{ told_to_slow_down = 0; refused = 0 } }
-            if ([int64]$now.$n.calls -ge [int64]$b.calls) {
-                $refused = [int64]$now.$n.refused - [int64]$b.refused
-                $slowed = [int64]$now.$n.told_to_slow_down - [int64]$b.told_to_slow_down
-                if ($refused -ge 3) { $why = "the service refused Arborclone $refused times" }
-                elseif ($slowed -ge 30) { $why = "the service told Arborclone to slow down $slowed times" }
-            }
+        elseif ($script:CallTotals -and $script:CallTotals[$n]) {
+            # Over the whole run, also across a restart of the service.
+            $refused = $script:CallTotals[$n].refused
+            $slowed = $script:CallTotals[$n].told_to_slow_down
+            if ($refused -ge 3) { $why = "the service refused Arborclone $refused times" }
+            elseif ($slowed -ge 30) { $why = "the service told Arborclone to slow down $slowed times" }
         }
         if (-not $why -and [int]$script:KitSlowed[$n] -ge 3) { $why = "the service told the kit to slow down $([int]$script:KitSlowed[$n]) times" }
         if ($why) {
@@ -1228,7 +1265,8 @@ function Invoke-Check2 {
     $t0 = Get-Now
     # Big enough that its upload takes a while to watch: against a folder
     # on this PC (-Local) a copy is over in a moment, so it is bigger there.
-    $bigMB = if ($script:LocalMode) { 96 } else { 16 }
+    # A fast line needs the bigger one too (-RenameUploadMB, D-110).
+    $bigMB = if ($RenameUploadMB -gt 0) { $RenameUploadMB } elseif ($script:LocalMode) { 96 } else { 16 }
     $big = New-Bytes ($bigMB * 1024 * 1024 + 33) 12
     $variants = @(
         @{ Key = 'a'; Name = 'Renamed before the first upload: one copy, final name only'; Body = (Text 'renamed before its first upload'); FinalName = 'report final.txt' }
@@ -2369,15 +2407,18 @@ function Invoke-MoveCase {
             Assert (@($m.files).Count -eq 1 -and "$($m.files)" -like '*zz held open.txt') "the move names '$(@($m.files) -join "', '")' as the open file"
             if ($Uninstall) { Assert-UninstallRefused; $how = 'the uninstaller refused (exit code 3) and removed nothing; ' }
             $how += "stopped with $($m.done) of $($m.total) bytes copied"
+            Update-CallTotals
             Stop-ServiceHard
             $held.Dispose(); $held = $null
             Start-ServiceAgain
         } else {
+            Update-CallTotals
             [void](Invoke-Rpc 'location.move' @{ path = $To } 300)
         }
         $over = { try { $s = Get-Status; $s -and -not $s.move -and "$($s.move_result.id)" -ne $was } catch { $false } }
         Wait-Until $over -TimeoutSec 1800 -What 'the move to be over' -Detail { (Get-Status).move | ConvertTo-Json -Compress }
         $took = ((Get-Now) - $t).TotalSeconds
+        Update-CallTotals
         $s = Get-Status
         $r = $s.move_result
         $want = if ($Stop) { $from } else { $To }
@@ -3310,7 +3351,7 @@ try {
     foreach ($l in $script:BuildLines) { Say $l }
     Say "Run folder: $($script:RunName) in each drive. Report: $($script:OutDir)"
     Invoke-Preflight
-    $script:CallsBefore = Get-ServiceCalls
+    Update-CallTotals
     $script:ActivityAtStart = Get-ActivityMark
     Start-Check6
     Invoke-Check1

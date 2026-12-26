@@ -28,7 +28,7 @@ fn started_on(h: &H, root: PathBuf) -> (Arc<Engine>, Arc<StubProvider>) {
 }
 
 /// Everything the service does by itself.
-async fn by_itself(h: &H, e: &Engine) {
+async fn by_itself(h: &H, e: &std::sync::Arc<Engine>) {
     e.set_auto_empty_days(Some(7)).unwrap();
     for _ in 0..3 {
         h.clock.advance(100 * 24 * 60 * 60_000);

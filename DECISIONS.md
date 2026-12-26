@@ -1379,4 +1379,8 @@ Built as planned in `docs/design/MOVE-FOLDER.md`, with the owner's changes A to 
 
 **Time limit:** 120 seconds, or `wait_secs` in the request (600 at most). Then the answer has `still_working: true` and counts what is done so far. The deletions run beside the request and are never cut off: a step dropped halfway would stay marked as running until the next start. Two minutes, because a folder can take a while, and the panel's list shows what is left meanwhile.
 
-**Not changed:** the Trash that empties itself after some days has the same cause in the number its message gives.
+**Also** in the Trash that empties itself after some days: D-104.
+
+## D-104 The Trash that empties itself counts when its deletions are over
+
+The hourly pass had the cause of D-103 too: it counted at once, so a deletion the service's worker had in hand was missing from its row ("Emptied 0 items …", shown by a test on the old code). It now waits as Empty Trash does (`finish_emptying`). **Time limit:** 10 minutes: nobody waits for this answer, but the pass counts as work, and moving the Arborclone folder waits for work. When the folder is about to be moved, only a deletion that runs is waited for. Past the limit the row ends with "2 more are still being deleted." (the owner's word, 25 Dec); the deletions go on.

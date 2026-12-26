@@ -304,14 +304,14 @@ impl Engine {
                 if let Err(e) = engine.run_until_idle(false, 10_000).await {
                     tracing::warn!("emptying the trash: {e:#}");
                 }
-                if Instant::now() >= until || !engine.being_emptied(&of).unwrap_or(false) {
+                if Instant::now() >= until || engine.being_emptied(&of).unwrap_or(0) == 0 {
                     break;
                 }
                 tokio::time::sleep(EMPTYING_LOOK).await;
             }
         });
         loop {
-            if !self.being_emptied(ids)? {
+            if self.being_emptied(ids)? == 0 {
                 return Ok(true);
             }
             if Instant::now() >= until {
@@ -321,10 +321,11 @@ impl Engine {
         }
     }
 
-    /// Whether the deletion of any of these runs, or can run now. One that
+    /// For how many of these the deletion runs, or can run now. One that
     /// failed, that waits for its next try, or whose drive is paused is not
     /// waited for.
-    fn being_emptied(&self, ids: &[i64]) -> Result<bool> {
+    pub(crate) fn being_emptied(&self, ids: &[i64]) -> Result<usize> {
+        let mut busy = std::collections::HashSet::new();
         let mut can_run = Vec::new();
         for o in self.db.ops(None)? {
             if o.kind != "empty_trash" {
@@ -337,13 +338,15 @@ impl Engine {
                 continue;
             }
             match o.state.as_str() {
-                "running" => return Ok(true),
+                "running" => {
+                    busy.insert(id);
+                }
                 "pending" if o.not_before <= self.now() => can_run.push((id, o.drive_id)),
                 _ => {}
             }
         }
         if can_run.is_empty() || self.moving() || !self.folder_there() {
-            return Ok(false);
+            return Ok(busy.len());
         }
         let drives: Vec<DriveId> = self
             .db
@@ -354,7 +357,13 @@ impl Engine {
             .collect();
         // (A second step for an entry that is gone already has nothing to do.)
         let waiting: Vec<i64> = self.trash_list()?.iter().map(|t| t.id).collect();
-        Ok(can_run.iter().any(|(id, d)| drives.contains(d) && waiting.contains(id)))
+        busy.extend(
+            can_run
+                .iter()
+                .filter(|(id, d)| drives.contains(d) && waiting.contains(id))
+                .map(|(id, _)| *id),
+        );
+        Ok(busy.len())
     }
 
     /// Emptying the Trash is the one thing that deletes from the cloud, so

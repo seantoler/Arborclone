@@ -1,7 +1,11 @@
 name: CI
 
+# Once per push (D-107): a pull request by its own run, which checks it as
+# merged with main, and main by the push. A branch without a pull request
+# is checked when someone starts this by hand.
 on:
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
@@ -21,7 +25,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # Pull requests use a Mac with an Intel processor, main one with
+        # Apple's (D-107).
+        os:
+          - ubuntu-latest
+          - windows-latest
+          - ${{ github.event_name == 'pull_request' && 'macos-26-intel' || 'macos-latest' }}
     runs-on: ${{ matrix.os }}
     # Windows: a run whose build cache is out of date needs more than 45.
     timeout-minutes: ${{ matrix.os == 'windows-latest' && 60 || 45 }}

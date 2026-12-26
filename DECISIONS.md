@@ -1402,3 +1402,9 @@ The panel makes its short label from a row's kind and message, and seven rows go
 **Rows 0.1.0-alpha.4 saved** get the same labels: the messages are recognised, and the database is not changed. Two exceptions. The engine now writes the "fetched again" row once the file is replaced, with other words, in place of the usual "Downloaded" row; an old one, written before the download, is left out, as the download's own row follows it. The drive a file was copied from is read from the message with the names of today's drives; for one that is gone or renamed the row says "Copied from another drive".
 
 Rows about nothing are left out by the service (`nothing_happened`, D-098), so that they do not push real ones past the limits. The log and `arborclonectl` still have them. `activity_words.rs` has the messages as the engine writes them, `panel_model.rs` the labels.
+
+## D-107 CI runs once per push; pull requests use an Intel Mac
+
+Asked by the owner (25 Dec). Until now a push to a pull request's branch started two runs of the same three jobs, one for the push and one for the pull request. **Now** `ci.yml` runs for pull requests, for pushes to main, and by hand. Pull requests use `macos-26-intel`, main `macos-latest` (Apple's processor), so both kinds of Mac are used. rclone for Intel Macs was in `scripts/rclone-checksums.txt` already.
+
+**What this costs:** a branch without a pull request is checked only when someone starts the run by hand. A fault that only shows on Apple's processors shows after the merge. The first run of each pull request on the Intel Mac builds everything, because a pull request can read main's build cache but main never writes one for that kind of Mac.

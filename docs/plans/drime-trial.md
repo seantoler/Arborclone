@@ -1,12 +1,12 @@
-# The Drime trial: a plan
+# The Drime trial
 
-**Not built.** The retest kit against the real Drime, on GitHub's Windows machine, started by hand. Written 26 Dec 2026 for the owner. Each statement says where it comes from when it was not tried: "read" means in Drime's, GitHub's or rclone's own pages or source, "guess" means a guess.
+**Built, not yet run against Drime on GitHub** (D-110). First written as a plan, 26 Dec 2026; the owner's five changes of the same day are in it. The retest kit against the real Drime, on GitHub's Windows machine, started by hand. Each statement says where it comes from when it was not tried: "read" means in Drime's, GitHub's or rclone's own pages or source, "guess" means a guess.
 
 ## In short
 
 - One extra workflow, **Drime trial**, with two choices: *Look only* (2 to 3 minutes) and *Look and run the checks* (30 to 40 minutes, a guess from today's round).
 - One drive, on a folder of its own inside `_synclone-test`. 39 results are expected; 12 and 16 (the 4 GB file), 11, 8a, 19a to 19c and 6b do not run or do not apply.
-- The kit's own report must never be uploaded: it holds the account's email address (check 11 writes it, in both one-folder reports looked at). GitHub gets a new, much smaller report, and a check that has to prove itself first.
+- The kit's own report is never uploaded: it holds the account's email address (check 11 writes it, in both one-folder reports looked at). GitHub gets a new, much smaller one, and a check that has to prove itself first.
 - The first thing to learn is whether Drime answers GitHub's machines at all. That is what *Look only* is for.
 
 ## What is there already
@@ -18,7 +18,7 @@
 
 | Checks | On GitHub | Why |
 | --- | --- | --- |
-| 0; 1a to 1d; 2a to 2g; 3a, 3b; 4; 5; 7a, 7b; 10a, 10b; 13 | yes | Files here and in the cloud only. 2e (renamed while it uploads) may be inconclusive: GitHub's line may be too quick for a 16 MB file. |
+| 0; 1a to 1d; 2a to 2g; 3a, 3b; 4; 5; 7a, 7b; 10a, 10b; 13 | yes | Files here and in the cloud only. 2e (renamed while it uploads) uses the 96 MB file that `-Local` uses, as GitHub's line may be too quick for the usual 16 MB. If it still shows nothing, the report says "not complete" and names 2e; it does not count as passed. |
 | 6a | yes | Only Drime has it. The kit waits 4 minutes, while other checks run. |
 | 8b, 8c, 8d | yes | Pause, disconnect, rename: one drive is enough. |
 | 9a, 9b, 9c | yes | The kit's own clean-up. |
@@ -60,19 +60,19 @@ The checks' figure is a guess: today's one-folder pass took 27.7 minutes with th
 
 By hand only, from main only. Three locks, of which the third is GitHub's own and holds even if someone changes the workflow's file:
 
-1. The only trigger is GitHub's **Run workflow** button. No push, pull request, tag or timetable starts it. The button needs write access to the repository; today only the owner has that.
+1. The only trigger is GitHub's **Run workflow** button, or the same request sent by the agent. No push, pull request, tag or timetable starts it. The button needs write access to the repository; today only the owner has that.
 2. The job stops at once unless it runs in this repository and on `main`.
-3. The token is in an environment named `drime-trial`, which GitHub opens only for the branch `main`. A pull request, another branch or a fork gets no token, whatever its workflow file says.
+3. The token is in an environment named `drime-trial`, which GitHub opens only for the branch `main`. A pull request, another branch or a fork gets no token, whatever its workflow file says. (The rule has to be there before the first run: a run that names a missing environment makes one without rules.)
 
 What this does not stop: whoever can put code on `main` can reach the token. Today that is the owner's account only (and the agent, working through it).
 
 ## How the token is kept
 
 - **A new token on the throwaway account, with limited permissions:** Files *Write*, Folders *Write*, Analytics *Read* (Drime counts "how much space is left" under it), everything else *No Access*. Such a token cannot share anything, reach the Vault or change the account (read). It can still reach every file in the throwaway account: Drime offers no token for one folder only.
-  - Not tried: whether Arborclone is content with it. It asks for the account's name at an address that is not on Drime's list, so the name may stay empty. *Look only* shows it. If it isn't enough, the plan stops there and says so, rather than asking for more rights quietly.
+  - Not tried: whether Arborclone is content with it. It asks for the account's name at `cli/loggedUser`, which is not on Drime's list of what a limited token may read, so the name may stay empty. *Look only* reports whether that address answers. The trial itself asks `users/me`, which every token may read (read). If the rights aren't enough, the plan stops there and says so, rather than asking for more rights quietly.
 - **In GitHub:** a secret, `DRIME_TRIAL_TOKEN`, in the environment `drime-trial`. Nobody can read it back there, the owner included.
-- **Two jobs.** Job 1 builds the installer and has no token. That is where everyone else's code runs: the Rust libraries, the build tools. Job 2 has the token, builds nothing, and uses only GitHub's own actions (checkout, download, upload), each fixed to an exact version.
-- **While job 2 runs** the token is given to one step only, which writes it to a settings file in the machine's temp folder. Arborclone and the kit each make their copy, as they do in the test machine. It never stands on a command line. At the end all copies are deleted, also after a failure, and GitHub throws the machine away.
+- **Three jobs.** Job 1 builds the installer and has no token. That is where everyone else's code runs: the Rust libraries, the build tools. Job 2 (the trial) and job 3 (the clean-up) have the token, build nothing, and use only GitHub's own actions, each fixed to a full commit hash. What follows holds for both of them. `test-round-helpers.ps1` checks the workflow's file for this on every push.
+- **While a job runs** the token is given to one step only, which takes it out of the environment first, so that nothing it starts inherits it, and writes it to a settings file in the machine's temp folder. In job 2 Arborclone and the kit each make their copy, as they do in the test machine. It never stands on a command line. At the end all copies are deleted, also after a failure, the places they were in are searched for the token once more, and GitHub throws the machine away.
 - **Never printed.** GitHub blanks a secret where it appears whole. It does not promise that for a changed form (read), so the job also has it blank the token's parts and its encoded forms, and the log gets nothing from the kit directly (next section).
 - **The right account:** before anything is written, the top of the account must hold `synclone-throwaway-account.txt`, the mark the test rounds use. A token of any other account stops the run there, with nothing changed.
 
@@ -88,9 +88,14 @@ How:
 
 1. **Nothing goes straight to the log.** Everything the kit prints goes to a file in the machine. The log gets one line per finished check, made as below.
 2. **The public report is written new, from a list of what is allowed**, not by blanking things out of the kit's report. A failure's reason passes word by word: a word is kept only if it stands in the kit's own script, which is public anyway; every other word and every path becomes `[...]`. An email address, a token, an ID or a stranger's file name is not in the script, so it cannot get through.
-3. **Then a check looks through it**, every byte that would be uploaded, for: the token, whole, in parts, its first 16 characters and its encoded forms; the account's email address, the part before the @, its names and its number, which Drime is asked for just before; the IDs of the folders used; anything with an @; any long run of letters and digits other than the commit and the installer's checksum.
-4. **The check proves itself first, in the same run.** It gets a copy of the report with one made-up example of each of those planted in it, and must find every one. The report's last line says so: "Privacy check: 8 of 8 planted examples found; 0 in this report."
-5. **Upload only after that.** If a planted example is missed, or anything is found in the real report, nothing is uploaded. The run is red and says only which kind of thing was found, never the thing.
+3. **No details, no run.** If the email address, the names or the number can't be read, the run stops before anything is written to Drime or uploaded.
+4. **Then a check looks through it**, every byte that would be uploaded, for: the token, whole, in parts, its first 16 characters and its encoded forms; the account's email address, the part before the @, its names and its number, which Drime is asked for before anything else (`users/me`); the IDs of the folders used; anything with an @; any long run of letters and digits other than the commit and the installer's checksum.
+5. **The check proves itself first, in the same run.** It gets a copy of the report with one made-up example of each of the 12 kinds planted in it, and must find every one; then the same with the real values, in memory only. The report's last line says so: "Privacy check: 12 of 12 planted examples found; 0 in this report."
+6. **Upload only after that.** If a planted example is missed, or anything is found in the real report, nothing is uploaded. The run is red and says only which kind of thing was found, never the thing.
+
+Each line for the log goes through the same look before it is printed.
+
+**One limit.** If a name of the account is a single word that the kit uses too ("Test", say), it can't be looked for by itself: every report would hold it. The full name is still looked for, and the report says how many such names there are.
 
 The same check runs with stand-ins in `test-round-helpers.ps1` on every push, with no token, so it is tested before it is ever needed.
 
@@ -99,12 +104,12 @@ The price: a failure here comes with little detail. The details stay in the mach
 ## Staying inside `_synclone-test`, and cleaning up
 
 - **Each run gets a folder of its own:** `_synclone-test/github-<run number>-<try>/`. In it is one more folder named `_synclone-test`, which the drive shows, because the kit works only on a folder of that name and that rule stays; the kit's usual `_retest-<time>` is inside that. Two runs can't meet, and nothing a run lists or compares belongs to anyone else.
-- **Two barriers.** The sign-in is fixed to the ID of `_synclone-test`, so for rclone, and so for Arborclone, that folder is the top of the cloud and nothing above it exists (rclone's `root_folder_id`; read in its source, to be proven on a stand-in or by *Look only* before anything is written). And every delete goes through one function that refuses any path that is not this run's folder, as the kit's guard does today. Only finding that ID and looking for the mark happen before the fix; both only read.
+- **Two barriers.** The sign-in is fixed to the ID of `_synclone-test`, so for rclone, and so for Arborclone, that folder is the top of the cloud and nothing above it exists (rclone's `root_folder_id`; read in its source, to be proven on a stand-in or by *Look only* before anything is written). And every delete goes through one function that refuses any path that is not this run's folder, as the kit's guard does today. Finding that ID, looking for the mark and for a round's folder, and one listing of `_synclone-test` happen before the fix; all of them only read. The listing is made again after the fix and must show the same folders, by ID; otherwise the run stops.
 - **Cleaning up, three times over:**
   1. The kit does it as part of checks 9a to 9c, and says so if something is left.
-  2. A last job, on a new machine, always runs, also when the checks failed or the run was cancelled. It deletes this run's folder and looks that it is gone.
+  2. A last job, on a new machine and with the token, always runs once the trial's job has begun, also when the checks failed or the run was cancelled. It deletes this run's folder and looks that it is gone.
   3. Each run begins by looking for `github-…` folders of runs that GitHub says are over, and deletes those.
-- What is deleted goes to Drime's own trash and leaves it after 30 days (read; about 40 MB per run). The trial never empties Drime's trash.
+- What is deleted goes to Drime's own trash and leaves it after 30 days (read; about 120 MB per run, a guess: the kit's usual 40 MB and check 2e's larger file). The trial never empties Drime's trash.
 - **Two runs at once:** GitHub lets one run go and keeps the next one waiting. A third takes the place of the waiting one, not of the running one (read).
 - **Cancelled halfway:** GitHub stops the checks within about 10 seconds. The clean-up job still runs. If that is stopped too, the next run cleans up.
 - **A test-machine round at the same time** uses the same account and would see the trial's folder; its check 19 could then fail for nothing. So `vm-run.ps1` asks GitHub first whether a trial is running and waits, and the trial stops at its start if it finds a `_retest-…` folder of a round.
@@ -128,68 +133,22 @@ One thing in the kit has to change for this: today, checks left out because a se
 
 One gap to close: Arborclone's count of requests starts again whenever its service restarts, and check 19 restarts it, so the counts are too low. The trial adds them up before each restart.
 
-## What would be built
+## What was built
 
-1. `.github/workflows/drime-trial.yml`: build, checks, clean-up.
-2. A script in `scripts/retest/` for GitHub's side: look, connect, clean up; the public report; the privacy check.
-3. Small additions to `retest.ps1` (the list of expected checks, counting across restarts) and to `vm-run.ps1` (ask GitHub first). No check is loosened, skipped or removed.
-4. New checks in `test-round-helpers.ps1` with stand-ins: turned away, slowed down, wrong account, missing mark, a path outside the run's folder, left-over folders, every planted example, a report that must not go out.
-5. A decision in `DECISIONS.md`, the README, and the steps below in `HUMAN_TODO.md`.
+1. `.github/workflows/drime-trial.yml`: build, trial, clean-up.
+2. `scripts/retest/drime-trial.ps1` (look, connect, run the kit, clean up) and `drime-trial-lib.ps1` (the guard, the expected checks, the public report, the privacy check).
+3. Small additions to `retest.ps1` (the file size of 2e, the results as lines of a file, counting across restarts) and to `vm-run.ps1` (ask GitHub first). No check is loosened, skipped or removed.
+4. `vm-run.ps1 -DrimeTrial`: the same script once in the test machine, on Drime only, with the sign-in already there, before the pull request. That sign-in has full rights, so it doesn't show whether the limited token is enough.
+5. New checks in `test-round-helpers.ps1` with stand-ins: turned away, slowed down, wrong account, missing mark, a path outside the run's folder, left-over folders, every planted example, a report that must not go out.
+6. D-110 in `DECISIONS.md`, the README, and the owner's steps in `HUMAN_TODO.md`.
 
-It comes as one pull request, with the three commits of 26 Dec. The workflow can only be started once it is on main (read), so the order is: build, your "yes, merge", your steps, *Look only*, a stop to report, then the checks once.
+It comes as one pull request, with the three commits of 26 Dec. The workflow can only be started once it is on main (read), so the order is: the script once in the test machine, the pull request, the owner's "yes, merge", the environment, the token, *Look only*, a stop to report, then the checks once.
 
-## The owner's steps
+## Who does what
 
-**Not yet.** First when the pull request is merged and the agent says so. About 10 minutes. Two things to keep in mind: the token goes from Drime straight into GitHub, never into a chat, a file or an email; and it is the **throwaway** account, not your own.
+**The agent**, once the pull request is merged: makes the environment `drime-trial` on GitHub with its one rule, `main`, looks at it again and shows the owner the result. Later it starts *Look only*, and after that the checks, each only after the owner has said so in the chat. It can do all of this from here, except making or pasting the token. If GitHub refuses one of these steps, it says which.
 
-GitHub and Drime sometimes rename a button. If one isn't there, stop and say what you see (no picture of the token).
-
-### Part 1: a place for the token on GitHub
-
-1. Open https://github.com/seantoler/Arborclone and sign in.
-2. Click **Settings**, in the row of tabs at the top of the page, on the right. (Not there? Click the **...** at the end of that row, then **Settings**.)
-3. In the list on the left, click **Environments**.
-4. Click **New environment**.
-5. In the name field, type `drime-trial`. Click **Configure environment**.
-6. Find **Deployment branches and tags**. Open its menu and choose **Selected branches and tags**.
-7. Click **Add deployment branch or tag rule**.
-8. Leave **Ref type** on **Branch**. In the name field, type `main`. Click **Add rule**.
-9. The page now lists one rule: `main`. Leave this page open.
-
-### Part 2: the token on Drime
-
-10. Open a **private window** in your browser, so that your own Drime account isn't used by mistake (Edge and Chrome: Ctrl+Shift+N).
-11. In it, go to https://app.drime.cloud and sign in with the **throwaway** account.
-12. Check that it is the right one: its files show `synclone-throwaway-account.txt` and the folder `_synclone-test`. If not, stop.
-13. Open **Settings**, then **Developers**. (Or go to https://app.drime.cloud/account-settings#developers.)
-14. Under **API access tokens**, click **Create token**.
-15. As its name, type `arborclone-github-trial`.
-16. Under **Permissions**, choose **Restricted**. Set **Files** to **Write**, **Folders** to **Write** and **Analytics** to **Read**. Leave everything else on **No Access**.
-17. Click **Create**. Drime shows the token once. Copy it, and leave that window open.
-
-### Part 3: the token into GitHub
-
-18. Go back to the GitHub page from step 9.
-19. Under **Environment secrets**, click **Add environment secret**.
-20. As its name, type `DRIME_TRIAL_TOKEN`.
-21. Click into the value field and paste the token (Ctrl+V). No space or empty line after it.
-22. Click **Add secret**. GitHub now lists the name, never the value.
-23. Close the private window. Copy any other word, so that the token is no longer on the clipboard.
-24. Tell the agent "the token is in". It checks, without seeing the token, that the rule and the name are right.
-
-### Part 4: start it
-
-25. On the repository's page, click **Actions**.
-26. In the list on the left, click **Drime trial**.
-27. On the right, click **Run workflow**. A small box opens.
-28. Leave **Branch** on **main**. Choose **Look only**.
-29. Click the green **Run workflow** in the box. Tell the agent it is started; it watches and reports.
-30. Later, when the agent has reported and you agree: the same again, with **Look and run the checks**.
-
-### When the trial is over, or if the token was ever seen by anyone
-
-31. On Drime (steps 11 and 13), delete `arborclone-github-trial` from the list under **API access tokens**. It stops working at once.
-32. On GitHub (steps 1 to 3), click the bin beside `drime-trial`, then **I understand, delete this environment**.
+**The owner** makes the token and pastes it into GitHub. The steps are in `HUMAN_TODO.md`, section 8.
 
 ## Sources
 

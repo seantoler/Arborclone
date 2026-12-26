@@ -64,3 +64,19 @@ Asked by the owner on 25 Dec. **The release stays a draft until the owner says t
 1. When the release is a draft, download the signed installer from it (`Arborclone-0.1.0-alpha.5-windows-x64-setup.exe`) and install it on your own PC.
 2. Uninstall Arborclone yourself, from Windows' list of installed apps. "Also delete settings and sync history" deletes your own settings if you tick it; leave it unticked to keep them.
 3. Tell the agent how it went. If it went well, publish the draft (`docs/MAINTAINING.md`); if not, it stays a draft until the fault is fixed.
+
+## 8. The token for the Drime trial
+
+**Not yet: only when the agent says that the pull request is merged and the environment `drime-trial` is ready.** About 5 minutes. The agent does the rest (`docs/plans/drime-trial.md`). The token goes from Drime straight into GitHub, never into a chat, a file or an email. If a button isn't there, stop and say what you see, without a picture of the token.
+
+1. Open a **private window** in your browser (Ctrl+Shift+N), so that your own Drime account isn't used by mistake. Go to https://app.drime.cloud/account-settings#developers and sign in with the **throwaway** account.
+2. Check that it is the right one: its files show `synclone-throwaway-account.txt` and the folder `_synclone-test`. If not, stop.
+3. Under **API access tokens**, click **Create token**. Name: `arborclone-github-trial`.
+4. Under **Permissions**, choose **Restricted**. Set **Files** to **Write**, **Folders** to **Write** and **Analytics** to **Read**. Leave everything else on **No Access**.
+5. Click **Create** and copy the token. Drime shows it only once.
+6. In your usual window, open https://github.com/seantoler/Arborclone/settings/environments and click **drime-trial**.
+7. Under **Environment secrets**, click **Add environment secret**. Name: `DRIME_TRIAL_TOKEN`. Paste the token as the value, with no space or empty line after it. Click **Add secret**.
+8. Close the private window, and copy any other word, so that the token is no longer on the clipboard.
+9. Tell the agent "the token is in". It can see the secret's name, never its value.
+
+When the trial is over, or if anyone has ever seen the token: delete `arborclone-github-trial` on the Drime page of step 1. It stops working at once. The agent can remove the environment on GitHub.

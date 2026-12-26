@@ -1,6 +1,6 @@
 # Progress
 
-_Last updated: 2026-12-26 (#74 merged; the plan for the Drime trial, on `drime-trial`)._
+_Last updated: 2026-12-26 (the Drime trial built on `drime-trial`, waiting for its run in the test machine)._
 
 ## The owner's own Arborclone on this PC (24 Dec): never stop, change, remove or connect to it
 
@@ -20,7 +20,11 @@ Tests, developer builds and scripts have names of their own for each of these. H
 The retest kit against the real Drime on GitHub's Windows machine, started by hand.
 
 - [x] The plan, no code: `docs/plans/drime-trial.md`. Read for it: the kit, the workflows, the repository's settings, Drime's and GitHub's own pages. Nothing was tried against Drime with a sign-in.
-- [ ] **Wait for the owner's go-ahead.** Nothing is built before it. The branch is on this PC only and also holds the three commits of 26 Dec that were kept out of #74.
+- [x] The owner's go-ahead (26 Dec), with five changes: 96 MB for check 2e, the account's details from `users/me`, the clean-up job under the same rules as the trial, the agent sets up GitHub's environment and starts the runs, and one run of the script in the test machine first.
+- [x] Built (D-110): the workflow, `drime-trial.ps1` and `drime-trial-lib.ps1`, the additions to `retest.ps1`, `vm-guest.ps1` and `vm-run.ps1` (`-DrimeTrial`), 15 new checks in `test-round-helpers.ps1`, the README, and the owner's steps (HUMAN_TODO 8). On this PC, with stand-ins only: `test-round-helpers.ps1` 48 of 48; `kit_check12_explorer` 10 and `kit_trash_guard` 7 passed. **Not run yet:** the script against the real Drime, the changed kit on any drive, and the workflow itself (GitHub reads its file only once it is pushed).
+- [ ] **Ask the owner before starting the test machine**, then the script there once, on Drime only: `vm-run.ps1 -DrimeTrial`, with the installer of e125514 (the app's code is the same).
+- [ ] The full tests before the push (they register folders on this PC: ask first), then the pull request, with the three commits of 26 Dec.
+- [ ] After "yes, merge": the environment `drime-trial` with the rule for main, shown to the owner; the token (the owner); *Look only*; the checks. Each start only after the owner's word.
 
 ## For the menus batch
 
@@ -55,6 +59,7 @@ One PR.
 - [x] **The full round that reached the clouds (26 Dec, run `20261226-102120`, the installer built from e125514, taking turns): 314 passed, 1 failed.** Passed in full: the upgrade 8, the installer check 6, the kit on one-folder drives 120, the desktop checks 25 (D9a and D9b too), the tray panel 20, the missing folder 9, the fresh install 4. The kit on whole clouds: 122 passed, 1 failed. No service asked for a slower pace or refused.
   - Failed: check 16 on Drime, whole cloud, as in the rounds of 23 and 25 Dec. **The kit's fault, not Arborclone's** (see Known gaps). Nothing was changed because of it, and no other round was started.
   - 118.0 minutes, 42.9 fewer than the round of 25 Dec (160.9). The large files on one kind of drives only: the one-folder kit took 26.8 minutes instead of 46.0. The desktop checks on one kind, with one look at Home: 16.2 instead of 42.1. The new start took 10 seconds. Next round: the large files on one-folder drives, the desktop checks on whole clouds.
+- [x] Main's checks on the merge, 1c9d7e2 (26 Dec): Linux, Windows and the Mac all passed, first try (8, 34 and 21 min).
 - [x] Merged at 844cd0e with the owner's word (26 Dec). The branch is deleted here and on GitHub; the three later commits are on `drime-trial`.
 
 For a later batch, not this one (the owner, 26 Dec):

@@ -1403,6 +1403,16 @@ The panel makes its short label from a row's kind and message, and seven rows go
 
 Rows about nothing are left out by the service (`nothing_happened`, D-098), so that they do not push real ones past the limits. The log and `arborclonectl` still have them. `activity_words.rs` has the messages as the engine writes them, `panel_model.rs` the labels.
 
+## D-106 Shorter rounds: taking turns, one look at Home, and a time sheet
+
+The full round of 25 Dec took 2 h 41 min. Asked by the owner (25 Dec):
+
+**Turns.** With both kinds of drives, the large files (checks 12 and 16, about 22 minutes for each kind) and the desktop checks (about 21) run on one kind per round and take turns, on different kinds in the same round. What it costs: a fault that shows on one kind only can be found one round later. So **the last round before a release runs both** (`-BothModes`, the owner's word). A turn passes on only when the part ran to its end: a passed or failed result of 12 and 16 on every drive, or of D1 and D8. A result that showed nothing does not count.
+
+**D1** looked at Explorer's Home for three minutes per drive, one drive after another. Home is one window with the recent files of all drives, so one look now serves all: a picture with its own name on each cloud, the same three rounds of 60 seconds, and a result per drive. If Home lists the picture of one drive only, the others say INCONCLUSIVE, as before.
+
+**Time sheet.** `time-sheet.txt` after each round. Its minutes are the time from one result to the next, not the seconds the kit writes: checks run on all clouds side by side and some wait in the background, so those added up to 473 minutes in that round of 161. "Last failed" comes from the saved rounds. Whether it was a fault in Arborclone cannot be read from a report, so that is kept by hand in `scripts/retest/caught.csv`; the first lines come from this file, `PROGRESS.md` and the saved reports, with "unknown" where those do not say. A check with nothing recorded has not shown a fault in a round; it is no reason to remove it.
+
 ## D-107 CI runs once per push; pull requests use an Intel Mac
 
 Asked by the owner (25 Dec). Until now a push to a pull request's branch started two runs of the same three jobs, one for the push and one for the pull request. **Now** `ci.yml` runs for pull requests, for pushes to main, and by hand. Pull requests use `macos-26-intel`, main `macos-latest` (Apple's processor), so both kinds of Mac are used. rclone for Intel Macs was in `scripts/rclone-checksums.txt` already.

@@ -3178,6 +3178,8 @@ function Invoke-PrepareManual {
         if ($d.Broken) { Say "$($d.Name): not prepared: $($d.Broken)"; $bad++; continue }
         try {
             $mine = @($files | Where-Object { -not $_.Drime -or $d.Type -eq 'drime' -or $script:LocalMode })
+            # Home lists the pictures of all drives at once: a name each (D-106).
+            $mine = @(foreach ($f in $mine) { if ($f.Name -eq 'home picture.png') { $h = $f.Clone(); $h.Name = "home picture $($d.Name).png"; $h } else { $f } })
             $mark = Get-ActivityMark
             foreach ($f in $mine) { if (-not (Test-RunFile $d $f.Name)) { Write-RunFile $d $f.Name $f.Bytes } }
             foreach ($f in $mine) {

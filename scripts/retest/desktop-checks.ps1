@@ -16,7 +16,8 @@
   the end. Per drive:
 
     D1  Explorer's Home, opened three times (once with large icons),
-        downloads nothing
+        downloads nothing; once for all drives, each with a picture of
+        its own there
     D2  Send to > Compressed (zipped) folder on a cloud-only file
     D3  the same on two files and a picture at once
     D4  Windows 11's own Compress to > ZIP file
@@ -496,34 +497,70 @@ function Test-Zip([string]$Folder, [string[]]$Files, [string]$Way, [string]$Id, 
 
 # --------------------------------------------------------------- checks
 
-function Invoke-DriveChecks($D) {
-    $folder = Join-Path "$($D.folder)" $script:Folder
-    $name = "$($D.name)"
-
-    Invoke-Check 'D1' $name 'Explorer''s Home downloads nothing' {
-        $pic = Join-Path $folder 'home picture.png'
-        # Opened once, so that it is a recent file, the kind Home lists.
-        [void][IO.File]::ReadAllBytes($pic)
-        [ArborcloneDesk.Win]::SHAddToRecentDocs(3, $pic)
+# D1, once for all drives (D-106): Home is one window that shows the recent
+# files of every drive. Each cloud has a picture with a name of its own, and
+# a result of its own; the pictures are looked at in the same three rounds
+# of 60 seconds. The time is shared among the results.
+function Invoke-HomeCheck([object[]]$Ds) {
+    if (-not (Test-Wanted 'D1')) { return }
+    $t = Get-Now
+    $all = @(foreach ($d in $Ds) {
+        $file = "home picture $($d.name).png"
+        @{ Name = "$($d.name)"; File = $file; Pic = (Join-Path (Join-Path "$($d.folder)" $script:Folder) $file); Before = 0; Why = $null; Listed = $false }
+    })
+    try {
+        foreach ($p in $all) {
+            try {
+                # Opened once, so that it is a recent file, the kind Home lists.
+                [void][IO.File]::ReadAllBytes($p.Pic)
+                [ArborcloneDesk.Win]::SHAddToRecentDocs(3, $p.Pic)
+            } catch { $p.Why = "$($_.Exception.Message)" }
+        }
         Start-Sleep -Seconds 3
-        Set-CloudOnly $pic
-        $before = @(Get-Downloads 'home picture.png').Count
+        foreach ($p in @($all | Where-Object { -not $_.Why })) {
+            try { Set-CloudOnly $p.Pic; $p.Before = @(Get-Downloads $p.File).Count } catch { $p.Why = "$($_.Exception.Message)" }
+        }
         foreach ($round in 1..3) {
+            if (-not @($all | Where-Object { -not $_.Why }).Count) { break }
             Close-ExplorerWindows
             Start-Process explorer.exe -ArgumentList 'shell:::{f874310e-b6b7-47dc-bc84-b9e6b38f5903}'
             $w = Wait-For { @(Get-ExplorerWindows) | Select-Object -First 1 } 30 'an Explorer window on Home'
             Set-Foreground ([IntPtr]$w.HWND)
             if ($round -eq 3) { try { $w.Document.CurrentViewMode = 1; $w.Document.IconSize = 96 } catch { } }
             Start-Sleep -Seconds 60
-            Save-Screen "D1 $name Home round $round"
-            Assert (Test-CloudOnly $pic) "round ${round}: home picture.png was downloaded while Home was open"
-            $now = @(Get-Downloads 'home picture.png').Count
-            Assert ($now -eq $before) "round ${round}: Recent activity has a new 'Downloaded' line for home picture.png"
+            Save-Screen "D1 Home round $round"
+            foreach ($p in @($all | Where-Object { -not $_.Why })) {
+                try {
+                    Assert (Test-CloudOnly $p.Pic) "round ${round}: $($p.File) was downloaded while Home was open"
+                    $now = @(Get-Downloads $p.File).Count
+                    Assert ($now -eq $p.Before) "round ${round}: Recent activity has a new 'Downloaded' line for $($p.File)"
+                } catch { $p.Why = "$($_.Exception.Message)" }
+            }
         }
-        $listed = $false
-        try { $listed = @((New-Object -ComObject Shell.Application).NameSpace('shell:::{679f85cb-0220-4080-b29b-5540cc05aab6}').Items() | Where-Object { $_.Name -like 'home picture*' }).Count -gt 0 } catch { }
-        if (-not $listed) { throw 'INCONCLUSIVE: nothing was downloaded, but Home did not list home picture.png among its recent files, so it had no reason to' }
+        $names = @()
+        try { $names = @((New-Object -ComObject Shell.Application).NameSpace('shell:::{679f85cb-0220-4080-b29b-5540cc05aab6}').Items() | ForEach-Object { "$($_.Name)" }) } catch { }
+        # (Without .png where Windows hides the endings of names.)
+        foreach ($p in $all) { $p.Listed = $names -contains $p.File -or $names -contains ($p.File -replace '\.png$', '') }
+    } catch {
+        # Home itself did not open: that is every drive's result.
+        foreach ($p in @($all | Where-Object { -not $_.Why })) { $p.Why = "$($_.Exception.Message)" }
+    } finally {
+        if (@($all | Where-Object { $_.Why }).Count) { Save-Screen 'D1 stopped' }
+        Close-Leftovers
     }
+    $each = ((Get-Now) - $t).TotalSeconds / [Math]::Max(1, $all.Count)
+    $title = 'Explorer''s Home downloads nothing'
+    foreach ($p in $all) {
+        if ($p.Why) { Add-Result 'D1' $p.Name 'FAIL' $each $title $p.Why (Get-LogWarnings $t) }
+        elseif (-not $p.Listed) { Add-Result 'D1' $p.Name 'INCONCLUSIVE' $each $title "nothing was downloaded, but Home did not list $($p.File) among its recent files, so it had no reason to" }
+        else { Add-Result 'D1' $p.Name 'PASS' $each $title '' }
+    }
+}
+
+function Invoke-DriveChecks($D) {
+    $folder = Join-Path "$($D.folder)" $script:Folder
+    $name = "$($D.name)"
+
     Invoke-Check 'D2' $name 'Send to > Compressed (zipped) folder on a cloud-only file' {
         Test-Zip $folder @('zip one.txt') 'SendTo' 'D2' $name
         $line = @(Get-Downloads 'zip one.txt' | Select-Object -First 1)
@@ -1306,6 +1343,7 @@ try {
         $checked = $ready
     } else { $checked = $mine }
 
+    if (@($checked).Count) { Invoke-HomeCheck @($checked) }
     foreach ($d in $checked) { Invoke-DriveChecks $d; if ("$($d.type)" -eq 'drime') { Invoke-DrimeChecks $d } }
     if (@($checked).Count) { Invoke-NotificationCheck @($checked)[0]; Invoke-NotificationCentreChecks @($checked)[0] }
     Invoke-MachineChecks

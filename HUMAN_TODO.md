@@ -53,7 +53,7 @@ For the one uninstall case never run: one account has its own copy, a copy for e
 
 ## 6. Before each release
 
-1. Run **Windows release** on `main` and give the agent the path of the downloaded installer, for the round on the signed build.
+1. Run **Windows release** on `main` and give the agent the path of the downloaded installer, for the round on the signed build. That round runs the large files and the desktop checks on both kinds of drives (`-BothModes`); other rounds take turns.
 2. Go through `docs/RETEST_MANUAL.md`: part 1 every time, part 2 when the installer or the wizard changed.
 3. Tag and publish: `docs/MAINTAINING.md`. For 0.1.0-alpha.5, do section 7 between the two.
 

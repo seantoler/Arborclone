@@ -17,7 +17,7 @@ Tests, developer builds and scripts have names of their own for each of these. H
 
 ## Now: the batch after #73 (plan approved 25 Dec), branch `batch-after-73`
 
-One PR. Not pushed yet.
+One PR.
 
 - [x] "Empty Trash" and "Delete selected" answer when their deletions are over (D-103); the Trash that empties itself counts the same way (D-104).
 - [x] Seven labels of All activity, also for rows alpha.4 saved (D-105).
@@ -28,9 +28,9 @@ One PR. Not pushed yet.
 - [x] **All tests on this PC on ff1f68f (26 Dec, the owner's Arborclone closed): one failed**, so nothing was pushed and no round started, as the owner asked. fmt, clippy (1.100.1 and 1.101.0); workspace 847 passed, 0 failed, 29 skipped; the kit's `-Local` 78 passed, 0 failed; the app with its windows and the tray panel really driven, dark 160 passed and light 159 passed, **1 failed**; Explorer windows 7 passed; `test-desktop-run.ps1`, `test-round-helpers.ps1` and `test-program-files.ps1` passed. Nothing of the tests left in the account.
   - Failed: `every_move_screen_says_what_its_frame_says`, light: "3.1 of 12.4 GB" in the panel's footer was empty (`moving.rs:1064`). It passed in the dark run.
   - **Cause, a fault of the panel, not of this batch** (panel and test are as on main): `refresh()` in `panel.js` can have several questions to the service open at once, and shows each answer when it comes. An answer asked for earlier can come last, and then the older state replaces the newer one until the next look, up to 3 seconds later. Recorded with a temporary recorder in the test (not committed), the kit running beside it as in the failed run: 24 of 36 openings of the panel went back from "Moving the Arborclone folder" to "Up to date". The test fails when that falls between its two looks at the footer. Only what the panel shows is wrong for a moment; no file, drive or cloud is involved.
-  - Not fixed yet: the owner decides. The fix would be to drop an answer when a later question has been answered already, with a test seen failing first. The test and its wait stay as they are.
+- [x] **The panel fixed** (the owner's word, 26 Dec; D-108), only in the app: an answer is left alone once a newer question has been answered. The new test `an_older_answer_never_replaces_a_newer_one_in_the_panel` went wrong in 19 of 19 cases before and passes now; the test that failed is unchanged. The same measurement again, 36 openings with the kit beside it: 0 went back (24 before). Then what the fix touches: fmt, clippy (both versions), the app's tests with its windows and the tray panel, light 161 and dark 161 passed, 0 failed, 1 skipped (the sheet). Nothing left in the account.
 - [x] CI's time limits, asked 26 Dec: Windows 75 minutes (was 60), the Intel Mac of pull requests 60 (was 45).
-- [ ] Push, PR, CI. The first Intel Mac job starts without a cache: see how long it takes.
+- [ ] Pushed 26 Dec, PR; CI on its last commit. The first Intel Mac job starts without a cache: see how long it takes.
 - [ ] The full round, allowed on 26 Dec without another question if the PC tests, Linux, Windows and the installer job all passed; one round only, the slow parts taking turns. Then wait for "yes, merge".
 
 For a later batch, not this one (the owner, 26 Dec):

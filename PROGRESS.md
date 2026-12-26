@@ -34,12 +34,19 @@ One PR.
   - `cut_off_anywhere_on_the_same_disk_it_is_undone_or_finished`: a race in the test. `in_use()` deletes `docs/b.txt`, then edits `docs/a.txt`, and waits until any step waits. Here that was still the one for `docs/b.txt`; the service was stopped before it had noted the edit, and noted it after the move. So the records had one step more than before ("look at docs/a.txt"). Files and clouds were as they should be. Fixed 26 Dec (the owner's word), in the test only: `in_use()` waits for the step of `docs/a.txt` itself.
   - `sign_in_opens_the_page_once_and_ends_on_a_arborclone_page`: `IncompleteMessage`, as on 24 Dec. Read in rclone v1.76.0's source, not reproduced: `handleAuth` hands the code on before its page has been sent, and `Stop` then closes the server at once (`lib/oauthutil/oauthutil.go`), so the page can be cut off. The code has arrived by then and the sign-in goes on; a person could see a browser error instead of the last page.
 - The installer of e125514 is built (`target/vm-setups/e125514-setup.exe`, unsigned, SHA-256 3000faf8c8c62d5da180ec07c91aba9da744178f6a8fd172414d0cfe5bffc4b5), for the round.
-- [ ] The one full round (the owner, 26 Dec): on the installer built from e125514, started right after the next push, without waiting for GitHub's checks, as only a test and notes changed since. The slow parts take turns. No second round if it fails. Then wait for "yes, merge #74".
+- [x] The next push, 844cd0e (only the move test and these notes differ from e125514). GitHub's checks: Linux passed (672 tests, 8 min); Windows passed (848; the kit's `-Local` 78; 35.5 min); `windows-installer` passed (kit 70, installer check 6; 22.5 min); **the Intel Mac failed on one test** (677 passed; 44 min, without a cache): `sign_in_opens_the_page_once_and_ends_on_a_arborclone_page` with exactly `IncompleteMessage`, the known gap. The move test passed on all three.
+- [x] **The one full round (26 Dec, run `20261226-043014`, the installer built from e125514): FAILED, because the test machine had no internet.** It says nothing about this batch with real clouds, for or against. 23.6 minutes; memory was enough; the machine is off. No second round was started.
+  - Cause: the snapshot of 25 Dec comes back with the network address it had that day. The PC has been restarted twice since, and Windows gives Hyper-V's "Default Switch" a new address range at a restart, so the machine's address and its way out were no longer valid. Seen from both sides: the machine reached neither its gateway nor the internet, while the PC's own internet worked. The kit does not look for this.
+  - Passed: the sign-ins' move (D-090); the installer check, 6 of 6 (an unsigned build, allowed); of the fresh install F1 to F3; of the tray panel check 17.
+  - Failed, all for want of the internet or of a test drive: the work before the upgrade (U0), both kits, the desktop checks, the missing-folder check, F4, the clean-ups, and the tray's right-click menu at 100, 125 and 150 % ("Pause all" is greyed out while no drive is connected, as meant).
+  - No cloud was reached, so nothing was changed or left in one. Both turns stay as they were.
+- [ ] A full round that reaches the clouds, when the owner says so. Then wait for "yes, merge #74".
 
 For a later batch, not this one (the owner, 26 Dec):
 
 - A `-Local` kit check that disconnects a drive nobody has opened (planted fault 2 went unnoticed by the kit).
 - Find out why `a_look_during_drimes_folder_rename_steps_leaves_the_folder_here` passed with fault 3 planted.
+- Proposed, not decided: `vm-run.ps1` asks for a new network address in the test machine once its desktop is up, and stops the round at once if the clouds' names can't be looked up there.
 - The sign-in page: find for certain why `sign_in_opens_the_page_once_and_ends_on_a_arborclone_page` can fail with `IncompleteMessage` (rclone closing its server too early is read from its source, not shown), and whether a person can really see a browser error at the end of signing in.
 
 ## Done: five planted faults (asked 25 Dec)

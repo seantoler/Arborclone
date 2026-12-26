@@ -12,6 +12,8 @@
 mod common;
 #[path = "webdriver/moving.rs"]
 mod moving;
+#[path = "webdriver/panel_order.rs"]
+mod panel_order;
 
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};

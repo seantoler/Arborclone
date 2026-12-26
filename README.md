@@ -46,7 +46,7 @@ To connect another folder of the same account later, choose **Add cloud storage*
 
 ### Google says "Google hasn't verified this app"
 
-Google is still reviewing Arborclone. Until that is done, signing in to Google Drive shows **"Google hasn't verified this app"**. Click **Advanced**, then **Go to Arborclone (unsafe)**, then allow access. Arborclone only talks to Google from your computer; there is no Arborclone server. During the review, Arborclone's Google sign-in is limited to 100 people in total.
+Arborclone hasn't been submitted to Google for review yet. Until Google has verified it, signing in to Google Drive shows **"Google hasn't verified this app"**, and only 100 people in total can sign in. Click **Advanced**, then **Go to Arborclone (unsafe)**, then allow access. Arborclone only talks to Google from your computer; there is no Arborclone server.
 
 ## Arborclone's panel
 

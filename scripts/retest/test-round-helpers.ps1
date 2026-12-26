@@ -12,6 +12,7 @@
 #>
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'round-helpers.ps1')
+. (Join-Path $PSScriptRoot 'round-sheet.ps1')
 $watch = Join-Path $PSScriptRoot 'watch-round.ps1'
 $base = Join-Path ([IO.Path]::GetTempPath()) "arborclone-round-test-$([Guid]::NewGuid().ToString('N').Substring(0, 8))"
 $root = Join-Path $base 'vm-runs-under-test'
@@ -401,6 +402,107 @@ try {
         Need ($calls.Count -gt 10) "found only $($calls.Count) calls: the search is wrong"
         $missing = @($calls | Where-Object { $allowed -notcontains $_ })
         Need ($missing.Count -eq 0) "called but not allowed: $($missing -join ', ')"
+    }
+
+    # A stand-in round's files, as a round leaves them (D-106). $Parts: which
+    # reports it has, "retest-WholeCloud" and so on; $No12 leaves one
+    # drive's check 12 without a result, $Broke a desktop part that stopped.
+    function New-RoundFiles([string]$RunsRoot, [string]$Run, [string[]]$Large, [string[]]$Desk, [switch]$No12, [switch]$Broke, [string[]]$Fails) {
+        $dir = Join-Path $RunsRoot $Run
+        $log = New-Object System.Collections.ArrayList
+        [void]$log.Add('23:50:00  Test machine run')
+        foreach ($m in 'WholeCloud', 'Folder') {
+            $what = if ($m -eq 'WholeCloud') { 'whole-cloud drives' } else { 'one-folder drives on _synclone-test' }
+            $x = if ($m -eq 'WholeCloud') { '' } else { '_synclone-test' }
+            $h = if ($m -eq 'WholeCloud') { '23' } else { '00' }
+            $r = @("PASS  0   Drime$x   0.5s  Ready", "PASS  0   OneDrive$x   0.5s  Ready", "$(if ($Fails -contains '8a') { 'FAIL' } else { 'PASS' })  8a  Drime$x   700.0s  Moved")
+            if ($Large -contains $m) {
+                $r += "PASS  12  Drime$x   600.0s  Large", "PASS  16  Drime$x   30.0s  Awake", "FAIL  16  OneDrive$x   30.0s  Awake"
+                $r += $(if ($No12) { "INCONCLUSIVE  12  OneDrive$x   1.0s  Large" } else { "PASS  12  OneDrive$x   100.0s  Large" })
+            }
+            $d = Join-Path $dir "arborclone-retest-$(if ($x) { '20990101-000200' } else { '20990101-000100' })"
+            [void](New-Item -ItemType Directory -Force $d)
+            [IO.File]::WriteAllLines((Join-Path $d 'report.txt'), [string[]](@('RESULT: PASSED: 1 passed', '') + $r))
+            [void]$log.Add("${h}:51:00  == Retest kit ($what)")
+            $min = 51; foreach ($l in $r) { $min++; [void]$log.Add("${h}:${min}:00      [10:00:00] $l") }
+            [void]$log.Add("${h}:59:30  == Retest kit ($what): done (8 min)")
+            if ($Desk -contains $m) {
+                $r = if ($Broke) { @("PASS  D1  Drime$x   60.0s  Home", 'FAIL  -   (the machine)   0.0s  The desktop checks could not run') } else { @("PASS  D1  Drime$x   60.0s  Home", 'PASS  D8  (the machine)   1.0s  One entry') }
+                $d = Join-Path $dir "arborclone-desktop-checks-$(if ($x) { '20990101-000400' } else { '20990101-000300' })"
+                [void](New-Item -ItemType Directory -Force $d)
+                [IO.File]::WriteAllLines((Join-Path $d 'report.txt'), [string[]]$r)
+            }
+        }
+        $d = Join-Path $dir 'arborclone-tray-panel-check-20990101-000500'
+        [void](New-Item -ItemType Directory -Force $d)
+        [IO.File]::WriteAllLines((Join-Path $d 'report.txt'), [string[]]@('PASS left click opens the panel at 100 %', '    the panel is shown'))
+        foreach ($l in '01:00:00  == Tray panel check', '01:00:30      PASS left click opens the panel at 100 %', '01:01:00  == Tray panel check: done (1 min)') { [void]$log.Add($l) }
+        [IO.File]::WriteAllLines((Join-Path $dir 'run.txt'), [string[]]@($log))
+        return $dir
+    }
+
+    Check 'the large files and the desktop checks take turns, on different kinds of drives' {
+        $rr = Join-Path $base 'turns'; [void](New-Item -ItemType Directory -Force $rr)
+        $seen = @()
+        foreach ($i in 1..4) {
+            $t = Read-RoundTurns $rr
+            $seen += "$($t.LargeFiles)/$($t.Desktop)"
+            $dir = New-RoundFiles $rr "2099010$i-000000" @($t.LargeFiles) @($t.Desktop)
+            [void](Update-RoundTurns $rr $t (Get-PartsRun $dir))
+        }
+        Need (($seen -join ' ') -eq 'WholeCloud/Folder Folder/WholeCloud WholeCloud/Folder Folder/WholeCloud') "the turns were: $($seen -join ' ')"
+    }
+
+    Check 'a part that did not run to its end keeps its turn; the other one passes on' {
+        $rr = Join-Path $base 'turns-kept'; [void](New-Item -ItemType Directory -Force $rr)
+        $t = Read-RoundTurns $rr
+        $n = Update-RoundTurns $rr $t (Get-PartsRun (New-RoundFiles $rr '20990101-000000' @('WholeCloud') @('Folder') -No12))
+        Need ($n.LargeFiles -eq 'WholeCloud' -and $n.Desktop -eq 'WholeCloud') "check 12 showed nothing on one drive: $($n | ConvertTo-Json -Compress)"
+        $n = Update-RoundTurns $rr $t (Get-PartsRun (New-RoundFiles $rr '20990102-000000' @('WholeCloud') @('Folder') -Broke))
+        Need ($n.LargeFiles -eq 'Folder' -and $n.Desktop -eq 'Folder') "the desktop checks broke off: $($n | ConvertTo-Json -Compress)"
+        $n = Update-RoundTurns $rr $t (Get-PartsRun (New-RoundFiles $rr '20990103-000000' @() @()))
+        Need ($n.LargeFiles -eq 'WholeCloud' -and $n.Desktop -eq 'Folder') "neither ran: $($n | ConvertTo-Json -Compress)"
+        [IO.File]::WriteAllText((Join-Path $rr 'turns.json'), '{"LargeFiles":"Folder","Desktop":"nonsense"')
+        $t = Read-RoundTurns $rr
+        Need ($t.LargeFiles -eq 'WholeCloud' -and $t.Desktop -eq 'Folder') 'a broken file should start from the beginning'
+    }
+
+    Check 'the time sheet: minutes a check took, when it last failed, and the last real fault it caught' {
+        $rr = Join-Path $base 'sheet'; [void](New-Item -ItemType Directory -Force $rr)
+        [void](New-RoundFiles $rr '20981230-000000' @() @() -Fails @('8a'))
+        [void](New-RoundFiles $rr '20981231-000000' @() @() -Fails @('8a'))
+        $dir = New-RoundFiles $rr '20990101-000000' @('WholeCloud') @('Folder')
+        [void](New-RoundFiles $rr '20990102-000000' @() @() -Fails @('0'))
+        $csv = Join-Path $rr 'caught.csv'
+        [IO.File]::WriteAllLines($csv, [string[]]@('check,run,cause,what', '8a,20981230-000000,program,"a real fault, once"', '8a,20981231-000000,kit,the kit''s own', '0,20981208,program,on its day alone'))
+        $rows = @(Get-TimeSheetRows $dir $rr $csv)
+        $of = { param($id) $rows | Where-Object { $_.Check -eq $id } }
+        $a = & $of '8a'
+        # 1 minute in each kind of drives, not the 700 seconds the kit wrote.
+        Need ($a.WholeCloud -eq 60 -and $a.Folder -eq 60 -and $a.Total -eq 120) "8a: $($a.WholeCloud) + $($a.Folder) s"
+        Need ($a.LastFailed -eq '20981231-000000' -and $a.Cause -eq 'kit') "8a last failed: $($a.LastFailed) ($($a.Cause))"
+        Need ($a.LastCaught -eq '20981230-000000' -and $a.Caught -eq 'a real fault, once') "8a last caught: $($a.LastCaught)"
+        $b = & $of '16'
+        Need ($b.Result -eq '1 failed' -and $b.LastFailed -eq '20990101-000000' -and $b.Cause -eq 'not recorded' -and -not $b.LastCaught) "16: $($b.Result), $($b.LastFailed), $($b.Cause)"
+        Need ((& $of '12').WholeCloud -eq 120 -and (& $of '12').Folder -eq 0) 'check 12 ran on whole clouds only'
+        $z = & $of '0'
+        Need ($z.LastCaught -eq '20981208' -and $z.LastFailed -eq '20981208') "a later round's failure is not this one's: $($z.LastFailed)"
+        $p = & $of 'tray-panel-check'
+        Need ($p.Other -eq 30) "the tray panel check, which writes no times: $($p.Other) s"
+        $text = @(Format-TimeSheet $dir $rows @('Turns: x')) -join "`n"
+        Need ($text -match '71\.0 minutes in all') "past midnight: $text"
+        Need ($text -match '(?m)^8a .*2098-12-31 \(kit\) +2098-12-30: a real fault, once$') "the line of 8a: $text"
+        Need ($text -match '(?m)^ +8\.5  Retest kit \(whole-cloud drives\)$') "the steps: $text"
+    }
+
+    Check 'caught.csv: every line has a check, a round, a cause and what it was' {
+        $all = @(Read-Caught (Join-Path $PSScriptRoot 'caught.csv'))
+        Need ($all.Count -gt 40) "only $($all.Count) lines"
+        foreach ($c in $all) {
+            Need ($c.check -and $c.what -and $c.run -match '^\d{8}(-\d{6})?$' -and @('program', 'kit', 'cloud', 'unknown') -ccontains $c.cause) "not right: $($c | ConvertTo-Json -Compress)"
+        }
+        $twice = @($all | Group-Object { "$($_.check) $($_.run)" } | Where-Object { $_.Count -gt 1 })
+        Need (-not $twice.Count) "there twice: $(@($twice | ForEach-Object Name) -join ', ')"
     }
 
     # An installed Arborclone on a person's own computer is theirs (D-097).

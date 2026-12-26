@@ -4,6 +4,9 @@
 //! cloud since is put back, not deleted. A drive that is paused, waiting
 //! for its service or not connected is skipped. Nothing else deletes.
 
+use std::sync::Arc;
+use std::time::Duration;
+
 use anyhow::{bail, Result};
 
 use super::Engine;
@@ -14,6 +17,10 @@ const KEY: &str = "trash_auto_empty_days";
 /// The choices offered (the owner's; no 1-day choice).
 pub const CHOICES: [u32; 3] = [7, 30, 90];
 
+/// How long a pass waits for its deletions. They go on after that; the
+/// row then says how many (D-104).
+const PASS_LIMIT: Duration = Duration::from_secs(10 * 60);
+
 const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 
 /// What one pass did.
@@ -21,6 +28,8 @@ const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 pub struct AutoEmptyReport {
     pub emptied: usize,
     pub put_back: usize,
+    /// Still being deleted when the pass stopped waiting.
+    pub going_on: usize,
 }
 
 impl Engine {
@@ -46,7 +55,13 @@ impl Engine {
     /// entries old enough, on drives that can sync now, are emptied as
     /// Empty Trash does, and one activity row says how many went and how
     /// many were put back. `None` when nothing was due.
-    pub async fn auto_empty_pass(&self) -> Result<Option<AutoEmptyReport>> {
+    pub async fn auto_empty_pass(self: &Arc<Self>) -> Result<Option<AutoEmptyReport>> {
+        self.auto_empty_pass_within(PASS_LIMIT).await
+    }
+
+    /// The same with another time limit (for tests).
+    #[doc(hidden)]
+    pub async fn auto_empty_pass_within(self: &Arc<Self>, limit: Duration) -> Result<Option<AutoEmptyReport>> {
         let Some(days) = self.auto_empty_days()? else {
             return Ok(None);
         };
@@ -74,8 +89,12 @@ impl Engine {
             return Ok(None);
         }
         self.request_empty_trash_of(Some(&due))?;
-        self.run_until_idle(false, 10_000).await?;
+        // Also those the service's own worker holds already: counted at
+        // once, they were missing from the row (D-104).
         let mut r = AutoEmptyReport::default();
+        if !self.finish_emptying(&due, limit).await? {
+            r.going_on = self.being_emptied(&due)?;
+        }
         for id in &due {
             match self.db.trash_entry(*id)?.map(|t| t.status).as_deref() {
                 Some("emptied") => r.emptied += 1,
@@ -83,6 +102,8 @@ impl Engine {
                 _ => {}
             }
         }
+        // (One may have ended between the two looks.)
+        r.going_on = r.going_on.min(due.len() - r.emptied - r.put_back);
         let mut msg = format!(
             "Emptied {} item{} from {} by itself: deleted on this computer more than {days} days ago.",
             r.emptied,
@@ -95,6 +116,13 @@ impl Engine {
                 r.put_back,
                 if r.put_back == 1 { "was" } else { "were" },
                 if r.put_back == 1 { "it" } else { "they" }
+            ));
+        }
+        if r.going_on > 0 {
+            msg.push_str(&format!(
+                " {} more {} still being deleted.",
+                r.going_on,
+                if r.going_on == 1 { "is" } else { "are" }
             ));
         }
         tracing::info!("{msg}");

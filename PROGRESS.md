@@ -1,6 +1,6 @@
 # Progress
 
-_Last updated: 2026-12-25 (Move the Arborclone folder, PR 2, on `move-folder-2`)._
+_Last updated: 2026-12-26 (the batch after #73, on `batch-after-73`)._
 
 ## The owner's own Arborclone on this PC (24 Dec): never stop, change, remove or connect to it
 
@@ -15,7 +15,55 @@ The owner installed the published 0.1.0-alpha.4 in their own Windows account and
 
 Tests, developer builds and scripts have names of their own for each of these. How that is made sure: D-097.
 
-## Now: Move PR 2 (asked 24 Dec), branch `move-folder-2`
+## Now: the batch after #73 (plan approved 25 Dec), branch `batch-after-73`
+
+One PR.
+
+- [x] "Empty Trash" and "Delete selected" answer when their deletions are over (D-103); the Trash that empties itself counts the same way (D-104).
+- [x] Seven labels of All activity, also for rows alpha.4 saved (D-105).
+- [x] Rounds: the large files and the desktop checks take turns between the modes, D1 looks at all clouds at once, a time sheet after each round (D-106). The last round before a release runs both modes (`-BothModes`).
+- [x] CI once per push; pull requests test on an Intel Mac, main on Apple's (D-107).
+- [x] Google: Arborclone hasn't been submitted for review. README, release notes and HUMAN_TODO 1 say so; the published notes of 0.1.0-alpha.1 to alpha.4 too (that sentence only; alpha.1 and alpha.2 keep the name Synclone).
+- [x] Checks so far, on this PC, 0815dd0: fmt, clippy; core and stand-in 318 passed, and `activity_words.rs` 3; the service's tests that register no folder 78; the app's tests that open no window 122; `test-round-helpers.ps1` every check. None failed.
+- [x] **All tests on this PC on ff1f68f (26 Dec, the owner's Arborclone closed): one failed**, so nothing was pushed and no round started, as the owner asked. fmt, clippy (1.100.1 and 1.101.0); workspace 847 passed, 0 failed, 29 skipped; the kit's `-Local` 78 passed, 0 failed; the app with its windows and the tray panel really driven, dark 160 passed and light 159 passed, **1 failed**; Explorer windows 7 passed; `test-desktop-run.ps1`, `test-round-helpers.ps1` and `test-program-files.ps1` passed. Nothing of the tests left in the account.
+  - Failed: `every_move_screen_says_what_its_frame_says`, light: "3.1 of 12.4 GB" in the panel's footer was empty (`moving.rs:1064`). It passed in the dark run.
+  - **Cause, a fault of the panel, not of this batch** (panel and test are as on main): `refresh()` in `panel.js` can have several questions to the service open at once, and shows each answer when it comes. An answer asked for earlier can come last, and then the older state replaces the newer one until the next look, up to 3 seconds later. Recorded with a temporary recorder in the test (not committed), the kit running beside it as in the failed run: 24 of 36 openings of the panel went back from "Moving the Arborclone folder" to "Up to date". The test fails when that falls between its two looks at the footer. Only what the panel shows is wrong for a moment; no file, drive or cloud is involved.
+- [x] **The panel fixed** (the owner's word, 26 Dec; D-108), only in the app: an answer is left alone once a newer question has been answered. The new test `an_older_answer_never_replaces_a_newer_one_in_the_panel` went wrong in 19 of 19 cases before and passes now; the test that failed is unchanged. The same measurement again, 36 openings with the kit beside it: 0 went back (24 before). Then what the fix touches: fmt, clippy (both versions), the app's tests with its windows and the tray panel, light 161 and dark 161 passed, 0 failed, 1 skipped (the sheet). Nothing left in the account.
+- [x] CI's time limits, asked 26 Dec: Windows 75 minutes (was 60), the Intel Mac of pull requests 60 (was 45).
+- [x] Pushed 26 Dec, PR #74, on e125514. Its checks: Linux passed (671 tests, 8 min); `windows-installer` passed (kit 70, installer check 6; 32 min); **Windows failed** on `the_service_answers_while_a_large_file_is_read_for_its_digest` only (0.65 s; 846 passed; the kit's `-Local` 78 passed; 32 min), the known gap; **the Intel Mac failed on two tests** (675 passed; 30 min, without a cache). The two stopped the work, so **the round was not started**. Neither comes from this batch:
+  - `cut_off_anywhere_on_the_same_disk_it_is_undone_or_finished`: a race in the test. `in_use()` deletes `docs/b.txt`, then edits `docs/a.txt`, and waits until any step waits. Here that was still the one for `docs/b.txt`; the service was stopped before it had noted the edit, and noted it after the move. So the records had one step more than before ("look at docs/a.txt"). Files and clouds were as they should be. Fixed 26 Dec (the owner's word), in the test only: `in_use()` waits for the step of `docs/a.txt` itself.
+  - `sign_in_opens_the_page_once_and_ends_on_a_arborclone_page`: `IncompleteMessage`, as on 24 Dec. Read in rclone v1.76.0's source, not reproduced: `handleAuth` hands the code on before its page has been sent, and `Stop` then closes the server at once (`lib/oauthutil/oauthutil.go`), so the page can be cut off. The code has arrived by then and the sign-in goes on; a person could see a browser error instead of the last page.
+- The installer of e125514 is built (`target/vm-setups/e125514-setup.exe`, unsigned, SHA-256 3000faf8c8c62d5da180ec07c91aba9da744178f6a8fd172414d0cfe5bffc4b5), for the round.
+- [ ] The one full round (the owner, 26 Dec): on the installer built from e125514, started right after the next push, without waiting for GitHub's checks, as only a test and notes changed since. The slow parts take turns. No second round if it fails. Then wait for "yes, merge #74".
+
+For a later batch, not this one (the owner, 26 Dec):
+
+- A `-Local` kit check that disconnects a drive nobody has opened (planted fault 2 went unnoticed by the kit).
+- Find out why `a_look_during_drimes_folder_rename_steps_leaves_the_folder_here` passed with fault 3 planted.
+- The sign-in page: find for certain why `sign_in_opens_the_page_once_and_ends_on_a_arborclone_page` can fail with `IncompleteMessage` (rclone closing its server too early is read from its source, not shown), and whether a person can really see a browser error at the end of signing in.
+
+## Done: five planted faults (asked 25 Dec)
+
+Which checks notice a known fault? Five branches from main c6602f8, one fault each, CI cut down to the Windows job with every check in it (its time limit raised from 60 to 120 minutes, and no cache saved). No PRs. The branches are deleted; the runs stay on GitHub. **No check was changed or removed because of this.**
+
+Clean run, main c6602f8 (run 51876099907): Windows 837 tests passed, 0 failed; the kit's `-Local` 78 passed, 0 failed; 50 min. Linux passed. macOS failed on `trash_restore_and_empty_from_the_ui_layer`, which is fault 1: main still has it.
+
+| Fault | Run | Job | Tests that noticed | Kit checks that noticed (`-Local`) |
+|---|---|---|---|---|
+| 1. "Empty Trash" answers before the deletion is done (no change needed: main has it) | 51876425774 | passed, 57 min | none of 838 | none of 78 |
+| 2. A drive disconnected unopened leaves a cloud folder behind | 51876426051 | failed, 53 min | 1 | none of 78 |
+| 3. Drime's rename in steps taken for a delete | 51876425685 | failed, 53 min | 2 | none of 78 |
+| 4. An edit that keeps the file's size isn't noticed (edits here and in the cloud) | 51876425905 | failed, 58 min | 37, in 13 files | 3a and 5; 11 and 19a after them |
+| 5. In a conflict, this PC's version isn't kept | 51876426612 | failed, 59 min | 34, in 18 files | 4 |
+
+- **Fault 1.** The same fault failed a test on main's Mac job, by chance. `trash_restore_and_empty_from_the_ui_layer` and kit checks 7b, 9c and 10b empty the Trash, but notice it only when the service's worker holds the deletion at that moment; on local folders a deletion is over at once. The four tests of D-103 in `slow_rclone.rs` hold it there on purpose; they are on this branch, not on main.
+- **Fault 2.** Noticed by `a_drive_disconnected_unopened_leaves_an_ordinary_folder_and_no_move_is_stopped`. Kit checks 8c, 11 and 19 disconnect or move drives, but every `-Local` drive has been opened by then. In the test machine 11 brings in a drive nobody opens, and 19b then stops: that is how it was found.
+- **Fault 3.** Noticed by `a_look_during_drimes_rename_steps_leaves_the_file_here_and_nothing_in_the_trash_or_recycle_bin` and `emptying_the_trash_after_a_look_during_drimes_rename_steps_keeps_the_renamed_file_in_the_cloud`. `a_look_during_drimes_folder_rename_steps_leaves_the_folder_here` is the same for a folder and passed; why is not looked into. Kit check 10b makes these renames, but a local folder does them in one step: only Drime shows the fault, and only if a look falls between the steps.
+- **Fault 4.** 3a is an edit here, 5 one in the cloud. 11 refused to remove the drive because of the edit that was never sent; 19a counted old copies it did not expect. Nothing found that should have noticed it and did not.
+- **Fault 5.** Among the tests are `rule_04_both_changed_keeps_both` and `no_content_is_ever_lost`. Nothing found that should have noticed it and did not; `show_in_folder_selects_a_conflict_copy` would, but does not run in CI, as it opens Explorer windows.
+- Seen on the way: the Windows job takes 50 to 59 minutes, and its limit was 60 (75 from this batch on).
+
+## Done: Move PR 2 (asked 24 Dec), branch `move-folder-2`, merged 25 Dec as #73 (c6602f8)
 
 - [x] Part 1: tests, developer builds and scripts keep away from the installed copy (D-097, db4198d).
 - [x] Part 2: a refused download is no row of the panel (D-098). Three tests seen failing first.
@@ -48,25 +96,18 @@ Tests, developer builds and scripts have names of their own for each of these. H
 - [x] alpha.4 with a system program holding `Arborclone.exe`, run `rename-uninstall-20261225-062830`: the uninstaller stops with "still open"; renamed to `Arborclone-old.exe`, the second uninstall finishes and only that file is left. That needs a holder that lets the file be renamed; one that shares only reading makes Windows refuse the rename, and the uninstall stays stuck until it lets go.
 - [x] After the round, each with a test seen failing first where it is code: (1) the disconnect of an unopened drive, (2) the time shown by cloud-only files after a move to another disk, (3) the installer takes its own leftover `uninstall.exe` for its own again (D-102; checks `H11a`, `H21a`), (4) `types.rs` in the order the new lint wants, (5) kit check 19. Tests on this PC on that code, nothing left in the account: fmt, clippy (1.100.1 and 1.101.0); workspace 838 passed, 0 failed, 28 skipped; the three window tests of the move; `scripts/test-program-files.ps1`; kit checks 11 and 19 `-Local` 29 of 29.
 - [x] The installer checks on a build with the fixes (d222a8f, unsigned, SHA-256 b97303b30b9ad6819c8177cb1e3b3da9a3583640e1b1a17ea5102eed76683633), run `20261225-074342`: **passed** (upgrade from alpha.4, installer, uninstall ticked and unticked, new install, uninstall with another program holding `Arborclone.exe`, `H11a` and `H21a`, and after the restart).
-- [ ] Waiting for the owner: another push to PR #73, and the checks to repeat because service and move code changed after the round: kit 11 and 19, both modes, on the d222a8f build.
+- [x] Pushed with the owner's word (25 Dec), 94d30db: CI red. Four tests failed, each a fault of the test; three of them had never run in CI before, as Clippy had stopped it. Kit check 18 in `windows-installer` got "403 Forbidden" from GitHub. Fixes, tests only: 95f3444, 6067918, ef3e267.
+- [x] **The checks repeated on the d222a8f build** (service and move code changed after the round), run `20261225-163808`, from the new snapshot "Agent - Arborclone alpha.4 installed, Drime website signed in (25 Dec)": **passed**, 93 checks, none failed. Kit 8b, 8c (disconnect and connect again) and 19 with whole clouds and one-folder drives; 11 with one-folder drives only, as the kit never removes a drive of a whole cloud; D9a and D9b, both modes, the first time they ran in this PR. Nothing but tests, scripts and notes changed after that build.
+- [x] CI on ef3e267, pushed with the owner's word: both Linux and both macOS jobs and `windows-installer` passed (check 18 too). Both Windows jobs: 837 passed, 1 failed, `a_private_folder_is_this_persons_alone`. Its folder's rights were right: CI runs as the built-in administrator, whom Windows writes as `LA`, and the test did not know that. Fixed in 71dcfe0 (the test now compares account numbers, and takes only this person's own).
+- [x] CI on 3253a10, the PR's head, pushed with the owner's word (25 Dec): both Linux jobs, both Windows jobs and `windows-installer` passed. macOS: the push run's job got no runner; in the PR run's job 667 passed, 1 failed, `trash_restore_and_empty_from_the_ui_layer`: "Empty Trash" answered before a deletion the worker held was done, the cause of 10b too. **Known, the owner has it fixed in the next batch: don't re-run that job, and push nothing more to PR #73.** The file that keeps changing: 1 try on both Linux and both Windows jobs, 3 on macOS.
+- Seen in CI on ef3e267: `a_file_that_keeps_changing_is_named_and_never_left_out` needed 2 tries on one Linux job, 1 on the other, 3 on each macOS job, 1 on each Windows job (from the lines it prints; one kind of extra try printed nothing until 3253a10). In the extra tries the move went on, because one look fell between two saves: one whole save in the new folder, the later ones in the old folder and named.
 - [x] Looked at only: the owner's own copy had no startup entry before the tests began. alpha.4 did make it at its first start (23 Dec 18:23); the `Run` value was removed later, at the latest 24 Dec 12:51, when none of our scripts or tests had run since the install. What removes it that way is Arborclone's own switch "Start Arborclone when I sign in", or another program; alpha.4 does not log it.
-
-### For the next batch: rows of All activity whose label says something else than what happened
-
-Found 24 Dec while fixing the false "Downloaded" row (D-098); the owner wants them later. The label comes from the row's kind (`activity_rows` in `panel.rs`), the message from the place named here.
-
-- "Fetched ... again from the cloud" (`sync.rs`) is written before the download starts, so it shows as done although it can still fail.
-- "Copied N files of A from X to Y" (`moves.rs`) shows "Moved out of Y".
-- "... was saved by replacing it; not renamed in the cloud" (`sync.rs`) shows "Renamed".
-- "Restored ... from the Windows Recycle Bin" (`trash.rs`) shows only "Arborclone's Trash".
-- "... was deleted and restored in the cloud" (`hot.rs`) shows "Deleted in the cloud".
-- Conflicts (`sync.rs`) are saved as errors, so the label "Changed in two places" is never reached.
-- "Always keep on this device" rows stay at "Saving to this device" after they are done.
 
 ## Rules for CI (the owner, 23 Dec)
 
 - A CI job that GitHub canceled, that got no runner, or that ran out of time doesn't hold anything up if every test that ran passed. Don't re-run it and don't ask the owner. Mention it in the report.
 - `large_file_answers` is a known gap. If it's the only failure, carry on. Any other failed test still stops the work.
+- Known gap since 26 Dec: `sign_in_opens_the_page_once_and_ends_on_a_arborclone_page` (`rcd.rs`) can fail with exactly `IncompleteMessage`. That does not stop the work, whether it fails alone or together with `large_file_answers`. Any other error in that test does. The test stays as it is.
 
 ## Done: names in a saved report (asked 23 Dec), merged 23 Dec as #72
 

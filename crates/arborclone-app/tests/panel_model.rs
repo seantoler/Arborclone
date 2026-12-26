@@ -565,7 +565,7 @@ fn the_other_kinds_of_activity_say_what_happened() {
         vec![
             "Renamed",
             "Changed in two places",
-            "Saving to this device",
+            "Always keep on this device",
             "Removed from this device",
             "Deleted in the cloud",
             "Deleted from the cloud",
@@ -573,6 +573,114 @@ fn the_other_kinds_of_activity_say_what_happened() {
             "Moved out of Drime",
         ]
     );
+}
+
+/// Seven rows that had a wrong label, or none (D-105). The messages are the
+/// engine's own (`activity_words.rs` of the stand-in's tests), as 0.1.0-alpha.4
+/// saved them and as they are written now.
+#[test]
+fn rows_say_what_happened_also_those_alpha_4_saved() {
+    let bin = arborclone_core::system_bin_name();
+    let restored = format!("Restored a.txt from {bin}");
+    let restored_label = format!("Restored from {bin}");
+    let both = format!("a.txt was deleted and restored in the cloud; moved the local copy to {bin}");
+    let deleted = format!("a.txt was deleted in the cloud; moved the local copy to {bin}");
+    // Drive 1 is "Drime", drive 2 "My Drime": a name at the end of another.
+    let cases: Vec<(i64, &str, &str, bool, Option<&str>)> = vec![
+        // 1. A copy that did not match the cloud. alpha.4 wrote a row before
+        // the download, whose own row follows; now there is one, after it.
+        (1, "download", "Fetched a.txt again from the cloud", false, None),
+        (
+            1,
+            "download",
+            "Fetched a.txt again and replaced it with the cloud's copy",
+            false,
+            Some("Replaced with the cloud's copy"),
+        ),
+        (1, "download", "Downloaded a.txt", false, Some("Downloaded")),
+        // 2. Copied from another drive.
+        (
+            1,
+            "move",
+            "Copied 1 file of a.txt from My Drime to Drime",
+            false,
+            Some("Copied from My Drime"),
+        ),
+        (
+            2,
+            "move",
+            "Copied 12 files of from here to there from Drime to My Drime",
+            false,
+            Some("Copied from Drime"),
+        ),
+        (
+            1,
+            "move",
+            "Copied 1 file of a.txt from Gone to Drime",
+            false,
+            Some("Copied from another drive"),
+        ),
+        (
+            1,
+            "move",
+            "Copied 1 file.txt was moved out of Drime; it stays in the cloud and shows here as a placeholder",
+            false,
+            Some("Moved out of Drime"),
+        ),
+        // 3. Saved by replacing it: nothing was renamed.
+        (
+            1,
+            "rename",
+            "a.txt was saved by replacing it; not renamed in the cloud",
+            false,
+            None,
+        ),
+        // 4. Back from the system's own bin, not from Arborclone's Trash.
+        (1, "trash", &restored, false, Some(&restored_label)),
+        (
+            1,
+            "trash",
+            "a.txt was restored: it changed in the cloud after you deleted it",
+            false,
+            Some("Restored from Arborclone's Trash"),
+        ),
+        // 5. Deleted and restored in the cloud.
+        (1, "remove", &both, false, Some("Deleted and restored in the cloud")),
+        (1, "remove", &deleted, false, Some("Deleted in the cloud")),
+        // 6. A conflict, which the engine files as an error.
+        (
+            1,
+            "conflict",
+            "a.txt was changed here and in the cloud; your version was saved as a (conflict).txt",
+            true,
+            Some("Changed in two places"),
+        ),
+        // 7. Always keep on this device: a choice, not something going on.
+        (
+            1,
+            "pin",
+            "Saving Folder to this device",
+            false,
+            Some("Always keep on this device"),
+        ),
+    ];
+    for (drive_id, kind, message, is_error, want) in cases {
+        let mut i = inputs(
+            "Up to date",
+            vec![drive(1, "Drime", "drime"), drive(2, "My Drime", "drime")],
+        );
+        let row = json!([act(1, NOW - 5 * MIN, drive_id, "a.txt", kind, message, is_error)]);
+        i.activity = row.clone();
+        i.latest = row;
+        let m = model(&i);
+        let label = |meta: &str| meta.split(" · ").next().unwrap().to_string();
+        let all: Vec<String> = m.groups.iter().flat_map(|g| &g.rows).map(|r| label(&r.meta)).collect();
+        let of_drive = m.drives.iter().find(|d| d.id == drive_id).unwrap();
+        let latest: Vec<String> = of_drive.recent.iter().map(|r| label(&r.meta)).collect();
+        let want: Vec<&str> = want.into_iter().collect();
+        assert_eq!(all, want, "All activity: {message}");
+        assert_eq!(latest, want, "the drive's latest files: {message}");
+    }
 }
 
 #[test]

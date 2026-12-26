@@ -1370,3 +1370,59 @@ Built as planned in `docs/design/MOVE-FOLDER.md`, with the owner's changes A to 
 **The color codes** ("[2m", "[32m") in the uninstaller's log window were in 0.1.0-alpha.3; alpha.4 has none, since its log setup changed. The app's own log setup has them off now too, and the check reads the window's log.
 
 **Tests.** `scripts/retest/uninstall-check.ps1` (`vm-run.ps1 -UninstallCheck`, test machine only: both kinds of holder, both kinds of install, custom folders, Retry and Cancel, silent, and the restart), also in the release workflow without the restart; `scripts/test-program-files.ps1`, with stand-in programs in a temp folder, safe on any computer; `pending.rs`.
+
+## D-103 "Empty Trash" and "Delete selected" answer when their deletions are over
+
+**Seen:** `trash_restore_and_empty_from_the_ui_layer` failed once in CI (macOS, 26 Dec): the answer came while the file was still in the cloud. In the round of 25 Dec "Delete selected" on Google Drive counted 0 although the file was deleted (check 10b). **Cause:** the request queues the deletions and runs what is due. A deletion the service's own worker had taken already was passed over, so the request answered, and counted, before it was done. No file was at risk: the worker finishes what was asked for. Shown with a test that stops rclone while the worker holds the deletions: the code before the fix (3253a10) answers "deleted 0" with every file still there.
+
+**Now** the request waits until none of the deletions it asked for runs or can run (`finish_emptying`), whoever runs them. Not waited for: one that failed and waits for its next try, and one whose drive is paused, disconnected or needs attention; those are not counted. It no longer waits for other work that happens to be due, such as an upload.
+
+**Time limit:** 120 seconds, or `wait_secs` in the request (600 at most). Then the answer has `still_working: true` and counts what is done so far. The deletions run beside the request and are never cut off: a step dropped halfway would stay marked as running until the next start. Two minutes, because a folder can take a while, and the panel's list shows what is left meanwhile.
+
+**Also** in the Trash that empties itself after some days: D-104.
+
+## D-104 The Trash that empties itself counts when its deletions are over
+
+The hourly pass had the cause of D-103 too: it counted at once, so a deletion the service's worker had in hand was missing from its row ("Emptied 0 items …", shown by a test on the old code). It now waits as Empty Trash does (`finish_emptying`). **Time limit:** 10 minutes: nobody waits for this answer, but the pass counts as work, and moving the Arborclone folder waits for work. When the folder is about to be moved, only a deletion that runs is waited for. Past the limit the row ends with "2 more are still being deleted." (the owner's word, 25 Dec); the deletions go on.
+
+## D-105 Seven labels of All activity
+
+The panel makes its short label from a row's kind and message, and seven rows got the wrong one, or none. The labels are the owner's (25 Dec):
+
+| Row | Showed | Shows |
+|---|---|---|
+| a copy that did not match the cloud was fetched again | "Downloaded", before the download began | "Replaced with the cloud's copy" |
+| copied from another drive | "Moved out of" the drive it was copied to | "Copied from Drime" |
+| saved by replacing the file | "Renamed" | no row |
+| back from the Recycle Bin | "Arborclone's Trash" | "Restored from the Windows Recycle Bin" |
+| deleted and restored in the cloud | "Deleted in the cloud" | "Deleted and restored in the cloud" |
+| a conflict | no row, as the engine files it as an error | "Changed in two places" |
+| "Always keep on this device" set for a folder | "Saving to this device", for good | "Always keep on this device" |
+
+**Rows 0.1.0-alpha.4 saved** get the same labels: the messages are recognised, and the database is not changed. Two exceptions. The engine now writes the "fetched again" row once the file is replaced, with other words, in place of the usual "Downloaded" row; an old one, written before the download, is left out, as the download's own row follows it. The drive a file was copied from is read from the message with the names of today's drives; for one that is gone or renamed the row says "Copied from another drive".
+
+Rows about nothing are left out by the service (`nothing_happened`, D-098), so that they do not push real ones past the limits. The log and `arborclonectl` still have them. `activity_words.rs` has the messages as the engine writes them, `panel_model.rs` the labels.
+
+## D-106 Shorter rounds: taking turns, one look at Home, and a time sheet
+
+The full round of 25 Dec took 2 h 41 min. Asked by the owner (25 Dec):
+
+**Turns.** With both kinds of drives, the large files (checks 12 and 16, about 22 minutes for each kind) and the desktop checks (about 21) run on one kind per round and take turns, on different kinds in the same round. What it costs: a fault that shows on one kind only can be found one round later. So **the last round before a release runs both** (`-BothModes`, the owner's word). A turn passes on only when the part ran to its end: a passed or failed result of 12 and 16 on every drive, or of D1 and D8. A result that showed nothing does not count.
+
+**D1** looked at Explorer's Home for three minutes per drive, one drive after another. Home is one window with the recent files of all drives, so one look now serves all: a picture with its own name on each cloud, the same three rounds of 60 seconds, and a result per drive. If Home lists the picture of one drive only, the others say INCONCLUSIVE, as before.
+
+**Time sheet.** `time-sheet.txt` after each round. Its minutes are the time from one result to the next, not the seconds the kit writes: checks run on all clouds side by side and some wait in the background, so those added up to 473 minutes in that round of 161. "Last failed" comes from the saved rounds. Whether it was a fault in Arborclone cannot be read from a report, so that is kept by hand in `scripts/retest/caught.csv`; the first lines come from this file, `PROGRESS.md` and the saved reports, with "unknown" where those do not say. A check with nothing recorded has not shown a fault in a round; it is no reason to remove it.
+
+## D-107 CI runs once per push; pull requests use an Intel Mac
+
+Asked by the owner (25 Dec). Until now a push to a pull request's branch started two runs of the same three jobs, one for the push and one for the pull request. **Now** `ci.yml` runs for pull requests, for pushes to main, and by hand. Pull requests use `macos-26-intel`, main `macos-latest` (Apple's processor), so both kinds of Mac are used. rclone for Intel Macs was in `scripts/rclone-checksums.txt` already.
+
+**What this costs:** a branch without a pull request is checked only when someone starts the run by hand. A fault that only shows on Apple's processors shows after the merge. The first run of each pull request on the Intel Mac builds everything, because a pull request can read main's build cache but main never writes one for that kind of Mac.
+
+**Time limits** (the owner, 26 Dec): Windows 75 minutes instead of 60, as six runs on 25 Dec took 50 to 59; the Intel Mac 60 instead of 45, for its first run without a cache. Linux and main's Mac stay at 45.
+
+## D-108 The panel leaves an answer alone once a newer question has been answered
+
+**Seen** 26 Dec: `every_move_screen_says_what_its_frame_says` failed once, with the footer's figure empty. The panel asks the service every 3 seconds while it is shown, and after each click, so several questions can be open at once, and it showed each answer when it came. An older answer that came last replaced the newer one until the next look. A recorder in the test, with the kit running beside it, saw that in 24 of 36 openings of the panel, now in 0 of 36. In 0.1.0-alpha.4 too. Only what the panel shows was wrong, for up to 3 seconds; no file or cloud was involved.
+
+**Now** each question has a number, and an answer is left alone once a newer question has been answered, whether with a state, "Starting" or a failure. It changes nothing: not the footer, the lists, the settings read with it, nor when the panel asks again. It still counts in `refreshes`, which tests wait on. The settings read for the Trash tab are left alone too when a newer answer overtakes them. Settings did this already. A question that is never answered holds nothing up. Test: `panel_order.rs` runs the real page in a frame and answers its questions in the wrong order (19 of 19 cases went wrong before). It drives a window, so GitHub's jobs skip it like the others of its kind.

@@ -1,6 +1,6 @@
 # Progress
 
-_Last updated: 2026-12-25 (Move the Arborclone folder, PR 2, on `move-folder-2`)._
+_Last updated: 2026-12-25 (the batch after #73, on `batch-after-73`)._
 
 ## The owner's own Arborclone on this PC (24 Dec): never stop, change, remove or connect to it
 
@@ -15,7 +15,42 @@ The owner installed the published 0.1.0-alpha.4 in their own Windows account and
 
 Tests, developer builds and scripts have names of their own for each of these. How that is made sure: D-097.
 
-## Now: Move PR 2 (asked 24 Dec), branch `move-folder-2`
+## Now: the batch after #73 (plan approved 25 Dec), branch `batch-after-73`
+
+One PR. Not pushed yet.
+
+- [x] "Empty Trash" and "Delete selected" answer when their deletions are over (D-103); the Trash that empties itself counts the same way (D-104).
+- [x] Seven labels of All activity, also for rows alpha.4 saved (D-105).
+- [x] Rounds: the large files and the desktop checks take turns between the modes, D1 looks at all clouds at once, a time sheet after each round (D-106). The last round before a release runs both modes (`-BothModes`).
+- [x] CI once per push; pull requests test on an Intel Mac, main on Apple's (D-107).
+- [x] Google: Arborclone hasn't been submitted for review. README, release notes and HUMAN_TODO 1 say so; the published notes of 0.1.0-alpha.4 too (that line only). The notes of alpha.1, alpha.2 and alpha.3 still say Google is reviewing it.
+- [x] Checks so far, on this PC, 0815dd0: fmt, clippy; core and stand-in 318 passed, and `activity_words.rs` 3; the service's tests that register no folder 78; the app's tests that open no window 122; `test-round-helpers.ps1` every check. None failed.
+- [ ] Still to run: the tests that register folders or open windows (they need the owner's Arborclone closed: **ask first**), the kit's `-Local`, `test-desktop-run.ps1`; the new form of D1 and the turns in the test machine.
+- [ ] Push, PR, CI. The first Intel Mac job starts without a cache: see how long it takes against its limit of 45 minutes.
+- [ ] The full round: **ask first**, with the free memory it needs and how long it takes. Then wait for "yes, merge".
+
+## Done: five planted faults (asked 25 Dec)
+
+Which checks notice a known fault? Five branches from main c6602f8, one fault each, CI cut down to the Windows job with every check in it (its time limit raised from 60 to 120 minutes, and no cache saved). No PRs. The branches are deleted; the runs stay on GitHub. **No check was changed or removed because of this.**
+
+Clean run, main c6602f8 (run 51876099907): Windows 837 tests passed, 0 failed; the kit's `-Local` 78 passed, 0 failed; 50 min. Linux passed. macOS failed on `trash_restore_and_empty_from_the_ui_layer`, which is fault 1: main still has it.
+
+| Fault | Run | Job | Tests that noticed | Kit checks that noticed (`-Local`) |
+|---|---|---|---|---|
+| 1. "Empty Trash" answers before the deletion is done (no change needed: main has it) | 51876425774 | passed, 57 min | none of 838 | none of 78 |
+| 2. A drive disconnected unopened leaves a cloud folder behind | 51876426051 | failed, 53 min | 1 | none of 78 |
+| 3. Drime's rename in steps taken for a delete | 51876425685 | failed, 53 min | 2 | none of 78 |
+| 4. An edit that keeps the file's size isn't noticed (edits here and in the cloud) | 51876425905 | failed, 58 min | 37, in 13 files | 3a and 5; 11 and 19a after them |
+| 5. In a conflict, this PC's version isn't kept | 51876426612 | failed, 59 min | 34, in 18 files | 4 |
+
+- **Fault 1.** The same fault failed a test on main's Mac job, by chance. `trash_restore_and_empty_from_the_ui_layer` and kit checks 7b, 9c and 10b empty the Trash, but notice it only when the service's worker holds the deletion at that moment; on local folders a deletion is over at once. The four tests of D-103 in `slow_rclone.rs` hold it there on purpose; they are on this branch, not on main.
+- **Fault 2.** Noticed by `a_drive_disconnected_unopened_leaves_an_ordinary_folder_and_no_move_is_stopped`. Kit checks 8c, 11 and 19 disconnect or move drives, but every `-Local` drive has been opened by then. In the test machine 11 brings in a drive nobody opens, and 19b then stops: that is how it was found.
+- **Fault 3.** Noticed by `a_look_during_drimes_rename_steps_leaves_the_file_here_and_nothing_in_the_trash_or_recycle_bin` and `emptying_the_trash_after_a_look_during_drimes_rename_steps_keeps_the_renamed_file_in_the_cloud`. `a_look_during_drimes_folder_rename_steps_leaves_the_folder_here` is the same for a folder and passed; why is not looked into. Kit check 10b makes these renames, but a local folder does them in one step: only Drime shows the fault, and only if a look falls between the steps.
+- **Fault 4.** 3a is an edit here, 5 one in the cloud. 11 refused to remove the drive because of the edit that was never sent; 19a counted old copies it did not expect. Nothing found that should have noticed it and did not.
+- **Fault 5.** Among the tests are `rule_04_both_changed_keeps_both` and `no_content_is_ever_lost`. Nothing found that should have noticed it and did not; `show_in_folder_selects_a_conflict_copy` would, but does not run in CI, as it opens Explorer windows.
+- Seen on the way: the Windows job takes 50 to 59 minutes, and its limit is 60.
+
+## Done: Move PR 2 (asked 24 Dec), branch `move-folder-2`, merged 25 Dec as #73 (c6602f8)
 
 - [x] Part 1: tests, developer builds and scripts keep away from the installed copy (D-097, db4198d).
 - [x] Part 2: a refused download is no row of the panel (D-098). Three tests seen failing first.
@@ -54,22 +89,6 @@ Tests, developer builds and scripts have names of their own for each of these. H
 - [x] CI on 3253a10, the PR's head, pushed with the owner's word (25 Dec): both Linux jobs, both Windows jobs and `windows-installer` passed. macOS: the push run's job got no runner; in the PR run's job 667 passed, 1 failed, `trash_restore_and_empty_from_the_ui_layer`: "Empty Trash" answered before a deletion the worker held was done, the cause of 10b too. **Known, the owner has it fixed in the next batch: don't re-run that job, and push nothing more to PR #73.** The file that keeps changing: 1 try on both Linux and both Windows jobs, 3 on macOS.
 - Seen in CI on ef3e267: `a_file_that_keeps_changing_is_named_and_never_left_out` needed 2 tries on one Linux job, 1 on the other, 3 on each macOS job, 1 on each Windows job (from the lines it prints; one kind of extra try printed nothing until 3253a10). In the extra tries the move went on, because one look fell between two saves: one whole save in the new folder, the later ones in the old folder and named.
 - [x] Looked at only: the owner's own copy had no startup entry before the tests began. alpha.4 did make it at its first start (23 Dec 18:23); the `Run` value was removed later, at the latest 24 Dec 12:51, when none of our scripts or tests had run since the install. What removes it that way is Arborclone's own switch "Start Arborclone when I sign in", or another program; alpha.4 does not log it.
-
-### For the next batch, first item: "Empty Trash" answers too early
-
-Fixed on the local branch `empty-trash-waits` (93bde58, D-103), not pushed: tests seen failing first (three of three), then core 83, stand-in 314 and the service's own tests that register no folder 44, all passed. Still to run on it: the tests that register folders, and the test machine. The same cause is still in the number the self-emptying Trash gives in its message (`auto_empty.rs`).
-
-### For the next batch: rows of All activity whose label says something else than what happened
-
-Found 24 Dec while fixing the false "Downloaded" row (D-098); the owner wants them later. The label comes from the row's kind (`activity_rows` in `panel.rs`), the message from the place named here.
-
-- "Fetched ... again from the cloud" (`sync.rs`) is written before the download starts, so it shows as done although it can still fail.
-- "Copied N files of A from X to Y" (`moves.rs`) shows "Moved out of Y".
-- "... was saved by replacing it; not renamed in the cloud" (`sync.rs`) shows "Renamed".
-- "Restored ... from the Windows Recycle Bin" (`trash.rs`) shows only "Arborclone's Trash".
-- "... was deleted and restored in the cloud" (`hot.rs`) shows "Deleted in the cloud".
-- Conflicts (`sync.rs`) are saved as errors, so the label "Changed in two places" is never reached.
-- "Always keep on this device" rows stay at "Saving to this device" after they are done.
 
 ## Rules for CI (the owner, 23 Dec)
 

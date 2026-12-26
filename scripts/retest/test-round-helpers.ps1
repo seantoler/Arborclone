@@ -543,9 +543,11 @@ try {
     Check 'the start of a round: one cloud not reached stops it after two tries, by name' {
         foreach ($one in @(@('drive', 'Google Drive'), @('onedrive', 'OneDrive'), @('drime', 'Drime'))) {
             $rest = @('drive', 'onedrive', 'drime' | Where-Object { $_ -ne $one[0] })
-            $look = { New-Answers $rest @($one[0]) }.GetNewClosure()
+            # (No GetNewClosure around a function of this script: it is found only
+            # when the script was started with -File, not as GitHub starts it.)
+            $look = { New-Answers $rest @($one[0]) }
             # A cloud nothing is said about has not been reached either.
-            $silent = { New-Answers $rest }.GetNewClosure()
+            $silent = { New-Answers $rest }
             foreach ($l in $look, $silent) {
                 $s = Invoke-StandInClouds @($l, $l)
                 Need (($s.Order -join ' ') -eq 'address look address look') "$($one[1]): the order was: $($s.Order -join ' ')"
@@ -869,11 +871,11 @@ try {
     Check 'Drime trial: a privacy check that misses a planted example, or knows no details, lets nothing out' {
         $s = New-StandInSecrets
         $bytes = [Text.Encoding]::UTF8.GetBytes((New-TrialReport (New-TrialInput) $trialWords $trialPlanted 0))
-        foreach ($kind in (New-TrialPlants).Plants.Keys) {
-            $blind = { param($Text, $Secrets, $Allowed) @(Find-Private $Text $Secrets $Allowed | Where-Object { $_ -cne $kind }) }.GetNewClosure()
-            # (A closure sees functions of the script it was made in only when they are given to it.)
+        # ($blindTo and not $kind, which Test-TrialPrivacy has too.)
+        foreach ($blindTo in (New-TrialPlants).Plants.Keys) {
+            $blind = { param($Text, $Secrets, $Allowed) @(Find-Private $Text $Secrets $Allowed | Where-Object { $_ -cne $blindTo }) }
             $c = Test-TrialPrivacy $bytes $s @($trialCommit, $trialSum) $blind
-            Need (-not $c.Ok -and $c.Planted -eq 11 -and $c.Missed -ccontains $kind) "blind for '$kind': ok $($c.Ok), $($c.Planted) found, missed: $($c.Missed -join ', ')"
+            Need (-not $c.Ok -and $c.Planted -eq 11 -and $c.Missed -ccontains $blindTo) "blind for '$blindTo': ok $($c.Ok), $($c.Planted) found, missed: $($c.Missed -join ', ')"
         }
         Need (-not (Test-TrialPrivacy $bytes $null @($trialCommit, $trialSum)).Ok) 'without the account''s details'
         $s = New-TrialSecrets $trialToken ($trialUser | ConvertFrom-Json).user $trialWords
@@ -920,6 +922,64 @@ try {
         Need ($jobs['clean-up'] -notmatch 'upload-artifact' -and $jobs['clean-up'] -match 'always\(\)') 'the clean-up uploads something, or does not always run'
         Need ([regex]::Matches($jobs['trial'], 'upload-artifact').Count -eq 1 -and $jobs['trial'] -match "steps\.trial\.outputs\.report == 'yes'") 'the upload does not wait for the privacy check'
         Need ($code -match '(?ms)^permissions:\n  contents: read\n  actions: read\n\n' -and $code -match 'cancel-in-progress: false') 'its rights or its one-at-a-time rule'
+    }
+
+    # A step of the workflow that gets the token, started as GitHub starts one
+    # with "shell: powershell": the step's own lines, in a file that
+    # powershell -Command dot-sources. No token, every folder its own, no
+    # rclone in it, and a web request would come to this script's own port.
+    function Start-TrialStep([string]$Job) {
+        $repo = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
+        $y = [IO.File]::ReadAllText((Join-Path $repo '.github\workflows\drime-trial.yml')) -replace "`r", ''
+        $lines = [regex]::Match($y, "(?ms)^  ${Job}:\n.*?^        shell: powershell\n.*?^        run: \|\n((?:          [^\n]*\n)+)").Groups[1].Value -replace '(?m)^          ', ''
+        if ($lines -notmatch '\A\./scripts/retest/drime-trial\.ps1 -Part ') { throw "the job $Job does not start the trial's script: $lines" }
+        $own = Join-Path $base "step-$Job"; $temp = Join-Path $own 'temp'
+        [void](New-Item -ItemType Directory -Force $temp)
+        $out = Join-Path $own 'output.txt'; $sum = Join-Path $own 'summary.txt'; $file = Join-Path $own 'step.ps1'
+        foreach ($f in $out, $sum) { [IO.File]::WriteAllText($f, '') }
+        $port = New-Object Net.Sockets.TcpListener ([Net.IPAddress]::Loopback), 0
+        $port.Start()
+        try {
+            [IO.File]::WriteAllText($file, "`$ErrorActionPreference = 'stop'`r`n[Net.WebRequest]::DefaultWebProxy = New-Object Net.WebProxy 'http://127.0.0.1:$($port.LocalEndpoint.Port)'`r`n$lines`r`nif ((Test-Path -LiteralPath variable:\LASTEXITCODE)) { exit `$LASTEXITCODE }")
+            $psi = New-Object Diagnostics.ProcessStartInfo
+            $psi.FileName = 'powershell.exe'; $psi.Arguments = "-NoProfile -ExecutionPolicy Bypass -Command `". '$file'`""
+            $psi.WorkingDirectory = $repo; $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
+            $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true; $psi.RedirectStandardInput = $true
+            foreach ($n in 'DRIME_TRIAL_TOKEN', 'GITHUB_TOKEN') { $psi.EnvironmentVariables.Remove($n) }
+            $of = @{ GITHUB_WORKSPACE = $own; RUNNER_TEMP = $temp; TEMP = $temp; TMP = $temp; GITHUB_OUTPUT = $out; GITHUB_STEP_SUMMARY = $sum; PART = 'Look' }
+            foreach ($n in $of.Keys) { $psi.EnvironmentVariables[$n] = $of[$n] }
+            $p = [Diagnostics.Process]::Start($psi)
+            [void]$started.Add($p)
+            $p.StandardInput.Close()
+            $so = $p.StandardOutput.ReadToEndAsync(); $se = $p.StandardError.ReadToEndAsync()
+            if (-not $p.WaitForExit(120000)) { throw "the step of $Job did not end in 2 minutes" }
+            $p.WaitForExit()
+            return @{
+                Exit = $p.ExitCode; Out = @($so.Result -split "`r?`n" | Where-Object { $_ }); Err = $se.Result; Asked = $port.Pending()
+                Told = [IO.File]::ReadAllText($out) + [IO.File]::ReadAllText($sum)
+                Files = @(Get-ChildItem -LiteralPath $own -Recurse -File | Where-Object { @('output.txt', 'summary.txt', 'step.ps1') -notcontains $_.Name } | ForEach-Object Name)
+            }
+        } finally { $port.Stop() }
+    }
+
+    Check 'Drime trial: started as the workflow starts it, without a token: it stops before anything is sent to Drime' {
+        . (Join-Path $PSScriptRoot 'test-machine-only.ps1')
+        # GitHub's machine has to be let in; a person's own computer must not be.
+        $goesIn = [bool]$env:GITHUB_ACTIONS -or -not (Get-NotTestMachine)
+        $where = if ($env:GITHUB_ACTIONS) { "GitHub's machine" } elseif ($goesIn) { 'the test machine' } else { 'a computer that is not the test machine' }
+        foreach ($x in @(@('trial', '-Part Look'), @('clean-up', '-Part CleanUp'))) {
+            $r = Start-TrialStep $x[0]
+            $all = "exit code $($r.Exit); it said: $($r.Out -join ' / '); errors: $("$($r.Err)" -replace '\s+', ' ')"
+            # Windows PowerShell breaks an error's lines anywhere.
+            $guard = ("$($r.Err)" -replace '\s', '').Contains('thisisnotthetestmachine')
+            $noToken = @($r.Out | Where-Object { $_ -clike 'STOPPED: There is no token in the secret DRIME_TRIAL_TOKEN*' }).Count -eq 1
+            Need ($r.Exit -eq 1) "$($x[1]): $all"
+            Need ($(if ($goesIn) { $noToken -and -not $guard } else { $guard -and -not $noToken -and -not $r.Out.Count })) "$($x[1]) on ${where}: not the message that belongs there: $all"
+            Need (-not $r.Asked) "$($x[1]): it sent a request: $all"
+            Need (-not @($r.Out -cmatch '^- |^PASSED|^CLEAN-UP|(?i)report').Count) "$($x[1]): it went on: $all"
+            Need (-not $r.Told -and -not $r.Files.Count) "$($x[1]): it left a report or a file: $($r.Told) $($r.Files -join ', ')"
+            Write-Host "      $($x[1]) on ${where}: exit code 1, $(if ($noToken) { "past the look at the machine, then '$(@($r.Out)[0])'" } else { "stopped with 'this is not the test machine'" }); no report, nothing sent"
+        }
     }
 
     Check 'Drime trial: at the end only copies of the token made since the start are deleted' {

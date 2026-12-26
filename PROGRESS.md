@@ -1,6 +1,6 @@
 # Progress
 
-_Last updated: 2026-12-26 (the batch after #73, on `batch-after-73`)._
+_Last updated: 2026-12-26 (#74 merged; the plan for the Drime trial, on `drime-trial`)._
 
 ## The owner's own Arborclone on this PC (24 Dec): never stop, change, remove or connect to it
 
@@ -15,7 +15,18 @@ The owner installed the published 0.1.0-alpha.4 in their own Windows account and
 
 Tests, developer builds and scripts have names of their own for each of these. How that is made sure: D-097.
 
-## Now: the batch after #73 (plan approved 25 Dec), branch `batch-after-73`
+## Now: the Drime trial (asked 26 Dec), branch `drime-trial`
+
+The retest kit against the real Drime on GitHub's Windows machine, started by hand.
+
+- [x] The plan, no code: `docs/plans/drime-trial.md`. Read for it: the kit, the workflows, the repository's settings, Drime's and GitHub's own pages. Nothing was tried against Drime with a sign-in.
+- [ ] **Wait for the owner's go-ahead.** Nothing is built before it. The branch is on this PC only and also holds the three commits of 26 Dec that were kept out of #74.
+
+## For the menus batch
+
+- Check 16 asks Windows by name what keeps the computer awake, instead of whether anything does (the owner, 26 Dec; cause in Known gaps). Windows names them only to an administrator, so `vm-run.ps1` has to ask, not the kit on tester's desktop. Until then the check stays as it is, and can fail on Drime as it did.
+
+## Done: the batch after #73 (plan approved 25 Dec), branch `batch-after-73`, merged 26 Dec as #74 (1c9d7e2)
 
 One PR.
 
@@ -44,13 +55,12 @@ One PR.
 - [x] **The full round that reached the clouds (26 Dec, run `20261226-102120`, the installer built from e125514, taking turns): 314 passed, 1 failed.** Passed in full: the upgrade 8, the installer check 6, the kit on one-folder drives 120, the desktop checks 25 (D9a and D9b too), the tray panel 20, the missing folder 9, the fresh install 4. The kit on whole clouds: 122 passed, 1 failed. No service asked for a slower pace or refused.
   - Failed: check 16 on Drime, whole cloud, as in the rounds of 23 and 25 Dec. **The kit's fault, not Arborclone's** (see Known gaps). Nothing was changed because of it, and no other round was started.
   - 118.0 minutes, 42.9 fewer than the round of 25 Dec (160.9). The large files on one kind of drives only: the one-folder kit took 26.8 minutes instead of 46.0. The desktop checks on one kind, with one look at Home: 16.2 instead of 42.1. The new start took 10 seconds. Next round: the large files on one-folder drives, the desktop checks on whole clouds.
-- [ ] Wait for "yes, merge #74".
+- [x] Merged at 844cd0e with the owner's word (26 Dec). The branch is deleted here and on GitHub; the three later commits are on `drime-trial`.
 
 For a later batch, not this one (the owner, 26 Dec):
 
 - A `-Local` kit check that disconnects a drive nobody has opened (planted fault 2 went unnoticed by the kit).
 - Find out why `a_look_during_drimes_folder_rename_steps_leaves_the_folder_here` passed with fault 3 planted.
-- Proposed, not decided: check 16 asks Windows who keeps the computer awake, by name, instead of whether anything does (see Known gaps). Windows names them only to an administrator, so `vm-run.ps1` would have to ask, not the kit on tester's desktop.
 - The sign-in page: find for certain why `sign_in_opens_the_page_once_and_ends_on_a_arborclone_page` can fail with `IncompleteMessage` (rclone closing its server too early is read from its source, not shown), and whether a person can really see a browser error at the end of signing in.
 
 ## Done: five planted faults (asked 25 Dec)

@@ -1,0 +1,143 @@
+name: Drime trial
+
+# The retest kit against the real Drime, on this Windows machine, started by
+# hand (DECISIONS.md D-110, docs/plans/drime-trial.md).
+#
+# This repository's logs and reports are open to everyone. What may be shown
+# is decided in scripts/retest/drime-trial.ps1 and drime-trial-lib.ps1;
+# nothing else in here prints or uploads anything from Drime.
+#
+# The token (DRIME_TRIAL_TOKEN) is in the environment "drime-trial", which
+# GitHub opens for the branch main only. Two jobs use it, "trial" and
+# "clean-up": each gives it to one step, builds nothing, and uses only
+# GitHub's own actions, fixed to a full commit hash. test-round-helpers.ps1
+# checks all of this on every push.
+
+on:
+  workflow_dispatch:
+    inputs:
+      what:
+        description: What to do
+        type: choice
+        options:
+          - Look only
+          - Look and run the checks
+        default: Look only
+
+permissions:
+  contents: read
+  actions: read
+
+# One at a time: a second run waits for the first.
+concurrency:
+  group: drime-trial
+  cancel-in-progress: false
+
+jobs:
+  # The installer, from main, as release.yml builds it (unsigned). Other
+  # people's code runs here, so this job knows nothing of the token.
+  build:
+    if: ${{ github.ref == 'refs/heads/main' && github.repository == 'seantoler/Arborclone' && inputs.what == 'Look and run the checks' }}
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_BUILD_JOBS: default
+      ARBORCLONE_DISTRIBUTION: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release
+      - name: Fetch rclone (pinned, checksum-verified)
+        shell: bash
+        run: scripts/fetch-rclone
+      - name: Install the Tauri CLI
+        shell: bash
+        run: cargo tauri --version 2>/dev/null || cargo install tauri-cli --version 2.13.0 --locked
+      - name: Third-party license notices
+        run: python scripts/third-party-licenses.py
+      - name: Build the installer
+        working-directory: crates/arborclone-app
+        env:
+          ARBORCLONE_GOOGLE_CLIENT_ID: ${{ secrets.ARBORCLONE_GOOGLE_CLIENT_ID }}
+          ARBORCLONE_GOOGLE_CLIENT_SECRET: ${{ secrets.ARBORCLONE_GOOGLE_CLIENT_SECRET }}
+        run: cargo tauri build --ci --config tauri.release.conf.json
+      - name: One installer
+        shell: pwsh
+        run: |
+          $src = @(Get-ChildItem target/release/bundle/nsis/*-setup.exe)
+          if ($src.Count -ne 1) { throw "expected one installer, found $($src.Count)" }
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item $src[0].FullName dist/setup.exe
+          (Get-FileHash dist/setup.exe -Algorithm SHA256).Hash.ToLower()
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: drime-trial-installer
+          path: dist/setup.exe
+          if-no-files-found: error
+          retention-days: 7
+
+  trial:
+    needs: build
+    # "Look only" builds nothing.
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.repository == 'seantoler/Arborclone' && (needs.build.result == 'success' || (needs.build.result == 'skipped' && inputs.what == 'Look only')) }}
+    runs-on: windows-latest
+    environment: drime-trial
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fetch rclone (pinned, checksum-verified)
+        shell: bash
+        run: scripts/fetch-rclone
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: ${{ inputs.what != 'Look only' }}
+        with:
+          name: drime-trial-installer
+          path: ${{ runner.temp }}/installer
+      - name: The trial
+        id: trial
+        shell: powershell
+        env:
+          DRIME_TRIAL_TOKEN: ${{ secrets.DRIME_TRIAL_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
+          PART: ${{ inputs.what == 'Look only' && 'Look' || 'Checks' }}
+        run: |
+          ./scripts/retest/drime-trial.ps1 -Part $env:PART -Rclone "$env:GITHUB_WORKSPACE\vendor\rclone\windows-amd64\rclone.exe" -Setup "$env:RUNNER_TEMP\installer\setup.exe" -PublicDir "$env:GITHUB_WORKSPACE\drime-trial-public"
+          exit $LASTEXITCODE
+      # Only what the privacy check let through.
+      - name: Keep the public report
+        if: ${{ !cancelled() && steps.trial.outputs.report == 'yes' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: drime-trial-report
+          path: drime-trial-public/drime-trial.txt
+          if-no-files-found: error
+
+  # Always, also after a failure or a cancelled run, on a machine of its own.
+  clean-up:
+    needs: [build, trial]
+    if: ${{ always() && github.ref == 'refs/heads/main' && github.repository == 'seantoler/Arborclone' && needs.trial.result != 'skipped' }}
+    runs-on: windows-latest
+    environment: drime-trial
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fetch rclone (pinned, checksum-verified)
+        shell: bash
+        run: scripts/fetch-rclone
+      - name: Delete this run's folder and look that it is gone
+        shell: powershell
+        env:
+          DRIME_TRIAL_TOKEN: ${{ secrets.DRIME_TRIAL_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          ./scripts/retest/drime-trial.ps1 -Part CleanUp -Rclone "$env:GITHUB_WORKSPACE\vendor\rclone\windows-amd64\rclone.exe"
+          exit $LASTEXITCODE

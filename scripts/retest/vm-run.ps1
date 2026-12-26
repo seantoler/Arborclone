@@ -102,6 +102,15 @@
   Every round begins with that and stops there when one is not reached.
   With -SkipDrives, which uses no cloud, the clouds are not looked at.
 
+.PARAMETER DrimeTrial
+  The Drime trial's own script (drime-trial.ps1, D-110) once in the machine,
+  on Drime only, with the Drime sign-in the snapshot has: the look, the
+  checks with -Installer, the public report with its privacy check, and the
+  clean-up, each as GitHub's machine runs it. Needs -Snapshot and
+  -Installer, and runs nothing else. The public reports come back in
+  drime-trial-public, the kit's own beside them. It ends with Arborclone
+  uninstalled with its settings, so never with -SaveSnapshot.
+
 .PARAMETER SkipDrives
   No test drives are connected and nothing that needs them is run.
 
@@ -185,6 +194,7 @@ param(
     [string[]]$UninstallOnly,
     [switch]$SkipDrives,
     [switch]$CloudCheckOnly,
+    [switch]$DrimeTrial,
     [switch]$AppIconCheck,
     [switch]$TrayPanelCheck,
     # The scalings the tray panel check looks at (its default: 100, 125, 150).
@@ -227,6 +237,11 @@ if ($BothModes -and ($Mode -ne 'Both' -or -not $LargeFile -or $SkipDrives -or $S
 if ($CloudCheckOnly) {
     if (-not $Snapshot) { throw '-CloudCheckOnly needs -Snapshot' }
     if ($Installer -or $SaveSnapshot -or $RecordTestAccounts -or $MarkThrowawayAccounts -or $TrayIconCheck -or $TrayPanelCheck -or $AppIconCheck -or $MissingFolderCheck -or $UninstallCheck) { throw '-CloudCheckOnly goes with no installer and no other check' }
+    $SkipDrives = $true; $SkipRetest = $true; $SkipDesktopChecks = $true
+}
+if ($DrimeTrial) {
+    if (-not $Snapshot -or -not $Installer) { throw '-DrimeTrial needs -Snapshot and -Installer' }
+    if ($CloudCheckOnly -or $SaveSnapshot -or $RecordTestAccounts -or $MarkThrowawayAccounts -or $UpgradeCheck -or $TrayIconCheck -or $TrayPanelCheck -or $AppIconCheck -or $MissingFolderCheck -or $UninstallCheck -or $Only -or $Drives -or $LargeFile) { throw '-DrimeTrial goes with no other check, and leaves no snapshot' }
     $SkipDrives = $true; $SkipRetest = $true; $SkipDesktopChecks = $true
 }
 $repo = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
@@ -431,6 +446,8 @@ try {
         $snap = Get-VMSnapshot -VMName $VmName -Name $Snapshot -ErrorAction SilentlyContinue
         if (-not $snap) { throw "the machine has no snapshot named '$Snapshot' (it has: $((Get-VMSnapshot -VMName $VmName | ForEach-Object { "'$($_.Name)'" }) -join ', '))" }
     }
+    # Never beside the Drime trial on GitHub (D-110).
+    if (-not $SkipDrives -or $DrimeTrial -or $UpgradeCheck -or $MarkThrowawayAccounts) { Wait-DrimeTrialOver -Ask { Get-DrimeTrialStatuses } -Say { param($t) Say $t } }
     # Enough free memory on this PC before the machine takes its share
     # (D-084): its memory as restored (the snapshot's, or as it is now),
     # plus the margin; a machine already running has taken its share.
@@ -479,7 +496,7 @@ try {
     if ($Snapshot) {
         $network = Join-Path $PSScriptRoot 'guest-network.ps1'
         $newAddress = { Invoke-Command -Session $script:Session -FilePath $network -ArgumentList 'Address' }
-        if ($SkipDrives -and -not ($UpgradeCheck -or $RecordTestAccounts -or $MarkThrowawayAccounts -or $CloudCheckOnly)) {
+        if ($SkipDrives -and -not ($UpgradeCheck -or $RecordTestAccounts -or $MarkThrowawayAccounts -or $CloudCheckOnly -or $DrimeTrial)) {
             try { Say "$(& $newAddress)" } catch { Say "No new network address: $($_.Exception.Message)" }
             Say 'This run uses no cloud (-SkipDrives): the clouds are not looked at.'
         } else {
@@ -547,6 +564,9 @@ try {
         $guestSetup = "$guestDir\in\Arborclone-0.1.0-windows-x64-setup.exe"
         Copy-Item -ToSession $script:Session -Path $Installer -Destination $guestSetup -Force
         Say "Installer copied in: $Installer ($(if ($unsigned) { "not signed: $($sig.Status)" } else { "signed by $($sig.SignerCertificate.Subject)" }))"
+    }
+    # (The trial's own script does the installing.)
+    if ($Installer -and -not $DrimeTrial) {
         [void](Invoke-Step "The tester's rclone file before the install" "& '$guest' -Step person-before; exit `$LASTEXITCODE" 120 'person-before')
         $upgrade = "& powershell.exe -NoProfile -ExecutionPolicy Bypass -File '$guestKit\upgrade-check.ps1' -StateFile '$guestDir\upgrade.json' -OutRoot '$guestRun'"
         if ($UpgradeCheck) { [void](Invoke-Step 'Work waiting in the older version, before the upgrade' "$upgrade -Step Before; exit `$LASTEXITCODE" 1500 'upgrade-before') }
@@ -554,6 +574,9 @@ try {
         if ($r.Exit -ne '0') { throw 'the install did not end well; nothing else was run' }
         [void](Invoke-Step 'The sign-ins move (D-090)' "& '$guest' -Step signins; exit `$LASTEXITCODE" 300 'signins')
         if ($UpgradeCheck) { [void](Invoke-Step 'After the upgrade: folder, drives, waiting work' "$upgrade -Step After; exit `$LASTEXITCODE" 3600 'upgrade-after') }
+    }
+    if ($DrimeTrial) {
+        [void](Invoke-Step 'The Drime trial, as on GitHub' "& '$guest' -Step trial -Setup '$guestSetup' -OutRoot '$guestRun' -Commit '$(if ($commit) { & git -C $repo rev-parse HEAD })'; exit `$LASTEXITCODE" 4500 'drime-trial')
     }
     if ($RecordTestAccounts) {
         if (-not $Snapshot) { throw '-RecordTestAccounts needs -Snapshot: the snapshot that holds only the test accounts' }
@@ -649,8 +672,8 @@ try {
         if ($guestRecord -and $Snapshot) { $a += " -Snapshot '$($Snapshot -replace "'", "''")'" }
         [void](Invoke-Step 'Missing-folder check' "& powershell.exe -NoProfile -ExecutionPolicy Bypass -File '$guestKit\missing-folder-check.ps1' $a; exit `$LASTEXITCODE" 3600 'missing-folder')
     }
-    if (-not $UninstallSetup) { [void](Invoke-Step 'State at the end' "& '$guest' -Step state" 200 'state') }
-    if ($Installer) {
+    if (-not $UninstallSetup -and -not $DrimeTrial) { [void](Invoke-Step 'State at the end' "& '$guest' -Step state" 200 'state') }
+    if ($Installer -and -not $DrimeTrial) {
         [void](Invoke-Step "The tester's rclone folder at the end (D-090)" "& '$guest' -Step signins-end; exit `$LASTEXITCODE" 120 'signins-end')
         if ($UpgradeCheck) {
             [void](Invoke-Step 'A fresh install' "$upgrade -Step Fresh -Setup '$guestSetup'; exit `$LASTEXITCODE" 3600 'fresh-install')

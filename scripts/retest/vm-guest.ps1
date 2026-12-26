@@ -15,15 +15,22 @@
     accounts  prints, per signed-in cloud, the SHA-256 of the email address
               the service names for it (never the address): for
               vm-run.ps1 -RecordTestAccounts (test-accounts.ps1, D-064)
+    trial     the Drime trial (drime-trial.ps1, D-110) as GitHub runs it: the
+              look, the checks with -Setup, the clean-up; with the Drime
+              sign-in this account already has. Ends with Arborclone
+              uninstalled with its settings.
 
   It talks to Arborclone through the service's own interface and to the
   clouds through the rclone Arborclone ships. It never reads or prints a
   sign-in.
 #>
 param(
-    [Parameter(Mandatory = $true)][ValidateSet('install', 'mark', 'connect', 'state', 'accounts', 'person-before', 'signins', 'signins-end')][string]$Step,
+    [Parameter(Mandatory = $true)][ValidateSet('install', 'mark', 'connect', 'state', 'accounts', 'person-before', 'signins', 'signins-end', 'trial')][string]$Step,
     [string]$Setup,
-    [ValidateSet('Folder', 'WholeCloud')][string]$Mode = 'Folder'
+    [ValidateSet('Folder', 'WholeCloud')][string]$Mode = 'Folder',
+    # trial: where the public report and the kit's own go, and the commit.
+    [string]$OutRoot,
+    [string]$Commit
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'test-machine-only.ps1')
@@ -242,6 +249,41 @@ switch ($Step) {
     'state' {
         [void](Wait-Service)
         Show-State
+    }
+    'trial' {
+        [void](Wait-Service)
+        $r = @(Get-SignIns | Where-Object { $script:Kinds[$_] -eq 'drime' })
+        if ($r.Count -ne 1) { throw "this account has $($r.Count) Drime sign-ins; the trial needs one" }
+        # Given on in the environment only, as GitHub does it; never printed.
+        $dump = @((Invoke-Cloud @('config', 'dump')).Out) -join "`n"
+        $env:DRIME_TRIAL_TOKEN = "$(($dump.Substring($dump.IndexOf('{'), $dump.LastIndexOf('}') - $dump.IndexOf('{') + 1) | ConvertFrom-Json).($r[0]).access_token)"
+        $dump = $null
+        # Arborclone is gone after the checks, and the clean-up needs rclone.
+        $rc = Join-Path ([IO.Path]::GetTempPath()) 'drime-trial-rclone.exe'
+        Copy-Item -LiteralPath (Join-Path (Get-ProgramFolder) 'rclone.exe') -Destination $rc -Force
+        # What an earlier run would have left: the trial has to delete it.
+        $old = Invoke-Cloud @('mkdir', "$($r[0]):$($script:TestFolder)/github-0-1/$($script:TestFolder)")
+        "A folder as an earlier run would leave it: $(if ($old.Code -eq 0) { 'made' } else { 'NOT made' })"
+        if ($old.Code -ne 0) { $script:Bad = $true }
+        $run = "github-0-$((Get-Date).ToString('MMddHHmm').TrimStart('0'))"
+        $public = Join-Path $OutRoot 'drime-trial-public'
+        $all = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'drime-trial.ps1'), '-Rclone', $rc, '-RunName', $run, '-Commit', $Commit)
+        try {
+            foreach ($p in @(
+                    @('Look', @('-PublicDir', (Join-Path $public 'look'))),
+                    @('Checks', @('-PublicDir', (Join-Path $public 'checks'), '-Setup', $Setup, '-KitOutRoot', $OutRoot)),
+                    @('CleanUp', @()))) {
+                ''
+                "-- The trial's own script, $($p[0]): what follows is what GitHub's public log would show"
+                & powershell.exe @all -Part $p[0] @($p[1])
+                "-- ended with code $LASTEXITCODE"
+                if ($LASTEXITCODE -ne 0) { $script:Bad = $true }
+            }
+        } finally {
+            Remove-Item Env:DRIME_TRIAL_TOKEN -ErrorAction SilentlyContinue
+            Remove-Item -LiteralPath $rc -Force -ErrorAction SilentlyContinue
+        }
+        if ($script:Bad) { exit 1 }
     }
     'person-before' {
         $p = Get-PersonFile

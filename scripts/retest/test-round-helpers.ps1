@@ -1,7 +1,8 @@
 <#
 .SYNOPSIS
   Checks watch-round.ps1 and round-helpers.ps1 (DECISIONS.md D-082) with
-  stand-in rounds in a temp folder: no test machine, no cloud. Run by CI
+  stand-in rounds in a temp folder, and the Drime trial (D-110) with a
+  stand-in Drime: no test machine, no cloud, no token. Run by CI
   on Windows; also on this PC:
 
     powershell -NoProfile -ExecutionPolicy Bypass -File scripts\retest\test-round-helpers.ps1
@@ -9,7 +10,12 @@
   Every process it starts is its own and is stopped at the end, also when a
   check fails. It never names a real machine: the stand-in rounds name
   'no-such-machine-arborclone-test'.
+
+  -Only and -Except (patterns for a check's name) run a part, so that parts
+  can run side by side. Leave the checks of watch-round.ps1 in one part:
+  they stop each other's watchers. CI runs all of it.
 #>
+param([string]$Only, [string]$Except)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'round-helpers.ps1')
 . (Join-Path $PSScriptRoot 'round-sheet.ps1')
@@ -23,7 +29,10 @@ $fake = 'no-such-machine-arborclone-test'
 
 # Each check starts with none of the earlier checks' processes running.
 function Stop-Started { foreach ($p in $started) { try { if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; [void]$p.WaitForExit(5000) } } catch { } } }
+$ran = @{ N = 0 }
 function Check([string]$Name, [scriptblock]$Body) {
+    if (($Only -and $Name -notmatch $Only) -or ($Except -and $Name -match $Except)) { return }
+    $ran.N++
     Stop-Started
     try { & $Body; Write-Host "PASS  $Name" } catch { Write-Host "FAIL  $Name`n      $($_.Exception.Message)"; [void]$failed.Add($Name) }
 }
@@ -572,6 +581,376 @@ try {
         }
     }
 
+    # -----------------------------------------------------------------
+    # The Drime trial (D-110), with a stand-in for Drime, for rclone and for
+    # GitHub. No token, no cloud, nothing installed.
+    . (Join-Path $PSScriptRoot 'drime-trial-lib.ps1')
+    . (Join-Path $PSScriptRoot 'kit-helpers.ps1')
+    $trialWords = Get-TrialWords @((Join-Path $PSScriptRoot 'retest.ps1'), (Join-Path $PSScriptRoot 'kit-helpers.ps1'))
+    $trialToken = '90417|Hy5tRw8QzLm2Vb7NxKc4Jd9PfGs6TeUa1Yo3Ri'
+    $trialUser = '{"user":{"id":6204417,"email":"some.body@example.invalid","display_name":"Orsolya Brandtner","first_name":"Orsolya","last_name":"Brandtner"},"status":"success"}'
+    $trialCommit = '0123456789abcdef0123456789abcdef01234567'
+    $trialSum = 'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90'
+
+    # A Drime account in memory: every path of the whole account, folders
+    # ending in "/". rclone's two sign-ins see it from the top and from
+    # _synclone-test. Writes counts what changed it.
+    function New-StandInTrial([string[]]$Paths = @('synclone-throwaway-account.txt', '_synclone-test/', 'holiday plans.docx'), [string]$Run = 'github-7-1') {
+        $c = @{ Files = [ordered]@{}; Next = 1300000100; Writes = 0; Log = New-Object System.Collections.ArrayList; Web = @{}; Fail = $null; Fixed = $null; BadFix = $false; Runs = @{}; Known = 0 }
+        foreach ($p in $Paths) { $c.Files[$p] = @{ Id = "$($c.Next)"; Body = '' }; $c.Next++ }
+        $c.Web['users/me'] = @{ Status = 200; Type = 'application/json'; Body = $trialUser; Ms = 80 }
+        $c.Web['cli/loggedUser'] = @{ Status = 200; Type = 'application/json'; Body = $trialUser; Ms = 80 }
+        $t = @{ Token = $trialToken; Run = $Run; Over = @(); Probes = 0; Dir = $base; Ordinary = $trialWords; Cloud = $c }
+        $t.Web = { param([string]$Path) if ($Path -like 'file-entries/*') { $Path = 'model' }; if ($c.Web[$Path]) { $c.Web[$Path] } else { @{ Status = 200; Type = 'application/json'; Body = '{}'; Ms = 50 } } }.GetNewClosure()
+        $t.FixTop = { param([string]$Id) $c.Fixed = $Id }.GetNewClosure()
+        $t.Runs = { $c.Runs }.GetNewClosure()
+        $t.Know = { param($S) $c.Known++ }.GetNewClosure()
+        $t.Rclone = {
+            param([string[]]$A, [int]$Sec)
+            [void]$c.Log.Add(($A -join ' '))
+            if ($c.Fail) { $f = & $c.Fail $A; if ($f) { return $f } }
+            $place = @($A | Where-Object { $_ -match '^drime-' })[0]
+            $remote, $path = $place -split ':', 2
+            $full = if ($remote -eq 'drime-trial' -and -not $c.BadFix) { "_synclone-test/$path" } else { $path }
+            $full = $full.TrimEnd('/')
+            $under = if ($full) { "$full/" } else { '' }
+            $ok = @{ Code = 0; Out = ''; Err = ''; Ms = 300 }
+            switch ($A[0]) {
+                'lsjson' {
+                    if ($under -and -not @($c.Files.Keys | Where-Object { $_.StartsWith($under) }).Count) { return @{ Code = 3; Out = ''; Err = 'directory not found'; Ms = 300 } }
+                    $rows = @($c.Files.Keys | Where-Object { $_.StartsWith($under) -and $_ -ne $under } | ForEach-Object { $rel = $_.Substring($under.Length); if ($rel.TrimEnd('/') -notmatch '/') { @{ Path = $rel.TrimEnd('/'); Name = $rel.TrimEnd('/'); IsDir = $rel.EndsWith('/'); ID = $c.Files[$_].Id } } })
+                    $ok.Out = '[' + (@($rows | ForEach-Object { $_ | ConvertTo-Json -Compress }) -join ',') + ']'
+                }
+                'mkdir' { $c.Writes++; if (-not $c.Files.Contains($under)) { $c.Files[$under] = @{ Id = "$($c.Next)"; Body = '' }; $c.Next++ } }
+                'copyto' {
+                    if ($A[1] -eq $place) { [IO.File]::WriteAllText($A[2], $c.Files[$full].Body) }
+                    else { $c.Writes++; $dir = $full.Substring(0, $full.LastIndexOf('/') + 1); if (-not $c.Files.Contains($dir)) { $c.Files[$dir] = @{ Id = "$($c.Next)"; Body = '' }; $c.Next++ }; $c.Files[$full] = @{ Id = "$($c.Next)"; Body = [IO.File]::ReadAllText($A[1]) }; $c.Next++ }
+                }
+                'deletefile' { $c.Writes++; $c.Files.Remove($full) }
+                'purge' { $c.Writes++; foreach ($k in @($c.Files.Keys | Where-Object { $_.StartsWith($under) })) { $c.Files.Remove($k) } }
+            }
+            return $ok
+        }.GetNewClosure()
+        return $t
+    }
+
+    Check 'Drime trial: a marked account that answers: looked at, written to in this run''s folder only' {
+        $t = New-StandInTrial
+        $l = Invoke-TrialLook $t
+        Need (-not $l.Stop) "it stopped: $($l.Stop)"
+        Need ($l.Base.Plain -eq 'answers' -and $l.Base.Rclone -eq 'answers' -and $l.Base.Model -eq 'answers') "the probe: $($l.Base | ConvertTo-Json -Compress)"
+        Need ($t.Cloud.Fixed -eq '1300000101') "fixed to $($t.Cloud.Fixed), not to the test folder"
+        $first = @($t.Cloud.Log | Where-Object { $_ -notmatch '^lsjson' })[0]
+        Need ($first -eq 'mkdir drime-trial:github-7-1') "the first thing written: $first"
+        Need (@($t.Cloud.Log | Where-Object { $_ -match 'drime-look:' -and $_ -notmatch '^lsjson ' }).Count -eq 0) 'the whole account was not only read'
+        Need ($t.Cloud.Files.Contains('holiday plans.docx') -and -not @($t.Cloud.Files.Keys | Where-Object { $_ -like '*.txt' -and $_ -ne 'synclone-throwaway-account.txt' }).Count) "left in the account: $(@($t.Cloud.Files.Keys) -join ', ')"
+        Need (-not (@($l.Lines) -match 'holiday|Brandtner|some\.body|1300').Count) "its lines name something of the account: $(@($l.Lines) -join ' / ')"
+        # A limited token: the address Arborclone asks may refuse it. Said, and no stop.
+        $t = New-StandInTrial
+        $t.Cloud.Web['cli/loggedUser'] = @{ Status = 403; Type = 'application/json'; Body = '{"message":"This endpoint cannot be accessed with a restricted API key."}'; Ms = 80 }
+        $l = Invoke-TrialLook $t
+        Need (-not $l.Stop -and @(@($l.Lines) -like '*cli/loggedUser): the token may not do this*').Count -eq 1) "loggedUser refused: $($l.Stop) $(@($l.Lines) -join ' / ')"
+    }
+
+    Check 'Drime trial: turned away, no token, slowed down, no answer, no details, another account: stopped with nothing written' {
+        $page = '<!DOCTYPE html><title>Just a moment...</title>'
+        $cases = @(
+            @('turned away, a web page', { param($t) $t.Cloud.Web['users/me'] = @{ Status = 403; Type = 'text/html'; Body = $page; Ms = 9 } }, 'Drime turned this machine away*'),
+            @('a web page in place of an answer', { param($t) $t.Cloud.Web['users/me'] = @{ Status = 200; Type = 'text/html'; Body = $page; Ms = 9 } }, 'Drime turned this machine away*'),
+            @('the token refused', { param($t) $t.Cloud.Web['users/me'] = @{ Status = 401; Type = 'application/json'; Body = '{"message":"Unauthenticated."}'; Ms = 9 } }, 'Drime doesn''t accept the token*'),
+            @('slowed down', { param($t) $t.Cloud.Web['users/me'] = @{ Status = 429; Type = 'application/json'; Body = '{}'; Ms = 9 } }, 'Drime told this machine to slow down*'),
+            @('no answer', { param($t) $t.Cloud.Web['users/me'] = @{ Status = 0; Type = ''; Body = ''; Ms = 9 } }, 'Drime could not be reached*'),
+            @('no names in the answer', { param($t) $t.Cloud.Web['users/me'] = @{ Status = 200; Type = 'application/json'; Body = '{"user":{"id":6204417,"email":"some.body@example.invalid"}}'; Ms = 9 } }, 'Drime did not name the account''s*'),
+            @('no email in the answer', { param($t) $t.Cloud.Web['users/me'] = @{ Status = 200; Type = 'application/json'; Body = '{"user":{"id":6204417,"email":"","display_name":"a","first_name":"","last_name":""}}'; Ms = 9 } }, 'Drime did not name the account''s*'),
+            @('rclone turned away', { param($t) $t.Cloud.Fail = { @{ Code = 1; Out = ''; Err = 'Failed to lsjson: 403 Forbidden (403): <html>'; Ms = 9 } } }, 'Drime turned this machine away*'),
+            @('rclone may not', { param($t) $t.Cloud.Fail = { @{ Code = 1; Out = ''; Err = 'This API key is missing the required scope: files.read'; Ms = 9 } } }, 'The token may not do*'),
+            @('no mark', { param($t) $t.Cloud.Files.Remove('synclone-throwaway-account.txt') }, 'This account isn''t marked as made for testing*'),
+            @('no test folder', { param($t) $t.Cloud.Files.Remove('_synclone-test/') }, 'The test folder was not found*'),
+            @('the sign-in still sees the whole account', { param($t) $t.Cloud.BadFix = $true }, 'The sign-in could not be fixed*'),
+            @('a round in the test folder', { param($t) $t.Cloud.Files['_synclone-test/_retest-20990101-000000/'] = @{ Id = '5'; Body = '' } }, 'A round of the test machine*'),
+            @('a round at the top', { param($t) $t.Cloud.Files['_retest-20990101-000000/'] = @{ Id = '5'; Body = '' } }, 'A round of the test machine*')
+        )
+        foreach ($x in $cases) {
+            $t = New-StandInTrial
+            & $x[1] $t
+            $l = Invoke-TrialLook $t
+            Need ("$($l.Stop)" -like $x[2]) "$($x[0]): it said '$($l.Stop)'"
+            Need ($t.Cloud.Writes -eq 0) "$($x[0]): $($t.Cloud.Writes) writes: $(@($t.Cloud.Log) -join ' / ')"
+        }
+        # Without the details nothing is known to look for, so there is no report.
+        $t = New-StandInTrial; $t.Cloud.Web['users/me'] = @{ Status = 200; Type = 'application/json'; Body = '{}'; Ms = 9 }
+        Need ($null -eq (Invoke-TrialLook $t).Secrets -and $t.Cloud.Known -eq 0 -and $t.Cloud.Log.Count -eq 0) 'without the account''s details it went on'
+    }
+
+    Check 'Drime trial: rclone may write in this run''s folder only, and remove only whole run folders that are its own or over' {
+        $run = 'github-7-1'
+        foreach ($a in @(@('lsjson', 'drime-look:'), @('lsjson', 'drime-look:_synclone-test'), @('lsjson', 'drime-trial:'), @('mkdir', 'drime-trial:github-7-1'), @('mkdir', 'drime-trial:github-7-1/_synclone-test'),
+                @('copyto', 'C:\x\a.txt', 'drime-trial:github-7-1/look/1.txt'), @('copyto', 'drime-trial:github-7-1/look/1.txt', 'C:\x\a.txt'), @('deletefile', 'drime-trial:github-7-1/look/1.txt'),
+                @('purge', 'drime-trial:github-7-1'), @('purge', 'drime-trial:github-6-1'))) {
+            $no = Get-TrialRefusal $a $run @('github-6-1')
+            Need ($null -eq $no) "refused: $($a -join ' '): $no"
+        }
+        foreach ($a in @(@('purge', 'drime-trial:'), @('purge', 'drime-trial:_synclone-test'), @('purge', 'drime-trial:github-5-1'), @('purge', 'drime-trial:github-7-1/look'), @('purge', 'drime-trial:github-7-1/../x'), @('purge', 'drime-look:github-7-1'),
+                @('purge', 'drime-trial:_retest-20990101-000000'), @('purge', 'drime-trial:github-7-1', 'drime-trial:github-6-1'), @('mkdir', 'drime-trial:github-70-1'), @('mkdir', 'drime-look:x'), @('mkdir', 'drime-trial:'),
+                @('copyto', 'C:\x\a.txt', 'drime-trial:github-6-1/a.txt'), @('copyto', 'C:\x\a.txt', 'drime-trial:a.txt'), @('copyto', 'C:\x\a.txt', 'drime-look:a.txt'), @('deletefile', 'drime-trial:github-7-1'), @('deletefile', 'drime-trial:github-7-1/'),
+                @('deletefile', 'drime-trial:/github-7-1/a'), @('lsjson', 'drime-look:holiday'), @('lsjson', 'google-drive:'), @('delete', 'drime-trial:github-7-1'), @('sync', 'C:\x', 'drime-trial:github-7-1/a'), @('cleanup', 'drime-trial:'), @('config', 'dump'),
+                @('purge', '--config', 'C:\y', 'drime-trial:github-7-1'), @('purge', '--drime-hard-delete', 'drime-trial:github-7-1'))) {
+            Need ([bool](Get-TrialRefusal $a $run @('github-6-1'))) "let through: $($a -join ' ')"
+        }
+        foreach ($bad in '', 'github--', '_synclone-test', 'github-7-1/..') { Need ([bool](Get-TrialRefusal @('purge', "drime-trial:$bad") $bad)) "let through as a run: '$bad'" }
+        # And nothing reaches rclone when refused.
+        $t = New-StandInTrial
+        try { [void](Invoke-TrialRclone $t @('purge', 'drime-trial:')); throw 'not refused' } catch { Need ("$($_.Exception.Message)" -like 'refused:*') "$($_.Exception.Message)" }
+        Need ($t.Cloud.Log.Count -eq 0) 'rclone was called all the same'
+    }
+
+    Check 'Drime trial: folders of runs that are over go, the others stay' {
+        $names = 'github-3-1', 'github-5-1', 'github-6-2', 'github-7-1', 'github-7-2', 'github-7-3', 'github-9-1', 'github-0-1', 'github-x-1', 'notes'
+        $over = @(Get-RunsOver $names 'github-7-2' @{ '3' = 'completed'; '5' = 'in_progress'; '6' = 'queued' })
+        Need (($over -join ' ') -eq 'github-3-1 github-7-1') "over: $($over -join ' ')"
+        Need (@(Get-RunsOver $names 'github-7-2' @{}).Count -eq 1) 'GitHub said nothing, and folders of other runs count as over'
+        Need ((@(Get-RunsOver $names 'github-0-226' @{}) -join ' ') -eq 'github-0-1') 'the test machine''s own'
+        $t = New-StandInTrial @('synclone-throwaway-account.txt', '_synclone-test/', '_synclone-test/github-3-1/', '_synclone-test/github-3-1/a.txt', '_synclone-test/github-5-1/', '_synclone-test/keep/')
+        $t.Cloud.Runs = @{ '3' = 'completed'; '5' = 'in_progress' }
+        $l = Invoke-TrialLook $t
+        Need (-not $l.Stop) "it stopped: $($l.Stop)"
+        Need (-not $t.Cloud.Files.Contains('_synclone-test/github-3-1/') -and $t.Cloud.Files.Contains('_synclone-test/github-5-1/') -and $t.Cloud.Files.Contains('_synclone-test/keep/')) "there now: $(@($t.Cloud.Files.Keys) -join ', ')"
+        Need (@(@($l.Lines) -like '*1 found, 1 deleted').Count -eq 1 -and @(@($l.Lines) -like '*left alone: 1').Count -eq 1) "its lines: $(@($l.Lines) -join ' / ')"
+        # GitHub not reached: nothing of another run is removed.
+        $t = New-StandInTrial @('synclone-throwaway-account.txt', '_synclone-test/', '_synclone-test/github-3-1/')
+        $t.Runs = { throw 'no answer' }
+        [void](Invoke-TrialLook $t)
+        Need ($t.Cloud.Files.Contains('_synclone-test/github-3-1/')) 'removed without knowing'
+    }
+
+    Check 'Drime trial: the clean-up removes this run''s folder, looks that it is gone, and says when it is not' {
+        $paths = 'synclone-throwaway-account.txt', '_synclone-test/', '_synclone-test/github-7-1/', '_synclone-test/github-7-1/_synclone-test/', '_synclone-test/github-7-1/_synclone-test/a.txt', '_synclone-test/other.txt'
+        $t = New-StandInTrial $paths
+        $l = Invoke-TrialCleanUp $t
+        Need (-not $l.Stop -and $l.Lines[-1] -like '*deleted; looked again, it is not in the cloud') "$($l.Stop) $(@($l.Lines) -join ' / ')"
+        Need ((@($t.Cloud.Files.Keys) -join ' ') -eq 'synclone-throwaway-account.txt _synclone-test/ _synclone-test/other.txt') "there now: $(@($t.Cloud.Files.Keys) -join ' ')"
+        Need (@($t.Cloud.Log | Where-Object { $_ -notmatch '^(lsjson|purge) ' }).Count -eq 0) "it did more than look and delete: $(@($t.Cloud.Log) -join ' / ')"
+        $t = New-StandInTrial
+        $l = Invoke-TrialCleanUp $t
+        Need (-not $l.Stop -and $l.Lines[-1] -like '*there was none*' -and $t.Cloud.Writes -eq 0) "nothing to clean: $($l.Stop) $($l.Lines[-1])"
+        $t = New-StandInTrial $paths
+        $t.Cloud.Fail = { param($a) if ($a[0] -eq 'purge') { @{ Code = 1; Out = ''; Err = 'HTTP 500'; Ms = 9 } } }
+        Need ("$((Invoke-TrialCleanUp $t).Stop)" -like '*STILL in the cloud*') 'a folder that stayed was not told'
+        # A round's folder in the account does not keep it from cleaning up.
+        $t = New-StandInTrial ($paths + '_synclone-test/_retest-20990101-000000/')
+        $l = Invoke-TrialCleanUp $t
+        Need (-not $l.Stop -and -not $t.Cloud.Files.Contains('_synclone-test/github-7-1/') -and $t.Cloud.Files.Contains('_synclone-test/_retest-20990101-000000/')) "beside a round: $($l.Stop)"
+        $t = New-StandInTrial $paths; $t.Cloud.Files.Remove('synclone-throwaway-account.txt')
+        Need ([bool](Invoke-TrialCleanUp $t).Stop -and $t.Cloud.Writes -eq 0) 'it cleaned up in an account without the mark'
+    }
+
+    Check 'Drime trial: a failed check says whether Drime was answering' {
+        $p0 = [pscustomobject]@{ Plain = 'answers'; PlainMs = 100; Rclone = 'answers'; RcloneMs = 900 }
+        $of = { param($a, $b, $x = 100, $y = 900) Get-FailureWords ([pscustomobject]@{ Plain = $a; PlainMs = $x; Rclone = $b; RcloneMs = $y }) $p0 }
+        Need ((& $of 'answers' 'answers') -like 'Failed, and Drime was answering*') 'answering'
+        Need ((& $of 'turned away' 'turned away') -eq 'Failed, while Drime turned this machine away.') "turned away: $(& $of 'turned away' 'turned away')"
+        Need ((& $of 'slow' 'answers') -like '*slow down (429).') 'slowed down'
+        Need ((& $of 'answers' 'answers' 100 30000) -like '*much slower*') 'much slower'
+        Need ((& $of 'answers' 'no answer') -like '*rclone by itself failed too*') 'rclone alone fails'
+        # What rclone says, as seen.
+        foreach ($x in @(@('failed to make directory: 429 Too Many Requests (429): ', 'slow'), @("couldn't list: invalid character '<' looking for beginning of value", 'turned away'), @('Unauthenticated.', 'token'),
+                @('Get "https://x": dial tcp: lookup x: no such host', 'no answer'), @('something else', 'fault'))) { Need ((Get-RcloneAnswer 1 $x[0]) -eq $x[1]) "$($x[0]): $(Get-RcloneAnswer 1 $x[0])" }
+        Need ((Get-DrimeAnswer @{ Status = 503; Type = 'application/json'; Body = '{}' }) -eq 'fault') 'a 503'
+    }
+
+    # Results as the kit gives them, all passed.
+    function New-TrialResults {
+        foreach ($e in $script:TrialExpected) { [pscustomobject]@{ id = ($e -replace ' all$', ''); drive = $(if ($e -like '* all') { '(all drives)' } else { 'Drime trial' }); status = 'PASS'; seconds = 12.3; title = 'New file left empty: synced, freed, read back'; reason = '' } }
+        [pscustomobject]@{ id = '11'; drive = 'Drime trial'; status = 'N/A'; seconds = 1; title = 'Remove the drive and add it again'; reason = 'x' }
+        [pscustomobject]@{ id = '6b'; drive = 'Drime trial'; status = 'N/A'; seconds = 1; title = 'x'; reason = 'x' }
+        [pscustomobject]@{ id = '8a'; drive = '(two drives)'; status = 'SKIP'; seconds = 0; title = 'x'; reason = 'x' }
+        foreach ($i in '19a', '19b', '19c') { [pscustomobject]@{ id = $i; drive = '(all drives)'; status = 'N/A'; seconds = 0; title = 'x'; reason = 'x' } }
+    }
+
+    Check 'Drime trial: green only when all 39 expected checks ran and passed' {
+        Need (@($script:TrialExpected).Count -eq 39 -and @($script:TrialExpected | Select-Object -Unique).Count -eq 39) "$(@($script:TrialExpected).Count) expected"
+        $o = Get-TrialOutcome @(New-TrialResults)
+        Need ($o.Green -and (Get-TrialResultLine $o) -eq 'PASSED: 39 of 39 expected checks passed') "all passed: $(Get-TrialResultLine $o)"
+        # 2e showed nothing: by name, not passed, not failed.
+        $r = @(New-TrialResults); ($r | Where-Object { $_.id -eq '2e' }).status = 'INCONCLUSIVE'
+        $o = Get-TrialOutcome $r
+        Need (-not $o.Green -and (Get-TrialResultLine $o) -eq 'NOT COMPLETE: 38 of 39 expected checks passed; no result from: 2e. Not counted as passed.') "2e: $(Get-TrialResultLine $o)"
+        foreach ($s in 'SKIP', 'N/A') { $r = @(New-TrialResults); ($r | Where-Object { $_.id -eq '7b' }).status = $s; $o = Get-TrialOutcome $r; Need (-not $o.Green -and "$($o.Missing)" -eq '7b') "${s}: $(Get-TrialResultLine $o)" }
+        $o = Get-TrialOutcome @(New-TrialResults | Where-Object { $_.id -ne '19f' })
+        Need (-not $o.Green -and "$($o.Missing)" -eq '19f') "19f missing: $(Get-TrialResultLine $o)"
+        # One of the two results of 19d is not enough.
+        $o = Get-TrialOutcome @(New-TrialResults | Where-Object { -not ($_.id -eq '19d' -and $_.drive -like '(*') })
+        Need (-not $o.Green -and "$($o.Missing)" -eq '19d') "half of 19d: $(Get-TrialResultLine $o)"
+        $r = @(New-TrialResults); ($r | Where-Object { $_.id -eq '4' }).status = 'FAIL'
+        Need ((Get-TrialResultLine (Get-TrialOutcome $r)) -eq 'FAILED: 38 of 39 expected checks passed, 1 failed') "4 failed: $(Get-TrialResultLine (Get-TrialOutcome $r))"
+        $o = Get-TrialOutcome (@(New-TrialResults) + [pscustomobject]@{ id = '-'; drive = '(the kit)'; status = 'FAIL'; seconds = 0; title = 'The run stopped early'; reason = 'x' })
+        Need (-not $o.Green -and $o.Failed -eq 1) 'the kit''s own failure counts for nothing'
+        Need (-not (Get-TrialOutcome @()).Green) 'no result at all is green'
+        # Every expected check is one the kit has.
+        $kit = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'retest.ps1'))
+        foreach ($e in $script:TrialExpected) {
+            $id = $e -replace ' all$', ''
+            $there = $kit.Contains("'$id'") -or ($id -match '^(\d+)([a-z])$' -and $kit.Contains("-Id '$($Matches[1])'") -and $kit.Contains("Key = '$($Matches[2])'"))
+            Need $there "the kit has no check $id"
+        }
+    }
+
+    # What a report is made from, with private things wherever a cloud, Windows
+    # or a person could put them.
+    function New-TrialInput {
+        $r = @(New-TrialResults)
+        $x = $r | Where-Object { $_.id -eq '4' }
+        $x.status = 'FAIL'; $x.title = 'Conflict: the cloud keeps the name'
+        $x.reason = "the cloud holds: holiday plans.docx, C:\Users\brandtner\a.txt; expected only: report final.txt (some.body@example.invalid, $trialToken) id 1300000101 timed out after 90 s"
+        return @{
+            Choice = 'Checks'; Machine = 'GitHub'; When = '2099-01-01 10:00 UTC'; Commit = $trialCommit; Windows = '10.0.26100.0'; Rclone = 'v1.76.0'; Arborclone = '0.1.0-alpha.4'; Checksum = $trialSum
+            Look = @('A plain request: Drime answers'); Stop = $null; Outcome = (Get-TrialOutcome $r); Probes = @{ '4' = 'Failed, and Drime was answering: possibly a fault in Arborclone or the kit. To be repeated in the test machine.' }
+            Calls = @{ arborclone = 75; kit = 114; slowed = 0; refused = 0; kit_slowed = 0 }; End = [pscustomobject]@{ Plain = 'answers'; Rclone = 'answers' }; Extra = @()
+        }
+    }
+    function New-StandInSecrets { $s = New-TrialSecrets $trialToken ($trialUser | ConvertFrom-Json).user $trialWords; Add-TrialSecretFolder $s '1300000101'; return $s }
+    $trialPlanted = (New-TrialPlants).Plants.Count
+
+    Check 'Drime trial: the public report has the kit''s words and nothing else' {
+        $t = New-TrialReport (New-TrialInput) $trialWords $trialPlanted 0
+        Need ($t -match '(?m)^RESULT: FAILED: 38 of 39 expected checks passed, 1 failed\r?$') "its result: $t"
+        Need ($t -match 'why: the cloud holds: \[\.\.\.\].*expected only: .*timed out after 90 s') "the reason: $(@($t -split "`r`n" | Where-Object { $_ -match 'why:' }) -join ' / ')"
+        Need ($t -match '(?m)^PASS +1a +12 s  New file left empty: synced, freed, read back\r?$') 'a title is not there word by word'
+        foreach ($no in 'holiday', 'brandtner', 'some.body', 'example.invalid', 'Users\', '90417', '1300000101', 'docx') { Need ($t.IndexOf($no, [StringComparison]::OrdinalIgnoreCase) -lt 0) "'$no' is in it" }
+        # Values with a shape of their own.
+        $i = New-TrialInput; $i.Rclone = 'some.body@example.invalid'; $i.Commit = 'Orsolya'; $i.Windows = "10.0`r`nbrandtner"
+        $t = New-TrialReport $i $trialWords $trialPlanted 0
+        Need ($t -match '(?m)^rclone: \[\.\.\.\]\r?$' -and $t -notmatch 'Orsolya|brandtner|some') 'a value of the wrong shape came through'
+        Need ((ConvertTo-PublicText 'Brandtner 1234 12 @home caf\u00e9 waiting' $trialWords) -eq '[...] 12 [...] waiting') "words: $(ConvertTo-PublicText 'Brandtner 1234 12 @home caf\u00e9 waiting' $trialWords)"
+        # The kit's own titles come through whole.
+        foreach ($x in 'Renamed while its upload runs (96 MB): one copy, final name only', 'Conflict: the cloud keeps the name, this PC''s edit is in a conflict copy; a deleted copy stays gone', 'The status never said "Attention needed" during the renames', 'At the end: "Up to date", nothing needing attention',
+            'Deleted here: into Arborclone''s Trash and still in the cloud; Restore selected; Delete selected removes only it', 'To another folder on the same disk, stopped in the middle: undone; no uninstall meanwhile') {
+            Need ((ConvertTo-PublicText $x $trialWords) -ceq $x) "a title is cut: $(ConvertTo-PublicText $x $trialWords)"
+        }
+    }
+
+    Check 'Drime trial: the privacy check finds every planted example, and a clean report may go out' {
+        $s = New-StandInSecrets
+        $bytes = [Text.Encoding]::UTF8.GetBytes((New-TrialReport (New-TrialInput) $trialWords $trialPlanted 0))
+        $c = Test-TrialPrivacy $bytes $s @($trialCommit, $trialSum)
+        Need ($c.Of -eq 12 -and $c.Planted -eq 12) "planted: $($c.Planted) of $($c.Of), missed: $($c.Missed -join ', ')"
+        Need ($c.Ok) "a clean report was kept back: $($c.Found -join ', ') / $($c.Missed -join ', ')"
+    }
+
+    Check 'Drime trial: a report with anything private in it is kept back, and only the kind is told' {
+        $s = New-StandInSecrets
+        $clean = New-TrialReport (New-TrialInput) $trialWords $trialPlanted 0
+        $b64 = { param($x) [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($x)) }
+        $cases = [ordered]@{
+            'the token' = @($trialToken, $trialToken.ToUpperInvariant())
+            'the start of the token' = @($trialToken.Substring(0, 16))
+            'a part of the token' = @($trialToken.Substring(9, 11), $trialToken.Substring(30, 10), '90417')
+            'an encoded form of the token' = @((& $b64 $trialToken), (& $b64 "x$trialToken"), (& $b64 "xy$trialToken"), [Uri]::EscapeDataString($trialToken), (-join @([Text.Encoding]::UTF8.GetBytes($trialToken) | ForEach-Object { $_.ToString('x2') })))
+            'the email address' = @('some.body@example.invalid', 'SOME.BODY@example.invalid', 'some.body%40example.invalid', (& $b64 'some.body@example.invalid'))
+            'the email address before the @' = @('some.body')
+            'a name of the account' = @('Orsolya', 'brandtner', 'Orsolya Brandtner')
+            'the number of the account' = @('6204417')
+            'the ID of a folder' = @('1300000101', (& $b64 '1300000101|'))
+            'something with an @' = @('someone@else')
+            'a long run of letters or digits' = @('9f8e7d6c5b4a39281706', '1234567890')
+            'something that is not plain text' = @("Br$([char]0xE4)ndtner")
+        }
+        foreach ($kind in $cases.Keys) {
+            foreach ($x in $cases[$kind]) {
+                $c = Test-TrialPrivacy ([Text.Encoding]::UTF8.GetBytes($clean.Replace('PASS           5 ', "PASS $x 5 "))) $s @($trialCommit, $trialSum)
+                Need (-not $c.Ok -and $c.Found -ccontains $kind) "$kind ('$x') went through: $($c.Found -join ', ')"
+                Need (("$($c.Found) $($c.Missed)").IndexOf($x, [StringComparison]::OrdinalIgnoreCase) -lt 0) "the answer tells the thing itself: $kind"
+            }
+        }
+        # Another commit than this run's is a long run like any other.
+        Need (-not (Test-TrialPrivacy ([Text.Encoding]::UTF8.GetBytes($clean)) $s @($trialSum)).Ok) 'any commit goes through'
+    }
+
+    Check 'Drime trial: a privacy check that misses a planted example, or knows no details, lets nothing out' {
+        $s = New-StandInSecrets
+        $bytes = [Text.Encoding]::UTF8.GetBytes((New-TrialReport (New-TrialInput) $trialWords $trialPlanted 0))
+        foreach ($kind in (New-TrialPlants).Plants.Keys) {
+            $blind = { param($Text, $Secrets, $Allowed) @(Find-Private $Text $Secrets $Allowed | Where-Object { $_ -cne $kind }) }.GetNewClosure()
+            # (A closure sees functions of the script it was made in only when they are given to it.)
+            $c = Test-TrialPrivacy $bytes $s @($trialCommit, $trialSum) $blind
+            Need (-not $c.Ok -and $c.Planted -eq 11 -and $c.Missed -ccontains $kind) "blind for '$kind': ok $($c.Ok), $($c.Planted) found, missed: $($c.Missed -join ', ')"
+        }
+        Need (-not (Test-TrialPrivacy $bytes $null @($trialCommit, $trialSum)).Ok) 'without the account''s details'
+        $s = New-TrialSecrets $trialToken ($trialUser | ConvertFrom-Json).user $trialWords
+        Need (-not (Test-TrialPrivacy $bytes $s @($trialCommit, $trialSum)).Ok) 'without the folder''s ID'
+        # A name that is an ordinary word is not looked for by itself; the whole name is.
+        $s = New-TrialSecrets $trialToken ([pscustomobject]@{ id = 6204417; email = 'some.body@example.invalid'; display_name = 'Test Orsolya'; first_name = 'Test'; last_name = 'Orsolya' }) $trialWords
+        Need ($s.Ordinary -eq 1 -and $s.Names -ccontains 'Test Orsolya' -and $s.Names -ccontains 'Orsolya' -and $s.Names -cnotcontains 'Test') "names: $($s.Names -join ', '); ordinary: $($s.Ordinary)"
+    }
+
+    Check 'Drime trial: the script prints and uploads only through its own gate' {
+        $e = $null
+        $ast = [Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot 'drime-trial.ps1'), [ref]$null, [ref]$e)
+        $src = $ast.Extent.Text
+        $calls = @($ast.FindAll({ param($n) $n -is [Management.Automation.Language.CommandAst] }, $true))
+        # Write-Host stands in Say and Hide-FromLog only; nothing else prints.
+        $say = @($ast.FindAll({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and @('Say', 'Hide-FromLog') -contains $n.Name }, $true))
+        foreach ($c in @($calls | Where-Object { @('Write-Host', 'Write-Output', 'Write-Error', 'Write-Warning', 'Write-Verbose', 'Out-Host', 'Out-Default', 'echo') -contains $_.GetCommandName() })) {
+            Need ([bool]@($say | Where-Object { $_.Extent.StartOffset -lt $c.Extent.StartOffset -and $_.Extent.EndOffset -gt $c.Extent.EndOffset }).Count) "line $($c.Extent.StartLineNumber) prints by itself: $($c.Extent.Text)"
+        }
+        # rclone is started through the guard: the script itself never runs it.
+        Need (@($calls | Where-Object { $_.GetCommandName() -eq 'Start-TrialTool' -and $_.Extent.Text -match '\$Rclone' -and $_.Extent.Text -notmatch "@\('version'\)|\+ \`$Arguments \+" }).Count -eq 0) 'rclone is called past the guard'
+        Need ($src.IndexOf('Remove-Item Env:DRIME_TRIAL_TOKEN') -gt 0 -and $src.IndexOf('Remove-Item Env:DRIME_TRIAL_TOKEN') -lt $src.IndexOf('Start-Process')) 'the token stays in the environment'
+        # "report=yes" comes only after the check said so.
+        $ok = $src.IndexOf('if ($c.Ok -and $PublicDir)'); $no = $src.IndexOf('NO REPORT: nothing is uploaded')
+        foreach ($w in 'report=yes`n', 'WriteAllBytes((Join-Path $PublicDir', 'GITHUB_STEP_SUMMARY') { $at = $src.IndexOf($w); Need ($at -gt $ok -and $at -lt $no -and $src.IndexOf($w, $at + $w.Length + 40) -lt 0) "'$w' is not only behind the check" }
+    }
+
+    Check 'Drime trial: the workflow starts by hand on main only, and gives the token to one step in each of two jobs' {
+        $y = [IO.File]::ReadAllText((Join-Path (Split-Path (Split-Path $PSScriptRoot -Parent) -Parent) '.github\workflows\drime-trial.yml')) -replace "`r", ''
+        $code = @($y -split "`n" | Where-Object { $_ -notmatch '^\s*#' }) -join "`n"
+        $on = [regex]::Match($code, '(?ms)^on:\n(.*?)^\S').Groups[1].Value
+        Need ((@([regex]::Matches($on, '(?m)^  (\w+):') | ForEach-Object { $_.Groups[1].Value }) -join ' ') -eq 'workflow_dispatch') "it starts on: $on"
+        $jobs = @{}
+        foreach ($m in [regex]::Matches($code, '(?m)^  (\w[\w-]*):\n((?:    [^\n]*\n|\n)+)')) { if ($m.Groups[2].Value -match 'runs-on:') { $jobs[$m.Groups[1].Value] = $m.Groups[2].Value } }
+        Need ((@($jobs.Keys | Sort-Object) -join ' ') -eq 'build clean-up trial') "its jobs: $(@($jobs.Keys | Sort-Object) -join ' ')"
+        foreach ($j in $jobs.Keys) { Need ($jobs[$j] -match "github\.ref == 'refs/heads/main' && github\.repository == 'seantoler/Arborclone'") "$j does not look at the branch and the repository" }
+        Need ($jobs['build'] -cnotmatch 'DRIME|environment:') 'the build job knows the token or its environment'
+        foreach ($j in 'trial', 'clean-up') {
+            Need ($jobs[$j] -match '(?m)^    environment: drime-trial$') "$j is not in the environment"
+            Need ([regex]::Matches($jobs[$j], 'secrets\.').Count -eq 1 -and $jobs[$j] -match '(?m)^          DRIME_TRIAL_TOKEN: \$\{\{ secrets\.DRIME_TRIAL_TOKEN \}\}$') "$j gives a secret to something else than one step's environment"
+            foreach ($u in [regex]::Matches($jobs[$j], 'uses: (\S+)')) { Need ($u.Groups[1].Value -cmatch '^actions/[a-z-]+@[0-9a-f]{40}$') "$j uses $($u.Groups[1].Value)" }
+            Need ($jobs[$j] -notmatch 'cargo|rust') "$j builds something"
+        }
+        Need ($jobs['clean-up'] -notmatch 'upload-artifact' -and $jobs['clean-up'] -match 'always\(\)') 'the clean-up uploads something, or does not always run'
+        Need ([regex]::Matches($jobs['trial'], 'upload-artifact').Count -eq 1 -and $jobs['trial'] -match "steps\.trial\.outputs\.report == 'yes'") 'the upload does not wait for the privacy check'
+        Need ($code -match '(?ms)^permissions:\n  contents: read\n  actions: read\n\n' -and $code -match 'cancel-in-progress: false') 'its rights or its one-at-a-time rule'
+    }
+
+    Check 'a round waits while a Drime trial is running on GitHub, and goes on when GitHub does not answer' {
+        $s = @{ N = 0; Said = @() }
+        Wait-DrimeTrialOver -PollSeconds 0 -Say { param($t) $s.Said += "$t" } -Ask { $s.N++; if ($s.N -lt 3) { 'completed', 'in_progress' } else { 'completed', 'completed' } }
+        Need ($s.N -eq 3 -and $s.Said.Count -eq 2 -and $s.Said[0] -like 'A Drime trial is running*' -and $s.Said[1] -like '*is over*') "asked $($s.N) times: $($s.Said -join ' / ')"
+        $s = @{ N = 0; Said = @() }
+        Wait-DrimeTrialOver -PollSeconds 0 -Say { param($t) $s.Said += "$t" } -Ask { $s.N++ }
+        Need ($s.N -eq 1 -and -not $s.Said.Count) 'no runs at all'
+        $s = @{ N = 0; Said = @() }
+        Wait-DrimeTrialOver -PollSeconds 0 -Say { param($t) $s.Said += "$t" } -Ask { $s.N++; throw 'offline' }
+        Need ($s.N -eq 3 -and $s.Said[0] -like 'NOTE: GitHub could not be asked*') "offline: $($s.N), $($s.Said -join ' / ')"
+        $threw = $null
+        try { Wait-DrimeTrialOver -PollSeconds 0 -MaxWaitMinutes 0 -Say { } -Ask { 'waiting' } } catch { $threw = "$_" }
+        Need ($threw -like 'a Drime trial is still running*') "after the limit: $threw"
+    }
+
+    Check 'the requests to a cloud are added up over restarts of the service' {
+        $of = { param($c, $s, $r) [pscustomobject]@{ calls = $c; told_to_slow_down = $s; refused = $r } }
+        $x = Add-CallCount $null $null (& $of 40 1 0)
+        $y = Add-CallCount $x.Total $x.Last (& $of 100 3 0)
+        Need ($y.Total.calls -eq 60 -and $y.Total.told_to_slow_down -eq 2 -and -not $y.Restarted) "before: $($y | ConvertTo-Json -Compress)"
+        $z = Add-CallCount $y.Total $y.Last (& $of 5 0 1)
+        Need ($z.Total.calls -eq 65 -and $z.Total.told_to_slow_down -eq 2 -and $z.Total.refused -eq 1 -and $z.Restarted) "after a restart: $($z | ConvertTo-Json -Compress)"
+        # Started again and nothing asked yet; then more requests than before, seen by the other counts.
+        $n = Add-CallCount $z.Total $z.Last $null
+        Need ($n.Total.calls -eq 65 -and $n.Restarted) "nothing asked yet: $($n | ConvertTo-Json -Compress)"
+        $m = Add-CallCount $y.Total $y.Last (& $of 200 0 0)
+        Need ($m.Total.calls -eq 260 -and $m.Total.told_to_slow_down -eq 2) "restarted with more than before: $($m | ConvertTo-Json -Compress)"
+    }
+
     # An installed Arborclone on a person's own computer is theirs (D-097).
     Check 'every script that uses an installed Arborclone runs only in the test machine' {
         . (Join-Path $PSScriptRoot 'test-machine-only.ps1')
@@ -592,5 +971,6 @@ try {
     Remove-Item -LiteralPath $base -Recurse -Force -ErrorAction SilentlyContinue
 }
 if ($failed.Count) { Write-Host "FAILED: $($failed.Count) check(s): $($failed -join '; ')"; exit 1 }
-Write-Host 'PASSED: every check'
+if (-not $ran.N) { Write-Host 'FAILED: no check has such a name'; exit 1 }
+Write-Host $(if ($Only -or $Except) { "PASSED: $($ran.N) check(s), a part of them" } else { "PASSED: every check ($($ran.N))" })
 exit 0

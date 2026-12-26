@@ -164,6 +164,38 @@ function Wait-RoundMemory {
     }
 }
 
+# The Drime trial on GitHub (D-110) uses the same Drime account, and a round
+# would see its folder. Ask: { } returns the statuses of the trial's latest
+# runs. Waits while one is not over, at most MaxWaitMinutes (the trial's jobs
+# end by themselves long before), and then throws. When GitHub can't be asked
+# the round goes on, and says so.
+function Wait-DrimeTrialOver {
+    param([scriptblock]$Ask, [scriptblock]$Say = { param($t) Write-Host $t }, [double]$PollSeconds = 120, [double]$MaxWaitMinutes = 150)
+    $clock = [Diagnostics.Stopwatch]::StartNew(); $waited = $false; $tries = 0
+    while ($true) {
+        try { $open = @(& $Ask | Where-Object { $_ -and $_ -ne 'completed' }); $tries = 0 }
+        catch {
+            $tries++
+            if ($tries -ge 3) { & $Say "NOTE: GitHub could not be asked whether a Drime trial is running ($($_.Exception.Message)); going on"; return }
+            if ($PollSeconds -gt 0) { Start-Sleep -Seconds 5 }
+            continue
+        }
+        if (-not $open.Count) { if ($waited) { & $Say 'The Drime trial on GitHub is over: starting' }; return }
+        if ($clock.Elapsed.TotalMinutes -ge $MaxWaitMinutes) { throw "a Drime trial is still running or waiting on GitHub after $([int]$clock.Elapsed.TotalMinutes) min; it uses the same Drime account" }
+        if (-not $waited) { & $Say 'A Drime trial is running or waiting on GitHub, on the same Drime account: waiting until it is over'; $waited = $true }
+        if ($PollSeconds -gt 0) { Start-Sleep -Milliseconds ([int]($PollSeconds * 1000)) }
+    }
+}
+
+# The statuses of the trial's latest runs, from GitHub's public list; none
+# when the workflow is not on main (GitHub answers 404).
+function Get-DrimeTrialStatuses {
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+    try { $a = Invoke-RestMethod -Uri 'https://api.github.com/repos/seantoler/Arborclone/actions/workflows/drime-trial.yml/runs?per_page=20' -Headers @{ Accept = 'application/vnd.github+json' } -TimeoutSec 30 }
+    catch { if ($_.Exception.Response -and [int]$_.Exception.Response.StatusCode -eq 404) { return @() }; throw }
+    return @($a.workflow_runs | ForEach-Object { "$($_.status)" })
+}
+
 # The test machine's way to the clouds after a snapshot was restored
 # (D-109). A snapshot comes back with the network address it had, and
 # Windows gives the machine's network other addresses when this PC restarts.

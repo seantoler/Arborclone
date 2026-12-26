@@ -1370,3 +1370,13 @@ Built as planned in `docs/design/MOVE-FOLDER.md`, with the owner's changes A to 
 **The color codes** ("[2m", "[32m") in the uninstaller's log window were in 0.1.0-alpha.3; alpha.4 has none, since its log setup changed. The app's own log setup has them off now too, and the check reads the window's log.
 
 **Tests.** `scripts/retest/uninstall-check.ps1` (`vm-run.ps1 -UninstallCheck`, test machine only: both kinds of holder, both kinds of install, custom folders, Retry and Cancel, silent, and the restart), also in the release workflow without the restart; `scripts/test-program-files.ps1`, with stand-in programs in a temp folder, safe on any computer; `pending.rs`.
+
+## D-103 "Empty Trash" and "Delete selected" answer when their deletions are over
+
+**Seen:** `trash_restore_and_empty_from_the_ui_layer` failed once in CI (macOS, 26 Dec): the answer came while the file was still in the cloud. In the round of 25 Dec "Delete selected" on Google Drive counted 0 although the file was deleted (check 10b). **Cause:** the request queues the deletions and runs what is due. A deletion the service's own worker had taken already was passed over, so the request answered, and counted, before it was done. No file was at risk: the worker finishes what was asked for. Shown with a test that stops rclone while the worker holds the deletions: the code before the fix (3253a10) answers "deleted 0" with every file still there.
+
+**Now** the request waits until none of the deletions it asked for runs or can run (`finish_emptying`), whoever runs them. Not waited for: one that failed and waits for its next try, and one whose drive is paused, disconnected or needs attention; those are not counted. It no longer waits for other work that happens to be due, such as an upload.
+
+**Time limit:** 120 seconds, or `wait_secs` in the request (600 at most). Then the answer has `still_working: true` and counts what is done so far. The deletions run beside the request and are never cut off: a step dropped halfway would stay marked as running until the next start. Two minutes, because a folder can take a while, and the panel's list shows what is left meanwhile.
+
+**Not changed:** the Trash that empties itself after some days has the same cause in the number its message gives.

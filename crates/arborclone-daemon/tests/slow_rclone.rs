@@ -160,3 +160,204 @@ async fn the_panel_is_answered_while_rclone_does_not_answer() {
     d.shutdown();
     assert!(late.is_empty(), "these waited for rclone: {late:?}");
 }
+
+/// A running service with one drive, and `n` files waiting in its Trash.
+struct Emptying {
+    d: Arc<Daemon>,
+    cloud: PathBuf,
+    base: PathBuf,
+    ids: Vec<i64>,
+}
+
+impl Emptying {
+    async fn with(name: &str, n: usize) -> Self {
+        let base = arborclone_testdir::removed_at_the_end(
+            PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("emptying-{name}-{}", std::process::id())),
+        );
+        let _ = std::fs::remove_dir_all(&base);
+        let cloud = base.join("cloud");
+        std::fs::create_dir_all(&cloud).unwrap();
+        for i in 0..n {
+            std::fs::write(cloud.join(format!("{i}.txt")), b"in the cloud").unwrap();
+        }
+        std::fs::write(
+            base.join("rclone.conf"),
+            format!("[wrapped]\ntype = alias\nremote = {}\n", cloud.display()),
+        )
+        .unwrap();
+        let d = Daemon::start(config(&base)).await.unwrap();
+        call(&d, "drive.connect", json!({"remote": "wrapped", "root_path": ""}))
+            .await
+            .unwrap();
+        call(&d, "sync", json!({})).await.unwrap();
+        let drive = d.engine.drives().unwrap().remove(0);
+        for i in 0..n {
+            std::fs::remove_file(d.folder(&drive).join(format!("{i}.txt.sclstub"))).unwrap();
+        }
+        d.engine.scan_drive(drive.id).unwrap();
+        call(&d, "sync", json!({})).await.unwrap();
+        let mut list = d.engine.trash_list().unwrap();
+        list.sort_by_key(|t| t.path.to_string());
+        let ids: Vec<i64> = list.iter().map(|t| t.id).collect();
+        assert_eq!(ids.len(), n, "all of them wait in the Trash");
+        // The service's own worker, from here on. It starts once rclone has
+        // answered a few things: seen at work before rclone is stopped.
+        tokio::spawn(d.clone().run());
+        std::fs::write(d.folder(&drive).join("at work.txt"), b"x").unwrap();
+        let t = Instant::now();
+        while !cloud.join("at work.txt").exists() {
+            assert!(t.elapsed() < Duration::from_secs(60), "the worker uploads a file");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        Emptying { d, cloud, base, ids }
+    }
+
+    /// The service's own worker is deleting these, and rclone does not get on.
+    async fn worker_deletes(&self, ids: &[i64]) -> Stopped {
+        let t = Instant::now();
+        while !self.d.engine.db.ops(None).unwrap().is_empty() {
+            assert!(t.elapsed() < Duration::from_secs(20), "the service comes to rest");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        let stopped = Stopped::rclone_of(&self.d).await;
+        self.d.engine.request_empty_trash_of(Some(ids)).unwrap();
+        let t = Instant::now();
+        loop {
+            let on = self.d.engine.db.ops(Some("running")).unwrap();
+            if on.iter().filter(|o| o.kind == "empty_trash").count() == ids.len() {
+                return stopped;
+            }
+            assert!(t.elapsed() < Duration::from_secs(20), "the worker takes them");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+
+    fn ask(&self, p: Value) -> tokio::task::JoinHandle<anyhow::Result<Value>> {
+        let d = self.d.clone();
+        tokio::spawn(async move { call(&d, "trash.empty", p).await })
+    }
+
+    async fn over(self) {
+        self.d.shutdown();
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        let _ = std::fs::remove_dir_all(&self.base);
+    }
+}
+
+/// The service's own worker already deletes a file when Empty Trash is
+/// asked for (CI on macOS, 26 Dec; "0 deleted" on Google Drive in the round
+/// of 25 Dec): the answer waits for that deletion, and counts it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn empty_trash_answers_after_a_deletion_the_worker_already_holds() {
+    let t = Emptying::with("all", 2).await;
+    let stopped = t.worker_deletes(&t.ids).await;
+    let asked = t.ask(json!({"confirm": true}));
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let early = asked.is_finished();
+    assert!(t.cloud.join("0.txt").exists(), "the deletion is still held");
+    drop(stopped);
+    let r = asked.await.unwrap().unwrap();
+    let there = (0..2).filter(|i| t.cloud.join(format!("{i}.txt")).exists()).count();
+    assert!(!early, "answered while the files were still in the cloud: {r}");
+    assert_eq!(there, 0, "gone from the cloud when it answers: {r}");
+    assert_eq!(r["deleted"], 2, "{r}");
+    assert_eq!(r["left"]["count"], 0, "{r}");
+    t.over().await;
+}
+
+/// The same for "Delete selected", and the one not selected stays.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn delete_selected_answers_after_a_deletion_the_worker_already_holds() {
+    let t = Emptying::with("selected", 3).await;
+    let stopped = t.worker_deletes(&t.ids[..2]).await;
+    let asked = t.ask(json!({"confirm": true, "ids": t.ids[..2]}));
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let early = asked.is_finished();
+    drop(stopped);
+    let r = asked.await.unwrap().unwrap();
+    let there: Vec<bool> = (0..3).map(|i| t.cloud.join(format!("{i}.txt")).exists()).collect();
+    assert!(!early, "answered while the files were still in the cloud: {r}");
+    assert_eq!(r["deleted"], 2, "{r}");
+    assert_eq!(there, [false, false, true], "{r}");
+    assert_eq!(r["left"]["count"], 1, "{r}");
+    t.over().await;
+}
+
+/// A cloud that does not answer: the request does, after its time limit,
+/// and says that the deletions go on. They do, and none is cut off.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn empty_trash_answers_after_its_time_limit_and_the_deletions_go_on() {
+    let t = Emptying::with("limit", 2).await;
+    // One in the worker's hands, the other started by the request.
+    let stopped = t.worker_deletes(&t.ids[..1]).await;
+    let began = Instant::now();
+    let r = t.ask(json!({"confirm": true, "wait_secs": 2})).await.unwrap().unwrap();
+    let took = began.elapsed();
+    assert!(
+        took >= Duration::from_secs(2) && took < Duration::from_secs(10),
+        "{took:?}"
+    );
+    assert_eq!(r["still_working"], true, "{r}");
+    assert_eq!(r["deleted"], 0, "{r}");
+    assert!((0..2).all(|i| t.cloud.join(format!("{i}.txt")).exists()));
+    drop(stopped);
+    let began = Instant::now();
+    while !(t.d.engine.trash_list().unwrap().is_empty() && t.d.engine.db.ops(None).unwrap().is_empty()) {
+        assert!(
+            began.elapsed() < Duration::from_secs(60),
+            "both are finished: {:?}",
+            t.d.engine.db.ops(None)
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!((0..2).all(|i| !t.cloud.join(format!("{i}.txt")).exists()));
+    t.over().await;
+}
+
+/// A deletion the cloud refuses, and one on a paused drive, are not waited
+/// for, and not counted.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_deletion_that_failed_or_is_paused_is_not_waited_for_or_counted() {
+    let t = Emptying::with("fails", 1).await;
+    let file = t.cloud.join("0.txt");
+    #[cfg(windows)]
+    let held = {
+        use std::os::windows::fs::OpenOptionsExt;
+        // Others may read it, not delete it.
+        std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(1)
+            .open(&file)
+            .unwrap()
+    };
+    #[cfg(unix)]
+    let rights = |mode| {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&t.cloud, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    #[cfg(unix)]
+    rights(0o555);
+    let began = Instant::now();
+    let r = t.ask(json!({"confirm": true})).await.unwrap().unwrap();
+    #[cfg(windows)]
+    drop(held);
+    #[cfg(unix)]
+    rights(0o755);
+    assert!(
+        began.elapsed() < Duration::from_secs(60),
+        "well before the time limit: {:?}",
+        began.elapsed()
+    );
+    assert_eq!(r["deleted"], 0, "{r}");
+    assert_eq!(r["still_working"], false, "{r}");
+    assert_eq!(r["left"]["count"], 1, "{r}");
+
+    call(&t.d, "pause_all", json!({})).await.unwrap();
+    let began = Instant::now();
+    let r = t.ask(json!({"confirm": true})).await.unwrap().unwrap();
+    assert!(began.elapsed() < Duration::from_secs(10), "{:?}", began.elapsed());
+    assert_eq!(r["deleted"], 0, "{r}");
+    assert_eq!(r["left"]["count"], 1, "{r}");
+    assert!(file.exists());
+    t.over().await;
+}

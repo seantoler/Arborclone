@@ -32,8 +32,9 @@ jobs:
           - windows-latest
           - ${{ github.event_name == 'pull_request' && 'macos-26-intel' || 'macos-latest' }}
     runs-on: ${{ matrix.os }}
-    # Windows: a run whose build cache is out of date needs more than 45.
-    timeout-minutes: ${{ matrix.os == 'windows-latest' && 60 || 45 }}
+    # Windows: 50 to 59 minutes in the six runs of 25 Dec. The Intel Mac: its
+    # first run on each pull request has no build cache.
+    timeout-minutes: ${{ matrix.os == 'windows-latest' && 75 || matrix.os == 'macos-26-intel' && 60 || 45 }}
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable

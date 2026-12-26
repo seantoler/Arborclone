@@ -1,6 +1,6 @@
 # Progress
 
-_Last updated: 2026-12-25 (the batch after #73, on `batch-after-73`)._
+_Last updated: 2026-12-26 (the batch after #73, on `batch-after-73`)._
 
 ## The owner's own Arborclone on this PC (24 Dec): never stop, change, remove or connect to it
 
@@ -23,11 +23,17 @@ One PR. Not pushed yet.
 - [x] Seven labels of All activity, also for rows alpha.4 saved (D-105).
 - [x] Rounds: the large files and the desktop checks take turns between the modes, D1 looks at all clouds at once, a time sheet after each round (D-106). The last round before a release runs both modes (`-BothModes`).
 - [x] CI once per push; pull requests test on an Intel Mac, main on Apple's (D-107).
-- [x] Google: Arborclone hasn't been submitted for review. README, release notes and HUMAN_TODO 1 say so; the published notes of 0.1.0-alpha.4 too (that line only). The notes of alpha.1, alpha.2 and alpha.3 still say Google is reviewing it.
+- [x] Google: Arborclone hasn't been submitted for review. README, release notes and HUMAN_TODO 1 say so; the published notes of 0.1.0-alpha.1 to alpha.4 too (that sentence only; alpha.1 and alpha.2 keep the name Synclone).
 - [x] Checks so far, on this PC, 0815dd0: fmt, clippy; core and stand-in 318 passed, and `activity_words.rs` 3; the service's tests that register no folder 78; the app's tests that open no window 122; `test-round-helpers.ps1` every check. None failed.
 - [ ] Still to run: the tests that register folders or open windows (they need the owner's Arborclone closed: **ask first**), the kit's `-Local`, `test-desktop-run.ps1`; the new form of D1 and the turns in the test machine.
-- [ ] Push, PR, CI. The first Intel Mac job starts without a cache: see how long it takes against its limit of 45 minutes.
-- [ ] The full round: **ask first**, with the free memory it needs and how long it takes. Then wait for "yes, merge".
+- [x] CI's time limits, asked 26 Dec: Windows 75 minutes (was 60), the Intel Mac of pull requests 60 (was 45).
+- [ ] Push, PR, CI. The first Intel Mac job starts without a cache: see how long it takes.
+- [ ] The full round, allowed on 26 Dec without another question if the PC tests, Linux, Windows and the installer job all passed; one round only, the slow parts taking turns. Then wait for "yes, merge".
+
+For a later batch, not this one (the owner, 26 Dec):
+
+- A `-Local` kit check that disconnects a drive nobody has opened (planted fault 2 went unnoticed by the kit).
+- Find out why `a_look_during_drimes_folder_rename_steps_leaves_the_folder_here` passed with fault 3 planted.
 
 ## Done: five planted faults (asked 25 Dec)
 
@@ -48,7 +54,7 @@ Clean run, main c6602f8 (run 51876099907): Windows 837 tests passed, 0 failed; t
 - **Fault 3.** Noticed by `a_look_during_drimes_rename_steps_leaves_the_file_here_and_nothing_in_the_trash_or_recycle_bin` and `emptying_the_trash_after_a_look_during_drimes_rename_steps_keeps_the_renamed_file_in_the_cloud`. `a_look_during_drimes_folder_rename_steps_leaves_the_folder_here` is the same for a folder and passed; why is not looked into. Kit check 10b makes these renames, but a local folder does them in one step: only Drime shows the fault, and only if a look falls between the steps.
 - **Fault 4.** 3a is an edit here, 5 one in the cloud. 11 refused to remove the drive because of the edit that was never sent; 19a counted old copies it did not expect. Nothing found that should have noticed it and did not.
 - **Fault 5.** Among the tests are `rule_04_both_changed_keeps_both` and `no_content_is_ever_lost`. Nothing found that should have noticed it and did not; `show_in_folder_selects_a_conflict_copy` would, but does not run in CI, as it opens Explorer windows.
-- Seen on the way: the Windows job takes 50 to 59 minutes, and its limit is 60.
+- Seen on the way: the Windows job takes 50 to 59 minutes, and its limit was 60 (75 from this batch on).
 
 ## Done: Move PR 2 (asked 24 Dec), branch `move-folder-2`, merged 25 Dec as #73 (c6602f8)
 

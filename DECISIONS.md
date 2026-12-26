@@ -1418,3 +1418,5 @@ The full round of 25 Dec took 2 h 41 min. Asked by the owner (25 Dec):
 Asked by the owner (25 Dec). Until now a push to a pull request's branch started two runs of the same three jobs, one for the push and one for the pull request. **Now** `ci.yml` runs for pull requests, for pushes to main, and by hand. Pull requests use `macos-26-intel`, main `macos-latest` (Apple's processor), so both kinds of Mac are used. rclone for Intel Macs was in `scripts/rclone-checksums.txt` already.
 
 **What this costs:** a branch without a pull request is checked only when someone starts the run by hand. A fault that only shows on Apple's processors shows after the merge. The first run of each pull request on the Intel Mac builds everything, because a pull request can read main's build cache but main never writes one for that kind of Mac.
+
+**Time limits** (the owner, 26 Dec): Windows 75 minutes instead of 60, as six runs on 25 Dec took 50 to 59; the Intel Mac 60 instead of 45, for its first run without a cache. Linux and main's Mac stay at 45.

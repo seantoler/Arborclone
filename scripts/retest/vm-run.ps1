@@ -96,6 +96,12 @@
   -Installer, or of -UninstallSetup alone (to try an older release). Uses no
   cloud. It ends with Arborclone uninstalled, so never with -SaveSnapshot.
 
+.PARAMETER CloudCheckOnly
+  Only the start of a round: restore the snapshot, get a new network
+  address and look whether the machine reaches the three clouds (D-109).
+  Every round begins with that and stops there when one is not reached.
+  With -SkipDrives, which uses no cloud, the clouds are not looked at.
+
 .PARAMETER SkipDrives
   No test drives are connected and nothing that needs them is run.
 
@@ -178,6 +184,7 @@ param(
     # Only these of its checks (H1 to H20).
     [string[]]$UninstallOnly,
     [switch]$SkipDrives,
+    [switch]$CloudCheckOnly,
     [switch]$AppIconCheck,
     [switch]$TrayPanelCheck,
     # The scalings the tray panel check looks at (its default: 100, 125, 150).
@@ -217,6 +224,11 @@ if ($UninstallCheck -and $SaveSnapshot) { throw '-UninstallCheck ends with Arbor
 if ($UninstallCheck -and -not ($Installer -or $UninstallSetup)) { throw '-UninstallCheck needs -Installer or -UninstallSetup' }
 if ($TrayIconCheck -and $SaveSnapshot) { throw '-TrayIconCheck removes every drive at its end: it cannot be followed by -SaveSnapshot' }
 if ($BothModes -and ($Mode -ne 'Both' -or -not $LargeFile -or $SkipDrives -or $SkipRetest -or $SkipDesktopChecks -or $Only -or $DesktopOnly -or $Drives)) { throw '-BothModes is for a whole round: with -Mode Both and -LargeFile, and nothing left out' }
+if ($CloudCheckOnly) {
+    if (-not $Snapshot) { throw '-CloudCheckOnly needs -Snapshot' }
+    if ($Installer -or $SaveSnapshot -or $RecordTestAccounts -or $MarkThrowawayAccounts -or $TrayIconCheck -or $TrayPanelCheck -or $AppIconCheck -or $MissingFolderCheck -or $UninstallCheck) { throw '-CloudCheckOnly goes with no installer and no other check' }
+    $SkipDrives = $true; $SkipRetest = $true; $SkipDesktopChecks = $true
+}
 $repo = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 if (-not $OutRoot) { $OutRoot = Join-Path $repo 'target\vm-runs' }
 . (Join-Path $PSScriptRoot 'round-helpers.ps1')
@@ -461,6 +473,19 @@ try {
     }
     if ($jumps) { Say "The machine's clock was off by more than a minute $jumps time(s) after the restore; it has kept time for $([int]((Get-Date) - $steadySince).TotalSeconds) s now." }
     else { Say "The machine's clock kept time for 150 s." }
+
+    # A new network address, then the clouds, before anything is put into
+    # the machine (D-109): the round of 26 Dec ran without the internet.
+    if ($Snapshot) {
+        $network = Join-Path $PSScriptRoot 'guest-network.ps1'
+        $newAddress = { Invoke-Command -Session $script:Session -FilePath $network -ArgumentList 'Address' }
+        if ($SkipDrives -and -not ($UpgradeCheck -or $RecordTestAccounts -or $MarkThrowawayAccounts -or $CloudCheckOnly)) {
+            try { Say "$(& $newAddress)" } catch { Say "No new network address: $($_.Exception.Message)" }
+            Say 'This run uses no cloud (-SkipDrives): the clouds are not looked at.'
+        } else {
+            Confirm-CloudsReached -NewAddress $newAddress -Look { Invoke-Command -Session $script:Session -FilePath $network -ArgumentList 'Clouds' } -Say { param($t) Say $t }
+        }
+    }
 
     # Windows Update restarted the machine in the middle of the round of
     # 12 Dec, 1.5 hours in (MoUsoCoreWorker, "Service pack (Planned)"),
@@ -777,7 +802,7 @@ if ($reports.Count) {
 }
 if ($turnLines.Count -or $sheetLine) { [void]$sum.Add(''); foreach ($l in @($turnLines) + @($sheetLine)) { if ($l) { [void]$sum.Add($l) } } }
 [void]$sum.Add('')
-[void]$sum.Add("RESULT: $(if ($failedRun) { 'THE RUN STOPPED EARLY' } elseif ($anyFail) { 'FAILED' } elseif (-not $reports.Count) { 'NOTHING WAS CHECKED' } else { 'PASSED' }).  Everything is in $outDir")
+[void]$sum.Add("RESULT: $(if ($failedRun) { 'THE RUN STOPPED EARLY' } elseif ($anyFail) { 'FAILED' } elseif ($CloudCheckOnly) { 'PASSED (only the way to the clouds was looked at)' } elseif (-not $reports.Count) { 'NOTHING WAS CHECKED' } else { 'PASSED' }).  Everything is in $outDir")
 foreach ($l in $sum) { Say $l }
 [IO.File]::WriteAllLines((Join-Path $outDir 'summary.txt'), [string[]]@($sum), (New-Object Text.UTF8Encoding $true))
 # Nothing started to watch this round outlives it (D-082).

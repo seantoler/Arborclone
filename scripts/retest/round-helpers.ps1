@@ -163,3 +163,33 @@ function Wait-RoundMemory {
         if ($PollSeconds -gt 0) { Start-Sleep -Milliseconds ([int]($PollSeconds * 1000)) }
     }
 }
+
+# The test machine's way to the clouds after a snapshot was restored
+# (D-109). A snapshot comes back with the network address it had, and
+# Windows gives the machine's network other addresses when this PC restarts.
+# rclone's kinds, and the services' names for people.
+$script:RoundClouds = [ordered]@{ drive = 'Google Drive'; onedrive = 'OneDrive'; drime = 'Drime' }
+
+# Asks for a new address (NewAddress, which returns a line to show), then
+# looks at the clouds (Look: per sign-in its Kind, whether it was Reached,
+# and Why not). When one of the three was not reached, or nothing was said
+# about it, both once more; then it throws, naming the cloud. Nothing else
+# has been done in the machine by then.
+function Confirm-CloudsReached {
+    param([Parameter(Mandatory)][scriptblock]$NewAddress, [Parameter(Mandatory)][scriptblock]$Look, [scriptblock]$Say = { param($t) Write-Host $t })
+    foreach ($try in 1, 2) {
+        try { & $Say "$(& $NewAddress)" } catch { & $Say "No new network address: $($_.Exception.Message)" }
+        $seen = @(); $noLook = 'no sign-in for it in this snapshot'
+        try { $seen = @(& $Look) } catch { $noLook = $_.Exception.Message }
+        $missing = [ordered]@{}
+        foreach ($k in $script:RoundClouds.Keys) {
+            $of = @($seen | Where-Object { $_.Kind -eq $k })
+            $bad = @($of | Where-Object { $_.Reached -ne $true })
+            if (-not $of.Count) { $missing[$script:RoundClouds[$k]] = $noLook } elseif ($bad.Count) { $missing[$script:RoundClouds[$k]] = "$($bad[0].Why)" }
+        }
+        if (-not $missing.Count) { & $Say "The machine reaches $(@($script:RoundClouds.Values) -join ', ')$(if ($try -gt 1) { ', on the second try' })."; return }
+        foreach ($c in $missing.Keys) { & $Say "Not reached: $c ($($missing[$c]))" }
+        if ($try -eq 1) { & $Say 'Trying once more with a new network address' }
+    }
+    throw "the test machine can't reach $(@($missing.Keys) -join ', '), also after a second new network address. Nothing was installed or checked."
+}

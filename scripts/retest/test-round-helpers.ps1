@@ -505,6 +505,73 @@ try {
         Need (-not $twice.Count) "there twice: $(@($twice | ForEach-Object Name) -join ', ')"
     }
 
+    # The way to the clouds at the start of a round (D-109). Each look is a
+    # list of kinds that answer; the others do not.
+    function Invoke-StandInClouds([object[]]$Looks) {
+        $s = @{ Order = @(); Said = @(); Threw = $null; Looks = $Looks }
+        try {
+            Confirm-CloudsReached -Say { param($t) $s.Said += "$t" } -NewAddress { $s.Order += 'address'; 'a new address' } -Look {
+                $n = @($s.Order | Where-Object { $_ -eq 'look' }).Count
+                $s.Order += 'look'
+                if ($n -ge $s.Looks.Count) { throw 'looked more often than it should' }
+                & $s.Looks[$n]
+            }
+        } catch { $s.Threw = $_.Exception.Message }
+        return $s
+    }
+    function New-Answers([string[]]$Reached, [string[]]$Not = @()) {
+        foreach ($k in $Reached) { [pscustomobject]@{ Kind = $k; Reached = $true; Why = '' } }
+        foreach ($k in $Not) { [pscustomobject]@{ Kind = $k; Reached = $false; Why = 'no such host' } }
+    }
+
+    Check 'the start of a round: all three clouds reached' {
+        $s = Invoke-StandInClouds @({ New-Answers 'drive', 'onedrive', 'drime' })
+        Need (-not $s.Threw) "it stopped: $($s.Threw)"
+        Need (($s.Order -join ' ') -eq 'address look') "the order was: $($s.Order -join ' ')"
+        Need (@($s.Said)[-1] -eq 'The machine reaches Google Drive, OneDrive, Drime.') "it said: $($s.Said -join ' / ')"
+    }
+
+    Check 'the start of a round: one cloud not reached stops it after two tries, by name' {
+        foreach ($one in @(@('drive', 'Google Drive'), @('onedrive', 'OneDrive'), @('drime', 'Drime'))) {
+            $rest = @('drive', 'onedrive', 'drime' | Where-Object { $_ -ne $one[0] })
+            $look = { New-Answers $rest @($one[0]) }.GetNewClosure()
+            # A cloud nothing is said about has not been reached either.
+            $silent = { New-Answers $rest }.GetNewClosure()
+            foreach ($l in $look, $silent) {
+                $s = Invoke-StandInClouds @($l, $l)
+                Need (($s.Order -join ' ') -eq 'address look address look') "$($one[1]): the order was: $($s.Order -join ' ')"
+                Need ("$($s.Threw)" -like "the test machine can't reach $($one[1]), also after*") "$($one[1]): $($s.Threw)"
+                Need (-not (@($s.Said) -like 'The machine reaches*').Count) "$($one[1]): it said the clouds were reached"
+            }
+        }
+        # The look itself failing, and no address given.
+        $s = Invoke-StandInClouds @({ throw 'no sign-ins' }, { throw 'no sign-ins' })
+        Need ("$($s.Threw)" -like "*can't reach Google Drive, OneDrive, Drime, also*") "the look failed: $($s.Threw)"
+        # Two sign-ins of one service: both must answer.
+        $two = { New-Answers 'drive', 'onedrive', 'drime' 'onedrive' }
+        Need ("$((Invoke-StandInClouds @($two, $two)).Threw)" -like "*can't reach OneDrive, also*") 'one of two OneDrives not reached was let through'
+    }
+
+    Check 'the start of a round: a cloud reached only on the second try is enough' {
+        $s = Invoke-StandInClouds @({ New-Answers 'drive', 'drime' 'onedrive' }, { New-Answers 'drive', 'onedrive', 'drime' })
+        Need (-not $s.Threw) "it stopped: $($s.Threw)"
+        Need (($s.Order -join ' ') -eq 'address look address look') "the order was: $($s.Order -join ' ')"
+        Need (@($s.Said) -contains 'Not reached: OneDrive (no such host)') "it said: $($s.Said -join ' / ')"
+        Need (@($s.Said)[-1] -like '*on the second try.') "it said: $($s.Said -join ' / ')"
+        # Another cloud missing the second time is not enough.
+        $s = Invoke-StandInClouds @({ New-Answers 'drive', 'drime' 'onedrive' }, { New-Answers 'onedrive', 'drime' 'drive' })
+        Need ("$($s.Threw)" -like "*can't reach Google Drive, also*") "the second try: $($s.Threw)"
+    }
+
+    Check 'vm-run.ps1 looks at the clouds after the restore and before it puts anything into the machine' {
+        $t = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'vm-run.ps1'))
+        $at = $t.IndexOf('Confirm-CloudsReached -NewAddress')
+        Need ($at -gt $t.IndexOf('Restore-VMSnapshot -VMName') -and $t.IndexOf('Restore-VMSnapshot -VMName') -gt 0) 'not after the restore'
+        foreach ($later in 'Copy-Item -ToSession', 'Windows Update held', "Invoke-Step 'Install'", '-Step Before') {
+            Need ($t.IndexOf($later) -gt $at -and $at -gt 0) "'$later' comes before the look at the clouds"
+        }
+    }
+
     # An installed Arborclone on a person's own computer is theirs (D-097).
     Check 'every script that uses an installed Arborclone runs only in the test machine' {
         . (Join-Path $PSScriptRoot 'test-machine-only.ps1')

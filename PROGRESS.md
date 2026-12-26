@@ -36,7 +36,7 @@ The retest kit against the real Drime on GitHub's Windows machine, started by ha
 ## For the menus batch
 
 - Check 16 asks Windows by name what keeps the computer awake, instead of whether anything does (the owner, 26 Dec; cause in Known gaps). Windows names them only to an administrator, so `vm-run.ps1` has to ask, not the kit on tester's desktop. Until then the check stays as it is, and can fail on Drime as it did.
-- The kit's clean-up at the start of a round also clears a left-over `_retest-manual`, on all three clouds (the owner, 26 Dec). One was left at the top of Google's cloud on 9 Dec too (rounds of 9 Dec, point 5).
+- The kit's clean-up at the start of a round also clears a left-over `_retest-manual`, on all three clouds (the owner, 26 Dec). First look whether Google's account still has the one of 9 Dec (rounds of 9 Dec, point 5); Drime's is gone.
 
 ## Done: the batch after #73 (plan approved 25 Dec), branch `batch-after-73`, merged 26 Dec as #74 (1c9d7e2)
 
@@ -667,7 +667,7 @@ Known failures and findings of those rounds, **not fixed** (not part of this wor
 2. **2a on OneDrive, once:** a new folder's `mkdir` got `500 itemNotFound` from OneDrive; the upload then worked, but a "Could not sync" entry stayed in What needs attention. A passing error of the cloud should not end as an entry.
 3. **A sign-in withdrawn by the cloud:** the log warns every 20 s, downloads fail with wording about the network, a new file keeps its arrows. What the tray and What needs attention say then was not looked at. In the last round the drive read "connected" and the status never left "Syncing" (4 waiting), which failed 9b.
 4. Windows Terminal shows the window of the runner's scheduled task although it is asked to be hidden. Harmless so far.
-5. Left in the throwaway accounts: `_retest-manual` at the top of Google's and Drime's clouds, from a clean-up that stopped when OneDrive refused (the clean-up now goes drive by drive).
+5. Left in the throwaway accounts on 9 Dec: `_retest-manual` at the top of Google's and Drime's clouds, from a clean-up that stopped when OneDrive refused (the clean-up now goes drive by drive). **Drime's is gone:** looked on 26 Dec (run `20261226-144837`), none at the top or in `_synclone-test`. Google's was not looked at.
 
 ### The follow-up to the first three-cloud round, branch `passing-cloud-errors` (D-055)
 

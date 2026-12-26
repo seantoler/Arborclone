@@ -6,7 +6,7 @@ Reference steps for whoever publishes Arborclone. What is waiting to be done is 
 
 1. In a terminal in the repository: `git fetch origin`, then `git tag v<version> <commit ID>`, then `git push origin v<version>`. Tag the tested commit by its ID, not "main's head". The tag's run builds and signs the same code again, so the published installer's checksum differs from the tested one; that is expected.
 2. GitHub, **Actions**, **Windows release**: a run for the tag starts. Wait for it to finish (15 to 35 minutes). It signs `Arborclone.exe`, `rclone.exe`, the uninstaller and the installer, checks they are all signed and timestamped by one signer, checks the Google client is in the program, and creates a **draft** pre-release with the notes from `.github/release-notes.md`.
-3. **Releases**, open the draft. Check: the title and version; the notes are the approved ones; the files are `Arborclone-<version>-windows-x64-setup.exe` and the same name with `.sha256`; **"Set as a pre-release"** is ticked. Then **Publish release**.
+3. **Releases**, open the draft. Check: the title and version; the notes are the approved ones; the files are `Arborclone-<version>-windows-x64-setup.exe` and the same name with `.sha256`; **"Set as a pre-release"** is ticked. For 0.1.0-alpha.5, stop here until the owner has run the uninstaller on their own PC and said it went well (`HUMAN_TODO.md`, section 7). Then **Publish release**.
 4. **Check the installer on the release page**, in PowerShell, in an empty folder:
 
    ```powershell

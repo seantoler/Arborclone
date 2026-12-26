@@ -53,4 +53,12 @@ For the one uninstall case never run: one account has its own copy, a copy for e
 
 1. Run **Windows release** on `main` and give the agent the path of the downloaded installer, for the round on the signed build.
 2. Go through `docs/RETEST_MANUAL.md`: part 1 every time, part 2 when the installer or the wizard changed.
-3. Tag and publish: `docs/MAINTAINING.md`.
+3. Tag and publish: `docs/MAINTAINING.md`. For 0.1.0-alpha.5, do section 7 between the two.
+
+## 7. Before 0.1.0-alpha.5 is published: run the uninstaller on your own PC
+
+Asked by the owner on 25 Dec. **The release stays a draft until the owner says that this went well; nobody publishes it before.**
+
+1. When the release is a draft, download the signed installer from it (`Arborclone-0.1.0-alpha.5-windows-x64-setup.exe`) and install it on your own PC.
+2. Uninstall Arborclone yourself, from Windows' list of installed apps. "Also delete settings and sync history" deletes your own settings if you tick it; leave it unticked to keep them.
+3. Tell the agent how it went. If it went well, publish the draft (`docs/MAINTAINING.md`); if not, it stays a draft until the fault is fixed.

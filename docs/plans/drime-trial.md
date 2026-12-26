@@ -54,7 +54,7 @@ The test machine's rounds keep covering it. If the trial goes well, a 1 GB file 
 | Clean-up, privacy check, report | 2 to 3 |
 | **Together** | **30 to 40** |
 
-The checks' figure is a guess: today's one-folder pass took 27.7 minutes with three clouds; the parts Drime takes part in add up to about 17. The job with the token stops after 60 minutes at the latest. GitHub's machines cost nothing for a public repository (read).
+In the test machine, on 26 Dec, the look, the checks and the clean-up together took 14 minutes, the checks 12 of them. The checks' figure was a guess: today's one-folder pass took 27.7 minutes with three clouds; the parts Drime takes part in add up to about 17. The job with the token stops after 60 minutes at the latest. GitHub's machines cost nothing for a public repository (read).
 
 ## How it starts
 

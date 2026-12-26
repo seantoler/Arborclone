@@ -15,15 +15,25 @@
     accounts  prints, per signed-in cloud, the SHA-256 of the email address
               the service names for it (never the address): for
               vm-run.ps1 -RecordTestAccounts (test-accounts.ps1, D-064)
+    leftovers lists the folders that rounds left on Drime (_retest-...) and
+              what is in them; moves them to Drime's trash only when every
+              one is the kit's own, in an account marked as made for testing
+    trial     the Drime trial (drime-trial.ps1, D-110) as GitHub runs it: the
+              look, the checks with -Setup, the clean-up; with the Drime
+              sign-in this account already has. Ends with Arborclone
+              uninstalled with its settings.
 
   It talks to Arborclone through the service's own interface and to the
   clouds through the rclone Arborclone ships. It never reads or prints a
   sign-in.
 #>
 param(
-    [Parameter(Mandatory = $true)][ValidateSet('install', 'mark', 'connect', 'state', 'accounts', 'person-before', 'signins', 'signins-end')][string]$Step,
+    [Parameter(Mandatory = $true)][ValidateSet('install', 'mark', 'connect', 'state', 'accounts', 'person-before', 'signins', 'signins-end', 'leftovers', 'trial')][string]$Step,
     [string]$Setup,
-    [ValidateSet('Folder', 'WholeCloud')][string]$Mode = 'Folder'
+    [ValidateSet('Folder', 'WholeCloud')][string]$Mode = 'Folder',
+    # trial: where the public report and the kit's own go, and the commit.
+    [string]$OutRoot,
+    [string]$Commit
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'test-machine-only.ps1')
@@ -138,6 +148,7 @@ function Invoke-Cloud([string[]]$Arguments, [int]$Seconds = 120) {
     $psi.FileName = $exe; $psi.Arguments = $line
     $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
     $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true; $psi.RedirectStandardInput = $true
+    $psi.StandardOutputEncoding = [Text.Encoding]::UTF8
     $p = [System.Diagnostics.Process]::Start($psi)
     $p.StandardInput.Close()
     $so = $p.StandardOutput.ReadToEndAsync(); $se = $p.StandardError.ReadToEndAsync()
@@ -242,6 +253,59 @@ switch ($Step) {
     'state' {
         [void](Wait-Service)
         Show-State
+    }
+    'leftovers' {
+        [void](Wait-Service)
+        . (Join-Path $PSScriptRoot 'drime-trial-lib.ps1')
+        $r = @(Get-SignIns | Where-Object { $script:Kinds[$_] -eq 'drime' })
+        if ($r.Count -ne 1) { throw "this account has $($r.Count) Drime sign-ins; one is needed" }
+        # Only whether deleting goes to Drime's trash is looked at in there.
+        $dump = @((Invoke-Cloud @('config', 'dump')).Out) -join "`n"
+        $hard = "$(($dump.Substring($dump.IndexOf('{'), $dump.LastIndexOf('}') - $dump.IndexOf('{') + 1) | ConvertFrom-Json).($r[0]).hard_delete)"
+        $dump = $null
+        if ($hard -and $hard -ne 'false') { throw 'this sign-in deletes for good instead of moving to Drime''s trash; nothing was deleted' }
+        $kit = @('retest.ps1', 'kit-helpers.ps1', 'desktop-checks.ps1', 'upgrade-check.ps1', 'missing-folder-check.ps1', 'tray-icon-check.ps1' | ForEach-Object { [IO.File]::ReadAllText((Join-Path $PSScriptRoot $_)) }) -join "`n"
+        $x = Invoke-Leftovers -Remote $r[0] -KitText $kit -Ask { param([string[]]$A, [int]$Sec) $c = Invoke-Cloud $A $Sec; @{ Code = $c.Code; Out = $c.Out -join "`n" } }
+        $x.Lines
+        $to = Join-Path $OutRoot 'drime-leftovers'
+        [void](New-Item -ItemType Directory -Force $to)
+        [IO.File]::WriteAllLines((Join-Path $to 'list.txt'), [string[]]@($x.Lines), (New-Object Text.UTF8Encoding $true))
+        if (-not $x.Ok) { exit 1 }
+    }
+    'trial' {
+        [void](Wait-Service)
+        $r = @(Get-SignIns | Where-Object { $script:Kinds[$_] -eq 'drime' })
+        if ($r.Count -ne 1) { throw "this account has $($r.Count) Drime sign-ins; the trial needs one" }
+        # Given on in the environment only, as GitHub does it; never printed.
+        $dump = @((Invoke-Cloud @('config', 'dump')).Out) -join "`n"
+        $env:DRIME_TRIAL_TOKEN = "$(($dump.Substring($dump.IndexOf('{'), $dump.LastIndexOf('}') - $dump.IndexOf('{') + 1) | ConvertFrom-Json).($r[0]).access_token)"
+        $dump = $null
+        # Arborclone is gone after the checks, and the clean-up needs rclone.
+        $rc = Join-Path ([IO.Path]::GetTempPath()) 'drime-trial-rclone.exe'
+        Copy-Item -LiteralPath (Join-Path (Get-ProgramFolder) 'rclone.exe') -Destination $rc -Force
+        # What an earlier run would have left: the trial has to delete it.
+        $old = Invoke-Cloud @('mkdir', "$($r[0]):$($script:TestFolder)/github-0-1/$($script:TestFolder)")
+        "A folder as an earlier run would leave it: $(if ($old.Code -eq 0) { 'made' } else { 'NOT made' })"
+        if ($old.Code -ne 0) { $script:Bad = $true }
+        $run = "github-0-$((Get-Date).ToString('MMddHHmm').TrimStart('0'))"
+        $public = Join-Path $OutRoot 'drime-trial-public'
+        $all = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'drime-trial.ps1'), '-Rclone', $rc, '-RunName', $run, '-Commit', $Commit)
+        try {
+            foreach ($p in @(
+                    @('Look', @('-PublicDir', (Join-Path $public 'look'))),
+                    @('Checks', @('-PublicDir', (Join-Path $public 'checks'), '-Setup', $Setup, '-KitOutRoot', $OutRoot)),
+                    @('CleanUp', @()))) {
+                ''
+                "-- The trial's own script, $($p[0]): what follows is what GitHub's public log would show"
+                & powershell.exe @all -Part $p[0] @($p[1])
+                "-- ended with code $LASTEXITCODE"
+                if ($LASTEXITCODE -ne 0) { $script:Bad = $true }
+            }
+        } finally {
+            Remove-Item Env:DRIME_TRIAL_TOKEN -ErrorAction SilentlyContinue
+            Remove-Item -LiteralPath $rc -Force -ErrorAction SilentlyContinue
+        }
+        if ($script:Bad) { exit 1 }
     }
     'person-before' {
         $p = Get-PersonFile

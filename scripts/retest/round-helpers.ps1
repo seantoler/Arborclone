@@ -163,3 +163,83 @@ function Wait-RoundMemory {
         if ($PollSeconds -gt 0) { Start-Sleep -Milliseconds ([int]($PollSeconds * 1000)) }
     }
 }
+
+# The last line of a round's summary, and whether the round failed. A Drime
+# trial (D-110) has only its exit code to say so ('' when it never ran): a
+# look that stopped leaves no report of the kit.
+function Get-RoundResult([bool]$Stopped, [bool]$AnyFail, [bool]$CloudCheckOnly, [int]$Reports, [bool]$DrimeTrial, [string]$TrialExit) {
+    $trialBad = $DrimeTrial -and $TrialExit -ne '0'
+    $text = if ($Stopped) { 'THE RUN STOPPED EARLY' } elseif ($trialBad) { 'FAILED: the Drime trial failed, stopped or did not run' } elseif ($AnyFail) { 'FAILED' } elseif ($CloudCheckOnly) { 'PASSED (only the way to the clouds was looked at)' } elseif (-not $Reports) { 'NOTHING WAS CHECKED' } else { 'PASSED' }
+    return @{ Text = $text; Failed = $Stopped -or $AnyFail -or $trialBad }
+}
+
+# What the trial's public reports say came out, for the summary.
+function Get-TrialSummaryLines([string]$OutDir) {
+    foreach ($p in 'look', 'checks') {
+        $f = Join-Path $OutDir "drime-trial-public\$p\drime-trial.txt"
+        $l = if (Test-Path -LiteralPath $f) { @([IO.File]::ReadAllLines($f) | Where-Object { $_ -match '^RESULT: ' })[0] }
+        "Drime trial, ${p}: $(if ($l) { $l -replace '^RESULT: ', '' } else { 'no public report' })"
+    }
+}
+
+# The Drime trial on GitHub (D-110) uses the same Drime account, and a round
+# would see its folder. Ask: { } returns the statuses of the trial's latest
+# runs. Waits while one is not over, at most MaxWaitMinutes (the trial's jobs
+# end by themselves long before), and then throws. When GitHub can't be asked
+# the round goes on, and says so.
+function Wait-DrimeTrialOver {
+    param([scriptblock]$Ask, [scriptblock]$Say = { param($t) Write-Host $t }, [double]$PollSeconds = 120, [double]$MaxWaitMinutes = 150)
+    $clock = [Diagnostics.Stopwatch]::StartNew(); $waited = $false; $tries = 0
+    while ($true) {
+        try { $open = @(& $Ask | Where-Object { $_ -and $_ -ne 'completed' }); $tries = 0 }
+        catch {
+            $tries++
+            if ($tries -ge 3) { & $Say "NOTE: GitHub could not be asked whether a Drime trial is running ($($_.Exception.Message)); going on"; return }
+            if ($PollSeconds -gt 0) { Start-Sleep -Seconds 5 }
+            continue
+        }
+        if (-not $open.Count) { if ($waited) { & $Say 'The Drime trial on GitHub is over: starting' }; return }
+        if ($clock.Elapsed.TotalMinutes -ge $MaxWaitMinutes) { throw "a Drime trial is still running or waiting on GitHub after $([int]$clock.Elapsed.TotalMinutes) min; it uses the same Drime account" }
+        if (-not $waited) { & $Say 'A Drime trial is running or waiting on GitHub, on the same Drime account: waiting until it is over'; $waited = $true }
+        if ($PollSeconds -gt 0) { Start-Sleep -Milliseconds ([int]($PollSeconds * 1000)) }
+    }
+}
+
+# The statuses of the trial's latest runs, from GitHub's public list; none
+# when the workflow is not on main (GitHub answers 404).
+function Get-DrimeTrialStatuses {
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+    try { $a = Invoke-RestMethod -Uri 'https://api.github.com/repos/seantoler/Arborclone/actions/workflows/drime-trial.yml/runs?per_page=20' -Headers @{ Accept = 'application/vnd.github+json' } -TimeoutSec 30 }
+    catch { if ($_.Exception.Response -and [int]$_.Exception.Response.StatusCode -eq 404) { return @() }; throw }
+    return @($a.workflow_runs | ForEach-Object { "$($_.status)" })
+}
+
+# The test machine's way to the clouds after a snapshot was restored
+# (D-109). A snapshot comes back with the network address it had, and
+# Windows gives the machine's network other addresses when this PC restarts.
+# rclone's kinds, and the services' names for people.
+$script:RoundClouds = [ordered]@{ drive = 'Google Drive'; onedrive = 'OneDrive'; drime = 'Drime' }
+
+# Asks for a new address (NewAddress, which returns a line to show), then
+# looks at the clouds (Look: per sign-in its Kind, whether it was Reached,
+# and Why not). When one of the three was not reached, or nothing was said
+# about it, both once more; then it throws, naming the cloud. Nothing else
+# has been done in the machine by then.
+function Confirm-CloudsReached {
+    param([Parameter(Mandatory)][scriptblock]$NewAddress, [Parameter(Mandatory)][scriptblock]$Look, [scriptblock]$Say = { param($t) Write-Host $t })
+    foreach ($try in 1, 2) {
+        try { & $Say "$(& $NewAddress)" } catch { & $Say "No new network address: $($_.Exception.Message)" }
+        $seen = @(); $noLook = 'no sign-in for it in this snapshot'
+        try { $seen = @(& $Look) } catch { $noLook = $_.Exception.Message }
+        $missing = [ordered]@{}
+        foreach ($k in $script:RoundClouds.Keys) {
+            $of = @($seen | Where-Object { $_.Kind -eq $k })
+            $bad = @($of | Where-Object { $_.Reached -ne $true })
+            if (-not $of.Count) { $missing[$script:RoundClouds[$k]] = $noLook } elseif ($bad.Count) { $missing[$script:RoundClouds[$k]] = "$($bad[0].Why)" }
+        }
+        if (-not $missing.Count) { & $Say "The machine reaches $(@($script:RoundClouds.Values) -join ', ')$(if ($try -gt 1) { ', on the second try' })."; return }
+        foreach ($c in $missing.Keys) { & $Say "Not reached: $c ($($missing[$c]))" }
+        if ($try -eq 1) { & $Say 'Trying once more with a new network address' }
+    }
+    throw "the test machine can't reach $(@($missing.Keys) -join ', '), also after a second new network address. Nothing was installed or checked."
+}

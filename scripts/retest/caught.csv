@@ -56,3 +56,4 @@ missing-folder-check,20261222-034146,program,"the files of a deleted folder wait
 tray-icon-check,20261215-213500,kit,Windows places the icon off by part of a pixel (D-083)
 tray-panel-check,20261219-144510,kit,it waited for a Quit window that was gone
 desktop-checks,20261209-192312,kit,the files it starts from could not be made (D-055)
+16,20261226-102120,kit,"a Windows driver kept the machine awake, which the check's one look beforehand had not seen"

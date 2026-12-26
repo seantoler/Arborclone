@@ -1,6 +1,20 @@
 # Small pieces of retest.ps1 that test-round-helpers.ps1 checks on their
 # own (run by CI on Windows), with no machine and no cloud.
 
+# The service's count of its requests to one cloud, added up over its
+# restarts, where it begins again from nothing. $Total: the sum so far
+# ($null: this is the first look, from which the run counts); $Last: what the
+# service said then; $Now: what it says now ($null: it has asked nothing
+# yet). Any count lower than the last one means it began anew.
+function Add-CallCount($Total, $Last, $Now) {
+    $n = @{ calls = [int64]$Now.calls; told_to_slow_down = [int64]$Now.told_to_slow_down; refused = [int64]$Now.refused }
+    if ($null -eq $Last) { return @{ Total = @{ calls = [int64]0; told_to_slow_down = [int64]0; refused = [int64]0 }; Last = $n; Restarted = $false } }
+    $anew = $n.calls -lt $Last.calls -or $n.told_to_slow_down -lt $Last.told_to_slow_down -or $n.refused -lt $Last.refused
+    $sum = @{}
+    foreach ($k in 'calls', 'told_to_slow_down', 'refused') { $sum[$k] = [int64]$Total[$k] + $n[$k] - $(if ($anew) { 0 } else { [int64]$Last[$k] }) }
+    return @{ Total = $sum; Last = $n; Restarted = $anew }
+}
+
 # The ID of the entry named $Name in `rclone lsjson` output ($Out: its
 # lines, or one string). Windows PowerShell 5.1's ConvertFrom-Json passes
 # a JSON array on as one object, so it is unrolled here first (round

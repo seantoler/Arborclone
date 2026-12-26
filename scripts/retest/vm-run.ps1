@@ -96,6 +96,24 @@
   -Installer, or of -UninstallSetup alone (to try an older release). Uses no
   cloud. It ends with Arborclone uninstalled, so never with -SaveSnapshot.
 
+.PARAMETER CloudCheckOnly
+  Only the start of a round: restore the snapshot, get a new network
+  address and look whether the machine reaches the three clouds (D-109).
+  Every round begins with that and stops there when one is not reached.
+  With -SkipDrives, which uses no cloud, the clouds are not looked at.
+
+.PARAMETER DrimeTrial
+  The Drime trial's own script (drime-trial.ps1, D-110) once in the machine,
+  on Drime only, with the Drime sign-in the snapshot has. First the folders
+  that rounds left on Drime (_retest-...) are listed, and moved to Drime's
+  trash only when all of them are the kit's own; if not, the run stops
+  there. Then the look, the
+  checks with -Installer, the public report with its privacy check, and the
+  clean-up, each as GitHub's machine runs it. Needs -Snapshot and
+  -Installer, and runs nothing else. The public reports come back in
+  drime-trial-public, the kit's own beside them. It ends with Arborclone
+  uninstalled with its settings, so never with -SaveSnapshot.
+
 .PARAMETER SkipDrives
   No test drives are connected and nothing that needs them is run.
 
@@ -178,6 +196,8 @@ param(
     # Only these of its checks (H1 to H20).
     [string[]]$UninstallOnly,
     [switch]$SkipDrives,
+    [switch]$CloudCheckOnly,
+    [switch]$DrimeTrial,
     [switch]$AppIconCheck,
     [switch]$TrayPanelCheck,
     # The scalings the tray panel check looks at (its default: 100, 125, 150).
@@ -217,6 +237,16 @@ if ($UninstallCheck -and $SaveSnapshot) { throw '-UninstallCheck ends with Arbor
 if ($UninstallCheck -and -not ($Installer -or $UninstallSetup)) { throw '-UninstallCheck needs -Installer or -UninstallSetup' }
 if ($TrayIconCheck -and $SaveSnapshot) { throw '-TrayIconCheck removes every drive at its end: it cannot be followed by -SaveSnapshot' }
 if ($BothModes -and ($Mode -ne 'Both' -or -not $LargeFile -or $SkipDrives -or $SkipRetest -or $SkipDesktopChecks -or $Only -or $DesktopOnly -or $Drives)) { throw '-BothModes is for a whole round: with -Mode Both and -LargeFile, and nothing left out' }
+if ($CloudCheckOnly) {
+    if (-not $Snapshot) { throw '-CloudCheckOnly needs -Snapshot' }
+    if ($Installer -or $SaveSnapshot -or $RecordTestAccounts -or $MarkThrowawayAccounts -or $TrayIconCheck -or $TrayPanelCheck -or $AppIconCheck -or $MissingFolderCheck -or $UninstallCheck) { throw '-CloudCheckOnly goes with no installer and no other check' }
+    $SkipDrives = $true; $SkipRetest = $true; $SkipDesktopChecks = $true
+}
+if ($DrimeTrial) {
+    if (-not $Snapshot -or -not $Installer) { throw '-DrimeTrial needs -Snapshot and -Installer' }
+    if ($CloudCheckOnly -or $SaveSnapshot -or $RecordTestAccounts -or $MarkThrowawayAccounts -or $UpgradeCheck -or $TrayIconCheck -or $TrayPanelCheck -or $AppIconCheck -or $MissingFolderCheck -or $UninstallCheck -or $Only -or $Drives -or $LargeFile) { throw '-DrimeTrial goes with no other check, and leaves no snapshot' }
+    $SkipDrives = $true; $SkipRetest = $true; $SkipDesktopChecks = $true
+}
 $repo = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 if (-not $OutRoot) { $OutRoot = Join-Path $repo 'target\vm-runs' }
 . (Join-Path $PSScriptRoot 'round-helpers.ps1')
@@ -412,6 +442,7 @@ function Invoke-Step([string]$Title, [string]$Script, [int]$TimeoutSec, [string]
 }
 
 $failedRun = $false
+$trialStep = 'The Drime trial, as on GitHub'
 try {
     Say "Test machine run $stamp (machine '$VmName')"
     $vm = Get-VM -Name $VmName
@@ -419,6 +450,8 @@ try {
         $snap = Get-VMSnapshot -VMName $VmName -Name $Snapshot -ErrorAction SilentlyContinue
         if (-not $snap) { throw "the machine has no snapshot named '$Snapshot' (it has: $((Get-VMSnapshot -VMName $VmName | ForEach-Object { "'$($_.Name)'" }) -join ', '))" }
     }
+    # Never beside the Drime trial on GitHub (D-110).
+    if (-not $SkipDrives -or $DrimeTrial -or $UpgradeCheck -or $MarkThrowawayAccounts) { Wait-DrimeTrialOver -Ask { Get-DrimeTrialStatuses } -Say { param($t) Say $t } }
     # Enough free memory on this PC before the machine takes its share
     # (D-084): its memory as restored (the snapshot's, or as it is now),
     # plus the margin; a machine already running has taken its share.
@@ -461,6 +494,19 @@ try {
     }
     if ($jumps) { Say "The machine's clock was off by more than a minute $jumps time(s) after the restore; it has kept time for $([int]((Get-Date) - $steadySince).TotalSeconds) s now." }
     else { Say "The machine's clock kept time for 150 s." }
+
+    # A new network address, then the clouds, before anything is put into
+    # the machine (D-109): the round of 26 Dec ran without the internet.
+    if ($Snapshot) {
+        $network = Join-Path $PSScriptRoot 'guest-network.ps1'
+        $newAddress = { Invoke-Command -Session $script:Session -FilePath $network -ArgumentList 'Address' }
+        if ($SkipDrives -and -not ($UpgradeCheck -or $RecordTestAccounts -or $MarkThrowawayAccounts -or $CloudCheckOnly -or $DrimeTrial)) {
+            try { Say "$(& $newAddress)" } catch { Say "No new network address: $($_.Exception.Message)" }
+            Say 'This run uses no cloud (-SkipDrives): the clouds are not looked at.'
+        } else {
+            Confirm-CloudsReached -NewAddress $newAddress -Look { Invoke-Command -Session $script:Session -FilePath $network -ArgumentList 'Clouds' } -Say { param($t) Say $t }
+        }
+    }
 
     # Windows Update restarted the machine in the middle of the round of
     # 12 Dec, 1.5 hours in (MoUsoCoreWorker, "Service pack (Planned)"),
@@ -522,6 +568,9 @@ try {
         $guestSetup = "$guestDir\in\Arborclone-0.1.0-windows-x64-setup.exe"
         Copy-Item -ToSession $script:Session -Path $Installer -Destination $guestSetup -Force
         Say "Installer copied in: $Installer ($(if ($unsigned) { "not signed: $($sig.Status)" } else { "signed by $($sig.SignerCertificate.Subject)" }))"
+    }
+    # (The trial's own script does the installing.)
+    if ($Installer -and -not $DrimeTrial) {
         [void](Invoke-Step "The tester's rclone file before the install" "& '$guest' -Step person-before; exit `$LASTEXITCODE" 120 'person-before')
         $upgrade = "& powershell.exe -NoProfile -ExecutionPolicy Bypass -File '$guestKit\upgrade-check.ps1' -StateFile '$guestDir\upgrade.json' -OutRoot '$guestRun'"
         if ($UpgradeCheck) { [void](Invoke-Step 'Work waiting in the older version, before the upgrade' "$upgrade -Step Before; exit `$LASTEXITCODE" 1500 'upgrade-before') }
@@ -529,6 +578,13 @@ try {
         if ($r.Exit -ne '0') { throw 'the install did not end well; nothing else was run' }
         [void](Invoke-Step 'The sign-ins move (D-090)' "& '$guest' -Step signins; exit `$LASTEXITCODE" 300 'signins')
         if ($UpgradeCheck) { [void](Invoke-Step 'After the upgrade: folder, drives, waiting work' "$upgrade -Step After; exit `$LASTEXITCODE" 3600 'upgrade-after') }
+    }
+    if ($DrimeTrial) {
+        # No other round is running: this one would not have started (above),
+        # and a trial on GitHub was waited for.
+        $r = Invoke-Step 'Folders that rounds left on Drime' "& '$guest' -Step leftovers -OutRoot '$guestRun'; exit `$LASTEXITCODE" 900 'drime-leftovers'
+        if ($r.Exit -ne '0') { throw 'what rounds left on Drime is not cleared (the list is in drime-leftovers); the trial was not run' }
+        [void](Invoke-Step $trialStep "& '$guest' -Step trial -Setup '$guestSetup' -OutRoot '$guestRun' -Commit '$(if ($commit) { & git -C $repo rev-parse HEAD })'; exit `$LASTEXITCODE" 4500 'drime-trial')
     }
     if ($RecordTestAccounts) {
         if (-not $Snapshot) { throw '-RecordTestAccounts needs -Snapshot: the snapshot that holds only the test accounts' }
@@ -624,8 +680,8 @@ try {
         if ($guestRecord -and $Snapshot) { $a += " -Snapshot '$($Snapshot -replace "'", "''")'" }
         [void](Invoke-Step 'Missing-folder check' "& powershell.exe -NoProfile -ExecutionPolicy Bypass -File '$guestKit\missing-folder-check.ps1' $a; exit `$LASTEXITCODE" 3600 'missing-folder')
     }
-    if (-not $UninstallSetup) { [void](Invoke-Step 'State at the end' "& '$guest' -Step state" 200 'state') }
-    if ($Installer) {
+    if (-not $UninstallSetup -and -not $DrimeTrial) { [void](Invoke-Step 'State at the end' "& '$guest' -Step state" 200 'state') }
+    if ($Installer -and -not $DrimeTrial) {
         [void](Invoke-Step "The tester's rclone folder at the end (D-090)" "& '$guest' -Step signins-end; exit `$LASTEXITCODE" 120 'signins-end')
         if ($UpgradeCheck) {
             [void](Invoke-Step 'A fresh install' "$upgrade -Step Fresh -Setup '$guestSetup'; exit `$LASTEXITCODE" 3600 'fresh-install')
@@ -776,10 +832,12 @@ if ($reports.Count) {
     } catch { $sheetLine = "The time sheet could not be made: $($_.Exception.Message)" }
 }
 if ($turnLines.Count -or $sheetLine) { [void]$sum.Add(''); foreach ($l in @($turnLines) + @($sheetLine)) { if ($l) { [void]$sum.Add($l) } } }
+if ($DrimeTrial) { [void]$sum.Add(''); foreach ($l in @(Get-TrialSummaryLines $outDir)) { [void]$sum.Add($l) } }
 [void]$sum.Add('')
-[void]$sum.Add("RESULT: $(if ($failedRun) { 'THE RUN STOPPED EARLY' } elseif ($anyFail) { 'FAILED' } elseif (-not $reports.Count) { 'NOTHING WAS CHECKED' } else { 'PASSED' }).  Everything is in $outDir")
+$result = Get-RoundResult -Stopped $failedRun -AnyFail $anyFail -CloudCheckOnly ([bool]$CloudCheckOnly) -Reports $reports.Count -DrimeTrial ([bool]$DrimeTrial) -TrialExit "$(@($script:Steps | Where-Object { $_.Title -eq $trialStep } | ForEach-Object { $_.Exit }) | Select-Object -Last 1)"
+[void]$sum.Add("RESULT: $($result.Text).  Everything is in $outDir")
 foreach ($l in $sum) { Say $l }
 [IO.File]::WriteAllLines((Join-Path $outDir 'summary.txt'), [string[]]@($sum), (New-Object Text.UTF8Encoding $true))
 # Nothing started to watch this round outlives it (D-082).
 foreach ($l in @(Stop-RoundWatchers -RunsRoot $OutRoot)) { Say $l }
-exit $(if ($anyFail) { 1 } else { 0 })
+exit $(if ($result.Failed) { 1 } else { 0 })

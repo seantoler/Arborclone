@@ -27,6 +27,7 @@ The retest kit against the real Drime on GitHub's Windows machine, started by ha
   - After the look the script deleted 2 files that held the token and were not its own: by the code, the sign-ins of the installed Arborclone and `vm-guest.ps1`'s own copy. Only in the machine, whose snapshot is restored for each round. On GitHub's machine neither exists. To be fixed: delete only what the trial made.
   - `vm-run.ps1` ended with code 0 and "NOTHING WAS CHECKED" although the step had failed. To be fixed. The report shows `[...]` for Arborclone's version and the installer's checksum when nothing was installed.
   - As planned: the privacy check (12 of 12, twice), and the clean-up (the planted folder of an earlier run deleted; nothing of this run left).
+- [x] Fixed (26 Dec, the owner's word), each with a check that failed first: files that held the token before the trial are left alone, and Arborclone is uninstalled only when the trial installed it; a trial that failed, stopped or never ran is FAILED in the round's summary, with exit code 1; "not installed" in the report; a left-over folder is named when its name is `_retest-manual` or `_retest-<date>-<time>`, otherwise only counted. New: `vm-run.ps1 -DrimeTrial` first lists such folders on Drime and moves them to its trash only when the account is marked and everything in them is the kit's.
 - [ ] The script in the test machine again, on Drime only: `vm-run.ps1 -DrimeTrial`, with the installer of e125514 (the app's code is the same).
 - [ ] The full tests before the push (they register folders on this PC: ask first), then the pull request, with the three commits of 26 Dec.
 - [ ] After "yes, merge": the environment `drime-trial` with the rule for main, shown to the owner; the token (the owner); *Look only*; the checks. Each start only after the owner's word.
@@ -34,6 +35,7 @@ The retest kit against the real Drime on GitHub's Windows machine, started by ha
 ## For the menus batch
 
 - Check 16 asks Windows by name what keeps the computer awake, instead of whether anything does (the owner, 26 Dec; cause in Known gaps). Windows names them only to an administrator, so `vm-run.ps1` has to ask, not the kit on tester's desktop. Until then the check stays as it is, and can fail on Drime as it did.
+- The kit's clean-up at the start of a round also clears a left-over `_retest-manual`, on all three clouds (the owner, 26 Dec). One was left at the top of Google's cloud on 9 Dec too (rounds of 9 Dec, point 5).
 
 ## Done: the batch after #73 (plan approved 25 Dec), branch `batch-after-73`, merged 26 Dec as #74 (1c9d7e2)
 

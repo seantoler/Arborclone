@@ -17,6 +17,9 @@ $script:TrialRemote = 'drime-trial'
 # github-<run number>-<try>. Run number 0 is the test machine's.
 $script:TrialRunPattern = '^github-\d{1,9}-\d{1,9}$'
 $script:TrialRoundPattern = '^_retest-'
+# The two forms the kit gives such a folder. They stand in its scripts, so a
+# name of this form may be shown; of any other only that there is one.
+$script:TrialKitRound = '\A_retest-(manual|\d{8}-\d{6})\z'
 
 # ---------------------------------------------------------------------
 # Which checks must run and pass. "all": the result for all drives together.
@@ -228,6 +231,142 @@ function Remove-TrialFolders($T, [string[]]$Names) {
 }
 
 # ---------------------------------------------------------------------
+# Folders that rounds of the test machine left.
+
+# Which there are, in words the public may read; '' for none.
+function Get-RoundFolderWords($Top, $Inside) {
+    $w = @(); $other = 0
+    foreach ($x in @(@($Top | ForEach-Object { , @($_, 'at the top') }) + @($Inside | ForEach-Object { , @($_, 'in the test folder') }))) {
+        if (-not $x[0].IsDir -or $x[0].Name -notmatch $script:TrialRoundPattern) { continue }
+        if ($x[0].Name -cmatch $script:TrialKitRound) { $w += "$($x[0].Name) ($($x[1]))" } else { $other++ }
+    }
+    if ($other) { $w += "$other folder$(if ($other -gt 1) { 's' }) whose name isn't one of the kit's" }
+    return $w -join ', '
+}
+
+# The files retest.ps1 -PrepareManual puts in _retest-manual, read from its
+# own source: name to size (-1: a picture).
+function Get-ManualFiles([string]$KitText) {
+    $m = @{}
+    foreach ($x in [regex]::Matches($KitText, '@\{ Name = ''([^'']+)''; Bytes = \((?:Text (?:"([^"]*)"|''([^'']*)'')|(New-Picture) ''[^'']*''|(New-Picture) "[^"]*")\)')) {
+        $m[$x.Groups[1].Value] = if ($x.Groups[4].Success -or $x.Groups[5].Success) { -1 } else { ("$($x.Groups[2].Value)$($x.Groups[3].Value)" -replace '`r', "`r" -replace '`n', "`n").Length }
+    }
+    return $m
+}
+
+# Is this entry (its path below the folder, its size) something the kit makes?
+# _retest-manual: the files of -PrepareManual, and what desktop-checks.ps1
+# adds (zips of them, names Windows can't hold, a conflict copy). A folder of
+# a round: every part of the path stands as a name in the kit's scripts.
+# Anything not recognised is not the kit's: better one question too many.
+function Test-KitMade([string]$Folder, [string]$Path, [bool]$IsDir, [int64]$Size, [string]$KitText, [hashtable]$Manual) {
+    if ($Folder -cne '_retest-manual') {
+        foreach ($p in ($Path -split '/')) { if ($KitText -cnotmatch "['""/\\]$([regex]::Escape($p))['""/\\]") { return $false } }
+        return $true
+    }
+    if ($IsDir) { return $false }
+    $picture = $Size -gt 1000 -and $Size -lt 10MB
+    if ($Manual.ContainsKey($Path)) { if ($Manual[$Path] -lt 0) { return $picture } return $Size -eq $Manual[$Path] }
+    if ($Path -cmatch '\Ahome picture (Google Drive|Drime|OneDrive)(_synclone-test)?\.png\z') { return $picture }
+    if ($Path -cmatch '\A(zip one|zip two|zip picture|compress to)\.zip\z') { return $Size -lt 10MB }
+    if ($Path -cmatch '\A(nul|aux|con|prn|(what|note)[?\uFF1F])\.txt\z') { return $Size -eq 26 }
+    if ($Path -cmatch '\Aeditor (same size|conflict) \(conflict[^/]*\)\.txt\z') { return $Size -eq 15 }
+    return $false
+}
+
+# Lists the folders named _retest-... at the top of the account and in
+# _synclone-test, with all that is in them. Only when the account is marked,
+# every such name is one of the kit's and everything in them is something the
+# kit makes, they are deleted, which moves them to Drime's trash; then it is
+# looked that they, and nothing else, are gone. Otherwise nothing is deleted.
+#   -Ask { param($Arguments, $Sec) }   rclone: Code, Out
+# The caller makes sure that no round is running. Lines are not for the public.
+function Invoke-Leftovers([scriptblock]$Ask, [string]$Remote, [string]$KitText) {
+    $R = [pscustomobject]@{ Ok = $false; Deleted = 0; Lines = New-Object System.Collections.ArrayList }
+    $say = { param($t) [void]$R.Lines.Add("$t") }
+    $list = {
+        param($path, [switch]$All)
+        $a = & $Ask (@('lsjson', '--no-mimetype') + @(if ($All) { '-R' }) + @("${Remote}:$path")) 180
+        if ($a.Code -ne 0) { throw "a listing failed (code $($a.Code))" }
+        $t = "$($a.Out)"
+        $t.Substring($t.IndexOf('['), $t.LastIndexOf(']') - $t.IndexOf('[') + 1) | ConvertFrom-Json | ForEach-Object { $_ } | Where-Object { $_ -and $_.Path }
+    }
+    $places = @('', $script:TrialTop)
+    $look = {
+        foreach ($p in $places) { foreach ($e in @(& $list $p)) { if ($e) { [pscustomobject]@{ Place = $p; Name = "$($e.Name)"; Path = "$(if ($p) { "$p/" })$($e.Name)"; IsDir = [bool]$e.IsDir; Id = "$($e.ID)"; Time = "$($e.ModTime)" } } } }
+    }
+    try {
+        $was = @(& $look)
+        if (@($was | Where-Object { -not $_.Place -and -not $_.IsDir -and $_.Name -ceq $script:TrialMark }).Count -ne 1) { & $say 'The account does not have the mark of a throwaway account. Nothing was deleted.'; return $R }
+        & $say 'The account has the mark of a throwaway account.'
+        $found = @($was | Where-Object { $_.Name -match $script:TrialRoundPattern })
+        & $say "Named _retest-...: $($found.Count)"
+        $bad = 0
+        $manual = Get-ManualFiles $KitText
+        foreach ($f in $found) {
+            & $say ''
+            & $say "$(if ($f.Place) { "In $($f.Place)" } else { 'At the top' }): $($f.Name)  ($($f.Time))"
+            if (-not $f.IsDir) { & $say '  NOT THE KIT''S: a file, not a folder'; $bad++ }
+            elseif ($f.Name -cnotmatch $script:TrialKitRound) { & $say '  NOT THE KIT''S: the name'; $bad++ }
+            if (@($found | Where-Object { $_.Path -eq $f.Path }).Count -gt 1) { & $say '  more than one of this name'; $bad++ }
+            if (-not $f.IsDir) { continue }
+            $in = @(& $list $f.Path -All)
+            foreach ($e in $in) {
+                $ok = Test-KitMade $f.Name "$($e.Path)" ([bool]$e.IsDir) ([int64]$e.Size) $KitText $manual
+                if (-not $ok) { $bad++ }
+                & $say ("  {0,-14} {1,10}  {2}  {3}" -f $(if ($ok) { 'the kit''s' } else { 'NOT THE KIT''S' }), $(if ($e.IsDir) { 'folder' } else { "$($e.Size)" }), "$($e.ModTime)", "$($e.Path)")
+            }
+            & $say "  $($in.Count) in it"
+        }
+        & $say ''
+        if ($bad) { & $say "$bad thing(s) in there are not known as the kit's. Nothing was deleted."; return $R }
+        foreach ($f in $found) {
+            # Once more at the last moment: only such a folder, nothing above it.
+            if ($f.Path -cnotmatch "\A($($script:TrialTop)/)?_retest-(manual|\d{8}-\d{6})\z") { throw 'refused: not a folder of a round' }
+            $a = & $Ask @('purge', "${Remote}:$($f.Path)") 300
+            if ($a.Code -ne 0) { throw "deleting $($f.Path) failed (code $($a.Code))" }
+            $R.Deleted++
+            & $say "Moved to Drime's trash: $($f.Path)"
+        }
+        if ($found.Count) {
+            $now = @(& $look)
+            $as = { param($l) @($l | ForEach-Object { "$($_.Id) $($_.Path)" } | Sort-Object) -join "`n" }
+            if (@($now | Where-Object { $_.Name -match $script:TrialRoundPattern }).Count) { throw 'such a folder is still there' }
+            if ((& $as $now) -cne (& $as @($was | Where-Object { $_.Name -notmatch $script:TrialRoundPattern }))) { throw 'something else changed at the top or in the test folder meanwhile' }
+            & $say 'Looked again: they are gone, everything else at the top and in the test folder is as before. Drime''s trash was not emptied.'
+        }
+        $R.Ok = $true
+    } catch { & $say "STOPPED: $($_.Exception.Message). Deleted before that: $($R.Deleted)." }
+    return $R
+}
+
+# ---------------------------------------------------------------------
+# Copies of the token on this machine.
+
+# The files that hold it: anywhere below $Places, and in $Temp itself.
+function Find-TokenFiles([string]$Token, [string[]]$Places, [string]$Temp) {
+    if (-not $Token) { return }
+    $files = @($Places | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | ForEach-Object { Get-ChildItem -LiteralPath $_ -Recurse -File -Force -ErrorAction SilentlyContinue })
+    if ($Temp) { $files += @(Get-ChildItem -LiteralPath $Temp -File -Force -ErrorAction SilentlyContinue) }
+    foreach ($f in $files) {
+        if ($f.Length -gt 200MB) { continue }
+        try {
+            $s = [IO.File]::Open($f.FullName, 'Open', 'Read', 'ReadWrite, Delete')
+            try { $b = New-Object byte[] $s.Length; $n = 0; while ($n -lt $b.Length) { $m = $s.Read($b, $n, $b.Length - $n); if ($m -le 0) { break }; $n += $m } } finally { $s.Dispose() }
+            if ([Text.Encoding]::GetEncoding(28591).GetString($b).IndexOf($Token, [StringComparison]::Ordinal) -ge 0) { $f.FullName }
+        } catch { }
+    }
+}
+
+# At the end: those files are deleted, but for the ones that held it $Before
+# the trial began: they are not the trial's. How many were deleted.
+function Remove-TokenFiles([string]$Token, [string[]]$Places, [string]$Temp, [string[]]$Before = @()) {
+    $left = @(Find-TokenFiles $Token $Places $Temp | Select-Object -Unique | Where-Object { $Before -notcontains $_ })
+    foreach ($f in $left) { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue }
+    return $left.Count
+}
+
+# ---------------------------------------------------------------------
 # The look: may the trial run here, and does Drime answer? Nothing is
 # written before the account is known to be the throwaway one and the
 # sign-in is fixed to _synclone-test.
@@ -290,8 +429,8 @@ function Invoke-TrialLook($T, [switch]$CleanUp) {
     }
     [void]$L.Lines.Add('The sign-in is fixed to the test folder: nothing above it can be seen')
     foreach ($x in $now) { if (Test-TrialRunName $x.Name) { Add-TrialSecretFolder $L.Secrets $x.Id } }
-    $rounds = @(@($top) + @($now) | Where-Object { $_.IsDir -and $_.Name -match $script:TrialRoundPattern })
-    if ($rounds.Count -and -not $CleanUp) { $L.Stop = 'A round of the test machine has its folder in this account now, or left it there. Nothing was written.'; return $L }
+    $rounds = Get-RoundFolderWords $top $now
+    if ($rounds -and -not $CleanUp) { $L.Stop = "A round of the test machine has its folder in this account now, or left it there: $rounds. Nothing was written."; return $L }
     # What runs before this one left.
     $runs = @{}; $names = @($now | Where-Object { $_.IsDir -and (Test-TrialRunName $_.Name) } | ForEach-Object Name)
     if (@($names | Where-Object { $_ -cne $T.Run }).Count) { try { $runs = & $T.Runs } catch { $runs = @{} } }
@@ -427,8 +566,8 @@ function New-TrialReport($R, $Words, [int]$Planted, [int]$Ordinary) {
     & $add "Windows: $(Get-Shaped $R.Windows '\d+(\.\d+){1,3}')"
     & $add "rclone: $(Get-Shaped $R.Rclone 'v?\d+(\.\d+){1,3}')"
     if ($R.Choice -ne 'Look') {
-        & $add "Arborclone: $(Get-Shaped $R.Arborclone '\d+(\.\d+){1,3}(-[a-z]{1,6}(\.\d{1,3})?)?')"
-        & $add "The installer's SHA-256: $(Get-Shaped $R.Checksum '[0-9a-f]{64}')"
+        & $add "Arborclone: $(if (-not $R.Installed) { 'not installed' } elseif (-not $R.Arborclone) { 'not known' } else { Get-Shaped $R.Arborclone '\d+(\.\d+){1,3}(-[a-z]{1,6}(\.\d{1,3})?)?' })"
+        & $add "The installer's SHA-256: $(if ($R.Installed) { Get-Shaped $R.Checksum '[0-9a-f]{64}' } else { 'not installed' })"
     }
     & $add ''
     & $add 'Does Drime answer?'

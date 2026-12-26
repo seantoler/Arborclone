@@ -63,6 +63,10 @@ $script:Secrets = $null
 $script:HeldBack = 0
 $script:Step = 'starting'
 $script:Kit = $null
+# What held the token before the trial began ($null: not looked yet), and
+# whether the installer was started: only then is anything uninstalled.
+$script:Before = $null
+$script:Touched = $false
 
 # The one way to the log.
 function Say([string]$Text) {
@@ -189,10 +193,12 @@ function Stop-Arborclone {
 
 function Connect-Trial($T) {
     $script:Step = 'installing Arborclone'
+    $script:Touched = $true
     $p = Start-Process $Setup -ArgumentList '/S' -Wait -PassThru
     if ($p.ExitCode -ne 0) { throw "the installer ended with code $($p.ExitCode)" }
     $exe = Get-Program
     if (-not $exe) { throw 'Arborclone.exe is not where the installer puts it' }
+    $R.Installed = $true
     # Started by this script, so that the rclone file it may bring a sign-in in
     # from is the trial's own, here and when check 19 starts it again.
     $script:Step = 'starting Arborclone'
@@ -289,7 +295,9 @@ function Stop-Kit {
 # Everywhere the token was put: gone, and looked for.
 function Remove-Copies {
     Stop-Kit
-    if ($Part -eq 'Checks') {
+    # Not looked yet what was there before: then nothing was written either.
+    if ($null -eq $script:Before) { return 0 }
+    if ($script:Touched) {
         Stop-Arborclone
         $exe = Get-Program
         if ($exe) {
@@ -298,34 +306,31 @@ function Remove-Copies {
             if (Test-Path -LiteralPath $u) { try { Start-Process $u -ArgumentList '/S', '/DELETEAPPDATA', "_?=$prog" -Wait } catch { } }
         }
         # Whatever the uninstaller did: the file with the sign-ins goes.
-        Remove-Item -LiteralPath (Join-Path $env:LOCALAPPDATA 'Arborclone\rclone.conf') -Force -ErrorAction SilentlyContinue
+        $f = Join-Path $env:LOCALAPPDATA 'Arborclone\rclone.conf'
+        if ($script:Before -notcontains $f) { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue }
     }
     $temp = [IO.Path]::GetTempPath()
     Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
-    Get-ChildItem -LiteralPath $temp -Filter 'arborclone-kit-*.conf' -File -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
-    if (-not $token) { return 0 }
-    $left = 0
-    $places = @($dir, (Join-Path $env:LOCALAPPDATA 'Arborclone'), (Join-Path $env:LOCALAPPDATA 'app.arborclone.desktop'), $KitOutRoot, $PublicDir | Where-Object { $_ -and (Test-Path -LiteralPath $_) })
-    $files = @($places | ForEach-Object { Get-ChildItem -LiteralPath $_ -Recurse -File -Force -ErrorAction SilentlyContinue }) + @(Get-ChildItem -LiteralPath $temp -File -Force -ErrorAction SilentlyContinue)
-    foreach ($f in $files) {
-        if ($f.Length -gt 200MB) { continue }
-        try {
-            $s = [IO.File]::Open($f.FullName, 'Open', 'Read', 'ReadWrite, Delete')
-            try { $b = New-Object byte[] $s.Length; $n = 0; while ($n -lt $b.Length) { $m = $s.Read($b, $n, $b.Length - $n); if ($m -le 0) { break }; $n += $m } } finally { $s.Dispose() }
-            if ([Text.Encoding]::GetEncoding(28591).GetString($b).IndexOf($token, [StringComparison]::Ordinal) -ge 0) { $left++; Remove-Item -LiteralPath $f.FullName -Force -ErrorAction SilentlyContinue }
-        } catch { }
-    }
-    return $left
+    Get-ChildItem -LiteralPath $temp -Filter 'arborclone-kit-*.conf' -File -ErrorAction SilentlyContinue | Where-Object { $script:Before -notcontains $_.FullName } | Remove-Item -Force -ErrorAction SilentlyContinue
+    return (Remove-TokenFiles $token (Get-TokenPlaces) $temp $script:Before)
 }
+
+function Get-TokenPlaces { @($dir, (Join-Path $env:LOCALAPPDATA 'Arborclone'), (Join-Path $env:LOCALAPPDATA 'app.arborclone.desktop'), $KitOutRoot, $PublicDir | Where-Object { $_ }) }
 
 # ---------------------------------------------------------------------
 
 $exit = 1
-$R = @{ Choice = $Part; Machine = $(if ($onGitHub) { 'GitHub' } else { 'test machine' }); When = [DateTime]::UtcNow.ToString('yyyy-MM-dd HH:mm') + ' UTC'; Commit = "$Commit"; Look = @(); Probes = @{}; Extra = @() }
+$R = @{ Choice = $Part; Machine = $(if ($onGitHub) { 'GitHub' } else { 'test machine' }); When = [DateTime]::UtcNow.ToString('yyyy-MM-dd HH:mm') + ' UTC'; Commit = "$Commit"; Look = @(); Probes = @{}; Extra = @(); Installed = $false }
 try {
     if ($token.Length -lt 16 -or $token -match '\s') { throw 'TOLD: There is no token in the secret DRIME_TRIAL_TOKEN, or it has a space or a line break in it.' }
     if (-not (Test-TrialRunName $RunName)) { throw 'TOLD: This run has no number, so it has no folder of its own.' }
     Hide-FromLog (@($token, $token.Substring(0, 16)) + @($token -split '[^A-Za-z0-9]+' | Where-Object { $_.Length -ge 5 }) + @(Get-Encoded $token))
+    # What holds the token already is not the trial's, and stays. On GitHub's
+    # fresh machine there can be nothing of the kind.
+    $script:Step = 'looking for copies of the token'
+    $temp = [IO.Path]::GetTempPath()
+    $script:Before = @(@(Find-TokenFiles $token (Get-TokenPlaces) $temp) + @(Get-ChildItem -LiteralPath $temp -Filter 'arborclone-kit-*.conf' -File -ErrorAction SilentlyContinue | ForEach-Object FullName) | Select-Object -Unique)
+    if ($onGitHub -and $script:Before.Count) { throw "TOLD: $($script:Before.Count) file(s) of this machine held the token before the trial began. Nothing was sent to Drime." }
     [void](New-Item -ItemType Directory -Force $dir)
     Write-Sign ''
     $T = @{
@@ -399,7 +404,11 @@ try {
     try {
         $left = Remove-Copies
         if ($left) { $exit = 1; Say "The token was still in $left file(s) after the clean-up; they are deleted now." }
-        else { Say 'Every copy of the token on this machine is deleted; looked for, none left.' }
+        else {
+            Say 'Every copy of the token that this part made on this machine is deleted; looked for, none left.'
+            $stay = @($script:Before | Where-Object { $_ -and (Test-Path -LiteralPath $_) }).Count
+            if ($stay) { Say "$stay file(s) that held it before this part began were left alone." }
+        }
     } catch { $exit = 1; Say 'Whether every copy of the token on this machine is gone could not be looked at.' }
 }
 exit $exit

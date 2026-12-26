@@ -104,7 +104,10 @@
 
 .PARAMETER DrimeTrial
   The Drime trial's own script (drime-trial.ps1, D-110) once in the machine,
-  on Drime only, with the Drime sign-in the snapshot has: the look, the
+  on Drime only, with the Drime sign-in the snapshot has. First the folders
+  that rounds left on Drime (_retest-...) are listed, and moved to Drime's
+  trash only when all of them are the kit's own; if not, the run stops
+  there. Then the look, the
   checks with -Installer, the public report with its privacy check, and the
   clean-up, each as GitHub's machine runs it. Needs -Snapshot and
   -Installer, and runs nothing else. The public reports come back in
@@ -439,6 +442,7 @@ function Invoke-Step([string]$Title, [string]$Script, [int]$TimeoutSec, [string]
 }
 
 $failedRun = $false
+$trialStep = 'The Drime trial, as on GitHub'
 try {
     Say "Test machine run $stamp (machine '$VmName')"
     $vm = Get-VM -Name $VmName
@@ -576,7 +580,11 @@ try {
         if ($UpgradeCheck) { [void](Invoke-Step 'After the upgrade: folder, drives, waiting work' "$upgrade -Step After; exit `$LASTEXITCODE" 3600 'upgrade-after') }
     }
     if ($DrimeTrial) {
-        [void](Invoke-Step 'The Drime trial, as on GitHub' "& '$guest' -Step trial -Setup '$guestSetup' -OutRoot '$guestRun' -Commit '$(if ($commit) { & git -C $repo rev-parse HEAD })'; exit `$LASTEXITCODE" 4500 'drime-trial')
+        # No other round is running: this one would not have started (above),
+        # and a trial on GitHub was waited for.
+        $r = Invoke-Step 'Folders that rounds left on Drime' "& '$guest' -Step leftovers -OutRoot '$guestRun'; exit `$LASTEXITCODE" 900 'drime-leftovers'
+        if ($r.Exit -ne '0') { throw 'what rounds left on Drime is not cleared (the list is in drime-leftovers); the trial was not run' }
+        [void](Invoke-Step $trialStep "& '$guest' -Step trial -Setup '$guestSetup' -OutRoot '$guestRun' -Commit '$(if ($commit) { & git -C $repo rev-parse HEAD })'; exit `$LASTEXITCODE" 4500 'drime-trial')
     }
     if ($RecordTestAccounts) {
         if (-not $Snapshot) { throw '-RecordTestAccounts needs -Snapshot: the snapshot that holds only the test accounts' }
@@ -824,10 +832,12 @@ if ($reports.Count) {
     } catch { $sheetLine = "The time sheet could not be made: $($_.Exception.Message)" }
 }
 if ($turnLines.Count -or $sheetLine) { [void]$sum.Add(''); foreach ($l in @($turnLines) + @($sheetLine)) { if ($l) { [void]$sum.Add($l) } } }
+if ($DrimeTrial) { [void]$sum.Add(''); foreach ($l in @(Get-TrialSummaryLines $outDir)) { [void]$sum.Add($l) } }
 [void]$sum.Add('')
-[void]$sum.Add("RESULT: $(if ($failedRun) { 'THE RUN STOPPED EARLY' } elseif ($anyFail) { 'FAILED' } elseif ($CloudCheckOnly) { 'PASSED (only the way to the clouds was looked at)' } elseif (-not $reports.Count) { 'NOTHING WAS CHECKED' } else { 'PASSED' }).  Everything is in $outDir")
+$result = Get-RoundResult -Stopped $failedRun -AnyFail $anyFail -CloudCheckOnly ([bool]$CloudCheckOnly) -Reports $reports.Count -DrimeTrial ([bool]$DrimeTrial) -TrialExit "$(@($script:Steps | Where-Object { $_.Title -eq $trialStep } | ForEach-Object { $_.Exit }) | Select-Object -Last 1)"
+[void]$sum.Add("RESULT: $($result.Text).  Everything is in $outDir")
 foreach ($l in $sum) { Say $l }
 [IO.File]::WriteAllLines((Join-Path $outDir 'summary.txt'), [string[]]@($sum), (New-Object Text.UTF8Encoding $true))
 # Nothing started to watch this round outlives it (D-082).
 foreach ($l in @(Stop-RoundWatchers -RunsRoot $OutRoot)) { Say $l }
-exit $(if ($anyFail) { 1 } else { 0 })
+exit $(if ($result.Failed) { 1 } else { 0 })

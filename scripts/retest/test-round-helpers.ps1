@@ -804,7 +804,7 @@ try {
         $x.reason = "the cloud holds: holiday plans.docx, C:\Users\brandtner\a.txt; expected only: report final.txt (some.body@example.invalid, $trialToken) id 1300000101 timed out after 90 s"
         return @{
             Choice = 'Checks'; Machine = 'GitHub'; When = '2099-01-01 10:00 UTC'; Commit = $trialCommit; Windows = '10.0.26100.0'; Rclone = 'v1.76.0'; Arborclone = '0.1.0-alpha.4'; Checksum = $trialSum
-            Look = @('A plain request: Drime answers'); Stop = $null; Outcome = (Get-TrialOutcome $r); Probes = @{ '4' = 'Failed, and Drime was answering: possibly a fault in Arborclone or the kit. To be repeated in the test machine.' }
+            Look = @('A plain request: Drime answers'); Stop = $null; Installed = $true; Outcome = (Get-TrialOutcome $r); Probes = @{ '4' = 'Failed, and Drime was answering: possibly a fault in Arborclone or the kit. To be repeated in the test machine.' }
             Calls = @{ arborclone = 75; kit = 114; slowed = 0; refused = 0; kit_slowed = 0 }; End = [pscustomobject]@{ Plain = 'answers'; Rclone = 'answers' }; Extra = @()
         }
     }
@@ -920,6 +920,125 @@ try {
         Need ($jobs['clean-up'] -notmatch 'upload-artifact' -and $jobs['clean-up'] -match 'always\(\)') 'the clean-up uploads something, or does not always run'
         Need ([regex]::Matches($jobs['trial'], 'upload-artifact').Count -eq 1 -and $jobs['trial'] -match "steps\.trial\.outputs\.report == 'yes'") 'the upload does not wait for the privacy check'
         Need ($code -match '(?ms)^permissions:\n  contents: read\n  actions: read\n\n' -and $code -match 'cancel-in-progress: false') 'its rights or its one-at-a-time rule'
+    }
+
+    Check 'Drime trial: at the end only copies of the token made since the start are deleted' {
+        $d = Join-Path $base 'token-files'; $tmp = Join-Path $d 'temp'; $app = Join-Path $d 'Arborclone'
+        [void](New-Item -ItemType Directory -Force $tmp, $app)
+        $theirs = (Join-Path $app 'rclone.conf'), (Join-Path $tmp 'arborclone-guest-1.conf')
+        foreach ($f in $theirs) { [IO.File]::WriteAllText($f, "[drime]`naccess_token = $trialToken`n") }
+        [IO.File]::WriteAllText((Join-Path $app 'other.txt'), 'nothing in here')
+        $before = @(Find-TokenFiles $trialToken @($app, (Join-Path $d 'none')) $tmp)
+        Need ((@($before | Sort-Object) -join '|') -eq (@($theirs | Sort-Object) -join '|')) "before: $($before -join ', ')"
+        # What the trial and its programs left.
+        foreach ($f in (Join-Path $app 'service.log'), (Join-Path $tmp 'arborclone-kit-2.conf')) { [IO.File]::WriteAllText($f, "x $trialToken y") }
+        $n = Remove-TokenFiles $trialToken @($app) $tmp $before
+        Need ($n -eq 2) "$n counted, not the 2 made since"
+        foreach ($f in $theirs) { Need ([IO.File]::Exists($f)) "deleted although it was there before: $(Split-Path $f -Leaf)" }
+        Need ((@(Find-TokenFiles $trialToken @($app) $tmp).Count) -eq 2 -and [IO.File]::Exists((Join-Path $app 'other.txt'))) 'something else than the copies made since is left or gone'
+        # None before, as on GitHub: all of them go.
+        $n = Remove-TokenFiles $trialToken @($app) $tmp @()
+        Need ($n -eq 2 -and -not @(Find-TokenFiles $trialToken @($app) $tmp).Count) "none before: $n"
+    }
+
+    Check 'Drime trial: a trial that failed, stopped or never ran is FAILED in the round''s summary' {
+        $of = { param($exit, $reports) Get-RoundResult -Stopped $false -AnyFail $false -CloudCheckOnly $false -Reports $reports -DrimeTrial $true -TrialExit $exit }
+        foreach ($x in @(@('1', 0), @('1', 1), @('TIMEOUT', 0), @('', 0), @('', 1))) {
+            $r = & $of $x[0] $x[1]
+            Need ($r.Failed -and $r.Text -like 'FAILED*') "the trial ended with '$($x[0])' and $($x[1]) reports: '$($r.Text)', failed: $($r.Failed)"
+        }
+        $r = & $of '0' 1
+        Need (-not $r.Failed -and $r.Text -eq 'PASSED') "passed: $($r.Text)"
+        # Other rounds as before.
+        $r = Get-RoundResult -Stopped $false -AnyFail $false -CloudCheckOnly $false -Reports 0 -DrimeTrial $false -TrialExit ''
+        Need (-not $r.Failed -and $r.Text -eq 'NOTHING WAS CHECKED') "no trial: $($r.Text)"
+        Need ((Get-RoundResult -Stopped $true -AnyFail $true -CloudCheckOnly $false -Reports 1 -DrimeTrial $true -TrialExit '0').Failed) 'stopped early'
+    }
+
+    Check 'Drime trial: "not installed" where nothing was installed' {
+        $i = New-TrialInput; $i.Stop = 'x'; $i.Outcome = $null; $i.Arborclone = $null; $i.Checksum = $trialSum; $i.Installed = $false
+        $t = New-TrialReport $i $trialWords $trialPlanted 0
+        Need ($t -match '(?m)^Arborclone: not installed\r?$' -and $t -match "(?m)^The installer's SHA-256: not installed\r?$") "nothing installed: $(@($t -split "`r`n" | Where-Object { $_ -match '^(Arborclone|The installer)' }) -join ' / ')"
+        $i = New-TrialInput; $i.Installed = $true
+        $t = New-TrialReport $i $trialWords $trialPlanted 0
+        Need ($t -match '(?m)^Arborclone: 0\.1\.0-alpha\.4\r?$' -and $t.Contains("SHA-256: $trialSum")) 'installed, and not said'
+        # Installed, but it never answered.
+        $i.Arborclone = $null
+        Need ((New-TrialReport $i $trialWords $trialPlanted 0) -match '(?m)^Arborclone: not known\r?$') 'installed without an answer'
+    }
+
+    Check 'Drime trial: a round''s left-over folder is named when its name is one of the kit''s, and only then' {
+        $of = { param($paths) $t = New-StandInTrial (@('synclone-throwaway-account.txt', '_synclone-test/') + $paths); $l = Invoke-TrialLook $t; @{ L = $l; T = $t } }
+        $r = & $of @('_retest-manual/', '_synclone-test/_retest-20261209-124801/')
+        Need ($r.L.Stop -like 'A round of the test machine*' -and $r.L.Stop.Contains('_retest-manual (at the top)') -and $r.L.Stop.Contains('_retest-20261209-124801 (in the test folder)') -and $r.T.Cloud.Writes -eq 0) "the kit's names: $($r.L.Stop)"
+        Need (-not @(Find-Private $r.L.Stop $r.L.Secrets @()).Count) "the line would be held back: $(@(Find-Private $r.L.Stop $r.L.Secrets @()) -join ', ')"
+        foreach ($n in '_retest-Brandtner', '_retest-manual 2', '_retest-20261209-1248011', '_retest-20261209', '_Retest-manual', '_retest-manual-x') {
+            $r = & $of @("$n/")
+            Need ("$($r.L.Stop)" -like "*1 folder whose name isn't one of the kit's*" -and -not $r.L.Stop.Contains($n)) "'$n': $($r.L.Stop)"
+        }
+        $r = & $of @('_retest-manual/', '_retest-Brandtner/')
+        Need ($r.L.Stop.Contains('_retest-manual') -and $r.L.Stop -like "*1 folder whose name isn't*" -and $r.L.Stop -notmatch 'Brandtner') "both: $($r.L.Stop)"
+    }
+
+    # A Drime account in memory for the left-over folders: path to size (-1: a
+    # folder), and what was asked of it.
+    function New-LeftoverCloud([hashtable]$More = @{}, [string[]]$Without = @()) {
+        $c = @{ Files = @{ 'synclone-throwaway-account.txt' = 10; '_synclone-test' = -1; '_synclone-test/keep.txt' = 3; 'holiday plans.docx' = 5 }; Asked = New-Object System.Collections.ArrayList; Fail = '' }
+        foreach ($k in $More.Keys) { $c.Files[$k] = $More[$k] }
+        foreach ($k in $Without) { $c.Files.Remove($k) }
+        $c.Ask = {
+            param([string[]]$A, [int]$Sec)
+            [void]$c.Asked.Add($A -join ' ')
+            if ($c.Fail -and ($A -join ' ') -match $c.Fail) { return @{ Code = 1; Out = 'no' } }
+            $p = "$($A[-1])".Substring('drime:'.Length); $u = if ($p) { "$p/" } else { '' }
+            if ($A[0] -eq 'purge') { foreach ($k in @($c.Files.Keys | Where-Object { $_ -ceq $p -or $_.StartsWith($u) })) { $c.Files.Remove($k) }; return @{ Code = 0; Out = '' } }
+            $rows = @(foreach ($k in @($c.Files.Keys | Sort-Object)) { if ($k.StartsWith($u) -and $k -ne $p) { $rel = $k.Substring($u.Length); if ($A -ccontains '-R' -or $rel -notmatch '/') { @{ Path = $rel; Name = ($rel -split '/')[-1]; Size = $c.Files[$k]; IsDir = $c.Files[$k] -eq -1; ID = "id-$k"; ModTime = '2026-12-09T14:00:00Z' } | ConvertTo-Json -Compress } } })
+            return @{ Code = 0; Out = "[`n" + ($rows -join ",`n") + "`n]" }
+        }.GetNewClosure()
+        return $c
+    }
+    $kitText = @('retest.ps1', 'kit-helpers.ps1', 'desktop-checks.ps1', 'upgrade-check.ps1', 'missing-folder-check.ps1', 'tray-icon-check.ps1' | ForEach-Object { [IO.File]::ReadAllText((Join-Path $PSScriptRoot $_)) }) -join "`n"
+    $manualIn = @{ '_retest-manual' = -1; '_retest-manual/zip one.txt' = 72; '_retest-manual/zip two.txt' = 25; '_retest-manual/home picture.png' = 90000; '_retest-manual/home picture Drime.png' = 90000; '_retest-manual/editor conflict.txt' = 15; '_retest-manual/what?.txt' = 26; '_retest-manual/compress to.zip' = 200 }
+
+    Check 'left on Drime by rounds: the kit''s own folders are listed and moved to the trash, nothing else' {
+        $m = Get-ManualFiles $kitText
+        Need ($m.Count -eq 10 -and $m['editor conflict.txt'] -eq 15 -and $m['zip two.txt'] -eq 25 -and $m['zip picture.png'] -eq -1) "the kit's files: $($m | ConvertTo-Json -Compress)"
+        $more = $manualIn.Clone(); $more['_synclone-test/_retest-20261209-124801'] = -1; $more['_synclone-test/_retest-20261209-124801/up.txt'] = 9
+        $c = New-LeftoverCloud $more
+        $r = Invoke-Leftovers -Ask $c.Ask -Remote 'drime' -KitText $kitText
+        Need ($r.Ok -and $r.Deleted -eq 2) "$($r.Deleted) deleted: $(@($r.Lines) -join ' / ')"
+        Need ((@($c.Files.Keys | Sort-Object) -join '|') -eq '_synclone-test|_synclone-test/keep.txt|holiday plans.docx|synclone-throwaway-account.txt') "there now: $(@($c.Files.Keys) -join '|')"
+        Need ((@($c.Asked | Where-Object { $_ -notmatch '^lsjson ' }) -join '|') -eq 'purge drime:_retest-manual|purge drime:_synclone-test/_retest-20261209-124801') "asked: $(@($c.Asked) -join ' | ')"
+        Need (@($r.Lines -match 'zip one\.txt').Count -eq 1 -and @($r.Lines -match 'up\.txt').Count -eq 1) 'what was in them is not in the list'
+        $c = New-LeftoverCloud
+        $r = Invoke-Leftovers -Ask $c.Ask -Remote 'drime' -KitText $kitText
+        Need ($r.Ok -and -not $r.Deleted -and -not @($c.Asked -match '^purge').Count) 'none there'
+    }
+
+    Check 'left on Drime by rounds: anything unknown, no mark or a failed listing, and nothing at all is deleted' {
+        $cases = @(
+            @('no mark', @{}, @('synclone-throwaway-account.txt'), '', '*does not have the mark*'),
+            @('another name', @{ '_retest-mine' = -1 }, @(), '', '*THE KIT''S: the name*'),
+            @('a name that only begins like the kit''s', @{ '_synclone-test/_retest-manual 2' = -1 }, @(), '', '*THE KIT''S: the name*'),
+            @('a file of the name', @{ '_retest-20261209-124801' = 5 }, @(), '', '*a file, not a folder*'),
+            @('a file the kit does not make', @{ '_retest-manual/tax 2026.pdf' = 5000 }, @(), '', '*NOT THE KIT''S*tax 2026.pdf*'),
+            @('a kit''s name with other content', @{ '_retest-manual/zip one.txt' = 73 }, @(), '', '*NOT THE KIT''S*zip one.txt*'),
+            @('a folder in the manual folder', @{ '_retest-manual/sub' = -1 }, @(), '', '*NOT THE KIT''S*sub*'),
+            @('an unknown file in a round''s folder', @{ '_retest-20261209-124801' = -1; '_retest-20261209-124801/holiday.jpg' = 9 }, @(), '', '*NOT THE KIT''S*holiday.jpg*'),
+            @('a listing that fails', @{}, @(), '-R drime:_retest-manual', '*a listing failed*')
+        )
+        foreach ($x in $cases) {
+            $more = $manualIn.Clone(); foreach ($k in $x[1].Keys) { $more[$k] = $x[1][$k] }
+            $c = New-LeftoverCloud $more $x[2]; $c.Fail = $x[3]
+            $n = $c.Files.Count
+            $r = Invoke-Leftovers -Ask $c.Ask -Remote 'drime' -KitText $kitText
+            Need (-not $r.Ok -and $r.Deleted -eq 0 -and $c.Files.Count -eq $n -and -not @($c.Asked -match '^purge').Count -and @(@($r.Lines) -like $x[4]).Count -ge 1) "$($x[0]): ok $($r.Ok), $($r.Deleted) deleted: $(@($r.Lines) -join ' / ')"
+        }
+        $c = New-LeftoverCloud $manualIn; $c.Fail = '^purge'
+        Need (-not (Invoke-Leftovers -Ask $c.Ask -Remote 'drime' -KitText $kitText).Ok) 'a delete that failed is not told'
+        # vm-run.ps1 runs the trial only after this step ended well.
+        $v = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'vm-run.ps1')); $a = $v.IndexOf('-Step leftovers'); $b = $v.IndexOf("if (`$r.Exit -ne '0') { throw 'what rounds left on Drime", [Math]::Max($a, 0)); $d = $v.IndexOf('[void](Invoke-Step $trialStep')
+        Need ($a -gt 0 -and $b -gt $a -and $d -gt $b) 'the trial does not wait for it'
     }
 
     Check 'a round waits while a Drime trial is running on GitHub, and goes on when GitHub does not answer' {

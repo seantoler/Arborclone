@@ -164,6 +164,24 @@ function Wait-RoundMemory {
     }
 }
 
+# The last line of a round's summary, and whether the round failed. A Drime
+# trial (D-110) has only its exit code to say so ('' when it never ran): a
+# look that stopped leaves no report of the kit.
+function Get-RoundResult([bool]$Stopped, [bool]$AnyFail, [bool]$CloudCheckOnly, [int]$Reports, [bool]$DrimeTrial, [string]$TrialExit) {
+    $trialBad = $DrimeTrial -and $TrialExit -ne '0'
+    $text = if ($Stopped) { 'THE RUN STOPPED EARLY' } elseif ($trialBad) { 'FAILED: the Drime trial failed, stopped or did not run' } elseif ($AnyFail) { 'FAILED' } elseif ($CloudCheckOnly) { 'PASSED (only the way to the clouds was looked at)' } elseif (-not $Reports) { 'NOTHING WAS CHECKED' } else { 'PASSED' }
+    return @{ Text = $text; Failed = $Stopped -or $AnyFail -or $trialBad }
+}
+
+# What the trial's public reports say came out, for the summary.
+function Get-TrialSummaryLines([string]$OutDir) {
+    foreach ($p in 'look', 'checks') {
+        $f = Join-Path $OutDir "drime-trial-public\$p\drime-trial.txt"
+        $l = if (Test-Path -LiteralPath $f) { @([IO.File]::ReadAllLines($f) | Where-Object { $_ -match '^RESULT: ' })[0] }
+        "Drime trial, ${p}: $(if ($l) { $l -replace '^RESULT: ', '' } else { 'no public report' })"
+    }
+}
+
 # The Drime trial on GitHub (D-110) uses the same Drime account, and a round
 # would see its folder. Ask: { } returns the statuses of the trial's latest
 # runs. Waits while one is not over, at most MaxWaitMinutes (the trial's jobs

@@ -31,15 +31,16 @@ One PR.
 - [x] **The panel fixed** (the owner's word, 26 Dec; D-108), only in the app: an answer is left alone once a newer question has been answered. The new test `an_older_answer_never_replaces_a_newer_one_in_the_panel` went wrong in 19 of 19 cases before and passes now; the test that failed is unchanged. The same measurement again, 36 openings with the kit beside it: 0 went back (24 before). Then what the fix touches: fmt, clippy (both versions), the app's tests with its windows and the tray panel, light 161 and dark 161 passed, 0 failed, 1 skipped (the sheet). Nothing left in the account.
 - [x] CI's time limits, asked 26 Dec: Windows 75 minutes (was 60), the Intel Mac of pull requests 60 (was 45).
 - [x] Pushed 26 Dec, PR #74, on e125514. Its checks: Linux passed (671 tests, 8 min); `windows-installer` passed (kit 70, installer check 6; 32 min); **Windows failed** on `the_service_answers_while_a_large_file_is_read_for_its_digest` only (0.65 s; 846 passed; the kit's `-Local` 78 passed; 32 min), the known gap; **the Intel Mac failed on two tests** (675 passed; 30 min, without a cache). The two stopped the work, so **the round was not started**. Neither comes from this batch:
-  - `cut_off_anywhere_on_the_same_disk_it_is_undone_or_finished`: a race in the test. `in_use()` deletes `docs/b.txt`, then edits `docs/a.txt`, and waits until any step waits. Here that was still the one for `docs/b.txt`; the service was stopped before it had noted the edit, and noted it after the move. So the records had one step more than before ("look at docs/a.txt"). Files and clouds were as they should be. A fix would wait for the step of `docs/a.txt` itself.
+  - `cut_off_anywhere_on_the_same_disk_it_is_undone_or_finished`: a race in the test. `in_use()` deletes `docs/b.txt`, then edits `docs/a.txt`, and waits until any step waits. Here that was still the one for `docs/b.txt`; the service was stopped before it had noted the edit, and noted it after the move. So the records had one step more than before ("look at docs/a.txt"). Files and clouds were as they should be. Fixed 26 Dec (the owner's word), in the test only: `in_use()` waits for the step of `docs/a.txt` itself.
   - `sign_in_opens_the_page_once_and_ends_on_a_arborclone_page`: `IncompleteMessage`, as on 24 Dec. Read in rclone v1.76.0's source, not reproduced: `handleAuth` hands the code on before its page has been sent, and `Stop` then closes the server at once (`lib/oauthutil/oauthutil.go`), so the page can be cut off. The code has arrived by then and the sign-in goes on; a person could see a browser error instead of the last page.
 - The installer of e125514 is built (`target/vm-setups/e125514-setup.exe`, unsigned, SHA-256 3000faf8c8c62d5da180ec07c91aba9da744178f6a8fd172414d0cfe5bffc4b5), for the round.
-- [ ] The full round, allowed on 26 Dec without another question if the PC tests, Linux, Windows and the installer job all passed; one round only, the slow parts taking turns. Then wait for "yes, merge".
+- [ ] The one full round (the owner, 26 Dec): on the installer built from e125514, started right after the next push, without waiting for GitHub's checks, as only a test and notes changed since. The slow parts take turns. No second round if it fails. Then wait for "yes, merge #74".
 
 For a later batch, not this one (the owner, 26 Dec):
 
 - A `-Local` kit check that disconnects a drive nobody has opened (planted fault 2 went unnoticed by the kit).
 - Find out why `a_look_during_drimes_folder_rename_steps_leaves_the_folder_here` passed with fault 3 planted.
+- The sign-in page: find for certain why `sign_in_opens_the_page_once_and_ends_on_a_arborclone_page` can fail with `IncompleteMessage` (rclone closing its server too early is read from its source, not shown), and whether a person can really see a browser error at the end of signing in.
 
 ## Done: five planted faults (asked 25 Dec)
 
@@ -106,6 +107,7 @@ Clean run, main c6602f8 (run 51876099907): Windows 837 tests passed, 0 failed; t
 
 - A CI job that GitHub canceled, that got no runner, or that ran out of time doesn't hold anything up if every test that ran passed. Don't re-run it and don't ask the owner. Mention it in the report.
 - `large_file_answers` is a known gap. If it's the only failure, carry on. Any other failed test still stops the work.
+- Known gap since 26 Dec: `sign_in_opens_the_page_once_and_ends_on_a_arborclone_page` (`rcd.rs`) can fail with exactly `IncompleteMessage`. That does not stop the work, whether it fails alone or together with `large_file_answers`. Any other error in that test does. The test stays as it is.
 
 ## Done: names in a saved report (asked 23 Dec), merged 23 Dec as #72
 

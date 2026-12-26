@@ -1384,3 +1384,21 @@ Built as planned in `docs/design/MOVE-FOLDER.md`, with the owner's changes A to 
 ## D-104 The Trash that empties itself counts when its deletions are over
 
 The hourly pass had the cause of D-103 too: it counted at once, so a deletion the service's worker had in hand was missing from its row ("Emptied 0 items …", shown by a test on the old code). It now waits as Empty Trash does (`finish_emptying`). **Time limit:** 10 minutes: nobody waits for this answer, but the pass counts as work, and moving the Arborclone folder waits for work. When the folder is about to be moved, only a deletion that runs is waited for. Past the limit the row ends with "2 more are still being deleted." (the owner's word, 25 Dec); the deletions go on.
+
+## D-105 Seven labels of All activity
+
+The panel makes its short label from a row's kind and message, and seven rows got the wrong one, or none. The labels are the owner's (25 Dec):
+
+| Row | Showed | Shows |
+|---|---|---|
+| a copy that did not match the cloud was fetched again | "Downloaded", before the download began | "Replaced with the cloud's copy" |
+| copied from another drive | "Moved out of" the drive it was copied to | "Copied from Drime" |
+| saved by replacing the file | "Renamed" | no row |
+| back from the Recycle Bin | "Arborclone's Trash" | "Restored from the Windows Recycle Bin" |
+| deleted and restored in the cloud | "Deleted in the cloud" | "Deleted and restored in the cloud" |
+| a conflict | no row, as the engine files it as an error | "Changed in two places" |
+| "Always keep on this device" set for a folder | "Saving to this device", for good | "Always keep on this device" |
+
+**Rows 0.1.0-alpha.4 saved** get the same labels: the messages are recognised, and the database is not changed. Two exceptions. The engine now writes the "fetched again" row once the file is replaced, with other words, in place of the usual "Downloaded" row; an old one, written before the download, is left out, as the download's own row follows it. The drive a file was copied from is read from the message with the names of today's drives; for one that is gone or renamed the row says "Copied from another drive".
+
+Rows about nothing are left out by the service (`nothing_happened`, D-098), so that they do not push real ones past the limits. The log and `arborclonectl` still have them. `activity_words.rs` has the messages as the engine writes them, `panel_model.rs` the labels.

@@ -248,6 +248,24 @@ pub fn is_refusal(kind: &str, message: &str) -> bool {
     kind == REFUSED_KIND || (kind == "download" && message.starts_with(REFUSED_MESSAGE))
 }
 
+/// How a row ends that says a program saved a file by replacing it, so
+/// nothing was renamed in the cloud. It stays in the log; the panel said
+/// "Renamed" (D-105).
+pub const NOT_RENAMED_END: &str = "; not renamed in the cloud";
+
+/// How 0.1.0-alpha.4 and before began and ended the row about a copy that
+/// did not match the cloud, written before the file was fetched again. The
+/// row of the download itself follows it, if there was one (D-105).
+pub const FETCHING_AGAIN: (&str, &str) = ("Fetched ", " again from the cloud");
+
+/// Whether an activity row says that nothing happened to the file, or not
+/// yet: the panel does not show it.
+pub fn nothing_happened(kind: &str, message: &str) -> bool {
+    is_refusal(kind, message)
+        || (kind == "rename" && message.ends_with(NOT_RENAMED_END))
+        || (kind == "download" && message.starts_with(FETCHING_AGAIN.0) && message.ends_with(FETCHING_AGAIN.1))
+}
+
 /// What [`Db::activity_query`] gives.
 #[derive(Debug, Clone, Default)]
 pub struct ActivityQuery {
@@ -257,7 +275,8 @@ pub struct ActivityQuery {
     pub kinds: Option<Vec<String>>,
     /// Files only, no folders.
     pub files_only: bool,
-    /// Without the rows of [`is_refusal`]: nothing happened to those files.
+    /// Without the rows of [`nothing_happened`] (refused downloads first of
+    /// all, hence the name).
     /// Left out here and not by the reader, so that many of them cannot
     /// push real rows past the limits.
     pub without_refusals: bool,
@@ -1548,13 +1567,20 @@ impl Db {
             wh.push("is_dir = 0".into());
         }
         if q.without_refusals {
-            args.push(REFUSED_KIND.to_string().into());
-            let kind = args.len();
-            args.push(REFUSED_MESSAGE.to_string().into());
-            let start = args.len();
-            // The same rule as `is_refusal`.
+            let mut arg = |s: &str| {
+                args.push(s.to_string().into());
+                args.len()
+            };
+            let starts = |n: usize| format!("substr(message, 1, length(?{n})) = ?{n}");
+            let ends = |n: usize| format!("substr(message, -length(?{n})) = ?{n}");
+            // The same rule as `nothing_happened`.
             wh.push(format!(
-                "NOT (kind = ?{kind} OR (kind = 'download' AND substr(message, 1, length(?{start})) = ?{start}))"
+                "NOT (kind = ?{} OR (kind = 'download' AND ({} OR ({} AND {}))) OR (kind = 'rename' AND {}))",
+                arg(REFUSED_KIND),
+                starts(arg(REFUSED_MESSAGE)),
+                starts(arg(FETCHING_AGAIN.0)),
+                ends(arg(FETCHING_AGAIN.1)),
+                ends(arg(NOT_RENAMED_END)),
             ));
         }
         let wh = if wh.is_empty() {

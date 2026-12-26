@@ -1167,18 +1167,18 @@ impl Engine {
                         "{p} in {} was freed and is a file again whose content is not the cloud's; downloading it again, uploading nothing",
                         d.display_name
                     );
-                    self.db.log_activity_with(
-                        Some(d.id),
-                        Some(p),
-                        "download",
-                        &format!("Fetched {p} again from the cloud"),
-                        Some("The copy on this device did not match the cloud although nothing had edited it. It was replaced with the cloud's copy; nothing was uploaded."),
-                        false,
-                    );
                     let mut it = it;
                     it.remote = Some(r);
                     self.db.upsert_item(&it)?;
-                    return self.download(d, p, &it, LocalStatus::File(fp), Want::Sync).await;
+                    // Its row is written once the file is replaced (D-105).
+                    return self
+                        .download_said(d, p, &it, LocalStatus::File(fp), |size| {
+                            (
+                                format!("Fetched {p} again and replaced it with the cloud's copy"),
+                                format!("The copy on this device did not match the cloud although nothing had edited it. It was replaced with the cloud's copy; nothing was uploaded.\n{size}"),
+                            )
+                        })
+                        .await;
                 }
                 match (remote_changed, local_changed) {
                     (false, false) => {
@@ -1974,6 +1974,20 @@ impl Engine {
     }
 
     async fn download(&self, d: &Drive, p: &RelPath, it: &Item, expected: LocalStatus, _want: Want) -> Result<Outcome> {
+        self.download_said(d, p, it, expected, |size| (format!("Downloaded {p}"), size))
+            .await
+    }
+
+    /// The same; `said` makes the activity row's message and details, from
+    /// the line with the file's size.
+    async fn download_said(
+        &self,
+        d: &Drive,
+        p: &RelPath,
+        it: &Item,
+        expected: LocalStatus,
+        said: impl FnOnce(String) -> (String, String),
+    ) -> Result<Outcome> {
         if d.paused {
             return Ok(self.defer("paused"));
         }
@@ -2058,14 +2072,9 @@ impl Engine {
             it.local_state = LocalState::Downloaded;
             it.dirty = false;
             self.db.upsert_item(&it)?;
-            self.db.log_activity_with(
-                Some(d.id),
-                Some(p),
-                "download",
-                &format!("Downloaded {p}"),
-                Some(&crate::size_line(fp.size)),
-                false,
-            );
+            let (message, details) = said(crate::size_line(fp.size));
+            self.db
+                .log_activity_with(Some(d.id), Some(p), "download", &message, Some(&details), false);
             Ok(Outcome::Done)
         }
         .await;
@@ -2393,7 +2402,7 @@ impl Engine {
                 Some(d.id),
                 Some(from),
                 "rename",
-                &format!("{from} was saved by replacing it; not renamed in the cloud"),
+                &format!("{from} was saved by replacing it{}", crate::db::NOT_RENAMED_END),
                 false,
             );
             return self.reconcile(d, from, Want::Sync).await;

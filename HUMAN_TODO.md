@@ -4,6 +4,8 @@ Only what is still to be done, each with exact steps. Items are removed once don
 
 ## 1. Get Arborclone's Google OAuth client verified (before public release)
 
+**Not submitted yet (25 Dec): Google is not reviewing anything.** Once it is submitted, say so here, in `README.md` and in `.github/release-notes.md`.
+
 The Google Cloud project is named **Arborclone**; its consent screen shows the app name **Arborclone**, with the home page https://seantoler.github.io/Arborclone/ and the privacy policy https://seantoler.github.io/Arborclone/privacy.html (set 14 Dec). The client is **Arborclone desktop** (same client ID as before). Builds get it from the repository secrets `ARBORCLONE_GOOGLE_CLIENT_ID` and `ARBORCLONE_GOOGLE_CLIENT_SECRET` (D-030, D-082).
 
 The client has **two secrets, both enabled**: the one from 27 Nov, which the installs of Synclone 0.1.0-alpha.1 and alpha.2 carry, and the one added on 14 Dec, which Arborclone builds carry from alpha.3 on. **Keep the 27 Nov secret enabled**: turning it off would end Google Drive sign-in and token refresh in every alpha.1 and alpha.2 install still in use.

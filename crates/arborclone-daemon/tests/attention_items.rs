@@ -392,6 +392,37 @@ async fn many_files_deleted_at_once_are_one_item_until_it_is_answered() {
         "Attention needed"
     );
 
+    // Until it is answered, emptying asks and says so (the panel does what
+    // this says, whatever "Ask before emptying the Trash" is).
+    let waiting = async || {
+        call(&d, "trash.list", json!({}))
+            .await
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .clone()
+    };
+    let t = waiting().await;
+    assert!(
+        t.len() == 120 && t.iter().all(|t| t["always_ask"] == true),
+        "{:?}",
+        t[0]
+    );
+    let ids: Vec<Value> = t.iter().map(|t| t["id"].clone()).collect();
+    assert_eq!(
+        call(&d, "trash.question", json!({"ids": ids})).await.unwrap(),
+        json!({"always_ask": true, "includes": ["This includes 120 files of Books that were deleted at once."]})
+    );
+    assert_eq!(
+        call(&d, "trash.question", json!({"ids": [ids[3]]})).await.unwrap(),
+        json!({"always_ask": true, "includes": ["This includes 1 file of Books that was deleted at once."]})
+    );
+    let no = call(&d, "trash.empty", json!({})).await.unwrap_err().to_string();
+    assert!(
+        no.contains("This includes 120 files of Books that were deleted at once. Confirm"),
+        "{no}"
+    );
+
     // Neither the x nor "Dismiss all" is an answer.
     call(&d, "attention.dismiss", json!({"key": a[0]["key"]}))
         .await
@@ -418,14 +449,13 @@ async fn many_files_deleted_at_once_are_one_item_until_it_is_answered() {
     assert_ne!(a[0]["key"], b[0]["key"]);
     call(&d, "trash.leave", json!({"id": b[0]["mass_id"]})).await.unwrap();
     assert_eq!(asked().await, Vec::<Value>::new());
+    // Answered: entries like any other, and the setting counts again.
+    let t = waiting().await;
+    assert!(t.len() == 120 && t.iter().all(|t| t["always_ask"] == false));
+    let ids: Vec<Value> = t.iter().map(|t| t["id"].clone()).collect();
     assert_eq!(
-        call(&d, "trash.list", json!({}))
-            .await
-            .unwrap()
-            .as_array()
-            .unwrap()
-            .len(),
-        120
+        call(&d, "trash.question", json!({"ids": ids})).await.unwrap(),
+        json!({"always_ask": false, "includes": []})
     );
     assert!((0..240).all(|i| cloud.join(format!("one/{i:03}.txt")).is_file()));
     stopped(d).await;

@@ -182,6 +182,8 @@ pub struct TrashRow {
     pub size: String,
     pub drive: String,
     pub place: String,
+    /// Asked about even with "Ask before emptying the Trash" off (D-118).
+    pub always_ask: bool,
 }
 
 /// How many files an open drive shows.
@@ -360,6 +362,7 @@ pub fn model(i: &Inputs, clock: &Clock, filter: &Filter) -> Model {
                 },
                 drive: t["drive"].as_str().unwrap_or("").to_string(),
                 place: place_in(&i.drives, t["drive_id"].as_i64(), t["path"].as_str().unwrap_or("")),
+                always_ask: t["always_ask"].as_bool().unwrap_or(false),
             }
         })
         .collect();

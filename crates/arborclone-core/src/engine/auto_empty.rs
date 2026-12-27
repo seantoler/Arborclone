@@ -82,16 +82,31 @@ impl Engine {
         };
         // Many files deleted at once wait for the person's answer; their
         // time starts with it (D-118).
-        let mut asked = std::collections::HashSet::new();
-        for m in self.db.open_mass_deletes()? {
-            asked.extend(self.db.mass_delete_entries(m.id)?);
+        // The same for a folder in the Trash that such files were in:
+        // emptying it would take them along.
+        let mut answered = std::collections::HashMap::new();
+        let mut note = |drive, path: crate::RelPath, at: i64| {
+            let mut p = Some(path);
+            while let Some(x) = p.filter(|x| !x.is_root()) {
+                p = x.parent();
+                let seen = answered.entry((drive, x)).or_insert(at);
+                *seen = at.max(*seen);
+            }
+        };
+        for (drive, path, at) in self.db.mass_answers()? {
+            note(drive, path, at);
         }
-        let answered = self.db.mass_answers()?;
-        let since = |t: &crate::db::TrashEntry| t.deleted_at.max(answered.get(&t.id).copied().unwrap_or(0));
+        for e in self.db.unanswered_entries()? {
+            note(e.drive_id, e.path, i64::MAX);
+        }
+        let since = |t: &crate::db::TrashEntry| {
+            t.deleted_at
+                .max(answered.get(&(t.drive_id, t.path.clone())).copied().unwrap_or(0))
+        };
         let due: Vec<i64> = self
             .trash_list()?
             .into_iter()
-            .filter(|t| since(t) <= before && !asked.contains(&t.id) && ready(t.drive_id))
+            .filter(|t| since(t) <= before && ready(t.drive_id))
             .map(|t| t.id)
             .collect();
         if due.is_empty() {

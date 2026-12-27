@@ -1266,7 +1266,7 @@ async fn the_tray_panel_in_every_state_and_both_themes() {
         "document.querySelector('#trash-head .button.danger').click(); return true;",
     )
     .await;
-    assert_eq!(text(&c, "#dialog h2").await, "Empty the Trash?");
+    asks(&c, "Empty the Trash?").await;
     assert_eq!(called(&calls, "trash.empty").len(), 2);
     // A double click on the answer empties once (the old window's 700 ms guard).
     js(&c, "const b = document.querySelector('#dialog .dialog-buttons .button.primary'); b.click(); b.click(); return true;").await;
@@ -1371,6 +1371,12 @@ async fn dialog_title(c: &Wd) -> Option<String> {
     .await
     .as_str()
     .map(str::to_string)
+}
+
+/// A question of the Trash is open. The panel asks the service first, so it
+/// comes a moment after the click.
+async fn asks(c: &Wd, title: &str) {
+    wait_until(title, 10, async || dialog_title(c).await.as_deref() == Some(title)).await;
 }
 
 /// The row a file's name stands on, as a selector.
@@ -1545,7 +1551,7 @@ async fn the_right_click_menus_and_the_trash_rows_act_on_what_was_clicked() {
         shot(&c, &format!("right-click-an-item-in-the-trash-{theme}")).await;
         calls.lock().unwrap().clear();
         choose(&c, "Delete from the cloud\u{2026}").await;
-        assert_eq!(dialog_title(&c).await.unwrap(), "Delete from the cloud?");
+        asks(&c, "Delete from the cloud?").await;
         assert_eq!(
             texts(&c, "#dialog p").await,
             [
@@ -1725,6 +1731,7 @@ async fn the_right_click_menus_and_the_trash_rows_act_on_what_was_clicked() {
         "document.querySelector(\"[data-key='trash:21'] [data-part=delete]\").click(); return true;",
     )
     .await;
+    asks(&c, "Delete from the cloud?").await;
     assert!(texts(&c, "#dialog p").await[0].starts_with(&format!("{code} (48 MB) will be removed from ")));
     assert_eq!(
         js(&c, "return [window.hacked ?? null, document.querySelectorAll('#list img, #dialog img, #dialog b, #tooltip b').length];").await,
@@ -1749,7 +1756,7 @@ async fn the_right_click_menus_and_the_trash_rows_act_on_what_was_clicked() {
         (0.0, 0.0),
     )
     .await;
-    assert_eq!(dialog_title(&c).await.unwrap(), "Delete from the cloud?");
+    asks(&c, "Delete from the cloud?").await;
     let mut s = live(now);
     s["trash.list"].as_array_mut().unwrap().insert(
         0,
@@ -1794,7 +1801,7 @@ async fn the_right_click_menus_and_the_trash_rows_act_on_what_was_clicked() {
     )
     .await;
     keys(&c, ENTER).await;
-    assert_eq!(dialog_title(&c).await.unwrap(), "Delete from the cloud?");
+    asks(&c, "Delete from the cloud?").await;
     assert!(called(&calls, "trash.empty").is_empty());
     keys(&c, ENTER).await;
     wait_until("the question closes", 10, async || dialog_title(&c).await.is_none()).await;
@@ -1858,6 +1865,7 @@ async fn the_right_click_menus_and_the_trash_rows_act_on_what_was_clicked() {
         "document.querySelector(\"[data-key='trash:23'] [data-part=delete]\").click(); return true;",
     )
     .await;
+    asks(&c, "Delete from the cloud?").await;
     state.lock().unwrap()["trash.list"]
         .as_array_mut()
         .unwrap()
@@ -2125,6 +2133,100 @@ async fn many_files_deleted_at_once_are_answered_with_one_of_two_buttons() {
             wait_until(method, 10, async || !called(&calls, method).is_empty()).await;
             assert_eq!(called(&calls, method), [json!({ "id": 3 })]);
         }
+
+        // ---- Until it is answered, emptying asks, also with "Ask before
+        // emptying the Trash" off.
+        let includes = "This includes 251 files of Books that were deleted at once.";
+        let waiting = || {
+            let mut s = asking();
+            for t in s["trash.list"].as_array_mut().unwrap() {
+                t["always_ask"] = json!(t["id"] == json!(22));
+            }
+            s["trash.question"] = json!({ "always_ask": true, "includes": [includes] });
+            s["trash.empty"] = json!({ "deleted": 4, "still_working": false });
+            s
+        };
+        let empty = "document.querySelector('#trash-head .button.danger').click(); return true;";
+        let cancel = "document.querySelector('#dialog .dialog-buttons .button:last-child').click(); return true;";
+        for on in [false, true] {
+            *UI.lock().unwrap() = json!({ "ask_before_empty": on });
+            show_state(&c, &state, waiting(), "setPage('home'); setTab('trash')").await;
+            calls.lock().unwrap().clear();
+            assert_eq!(texts(&c, "#trash-head .button").await[1], "Empty Trash\u{2026}");
+            js(&c, empty).await;
+            asks(&c, "Empty the Trash?").await;
+            assert_eq!(
+                texts(&c, "#dialog p").await,
+                [
+                    "4 items (1.3 GB) will be removed from their clouds.",
+                    includes,
+                    "Where a cloud has a trash of its own, they go there, and you can restore them on its website for a while."
+                ]
+            );
+            assert_eq!(
+                js(&c, "return document.querySelectorAll('#dialog input').length;").await,
+                json!(0),
+                "no \"Don't ask again\""
+            );
+            if !on {
+                shot(&c, &format!("empty-trash-deleted-at-once-{theme}")).await;
+            }
+            js(&c, cancel).await;
+            // One of those files, by its icon and by its menu.
+            js(
+                &c,
+                "document.querySelector(\"[data-key='trash:22'] [data-part=delete]\").click(); return true;",
+            )
+            .await;
+            asks(&c, "Delete from the cloud?").await;
+            js(&c, cancel).await;
+            press(&c, "[data-key='trash:22']", MOUSE_BUTTON_RIGHT, 1, (-60.0, 0.0)).await;
+            choose(&c, "Delete from the cloud\u{2026}").await;
+            asks(&c, "Delete from the cloud?").await;
+            js(&c, cancel).await;
+            assert!(
+                called(&calls, "trash.empty").is_empty(),
+                "nothing is deleted without an answer"
+            );
+            // The answer empties what was shown and leaves the setting.
+            js(&c, empty).await;
+            asks(&c, "Empty the Trash?").await;
+            js(
+                &c,
+                "document.querySelector('#dialog .dialog-buttons .button.primary').click(); return true;",
+            )
+            .await;
+            wait_until("trash.empty", 10, async || !called(&calls, "trash.empty").is_empty()).await;
+            assert_eq!(
+                called(&calls, "trash.empty"),
+                [json!({ "confirm": true, "ids": [21, 22, 23, 24] })]
+            );
+            assert!(called(&calls, "settings.set").is_empty());
+            assert_eq!(*UI.lock().unwrap(), json!({ "ask_before_empty": on }));
+        }
+        // Rows that are a moment old don't know of it yet: the service does.
+        let mut late = waiting();
+        for t in late["trash.list"].as_array_mut().unwrap() {
+            t["always_ask"] = json!(false);
+        }
+        *UI.lock().unwrap() = json!({ "ask_before_empty": false });
+        show_state(&c, &state, late, "").await;
+        calls.lock().unwrap().clear();
+        js(&c, empty).await;
+        asks(&c, "Empty the Trash?").await;
+        assert!(called(&calls, "trash.empty").is_empty());
+        js(&c, cancel).await;
+        // Answered: the setting counts again.
+        let mut s = waiting();
+        for t in s["trash.list"].as_array_mut().unwrap() {
+            t["always_ask"] = json!(false);
+        }
+        s["trash.question"] = json!({ "always_ask": false, "includes": [] });
+        show_state(&c, &state, s, "").await;
+        js(&c, empty).await;
+        wait_until("trash.empty", 10, async || !called(&calls, "trash.empty").is_empty()).await;
+        assert_eq!(dialog_title(&c).await, None, "no question");
+        *UI.lock().unwrap() = json!({});
     }
     assert_eq!(js(&c, "return window.__errors || [];").await, json!([]));
     let _ = c.close().await;

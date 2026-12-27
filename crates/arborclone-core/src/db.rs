@@ -254,6 +254,16 @@ pub struct NameHit {
 /// Rows of All activity kept for each drive (and for those of no drive).
 pub const ACTIVITY_KEPT_PER_DRIVE: i64 = 1000;
 
+/// One entry of a mass delete ([`Db::unanswered_entries`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MassEntry {
+    pub id: i64,
+    pub drive_id: DriveId,
+    pub path: RelPath,
+    pub files: i64,
+    pub mass: i64,
+}
+
 /// A mass delete as the database keeps it ([`Db::open_mass_deletes`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MassRow {
@@ -1303,6 +1313,34 @@ impl Db {
         st.query_row(params![drive, path.as_str()], trash_from_row).optional()
     }
 
+    /// The pending entries of the folders `path` is in, the outermost first.
+    pub fn pending_trash_above(&self, drive: DriveId, path: &RelPath) -> DbResult<Vec<TrashEntry>> {
+        let c = self.lock();
+        let mut st = c.prepare_cached(
+            "SELECT id, drive_id, path, is_dir, size, deleted_at, remote_snapshot_json, status, note FROM trash
+             WHERE drive_id = ?1 AND status = 'pending' AND is_dir AND path <> ''
+             AND substr(?2, 1, length(path) + 1) = path || '/' ORDER BY length(path)",
+        )?;
+        let rows = st.query_map(params![drive, path.as_str()], trash_from_row)?;
+        rows.collect()
+    }
+
+    /// The folder entry `id` becomes `parts`, each with how many files it
+    /// holds: deleted when it was, and part of the same mass delete.
+    pub fn split_trash(&self, id: i64, parts: &[(TrashEntry, i64)]) -> DbResult<()> {
+        let mut c = self.lock();
+        let tx = c.transaction()?;
+        for (t, files) in parts {
+            let new = insert_trash_row(&tx, t)?;
+            tx.execute(
+                "UPDATE trash SET files = ?2, (gone_at, mass) = (SELECT gone_at, mass FROM trash WHERE id = ?3) WHERE id = ?1",
+                params![new, files, id],
+            )?;
+        }
+        tx.execute("UPDATE trash SET status = 'restored', note = NULL WHERE id = ?1", [id])?;
+        tx.commit()
+    }
+
     pub fn set_trash_status(&self, id: i64, status: &str, note: Option<&str>) -> DbResult<()> {
         self.lock().execute(
             "UPDATE trash SET status = ?2, note = ?3 WHERE id = ?1",
@@ -1459,15 +1497,34 @@ impl Db {
         Ok(())
     }
 
-    /// When each entry of an answered mass delete was answered about, by
-    /// the entry's ID.
-    pub fn mass_answers(&self) -> DbResult<std::collections::HashMap<i64, i64>> {
+    /// What is still in the Trash of the mass deletes nobody has answered.
+    pub fn unanswered_entries(&self) -> DbResult<Vec<MassEntry>> {
         let c = self.lock();
         let mut st = c.prepare_cached(
-            "SELECT t.id, m.answered_at FROM trash t JOIN mass_deletes m ON m.id = t.mass
+            "SELECT t.id, t.drive_id, t.path, t.files, t.mass FROM trash t JOIN mass_deletes m ON m.id = t.mass
+             WHERE t.status = 'pending' AND m.answered_at IS NULL ORDER BY t.id",
+        )?;
+        let rows = st.query_map([], |r| {
+            Ok(MassEntry {
+                id: r.get(0)?,
+                drive_id: r.get(1)?,
+                path: RelPath::from_normalized(r.get(2)?),
+                files: r.get(3)?,
+                mass: r.get(4)?,
+            })
+        })?;
+        rows.collect()
+    }
+
+    /// The entries of answered mass deletes still in the Trash: which
+    /// drive, which path, and when they were answered about.
+    pub fn mass_answers(&self) -> DbResult<Vec<(DriveId, RelPath, i64)>> {
+        let c = self.lock();
+        let mut st = c.prepare_cached(
+            "SELECT t.drive_id, t.path, m.answered_at FROM trash t JOIN mass_deletes m ON m.id = t.mass
              WHERE t.status = 'pending' AND m.answered_at IS NOT NULL",
         )?;
-        let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        let rows = st.query_map([], |r| Ok((r.get(0)?, RelPath::from_normalized(r.get(1)?), r.get(2)?)))?;
         rows.collect()
     }
 

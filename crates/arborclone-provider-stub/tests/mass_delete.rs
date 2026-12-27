@@ -315,3 +315,117 @@ async fn files_that_come_back_with_their_main_folder_are_never_asked_about() {
     }
     assert_eq!(in_trash(&h), 0);
 }
+
+/// The folder the files were in, deleted minutes after them, has a row of
+/// its own in the Trash, and emptying that row would take the files along.
+async fn files_first_their_folder_later() -> (H, MassDelete) {
+    let h = drive(121).await;
+    for i in 0..120 {
+        delete_here(&h, &name(i));
+    }
+    settle(&h).await;
+    h.clock.advance(10 * 60_000);
+    delete_here(&h, "Books");
+    settle(&h).await;
+    let a = asked(&h);
+    assert_eq!(a.iter().map(|a| a.files).collect::<Vec<_>>(), [120]);
+    assert_eq!(in_trash(&h), 121);
+    (h, a[0].clone())
+}
+
+#[tokio::test]
+async fn emptying_by_itself_leaves_a_folder_with_unanswered_files_in_it() {
+    let (h, a) = files_first_their_folder_later().await;
+    h.eng.set_auto_empty_days(Some(7)).unwrap();
+    let before = deletes(&h);
+    h.clock.advance(100 * DAY);
+    h.eng.auto_empty_pass().await.unwrap();
+    assert_eq!(deletes(&h), before, "{:?}", h.mock.calls());
+    assert_eq!(in_trash(&h), 121);
+    h.eng.leave_mass_delete(a.id).unwrap();
+    h.clock.advance(6 * DAY);
+    h.eng.auto_empty_pass().await.unwrap();
+    assert_eq!(in_trash(&h), 121, "the folder waits as long as what was in it");
+    h.clock.advance(DAY);
+    h.eng.auto_empty_pass().await.unwrap();
+    assert_eq!(in_trash(&h), 0);
+    assert!(h.remote(&name(0)).is_none());
+}
+
+#[tokio::test]
+async fn put_back_out_of_a_folder_deleted_later_they_stay_in_the_cloud() {
+    let (h, a) = files_first_their_folder_later().await;
+    h.eng.put_back_mass_delete(a.id).unwrap();
+    settle(&h).await;
+    h.sync().await;
+    for i in 0..120 {
+        assert!(!h.eng.trash_list().unwrap().iter().any(|t| t.path == rp(&name(i))));
+    }
+    // What went with the folder, and only that, is still in the Trash.
+    let left: Vec<String> = h.eng.trash_list().unwrap().iter().map(|t| t.path.to_string()).collect();
+    assert_eq!(left, [name(120)]);
+    h.eng.request_empty_trash().unwrap();
+    settle(&h).await;
+    for i in 0..120 {
+        assert_eq!(h.remote(&name(i)).unwrap(), format!("book {i}").as_bytes());
+    }
+    h.open(&name(7)).await;
+    assert_eq!(h.read_local(&name(7)).as_deref(), Some(&b"book 7"[..]));
+    assert!(h.remote(&name(120)).is_none());
+}
+
+/// The same for one file taken back by hand, with no question anywhere.
+#[tokio::test]
+async fn one_file_restored_out_of_a_folder_deleted_later_stays_in_the_cloud() {
+    let h = drive(3).await;
+    delete_here(&h, &name(0));
+    settle(&h).await;
+    h.clock.advance(10 * 60_000);
+    delete_here(&h, "Books");
+    settle(&h).await;
+    let t = h.eng.trash_list().unwrap();
+    assert_eq!(t.len(), 2);
+    let one = t.iter().find(|t| t.path == rp(&name(0))).unwrap().id;
+    h.eng.restore_trash(one, None).unwrap();
+    settle(&h).await;
+    h.sync().await;
+    h.eng.request_empty_trash().unwrap();
+    settle(&h).await;
+    assert!(h.remote(&name(0)).is_some(), "{:?}", h.mock.calls());
+    assert!(h.remote(&name(1)).is_none() && h.remote(&name(2)).is_none());
+}
+
+/// What Empty Trash and "Delete from the cloud" ask before they delete
+/// (the panel's question, and its answer to "Ask before emptying" off).
+#[tokio::test]
+async fn unanswered_files_are_named_before_they_are_emptied() {
+    let h = drive(121).await;
+    let ask = |ids: &[i64]| -> Vec<(i64, i64)> {
+        h.eng
+            .unanswered_in(ids)
+            .unwrap()
+            .iter()
+            .map(|m| (m.drive_id, m.files))
+            .collect()
+    };
+    delete_here(&h, "other.txt");
+    settle(&h).await;
+    h.clock.advance(10 * 60_000);
+    let other = h.eng.trash_list().unwrap()[0].id;
+    for i in 0..120 {
+        delete_here(&h, &name(i));
+    }
+    settle(&h).await;
+    h.clock.advance(10 * 60_000);
+    delete_here(&h, "Books");
+    settle(&h).await;
+    let t = h.eng.trash_list().unwrap();
+    let id = |p: &str| t.iter().find(|t| t.path == rp(p)).unwrap().id;
+    let all: Vec<i64> = t.iter().map(|t| t.id).collect();
+    assert_eq!(ask(&all), [(h.d.id, 120)], "all of them");
+    assert_eq!(ask(&[id(&name(5))]), [(h.d.id, 1)], "one of them");
+    assert_eq!(ask(&[id("Books")]), [(h.d.id, 120)], "the folder they were in");
+    assert_eq!(ask(&[other]), [], "another file");
+    h.eng.leave_mass_delete(asked(&h)[0].id).unwrap();
+    assert_eq!(ask(&all), [], "answered");
+}

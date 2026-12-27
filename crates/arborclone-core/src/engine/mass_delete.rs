@@ -2,16 +2,19 @@
 //! [`MANY_FILES`] within [`WITHIN_MS`]. They are in the Trash like any other
 //! delete, and one item in Needs attention asks what is to happen with
 //! them: put them back, or leave them there. Until that is answered, "Empty
-//! the Trash by itself" leaves them alone; Empty Trash, which the person
-//! asks for, takes them like everything else.
+//! the Trash by itself" leaves them alone, and Empty Trash names them and
+//! asks, whatever the person's setting is ([`Engine::unanswered_in`]).
 //!
 //! What counts is when a file went here, not when its step reached the
 //! Trash: with a slow cloud that takes longer than a minute for a hundred
 //! files. Files found gone together at a start count as deleted together.
 
+use std::collections::HashSet;
+
 use anyhow::{anyhow, Result};
 
 use super::Engine;
+use crate::db::MassEntry;
 use crate::types::*;
 
 /// More files than this…
@@ -65,6 +68,62 @@ impl Engine {
                 files: m.files,
                 at: m.first_at,
             });
+        }
+        Ok(out)
+    }
+
+    /// The mass deletes nobody has answered yet of which emptying the
+    /// Trash's entries `ids` would delete files, with how many: such files
+    /// are asked about each time. A folder takes along what is in it.
+    /// Told or not, drive connected or not: here it is better to ask once
+    /// too often.
+    pub fn unanswered_in(&self, ids: &[i64]) -> Result<Vec<MassDelete>> {
+        let open = self.db.unanswered_entries()?;
+        if open.is_empty() {
+            return Ok(Vec::new());
+        }
+        let ids: HashSet<i64> = ids.iter().copied().collect();
+        let folders: HashSet<(DriveId, RelPath)> = self
+            .trash_list()?
+            .into_iter()
+            .filter(|t| t.is_dir && ids.contains(&t.id))
+            .map(|t| (t.drive_id, t.path))
+            .collect();
+        let goes = |e: &MassEntry| {
+            let mut p = Some(e.path.clone());
+            while let Some(x) = p {
+                p = x.parent();
+                if folders.contains(&(e.drive_id, x)) {
+                    return true;
+                }
+            }
+            ids.contains(&e.id)
+        };
+        let mut out = Vec::new();
+        for m in self.db.open_mass_deletes()? {
+            let files = open.iter().filter(|e| e.mass == m.id && goes(e)).map(|e| e.files).sum();
+            if files > 0 {
+                out.push(MassDelete {
+                    id: m.id,
+                    drive_id: m.drive_id,
+                    files,
+                    at: m.first_at,
+                });
+            }
+        }
+        Ok(out)
+    }
+
+    /// Where the Trash's entries stand that are asked about each time: the
+    /// unanswered ones and the folders above them.
+    pub fn always_asked(&self) -> Result<HashSet<(DriveId, RelPath)>> {
+        let mut out = HashSet::new();
+        for e in self.db.unanswered_entries()? {
+            let mut p = Some(e.path);
+            while let Some(x) = p.filter(|x| !x.is_root()) {
+                p = x.parent();
+                out.insert((e.drive_id, x));
+            }
         }
         Ok(out)
     }

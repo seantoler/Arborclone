@@ -248,7 +248,7 @@ The requirement: the whole folder tree should feel instantly available, without 
 - Tray menu shows "Trash (N)". Trash window: list, Restore selected, Restore all, **Empty trash and delete from cloud** (with confirmation showing the count and total size).
 - Emptying uses `operations/deletefile` / `operations/purge`, which sends items to the provider's own trash where the provider has one. Do not pass any hard-delete flag.
 - If the remote copy changed after the local delete, do not delete it. Restore its placeholder and report it.
-- More than 100 files of a drive deleted within a minute: one item in Needs attention, "Put them back" or "Leave in Trash"; until it is answered nothing empties those files by itself (D-118).
+- More than 100 files of a drive deleted within a minute: one item in Needs attention, "Put them back" or "Leave in Trash"; until it is answered nothing empties those files by itself, and Empty Trash always asks (D-118).
 - Deleting a local file that was never uploaded is a plain local delete (it goes to the OS Recycle Bin / Trash as usual).
 
 ### 4.7 Special cases

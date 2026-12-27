@@ -208,6 +208,7 @@ impl Engine {
         }
         self.require_folder()?;
         let d = self.drive(t.drive_id)?;
+        self.open_folders_above(&d, &t.path)?;
         let rows = self.db.subtree(d.id, &t.path)?;
         let mut rows: Vec<_> = rows;
         if let Some(it) = self.db.item(d.id, &t.path)? {
@@ -252,8 +253,92 @@ impl Engine {
         Ok(())
     }
 
+    /// `path` comes back out of folders that were deleted after it and are
+    /// in the Trash themselves. Emptying such a folder would delete `path`
+    /// from the cloud after all, so the folder comes back too, and what
+    /// else went with it stays in the Trash as entries of its own.
+    fn open_folders_above(&self, d: &Drive, path: &RelPath) -> Result<()> {
+        for f in self.db.pending_trash_above(d.id, path)? {
+            let own = self.db.pending_trash_beneath(d.id, &f.path)?;
+            // The folders from this one down to `path`, or to the next one
+            // with an entry of its own.
+            let mut open = Vec::new();
+            let mut above = path.parent();
+            while let Some(a) = above.filter(|a| a.starts_with(&f.path)) {
+                above = a.parent();
+                open.push(a);
+            }
+            open.reverse();
+            if let Some(n) = open.iter().position(|a| own.contains(a)) {
+                open.truncate(n);
+            }
+            let mut parts = Vec::new();
+            for folder in &open {
+                for it in self.db.children(d.id, folder)? {
+                    if it.path == *path || open.contains(&it.path) || own.contains(&it.path) {
+                        continue;
+                    }
+                    let items: Vec<_> = f
+                        .snapshot
+                        .items
+                        .iter()
+                        .filter(|(p, _)| p.starts_with(&it.path))
+                        .cloned()
+                        .collect();
+                    if items.is_empty() {
+                        continue;
+                    }
+                    let within = |p: &RelPath| own.iter().any(|o| p.starts_with(o));
+                    let files = items.iter().filter(|(p, m)| !m.is_dir && !within(p)).count() as i64;
+                    parts.push((
+                        TrashEntry {
+                            id: 0,
+                            drive_id: d.id,
+                            path: it.path.clone(),
+                            is_dir: it.is_dir,
+                            size: items
+                                .iter()
+                                .filter(|(_, m)| !m.is_dir)
+                                .map(|(_, m)| m.size.max(0))
+                                .sum(),
+                            deleted_at: f.deleted_at,
+                            snapshot: TrashSnapshot {
+                                items,
+                                downloaded: f
+                                    .snapshot
+                                    .downloaded
+                                    .iter()
+                                    .filter(|(p, _)| p.starts_with(&it.path))
+                                    .cloned()
+                                    .collect(),
+                            },
+                            status: "pending".into(),
+                            note: None,
+                        },
+                        files,
+                    ));
+                }
+            }
+            for folder in &open {
+                let Some(mut it) = self.db.item(d.id, folder)? else {
+                    continue;
+                };
+                it.local_state = LocalState::Placeholder;
+                self.db.upsert_item(&it)?;
+                let parent = folder.parent().unwrap_or_default();
+                if self.provider.is_populated(d, &parent) {
+                    self.provider.upsert_placeholders(d, &parent, &[it.meta()])?;
+                }
+            }
+            self.db.split_trash(f.id, &parts)?;
+        }
+        Ok(())
+    }
+
     pub fn restore_all(&self) -> Result<usize> {
-        let all = self.trash_list()?;
+        // Folders before what is in them, so none has to be split.
+        let mut all = self.trash_list()?;
+        all.sort_by_key(|t| t.path.depth());
         for t in &all {
             self.restore_trash(t.id, None)?;
         }

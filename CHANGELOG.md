@@ -12,11 +12,12 @@ What changed for people who use Arborclone. The release notes on the [Releases p
 - **Download now**, on a file or folder that is only in the cloud: downloads it once, without marking it as always kept. It doesn't start when there isn't enough room on the disk, and says how much is missing.
 - **Open on the web**, on an open drive in the panel, and on single files and folders where the service has a page for them.
 - **Delete from the cloud**, on a single item in Arborclone's Trash. It asks first, as Empty Trash does.
-- **A question when many files go at once.** When more than 100 files of a drive are deleted within a minute, Needs attention says so, with **Put them back** and **Leave in Trash**. Until you answer, "Empty the Trash by itself" leaves those files alone.
+- **A question when many files go at once.** When more than 100 files of a drive are deleted within a minute, Needs attention says so, with **Put them back** and **Leave in Trash**. Until you answer, "Empty the Trash by itself" leaves those files alone, and Empty Trash asks first and names them, also with "Ask before emptying the Trash" off.
 
 ### Fixed
 
 - **Deleting a drive's main folder for good (Shift+Delete) no longer puts all its files in Arborclone's Trash.** The empty folder stayed and the drive was still connected, so emptying the Trash would have deleted those files in the cloud. Now they come back as files that are only in the cloud. If you did this with 0.1.0-alpha.4 or earlier, choose **Restore all** in the Trash before you empty it.
+- **A file restored from Arborclone's Trash stays restored.** When its folder was deleted after it and was still in the Trash, emptying the Trash deleted the restored file from the cloud with the folder.
 - One drive that couldn't sync and had many files waiting, for example a paused one, could stop all other drives from syncing.
 - **Save a report** hides more: your user name and the names of files and folders in every form they are written in the logs, also of files that are long gone, and this computer's name. In 0.1.0-alpha.4 a report can still show some of them, so look through one before you share it.
 - The panel no longer calls a file "Downloaded" when a program, such as File Explorer making a preview, asked for it in the background and Arborclone did not download it.

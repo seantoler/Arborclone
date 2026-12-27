@@ -98,6 +98,7 @@ pub const UI_METHODS: &[&str] = &[
     "resume_all",
     "sync",
     "trash.list",
+    "trash.question",
     "trash.restore",
     "trash.put_back",
     "trash.leave",

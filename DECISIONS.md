@@ -1446,3 +1446,11 @@ Asked by the owner (26 Dec); the plan and its reasons are in `docs/plans/drime-t
 - **In the kit:** check 2e's file can be made larger (`-RenameUploadMB`), each result can also go to a file (`-ResultsFile`), and Arborclone's request counts are added up over restarts of its service. That also makes the limits at which the kit stops asking a cloud count over the whole run, where a restart in check 19 used to set them back. No check is loosened, skipped or removed.
 - **A round of the test machine waits while a trial runs**, as both use the same account; the trial stops when it finds a round's folder. It names the folder only when the name has one of the two forms that stand in the kit's scripts.
 - **What a round left on Drime** would stop every trial. `vm-run.ps1 -DrimeTrial` lists such folders first and moves them to Drime's trash only when the account has the throwaway mark and every name and file in them is known from the kit's scripts; one unknown thing, and nothing is deleted and the trial does not run.
+
+## D-111 The menus batch: what the experiments decided
+
+Tried on 27 Dec in the test machine with throwaway programs; the details are in `docs/plans/menus-batch.md`.
+
+- **"Download now" in File Explorer is an ordinary package entry** (`windows.fileExplorerContextMenus`), one entry only. Two make a submenu. The kind made for cloud files is not used: it needs the Arborclone folder to be registered by a program with a package identity, and then Explorer shows no status icons.
+- **The green check on large folders stays as it is.** Windows looks at about 200 items and then assumes the rest is there. Each way to change that either stops the folder from opening while Arborclone is closed, frees its files or shows a wrong icon.
+- **A main folder can be kept by refusing its delete, but the files inside go first**, so refusing alone isn't enough: what the same program deleted just before has to be put back (decision 6a).

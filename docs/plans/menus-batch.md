@@ -206,3 +206,50 @@ Each with the suggestion first.
 ## Sources
 
 Read on 26 Dec 2026. Microsoft (learn.microsoft.com): "Integrate your packaged desktop app with File Explorer", "desktop3:CloudFilesContextMenus", "desktop3:Verb", "Grant package identity by packaging with external location", "Build a cloud sync engine that supports placeholder files", "CF_CALLBACK_TYPE"; its Windows developer blog of 19 July 2021 on Windows 11's context menu. rclone's source, v1.76.0. The reports of *Look only*, run 52027411785, and of the checks, run 52029630414.
+
+## What the experiments showed (night of 27 Dec, in the test machine)
+
+Windows 11, with a stand-in cloud and small programs made for this; nothing was sent to a cloud. The snapshot is restored, so the test certificate and everything installed are gone. Pictures: the owner's folder `menus-experiments`.
+
+### Item 6, question 4: what a delete of a main folder leaves today
+
+Main's app code (build e125514; only a test has changed since) and alpha.4 have the same delete code. On main:
+
+| How | What happens |
+| --- | --- |
+| Delete, or cut and paste to another disk | The drive is disconnected, the Trash gets nothing. Files that were only in the cloud don't go to the Recycle Bin; Explorer asks first. |
+| `rd /s` to the end | The same. |
+| **`rd /s` stopped halfway** (605 files, 251 gone) | **1 folder and 51 files stand in Arborclone's Trash**, the drive stays connected. On alpha.4 each file has its own row: 873 of 3,005. |
+| **Shift+Delete, to the end** | **Everything stands in the Trash**, the empty main folder stays and the drive stays connected. Explorer shows no error. |
+
+On alpha.4 the Trash was then emptied for a try: the 872 files were deleted from the stand-in cloud. Until the Trash is emptied, every file is safe.
+
+**Found on the way, worse for daily use:** a drive whose main folder was deleted while more than 256 of its steps were waiting stops the syncing of *all* drives, for good. Its steps come due again every two seconds, are the oldest, and fill every batch of 256, so the check that would disconnect it never gets a turn. By the code, a paused or held drive with more than 256 waiting steps does the same. alpha.4 has the same code.
+
+### Item 6: refusing
+
+- Windows asks about the files first, one by one, and about the main folder last. That is so for Delete too, when some files are only in the cloud. A "no" at the main folder keeps the folder, but the files inside are gone from this computer by then. Moving on the same disk is asked once, for the folder, after everything in it was downloaded; a "no" there keeps everything.
+- `rd`, PowerShell and Explorer all come under one process number from the first file to the folder. A delete stopped halfway never asks about the main folder, and can't be told from somebody deleting files in it.
+- Renaming still works while deleting is refused.
+- Explorer says "The cloud operation is invalid" with Skip and Cancel; with another code "Access to the cloud file is denied". No "Try again", and one question only.
+
+### Item 5: the folder icons. Nothing is built
+
+- The plan's guess was wrong: Windows does look into the folders below, and shows the cloud icon for one cloud-only file twelve levels down, for folders never opened, and for files added later.
+- It stops after about 200 items (between 181 and 250), level by level, and shows the check if it has met no cloud-only file by then. So only large folders are wrong. "Books" is one.
+- What could change that: "not all here" makes the folder unopenable while Arborclone is closed ("The cloud file provider is not running"), "unpinned" frees everything in it, "not in sync" shows the sync arrows. An extra status column would only stand beside the check. None of these passes the plan's condition.
+- Also seen: a folder never opened doesn't open while Arborclone is closed. That is so today.
+
+### Item 4: the entry in File Explorer
+
+- **It works as wanted:** an ordinary package entry stands directly in Windows 11's short menu, right under "Always keep on this device" and "Free up space", for a file, a folder, several items and a drive's folder. It also shows outside the Arborclone folder, so it has to hide itself there; that worked, and so did dimming.
+- **Two entries become a submenu** with the app's name. So "Open on the web" stays in the panel.
+- **The kind made for cloud files doesn't work here:** a cloud folder registered by a program with a package identity lost all its status icons, and its menu lost "Always keep" and "Free up space". The registration must stay without an identity.
+- A slow answer shows "Loading..." and holds up nothing else. The entry's file is in use while a menu is open and up to 5 seconds after. Removing the package waits until the menu is closed, then leaves nothing behind; the uninstaller must not wait for it without a limit.
+- For everyone: staged and provisioned by an administrator, the entry was there for the first account, and a second one could register it. Removed for everyone, nothing was left.
+- The classic registry entry stands only under "Show more options", and only inside the folder it is limited to.
+- Not tried: a real sign-in of the second account, Azure's signing of such a package, Windows 10.
+
+### Item 8: Google's leftover
+
+The account has the throwaway mark. There is no folder `_retest-...` at its top or in the test folder, so nothing was moved.

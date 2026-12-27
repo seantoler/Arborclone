@@ -2197,6 +2197,7 @@ impl Daemon {
                 let d = self.drive_arg(&p)?;
                 e.set_paused(d.id, method == "drive.pause")?;
                 self.awake_now.notify_one();
+                self.wake.notify_one();
                 json!({"name": d.display_name, "paused": method == "drive.pause"})
             }
             "pause_all" | "resume_all" => {
@@ -2204,6 +2205,7 @@ impl Daemon {
                     e.set_paused(d.id, method == "pause_all")?;
                 }
                 self.awake_now.notify_one();
+                self.wake.notify_one();
                 json!({"paused": method == "pause_all"})
             }
             "ls" => {

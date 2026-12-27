@@ -42,6 +42,7 @@ pub const NOT_DURING_A_MOVE: &[&str] = &[
     "drive.remove_for_good",
     "drive.rename",
     "trash.restore",
+    "trash.put_back",
     "trash.empty",
     "folder.start_new",
     "location.set",

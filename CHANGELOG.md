@@ -12,6 +12,7 @@ What changed for people who use Arborclone. The release notes on the [Releases p
 - **Download now**, on a file or folder that is only in the cloud: downloads it once, without marking it as always kept. It doesn't start when there isn't enough room on the disk, and says how much is missing.
 - **Open on the web**, on an open drive in the panel, and on single files and folders where the service has a page for them.
 - **Delete from the cloud**, on a single item in Arborclone's Trash. It asks first, as Empty Trash does.
+- **A question when many files go at once.** When more than 100 files of a drive are deleted within a minute, Needs attention says so, with **Put them back** and **Leave in Trash**. Until you answer, "Empty the Trash by itself" leaves those files alone.
 
 ### Fixed
 
@@ -28,6 +29,7 @@ What changed for people who use Arborclone. The release notes on the [Releases p
 ### Changed
 
 - **A drive's main folder can't be deleted or moved away in File Explorer any more** while Arborclone is running; that used to disconnect the drive. A notification says how to take the drive off this computer: **Remove…** in Arborclone. Files that Windows deleted first come back as files that are only in the cloud. Renaming the folder still renames the drive.
+- "There isn't enough space" now says that the size needed includes room to spare.
 - The Trash has two icons on each item, **Restore to File Explorer** and **Delete from the cloud**, instead of the word Restore. A folder has the folder's picture and its size.
 - Deleting a folder with many files reaches Arborclone's Trash faster: the cloud is asked about the folder, not about every file in it.
 

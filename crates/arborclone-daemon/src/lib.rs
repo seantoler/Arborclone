@@ -1568,6 +1568,30 @@ impl Daemon {
                 }));
             }
         }
+        // Many files of a drive deleted at once (D-118): put them back, or
+        // leave them. Until then nothing empties them by itself.
+        for m in e.mass_deletes()? {
+            let one = m.files == 1;
+            items.push(json!({
+                "kind": "deleted",
+                "mass_id": m.id,
+                "drive_id": m.drive_id,
+                "files": m.files,
+                "at": m.at,
+                "title": format!(
+                    "{} file{} of {} {} deleted",
+                    m.files,
+                    if one { "" } else { "s" },
+                    name(m.drive_id),
+                    if one { "was" } else { "were" }
+                ),
+                "text": format!(
+                    "{} in {} and still in the cloud.",
+                    if one { "It's" } else { "They're" },
+                    arborclone_core::trash_name()
+                ),
+            }));
+        }
         let mut out: Vec<(attention::Shown, Value)> = items
             .into_iter()
             .map(|mut v| {
@@ -1578,6 +1602,7 @@ impl Daemon {
                         (format!("conflict:{id}"), false, id)
                     }
                     "folder" => ("folder".to_string(), true, 0),
+                    "deleted" => (format!("deleted:{}", v["mass_id"]), true, 0),
                     "move_open" => ("move_open".to_string(), true, 0),
                     "move" => {
                         let id = v["move_id"].as_str().unwrap_or("");
@@ -2449,6 +2474,20 @@ impl Daemon {
                     json!({"restored": 1})
                 }
             }
+            // The two answers to a mass delete's item in Needs attention
+            // (D-118).
+            "trash.put_back" | "trash.leave" => {
+                let id = p
+                    .get("id")
+                    .and_then(Value::as_i64)
+                    .ok_or_else(|| anyhow!("which files?"))?;
+                if method == "trash.put_back" {
+                    json!({"restored": e.put_back_mass_delete(id)?})
+                } else {
+                    e.leave_mass_delete(id)?;
+                    json!({})
+                }
+            }
             "trash.empty" => {
                 // With `ids`: only those entries ("Delete selected from
                 // the cloud"); the question counts what will be deleted.
@@ -2592,8 +2631,9 @@ impl Daemon {
                 let mut n = 0;
                 for (shown, item) in &all {
                     // Nothing syncs until the folder is back, or the file
-                    // is closed: these stay.
-                    if item["kind"] == "folder" || item["kind"] == "move_open" {
+                    // is closed, and only an answer settles a mass delete:
+                    // these stay.
+                    if item["kind"] == "folder" || item["kind"] == "move_open" || item["kind"] == "deleted" {
                         continue;
                     }
                     if key.is_some_and(|k| k != shown.key) || attention::hidden(&d, shown) {

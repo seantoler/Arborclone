@@ -178,6 +178,15 @@ enum TrashCmd {
         #[arg(long)]
         all: bool,
     },
+    /// Many files deleted at once (`attention` lists them as
+    /// `deleted:<number>`): put those files back.
+    PutBack {
+        number: i64,
+    },
+    /// The same: leave those files in the trash.
+    Leave {
+        number: i64,
+    },
     /// Empty the trash and delete those items from the cloud; with IDs
     /// (from `trash list`), only those entries.
     Empty {
@@ -465,6 +474,8 @@ async fn main() -> Result<()> {
         Cmd::Trash(t) => match t {
             TrashCmd::List => ("trash.list", json!({})),
             TrashCmd::Restore { id, all } => ("trash.restore", json!({"id": id, "all": all})),
+            TrashCmd::PutBack { number } => ("trash.put_back", json!({"id": number})),
+            TrashCmd::Leave { number } => ("trash.leave", json!({"id": number})),
             TrashCmd::Empty { yes, ids } if ids.is_empty() => ("trash.empty", json!({"confirm": yes})),
             TrashCmd::Empty { yes, ids } => ("trash.empty", json!({"confirm": yes, "ids": ids})),
         },

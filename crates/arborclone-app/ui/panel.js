@@ -88,6 +88,7 @@ async function downloadNow(at, name) {
       title: `There isn't enough space on ${r.disk}`,
       lines: [
         { parts: [`Downloading ${name} needs `, { strong: size(r.needed) }, `, and ${r.disk} has `, { strong: size(r.free) }, ' free.'] },
+        { text: ROOM_TO_SPARE },
         { text: `Free up at least ${size(r.needed - r.free)} there first. Nothing has been downloaded.` },
       ],
       buttons: [{ label: 'Close', kind: 'primary' }],
@@ -186,6 +187,8 @@ async function noticeAction(n, action, id) {
       case 'move_cancel': await rpc('location.move_cancel'); break;
       case 'emptied': await rpc('drive.emptied_ok', { drive_id: n.drive_id }); break;
       case 'remove': await invoke('panel_drive', { driveId: n.drive_id, action: 'remove' }); return;
+      case 'put_back': await rpc('trash.put_back', { id: n.mass_id }).catch(refused("Can't put them back now")); break;
+      case 'leave': await rpc('trash.leave', { id: n.mass_id }); break;
       default: return;
     }
   } catch (e) { fail(e); }

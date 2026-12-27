@@ -1508,6 +1508,7 @@ async fn the_right_click_menus_and_the_trash_rows_act_on_what_was_clicked() {
             texts(&c, "#dialog p").await,
             [
                 "Downloading PXL_20261206_160404.jpg needs 5.0 GB, and D: has 1.0 GB free.",
+                "The size needed includes room to spare, so that the disk doesn't fill up.",
                 "Free up at least 4.0 GB there first. Nothing has been downloaded."
             ]
         );
@@ -2055,5 +2056,76 @@ async fn not_running_is_said_only_while_it_is_true() {
     })
     .await;
     service.abort();
+    let _ = c.close().await;
+}
+
+/// D-118: "251 files of Books were deleted" on Needs attention, its two
+/// buttons and what they call; no x, since only a button answers it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "drives the tray panel: ARBORCLONE_WEBDRIVER=1, ARBORCLONE_WEBDRIVER_PANEL=1 and --include-ignored"]
+async fn many_files_deleted_at_once_are_answered_with_one_of_two_buttons() {
+    if !enabled() {
+        return;
+    }
+    let tmp = arborclone_testdir::tempdir().unwrap();
+    let pipe = format!(r"\\.\pipe\arborclone-panel-many-{}", std::process::id());
+    let now = FIXED_NOW;
+    *UI.lock().unwrap() = json!({});
+    let asking = || {
+        let mut s = busy_two(now);
+        s["status"]["state"] = json!("Attention needed");
+        s["attention"] = json!({ "items": [{
+            "kind": "deleted", "key": "deleted:3", "mass_id": 3, "drive_id": 1, "drive": "Books", "service": "Drime",
+            "title": "251 files of Books were deleted",
+            "text": "They're in Arborclone's Trash and still in the cloud.",
+            "at": now - 3 * 60_000,
+        }], "dismissed_still_going_on": 0 });
+        s["trash.put_back"] = json!({ "restored": 251 });
+        s["trash.leave"] = json!({});
+        s
+    };
+    let state = Arc::new(Mutex::new(asking()));
+    let calls: Calls = Default::default();
+    tokio::spawn(serve(pipe.clone(), state.clone(), calls.clone()));
+    let driver = start_driver(&pipe, tmp.path());
+    let c = session(&driver).await;
+    wait_until("the panel's page", 30, async || {
+        js(&c, "return typeof refresh === 'function' && !!model;").await == json!(true)
+    })
+    .await;
+    for theme in ["dark", "light"] {
+        js(
+            &c,
+            &format!("localStorage.setItem('appearance', '{theme}'); applyTheme(); return true;"),
+        )
+        .await;
+        for (label, method) in [("Put them back", "trash.put_back"), ("Leave in Trash", "trash.leave")] {
+            show_state(&c, &state, asking(), "setPage('attention')").await;
+            wait_until("the item", 10, async || {
+                texts(&c, ".notice .notice-title").await == ["251 files of Books were deleted"]
+            })
+            .await;
+            assert_eq!(
+                texts(&c, ".notice p").await,
+                ["They're in Arborclone's Trash and still in the cloud."]
+            );
+            assert_eq!(
+                texts(&c, ".notice .notice-actions button").await,
+                ["Put them back", "Leave in Trash"]
+            );
+            assert_eq!(
+                js(&c, "return document.querySelectorAll('.notice .dismiss').length;").await,
+                json!(0)
+            );
+            if label == "Put them back" {
+                shot(&c, &format!("many-files-deleted-{theme}")).await;
+            }
+            calls.lock().unwrap().clear();
+            js(&c, &format!("[...document.querySelectorAll('.notice-actions button')].find(b => b.textContent === {label:?}).click(); return true;")).await;
+            wait_until(method, 10, async || !called(&calls, method).is_empty()).await;
+            assert_eq!(called(&calls, method), [json!({ "id": 3 })]);
+        }
+    }
+    assert_eq!(js(&c, "return window.__errors || [];").await, json!([]));
     let _ = c.close().await;
 }

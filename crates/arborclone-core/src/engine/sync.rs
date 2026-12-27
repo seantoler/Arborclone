@@ -415,9 +415,14 @@ impl Engine {
                 self.touch_parent(drive, &path);
                 self.deleted_with_drive(drive, &path)?;
             }
-            E::LocalCreated { drive, path } | E::LocalModified { drive, path } | E::LocalDeleted { drive, path } => {
+            E::LocalCreated { drive, path } | E::LocalModified { drive, path } => {
                 self.touch_parent(drive, &path);
                 self.enqueue_reconcile(drive, &path, deb)?;
+            }
+            E::LocalDeleted { drive, path } => {
+                self.touch_parent(drive, &path);
+                self.enqueue_reconcile(drive, &path, deb)?;
+                self.db.note_gone(drive, &path, self.now(), true)?;
             }
             E::LocalRenamed { drive, from, to } => {
                 self.forget_came_in(drive, &from);
@@ -734,6 +739,7 @@ impl Engine {
                 if !seen.contains(&c.path) {
                     if c.remote.is_some() || c.synced.is_some() {
                         self.enqueue_reconcile(d.id, &c.path, self.settings.debounce_ms)?;
+                        self.db.note_gone(d.id, &c.path, self.now(), false)?;
                         queued += 1;
                     }
                     continue;
@@ -833,6 +839,9 @@ impl Engine {
             if in_cloud && !it.dirty && want != Want::Download {
                 if let Some(folder) = self.deleted_folder_above(d, p)? {
                     self.enqueue_reconcile(d.id, &folder, 0)?;
+                    if let Some(at) = self.db.gone_at(d.id, p)? {
+                        self.db.note_gone(d.id, &folder, at, false)?;
+                    }
                     return Ok(Outcome::Done);
                 }
             }

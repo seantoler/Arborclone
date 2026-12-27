@@ -18,6 +18,7 @@ pub mod hot;
 pub mod index;
 pub mod interval;
 pub mod logging;
+pub mod mass_delete;
 pub mod move_hold;
 pub mod moves;
 pub mod on_demand;

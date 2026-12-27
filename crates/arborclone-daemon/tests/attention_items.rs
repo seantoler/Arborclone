@@ -331,3 +331,102 @@ async fn drive_list_says_what_each_drive_is_doing() {
     assert_eq!(status_of(&d, one).await, up, "not the other drive");
     d.shutdown();
 }
+
+/// D-118: more than 100 files of a drive deleted within a minute are one
+/// item, which stays until it is answered; "Put them back" restores them.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn many_files_deleted_at_once_are_one_item_until_it_is_answered() {
+    let tmp = Tmp::new("many");
+    let cloud = tmp.0.join("cloud");
+    for i in 0..240 {
+        let p = cloud.join(format!("one/{i:03}.txt"));
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, format!("book {i}")).unwrap();
+    }
+    let (d, one, _) = two_drives(&tmp).await;
+    call(&d, "drive.rename", json!({"drive_id": one, "new_name": "Books"}))
+        .await
+        .unwrap();
+    let drive = d.engine.drive(one).unwrap();
+    let there = |i: usize| {
+        let mut p = d
+            .engine
+            .provider
+            .content_path(&drive, &rel(&format!("{i:03}.txt")))
+            .into_os_string();
+        p.push(arborclone_provider_stub::STUB_EXT);
+        std::path::PathBuf::from(p)
+    };
+    let delete = |files: std::ops::Range<usize>| {
+        for i in files {
+            std::fs::remove_file(there(i)).unwrap();
+            d.engine
+                .handle_event(arborclone_core::ProviderEvent::LocalDeleted {
+                    drive: one,
+                    path: rel(&format!("{i:03}.txt")),
+                })
+                .unwrap();
+        }
+    };
+    let asked = async || -> Vec<Value> { items(&d).await.into_iter().filter(|i| i["kind"] == "deleted").collect() };
+    let wait = async |n: usize| {
+        let t = Instant::now();
+        loop {
+            let a = asked().await;
+            if a.len() == n {
+                return a;
+            }
+            assert!(t.elapsed() < Duration::from_secs(20), "{n} items expected: {a:?}");
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+    };
+
+    delete(0..120);
+    let a = wait(1).await;
+    assert_eq!(a[0]["title"], "120 files of Books were deleted");
+    assert_eq!(a[0]["text"], "They're in Arborclone's Trash and still in the cloud.");
+    assert_eq!((&a[0]["drive_id"], &a[0]["drive"]), (&json!(one), &json!("Books")));
+    assert!(a[0]["at"].as_i64().is_some());
+    assert_eq!(
+        call(&d, "status", json!({})).await.unwrap()["state"],
+        "Attention needed"
+    );
+
+    // Neither the x nor "Dismiss all" is an answer.
+    call(&d, "attention.dismiss", json!({"key": a[0]["key"]}))
+        .await
+        .unwrap();
+    call(&d, "attention.dismiss_all", json!({})).await.unwrap();
+    assert_eq!(asked().await.len(), 1);
+
+    let r = call(&d, "trash.put_back", json!({"id": a[0]["mass_id"]}))
+        .await
+        .unwrap();
+    assert_eq!(r, json!({"restored": 120}));
+    assert_eq!(asked().await, Vec::<Value>::new());
+    assert_eq!(call(&d, "trash.list", json!({})).await.unwrap(), json!([]));
+    assert!((0..120).all(|i| there(i).is_file()), "back in the folder");
+    let again = call(&d, "trash.put_back", json!({"id": a[0]["mass_id"]})).await;
+    assert_eq!(
+        again.unwrap_err().to_string(),
+        "These files are no longer in Arborclone's Trash."
+    );
+
+    // Another delete is another item, and "Leave in Trash" ends it.
+    delete(120..240);
+    let b = wait(1).await;
+    assert_ne!(a[0]["key"], b[0]["key"]);
+    call(&d, "trash.leave", json!({"id": b[0]["mass_id"]})).await.unwrap();
+    assert_eq!(asked().await, Vec::<Value>::new());
+    assert_eq!(
+        call(&d, "trash.list", json!({}))
+            .await
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .len(),
+        120
+    );
+    assert!((0..240).all(|i| cloud.join(format!("one/{i:03}.txt")).is_file()));
+    stopped(d).await;
+}

@@ -2,7 +2,8 @@
 //! entries deleted here more than 7, 30 or 90 days ago, once an hour, by
 //! the same steps and rules as Empty Trash: an entry that changed in the
 //! cloud since is put back, not deleted. A drive that is paused, waiting
-//! for its service or not connected is skipped. Nothing else deletes.
+//! for its service or not connected is skipped, and so are the files of a
+//! mass delete nobody has answered yet (D-118). Nothing else deletes.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -79,10 +80,18 @@ impl Engine {
                 .any(|d| d.id == id && d.state == DriveState::Connected && !d.paused)
                 && self.waiting_for_service(id).is_none()
         };
+        // Many files deleted at once wait for the person's answer; their
+        // time starts with it (D-118).
+        let mut asked = std::collections::HashSet::new();
+        for m in self.db.open_mass_deletes()? {
+            asked.extend(self.db.mass_delete_entries(m.id)?);
+        }
+        let answered = self.db.mass_answers()?;
+        let since = |t: &crate::db::TrashEntry| t.deleted_at.max(answered.get(&t.id).copied().unwrap_or(0));
         let due: Vec<i64> = self
             .trash_list()?
             .into_iter()
-            .filter(|t| t.deleted_at <= before && ready(t.drive_id))
+            .filter(|t| since(t) <= before && !asked.contains(&t.id) && ready(t.drive_id))
             .map(|t| t.id)
             .collect();
         if due.is_empty() {

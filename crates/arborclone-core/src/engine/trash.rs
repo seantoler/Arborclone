@@ -48,6 +48,9 @@ impl Engine {
         let mut items = Vec::new();
         let mut downloaded = Vec::new();
         let mut size = 0;
+        // Those that go with this delete: what is in the Trash already went
+        // with its own.
+        let mut files = 0;
         let subtree = if it.is_dir {
             self.db.subtree(d.id, &it.path)?
         } else {
@@ -61,6 +64,7 @@ impl Engine {
             if let Some(m) = r.remote.clone().or_else(|| r.synced.clone()) {
                 if !m.is_dir {
                     size += m.size.max(0);
+                    files += i64::from(r.local_state != LocalState::Trashed);
                 }
                 items.push((r.path.clone(), m));
             }
@@ -73,17 +77,26 @@ impl Engine {
             self.db.upsert_item(&r)?;
         }
         // Any queued work for the deleted paths is moot.
-        self.db.insert_trash(&TrashEntry {
+        let now = self.now();
+        let entry = TrashEntry {
             id: 0,
             drive_id: d.id,
             path: it.path.clone(),
             is_dir: it.is_dir,
             size,
-            deleted_at: self.now(),
+            deleted_at: now,
             snapshot: TrashSnapshot { items, downloaded },
             status: "pending".into(),
             note: None,
-        })?;
+        };
+        let gone_at = self.db.gone_at(d.id, &it.path)?.unwrap_or(now);
+        self.db.insert_deleted(
+            &entry,
+            gone_at,
+            files,
+            now,
+            (super::mass_delete::MANY_FILES, super::mass_delete::WITHIN_MS),
+        )?;
         self.db.log_activity(
             Some(d.id),
             Some(&it.path),
@@ -204,13 +217,11 @@ impl Engine {
         }
         // What was deleted on its own before the folder was has a row of its
         // own in the Trash, and stays there.
-        let own: Vec<RelPath> = self
-            .db
-            .trash(Some("pending"))?
-            .into_iter()
-            .filter(|o| o.id != id && o.drive_id == d.id && o.path != t.path && o.path.starts_with(&t.path))
-            .map(|o| o.path)
-            .collect();
+        let own = if t.is_dir {
+            self.db.pending_trash_beneath(d.id, &t.path)?
+        } else {
+            Vec::new()
+        };
         rows.retain(|r| !own.iter().any(|o| r.path.starts_with(o)));
         rows.sort_by_key(|r| r.path.depth());
         for mut r in rows {

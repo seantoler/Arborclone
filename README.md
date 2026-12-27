@@ -98,6 +98,7 @@ Deleting a file or folder in the Arborclone folder **does not delete it from the
 - **Delete from the cloud** (the bin on an item) deletes only that item in the cloud. It asks first, too, unless you turned that off.
 - **Empty Trash…** deletes everything in the Trash from the cloud. It asks first, unless you turned that off. Where a service has a trash of its own (Google Drive and OneDrive do), the files go there, so you can still get them back on its website for a while.
 - The Trash can empty itself after 7, 30 or 90 days. This is off unless you turn it on in **Settings**, **General**.
+- When more than 100 files of a drive are deleted within a minute, Arborclone asks about them under **Needs attention**: **Put them back** or **Leave in Trash**. Until you answer, the Trash doesn't empty those files by itself.
 - If the file changed in the cloud after you deleted it here, emptying the trash keeps it and restores it instead.
 
 Files deleted in the cloud are removed here too. If you had downloaded them, the local copy goes to the Windows Recycle Bin.

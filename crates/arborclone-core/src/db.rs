@@ -214,6 +214,25 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE items ADD COLUMN name_key TEXT;
     CREATE INDEX items_name ON items (name_key);
     "#,
+    // 13: many files deleted at once (D-118). `ops.gone_at`: when the file
+    // a step is about was seen to be gone here. `trash.gone_at` the same,
+    // `files` how many files went with the entry, `mass` the mass delete it
+    // is part of. Entries from before are part of none.
+    r#"
+    ALTER TABLE ops ADD COLUMN gone_at INTEGER;
+    ALTER TABLE trash ADD COLUMN gone_at INTEGER;
+    ALTER TABLE trash ADD COLUMN files INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE trash ADD COLUMN mass INTEGER;
+    CREATE INDEX trash_mass ON trash(mass) WHERE mass IS NOT NULL;
+    CREATE TABLE mass_deletes (
+        id INTEGER PRIMARY KEY,
+        drive_id INTEGER NOT NULL REFERENCES drives(id) ON DELETE CASCADE,
+        first_at INTEGER NOT NULL,
+        last_at INTEGER NOT NULL,
+        added_at INTEGER NOT NULL,
+        answered_at INTEGER
+    );
+    "#,
 ];
 
 /// What search compares: an item's name, lowercased (Unicode).
@@ -234,6 +253,18 @@ pub struct NameHit {
 
 /// Rows of All activity kept for each drive (and for those of no drive).
 pub const ACTIVITY_KEPT_PER_DRIVE: i64 = 1000;
+
+/// A mass delete as the database keeps it ([`Db::open_mass_deletes`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MassRow {
+    pub id: i64,
+    pub drive_id: DriveId,
+    pub first_at: i64,
+    /// When the last entry was added to it.
+    pub added_at: i64,
+    /// Its files still in the Trash.
+    pub files: i64,
+}
 
 /// The kind of a row that says a file was NOT downloaded: a program asked
 /// for it in the background and was refused.
@@ -546,6 +577,23 @@ fn trash_from_row(r: &Row) -> DbResult<TrashEntry> {
         status: r.get(7)?,
         note: r.get(8)?,
     })
+}
+
+fn insert_trash_row(c: &Connection, t: &TrashEntry) -> DbResult<i64> {
+    c.execute(
+        "INSERT INTO trash (drive_id, path, is_dir, size, deleted_at, remote_snapshot_json, status, note) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        params![
+            t.drive_id,
+            t.path.as_str(),
+            t.is_dir,
+            t.size,
+            t.deleted_at,
+            serde_json::to_string(&t.snapshot).unwrap_or_default(),
+            t.status,
+            t.note
+        ],
+    )?;
+    Ok(c.last_insert_rowid())
 }
 
 /// SQL condition "path is `?n` or below it", without LIKE (names may contain `%` or `_`).
@@ -919,7 +967,7 @@ impl Db {
     pub fn clear_drive_state(&self, id: DriveId) -> DbResult<()> {
         let mut c = self.lock();
         let tx = c.transaction()?;
-        for t in ["items", "trash", "ops", "conflicts"] {
+        for t in ["items", "trash", "mass_deletes", "ops", "conflicts"] {
             tx.execute(&format!("DELETE FROM {t} WHERE drive_id = ?1"), [id])?;
         }
         tx.commit()
@@ -1222,21 +1270,7 @@ impl Db {
     // ---------------- trash ----------------
 
     pub fn insert_trash(&self, t: &TrashEntry) -> DbResult<i64> {
-        let c = self.lock();
-        c.execute(
-            "INSERT INTO trash (drive_id, path, is_dir, size, deleted_at, remote_snapshot_json, status, note) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-            params![
-                t.drive_id,
-                t.path.as_str(),
-                t.is_dir,
-                t.size,
-                t.deleted_at,
-                serde_json::to_string(&t.snapshot).unwrap_or_default(),
-                t.status,
-                t.note
-            ],
-        )?;
-        Ok(c.last_insert_rowid())
+        insert_trash_row(&self.lock(), t)
     }
 
     pub fn trash(&self, status: Option<&str>) -> DbResult<Vec<TrashEntry>> {
@@ -1275,6 +1309,179 @@ impl Db {
             params![id, status, note],
         )?;
         Ok(())
+    }
+
+    // ---------------- many files deleted at once (D-118) ----------------
+
+    /// The step for `path` is there because the file was seen to be gone at
+    /// `at`. `again`: reported now, so this is the time that counts;
+    /// otherwise a time noted before stays.
+    pub fn note_gone(&self, drive: DriveId, path: &RelPath, at: i64, again: bool) -> DbResult<()> {
+        self.lock().execute(
+            "UPDATE ops SET gone_at = CASE WHEN ?4 THEN ?3 ELSE coalesce(gone_at, ?3) END
+             WHERE drive_id = ?1 AND path = ?2 AND kind = 'reconcile' AND state = 'pending'",
+            params![drive, path.as_str(), at, again],
+        )?;
+        Ok(())
+    }
+
+    /// When `path` was seen to be gone, as its step has it.
+    pub fn gone_at(&self, drive: DriveId, path: &RelPath) -> DbResult<Option<i64>> {
+        self.lock()
+            .prepare_cached("SELECT max(gone_at) FROM ops WHERE drive_id = ?1 AND path = ?2 AND kind = 'reconcile'")?
+            .query_row(params![drive, path.as_str()], |r| r.get(0))
+    }
+
+    /// Whether steps for files that went are still on their way to the
+    /// Trash, or back out of it (D-113). One that was tried and waits for
+    /// its next try isn't counted.
+    pub fn deletes_under_way(&self, drive: DriveId) -> DbResult<bool> {
+        self.lock()
+            .prepare_cached(
+                "SELECT EXISTS (SELECT 1 FROM ops WHERE drive_id = ?1
+                 AND (kind = 'putback' OR (kind = 'reconcile' AND gone_at IS NOT NULL))
+                 AND (state = 'running' OR (state = 'pending' AND attempts = 0)))",
+            )?
+            .query_row([drive], |r| r.get(0))
+    }
+
+    /// A delete made here goes into the Trash: `files` files that went at
+    /// `gone_at`. With more than `many` of them within `within` ms it is
+    /// part of a mass delete: the one still open around that time, or a new
+    /// one with all the entries of that time.
+    pub fn insert_deleted(
+        &self,
+        t: &TrashEntry,
+        gone_at: i64,
+        files: i64,
+        now: i64,
+        (many, within): (i64, i64),
+    ) -> DbResult<i64> {
+        let mut c = self.lock();
+        let tx = c.transaction()?;
+        let id = insert_trash_row(&tx, t)?;
+        tx.execute(
+            "UPDATE trash SET gone_at = ?2, files = ?3 WHERE id = ?1",
+            params![id, gone_at, files],
+        )?;
+        let open: Option<i64> = tx
+            .prepare_cached(
+                "SELECT m.id FROM mass_deletes m WHERE m.drive_id = ?1 AND m.answered_at IS NULL
+                 AND ?2 BETWEEN m.first_at - ?3 AND m.last_at + ?3
+                 AND EXISTS (SELECT 1 FROM trash t WHERE t.mass = m.id AND t.status = 'pending' AND t.files > 0)
+                 ORDER BY m.id DESC LIMIT 1",
+            )?
+            .query_row(params![t.drive_id, gone_at, within], |r| r.get(0))
+            .optional()?;
+        let (mass, add) = match open {
+            Some(m) => (Some(m), vec![(id, gone_at)]),
+            None => {
+                let near: Vec<(i64, i64, i64)> = tx
+                    .prepare_cached(
+                        "SELECT id, gone_at, files FROM trash WHERE drive_id = ?1 AND status = 'pending'
+                         AND mass IS NULL AND gone_at BETWEEN ?2 - ?3 AND ?2 + ?3 ORDER BY gone_at, id",
+                    )?
+                    .query_map(params![t.drive_id, gone_at, within], |r| {
+                        Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+                    })?
+                    .collect::<DbResult<_>>()?;
+                // Every stretch of that length with enough files in it.
+                let mut add = std::collections::BTreeMap::new();
+                for (i, (_, from, _)) in near.iter().enumerate() {
+                    let stretch: Vec<_> = near[i..].iter().take_while(|(_, at, _)| *at <= from + within).collect();
+                    if stretch.iter().map(|(_, _, n)| n).sum::<i64>() > many {
+                        add.extend(stretch.iter().map(|(id, at, _)| (*id, *at)));
+                    }
+                }
+                if add.is_empty() {
+                    (None, Vec::new())
+                } else {
+                    tx.execute(
+                        "INSERT INTO mass_deletes (drive_id, first_at, last_at, added_at) VALUES (?1, ?2, ?2, ?3)",
+                        params![t.drive_id, gone_at, now],
+                    )?;
+                    (Some(tx.last_insert_rowid()), add.into_iter().collect())
+                }
+            }
+        };
+        if let Some(m) = mass {
+            for (id, at) in add {
+                tx.execute("UPDATE trash SET mass = ?2 WHERE id = ?1", params![id, m])?;
+                tx.execute(
+                    "UPDATE mass_deletes SET first_at = min(first_at, ?2), last_at = max(last_at, ?2), added_at = ?3 WHERE id = ?1",
+                    params![m, at, now],
+                )?;
+            }
+        }
+        tx.commit()?;
+        Ok(id)
+    }
+
+    /// The mass deletes nobody has answered yet that still have files in
+    /// the Trash, the first one first.
+    pub fn open_mass_deletes(&self) -> DbResult<Vec<MassRow>> {
+        let c = self.lock();
+        let mut st = c.prepare_cached(
+            "SELECT m.id, m.drive_id, m.first_at, m.added_at, sum(t.files) AS n
+             FROM mass_deletes m JOIN trash t ON t.mass = m.id
+             WHERE m.answered_at IS NULL AND t.status = 'pending'
+             GROUP BY m.id HAVING n > 0 ORDER BY m.id",
+        )?;
+        let rows = st.query_map([], |r| {
+            Ok(MassRow {
+                id: r.get(0)?,
+                drive_id: r.get(1)?,
+                first_at: r.get(2)?,
+                added_at: r.get(3)?,
+                files: r.get(4)?,
+            })
+        })?;
+        rows.collect()
+    }
+
+    /// The entries of a mass delete still in the Trash, folders before what
+    /// is in them.
+    pub fn mass_delete_entries(&self, mass: i64) -> DbResult<Vec<i64>> {
+        let c = self.lock();
+        let mut st = c.prepare_cached(
+            "SELECT id FROM trash WHERE mass = ?1 AND status = 'pending'
+             ORDER BY length(path) - length(replace(path, '/', '')), id",
+        )?;
+        let rows = st.query_map([mass], |r| r.get(0))?;
+        rows.collect()
+    }
+
+    pub fn answer_mass_delete(&self, mass: i64, at: i64) -> DbResult<()> {
+        self.lock().execute(
+            "UPDATE mass_deletes SET answered_at = ?2 WHERE id = ?1 AND answered_at IS NULL",
+            params![mass, at],
+        )?;
+        Ok(())
+    }
+
+    /// When each entry of an answered mass delete was answered about, by
+    /// the entry's ID.
+    pub fn mass_answers(&self) -> DbResult<std::collections::HashMap<i64, i64>> {
+        let c = self.lock();
+        let mut st = c.prepare_cached(
+            "SELECT t.id, m.answered_at FROM trash t JOIN mass_deletes m ON m.id = t.mass
+             WHERE t.status = 'pending' AND m.answered_at IS NOT NULL",
+        )?;
+        let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        rows.collect()
+    }
+
+    /// The paths of the pending entries beneath the folder `path`.
+    pub fn pending_trash_beneath(&self, drive: DriveId, path: &RelPath) -> DbResult<Vec<RelPath>> {
+        let c = self.lock();
+        let mut st = c.prepare_cached(&format!(
+            "SELECT path FROM trash WHERE drive_id = ?1 AND status = 'pending' AND path <> ?2 AND {}",
+            subtree_sql("path", 2)
+        ))?;
+        let rows = st.query_map(params![drive, path.as_str()], |r| {
+            Ok(RelPath::from_normalized(r.get(0)?))
+        })?;
+        rows.collect()
     }
 
     // ---------------- ops journal ----------------

@@ -109,6 +109,7 @@ impl Engine {
         let was_gone = self.status_here(d, p)? == LocalStatus::Absent;
         if let Some(t) = self.db.pending_trash_covering(d.id, p)? {
             self.restore_trash(t.id, Some(NOTE))?;
+            self.db.was_no_delete(t.id, super::mass_delete::MANY_FILES)?;
         } else if was_gone {
             // The folders it was in first: they were deleted after it, so
             // their own steps come later, and a folder that is back without

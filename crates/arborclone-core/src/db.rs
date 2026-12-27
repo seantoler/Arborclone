@@ -1337,7 +1337,11 @@ impl Db {
                 params![new, files, id],
             )?;
         }
-        tx.execute("UPDATE trash SET status = 'restored', note = NULL WHERE id = ?1", [id])?;
+        // Its files are counted with the parts from now on.
+        tx.execute(
+            "UPDATE trash SET status = 'restored', note = NULL, files = 0 WHERE id = ?1",
+            [id],
+        )?;
         tx.commit()
     }
 
@@ -1487,6 +1491,29 @@ impl Db {
         )?;
         let rows = st.query_map([mass], |r| r.get(0))?;
         rows.collect()
+    }
+
+    /// The files of entry `id` came back because their main folder was not
+    /// deleted: nobody deleted them, so they are part of no mass delete. One
+    /// that is not more than `many` files without them was none.
+    pub fn was_no_delete(&self, id: i64, many: i64) -> DbResult<()> {
+        let mut c = self.lock();
+        let tx = c.transaction()?;
+        let mass: Option<i64> = tx
+            .query_row("SELECT mass FROM trash WHERE id = ?1", [id], |r| r.get(0))
+            .optional()?
+            .flatten();
+        if let Some(m) = mass {
+            tx.execute("UPDATE trash SET mass = NULL WHERE id = ?1", [id])?;
+            // Those restored or emptied by hand meanwhile were deleted too.
+            let left: i64 = tx.query_row("SELECT coalesce(sum(files), 0) FROM trash WHERE mass = ?1", [m], |r| {
+                r.get(0)
+            })?;
+            if left <= many && tx.execute("DELETE FROM mass_deletes WHERE id = ?1 AND answered_at IS NULL", [m])? > 0 {
+                tx.execute("UPDATE trash SET mass = NULL WHERE mass = ?1", [m])?;
+            }
+        }
+        tx.commit()
     }
 
     pub fn answer_mass_delete(&self, mass: i64, at: i64) -> DbResult<()> {

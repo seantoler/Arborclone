@@ -65,6 +65,10 @@ fn in_trash(h: &H) -> usize {
     h.eng.trash_list().unwrap().len()
 }
 
+fn ids(h: &H) -> Vec<i64> {
+    h.eng.trash_list().unwrap().iter().map(|t| t.id).collect()
+}
+
 fn deletes(h: &H) -> usize {
     h.mock.count("operations/deletefile") + h.mock.count("operations/purge") + h.mock.count("operations/rmdir")
 }
@@ -314,6 +318,62 @@ async fn files_that_come_back_with_their_main_folder_are_never_asked_about() {
         assert_eq!(asked(&h), []);
     }
     assert_eq!(in_trash(&h), 0);
+}
+
+/// `gone` files deleted on purpose, and within the same minute the main
+/// folder with `back` files more, which Arborclone does not let go.
+async fn some_and_then_the_main_folder(gone: usize, back: usize) -> H {
+    let h = drive(gone + back).await;
+    for i in 0..gone {
+        delete_here(&h, &name(i));
+    }
+    settle(&h).await;
+    h.clock.advance(5_000);
+    for i in gone..gone + back {
+        delete_here(&h, &name(i));
+    }
+    // They reached the Trash before Windows came to the main folder.
+    h.clock.advance(2_000);
+    h.eng.run_until_idle(true, 10_000).await.unwrap();
+    assert_eq!(in_trash(&h), gone + back);
+    for i in gone..gone + back {
+        h.eng
+            .handle_event(ProviderEvent::LocalDeletedWithDrive {
+                drive: h.d.id,
+                path: rp(&name(i)),
+            })
+            .unwrap();
+    }
+    for _ in 0..60 {
+        h.clock.advance(250);
+        h.eng.run_due().await.unwrap();
+    }
+    h.clock.advance(60_000);
+    h.eng.run_due().await.unwrap();
+    assert_eq!(in_trash(&h), gone, "what was deleted on purpose stays there");
+    h
+}
+
+/// Seen in File Explorer: "1 file of Books was deleted", for the one file
+/// deleted half a minute before the main folder.
+#[tokio::test]
+async fn a_few_files_deleted_before_a_main_folder_that_stayed_are_no_mass_delete() {
+    for gone in [1, 3, 100] {
+        let h = some_and_then_the_main_folder(gone, 150).await;
+        assert_eq!(asked(&h), [], "{gone} files");
+        assert_eq!(h.eng.unanswered_in(&ids(&h)).unwrap(), [], "{gone} files");
+    }
+}
+
+#[tokio::test]
+async fn many_files_deleted_before_a_main_folder_that_stayed_are_still_asked_about() {
+    let h = some_and_then_the_main_folder(120, 150).await;
+    let a = asked(&h);
+    assert_eq!(a.iter().map(|a| a.files).collect::<Vec<_>>(), [120]);
+    // One of them restored by hand: the others are asked about all the same.
+    h.eng.restore_trash(ids(&h)[0], None).unwrap();
+    settle(&h).await;
+    assert_eq!(asked(&h).iter().map(|a| a.files).collect::<Vec<_>>(), [119]);
 }
 
 /// The folder the files were in, deleted minutes after them, has a row of

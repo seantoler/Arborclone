@@ -2,9 +2,28 @@
 
 Doop canvas "Arborclone": https://doop.design/c/pWLvnNwiWy
 Each frame renders publicly as a PNG at https://doop.design/i/<id>.png?scale=2
-PNGs go into docs/design/frames/ (file name = the frame name, lower case, spaces as hyphens, then -dark or -light). On 24 Dec 2026 only the 26 in the Move section are new; the others are already in the repo.
+PNGs go into docs/design/frames/ (file name = the frame name, lower case, spaces as hyphens, then -dark or -light). The 26 in the Move section came on 24 Dec 2026; the section "Right-click menus, Trash rows and tooltips" on 25 Dec. The others are already in the repo.
 
 Status on 24 Dec 2026: **every frame in the tables down to "Dialogs and menus" is approved by Sean.** The batch 2 notes below are from 19 Dec and are built. Build only from these. Anything on the canvas's "Archive (superseded)" page is not to be built.
+
+## Right-click menus, Trash rows and tooltips (25 Dec 2026, for the menus' batch)
+
+DESIGN.md section 12 has the rules, and each frame's HTML holds a note for the builder. All of them are approved by Sean (25 Dec 2026).
+
+| Frame | Size | Dark | Light |
+|---|---|---|---|
+| right-click a drive | 400 × 640 | 59QadT8TiG | l2j-RICAFu |
+| right-click a file on this computer | 400 × 640 | e5tcuIUcMS | Ddm_CVSxWv |
+| right-click a cloud-only file | 400 × 640 | KTu96s_zur | EPtLFGkpOA |
+| right-click an item in the Trash | 400 × 640 | TOI_eoPhAI | 0C_aQblEH6 |
+| Delete from the cloud question | 400 × 640 | LCOcEDE35i | lw1aXMksNW |
+| Trash (changed: two icons per row, no cloud mark) | 400 × 640 | bkdr9JbBfr | tShxTbyFZk |
+| Trash, long names | 400 × 640 | 41qx54aJqF | YSQtbAni30 |
+| Tooltips | 416 × 740 | 96ZSZ-r4pk | pP4VTVnyg1 |
+| top bar tooltip (changed) | 400 × 319 | q-wpAavgco | (dark only) |
+| how a tooltip opens, loops (for the motion batch) | 368 × 310 | MGu9E-wOz7 | Jm9m8VgKjU |
+
+Missing in the app today, though approved earlier: the "Open on the web" button on an open drive (Cloud drives, l-TJ6VNoNL).
 
 ## Move the Arborclone folder (24 Dec 2026, for Move PR 2)
 
@@ -106,7 +125,7 @@ The canvas's Components page has one frame per component (not marked approved; t
 
 ## Files beside this one
 
-- DESIGN.md: the design rules, copied from the Project's master on 24 Dec 2026 (the master wins if they ever differ). Replaces the copy in docs/design/.
+- DESIGN.md: the design rules, brought up to the Project's master on 25 Dec 2026 (the master wins if they ever differ). Replaces the copy in docs/design/.
 - tokens.css: the canvas tokens, light in :root, dark in [data-theme="dark"]. Unchanged since batch 1.
 - arborclone-mark.svg, arborclone-leaf.svg: unchanged since batch 1.
 - arbor/: the All set arbor drawn for each number of drives from 1 to 24 (SVG, no background; since 22 Dec), `badge.json` (the badge's left and top in percent), `arbor4.py`, and `Arborclone arbor - new strand animation.svg`, which carries the animation's CSS for the 8-drive drawing (the motion itself belongs to the last batch).

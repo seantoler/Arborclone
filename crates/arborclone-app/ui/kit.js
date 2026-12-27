@@ -37,6 +37,7 @@ const ICONS = {
   right: '<path d="M9.5 6l6 6-6 6"/>',
   down: '<path d="M6 9.5l6 6 6-6"/>',
   check: '<circle cx="12" cy="12" r="8.5"/><path d="M8.5 12.2l2.4 2.4 4.6-4.8"/>',
+  undo: '<path d="M8.5 4.5L4 9l4.5 4.5"/><path d="M4 9h10.5a5.2 5.2 0 0 1 0 10.4h-2.5"/>',
   up_arrow: '<path d="M12 19V5M6 11l6-6 6 6"/>',
   down_arrow: '<path d="M12 5v14M6 13l6 6 6-6"/>',
   warning: '<path d="M12 4.5l8.5 15h-17zM12 10v4.5"/><circle cx="12" cy="17" r=".6" fill="currentColor"/>',
@@ -66,6 +67,10 @@ function icon(name, cls) {
 for (const b of document.querySelectorAll('[data-icon]')) b.prepend(icon(b.dataset.icon));
 
 // --------------------------------------------------------------- tooltip
+// One tooltip for the whole app (DESIGN.md section 12): the menus' box in
+// the leaf shape, a square corner by the thing it belongs to. `data-tip` is
+// its first line, `data-tip-more` a quieter second one. Never Windows' own
+// (`title`).
 // The page may have its own #tooltip and #menu; a window without them gets
 // them here.
 for (const [id, cls, role] of [['tooltip', 'tooltip hidden', 'tooltip'], ['menu', 'menu hidden', 'menu']]) {
@@ -75,15 +80,20 @@ const tip = $('tooltip');
 let tipTimer = null;
 function showTip(target) {
   const text = target.dataset.tip;
-  if (!text) return;
-  tip.textContent = text;
+  if (!text || !target.isConnected) return;
+  tip.replaceChildren(el('div', { text }));
+  if (target.dataset.tipMore) tip.append(el('div', { class: 'more', text: target.dataset.tipMore }));
   tip.classList.remove('hidden');
   const r = target.getBoundingClientRect();
-  const w = tip.offsetWidth;
-  const x = Math.max(8, Math.min(window.innerWidth - w - 8, r.left + r.width / 2 - w / 2));
+  const [w, h] = [tip.offsetWidth, tip.offsetHeight];
+  // By its left edge, or by its right one for a button on the right.
+  const right = target.matches('button') && r.left + r.width / 2 > window.innerWidth / 2;
+  const x = Math.max(8, Math.min(window.innerWidth - w - 8, right ? r.right - w : r.left));
+  const above = r.bottom + 8 + h > window.innerHeight - 4 && r.top - 8 - h >= 4;
+  const y = above ? r.top - 8 - h : Math.min(r.bottom + 8, window.innerHeight - h - 4);
   tip.style.left = `${Math.round(x)}px`;
-  tip.style.top = `${Math.round(r.bottom + 8)}px`;
-  tip.style.setProperty('--pointer', `${Math.round(r.left + r.width / 2 - x)}px`);
+  tip.style.top = `${Math.round(y)}px`;
+  tip.classList.toggle('other-corner', right !== above);
 }
 function hideTip() {
   clearTimeout(tipTimer);
@@ -103,9 +113,11 @@ document.addEventListener('focusin', (e) => {
 document.addEventListener('pointerdown', hideTip);
 
 // ------------------------------------------------------------------ menu
-// Menu, MenuItem: the More button's menu and a drive's ••• menu.
+// Menu, MenuItem: the More button's menu, a drive's ••• menu, and the
+// right-click menus.
 const menu = $('menu');
 let menuFor = null;
+let menuByKey = false;
 function menuOpen() {
   return !menu.classList.contains('hidden');
 }
@@ -113,24 +125,42 @@ function closeMenu() {
   menu.classList.add('hidden');
   if (menuFor) menuFor.classList.remove('pressed');
   menuFor = null;
+  unmark();
 }
-function openMenu(button, items) {
+// At a button, or with `at` ({ x, y }) at the pointer.
+function openMenu(button, items, at) {
   hideTip();
-  if (menuFor === button) return closeMenu();
+  if (menuFor === button && !at) return closeMenu();
+  const key = marked;
   closeMenu();
+  if (at) mark(key);
   const nodes = [];
   for (const it of items) {
     if (it === '-') { nodes.push(el('div', { class: 'menu-sep', role: 'separator' })); continue; }
-    const b = el('button', { class: 'menu-item', role: 'menuitem' });
+    const b = el('button', { class: `menu-item${it.danger ? ' danger' : ''}`, role: 'menuitem' });
     if (it.icon) b.append(icon(it.icon));
     b.append(el('span', { text: it.label }));
-    b.onclick = () => { closeMenu(); it.run(); };
+    b.onclick = () => {
+      const back = menuByKey && menuFor;
+      closeMenu();
+      if (back && back.isConnected) back.focus();
+      it.run();
+    };
     nodes.push(b);
   }
   menu.replaceChildren(...nodes);
   menu.classList.remove('hidden');
-  const r = button.getBoundingClientRect();
+  const r = at ? { left: at.x, right: at.x, top: at.y, bottom: at.y } : button.getBoundingClientRect();
   const w = menu.offsetWidth;
+  if (at) {
+    // At the pointer, moved only as far as it takes to be all inside.
+    const h = menu.offsetHeight;
+    menu.style.left = `${Math.round(Math.max(8, Math.min(window.innerWidth - w - 8, at.x)))}px`;
+    menu.style.top = `${Math.round(Math.max(8, Math.min(window.innerHeight - h - 8, at.y)))}px`;
+    menuFor = button;
+    menu.querySelector('.menu-item').focus();
+    return;
+  }
   menu.style.left = `${Math.round(Math.max(8, Math.min(window.innerWidth - w - 8, r.right - w)))}px`;
   const below = r.bottom + 4;
   const h = menu.offsetHeight;
@@ -149,6 +179,87 @@ menu.addEventListener('keydown', (e) => {
   if (e.key === 'ArrowUp') { items[(i - 1 + items.length) % items.length].focus(); e.preventDefault(); }
 });
 
+// Right-click menus (DESIGN.md section 12): on right-click, the Menu key
+// and Shift+F10, at the pointer. A row that has one carries `data-key`,
+// which stays the same when the list is drawn again, and a function `menu`
+// that gives its entries, asked when it opens. What the entries act on was
+// settled then: a list drawn again meanwhile changes nothing.
+let marked = null;
+let menuAsked = 0;
+function byKey(key) {
+  return key === null ? null : document.querySelector(`[data-key="${CSS.escape(key)}"]`);
+}
+function unmark() {
+  marked = null;
+  for (const e of document.querySelectorAll('.marked')) e.classList.remove('marked');
+}
+function mark(key) {
+  unmark();
+  marked = key;
+  const e = byKey(key);
+  if (e) e.classList.add('marked');
+}
+async function contextMenu(row, at, byKeyboard) {
+  const mine = ++menuAsked;
+  hideTip();
+  closeMenu();
+  const key = row.dataset.key;
+  mark(key);
+  let items = [];
+  try { items = await row.menu(); } catch (e) { console.warn(errorText(e)); }
+  // Something else was clicked, or another menu asked for, meanwhile.
+  if (mine !== menuAsked) return;
+  const now = byKey(key);
+  if (!items.length || !now) return unmark();
+  openMenu(now, items, at);
+  menuByKey = byKeyboard;
+}
+function rowOf(target) {
+  const row = target.closest && target.closest('[data-key]');
+  return row && row.menu ? row : null;
+}
+let keyMenuAt = 0;
+document.addEventListener('contextmenu', (e) => {
+  if (e.target.closest('input, textarea')) return;
+  // Never the browser's own menu; and none twice for one key.
+  e.preventDefault();
+  if (performance.now() - keyMenuAt < 600) return;
+  const row = rowOf(e.target);
+  if (row && !dialogOpen()) contextMenu(row, { x: e.clientX, y: e.clientY }, false);
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'ContextMenu' && !(e.shiftKey && e.key === 'F10')) return;
+  const row = rowOf(e.target);
+  if (!row || dialogOpen() || menuOpen()) return;
+  e.preventDefault();
+  keyMenuAt = performance.now();
+  const r = row.getBoundingClientRect();
+  contextMenu(row, { x: r.left + 48, y: Math.min(r.bottom - 8, r.top + 44) }, true);
+});
+document.addEventListener('pointerdown', () => { if (!menuOpen()) { menuAsked++; unmark(); } }, true);
+
+// Draw a list again without losing what the person is at: the marked row
+// stays marked, and the keyboard's focus stays on its row or, when that
+// row is gone, goes to the list itself, never to the row that moved up.
+function redraw(list, nodes) {
+  const at = document.activeElement;
+  const had = at && at !== list && list.contains(at);
+  const row = had ? at.closest('[data-key]') : null;
+  const key = row && row.dataset.key;
+  const part = had ? at.dataset.part : null;
+  const top = list.scrollTop;
+  list.replaceChildren(...nodes);
+  list.scrollTop = top;
+  if (marked !== null) {
+    const e = byKey(marked);
+    if (e) { e.classList.add('marked'); if (menuOpen()) menuFor = e; }
+  }
+  if (!had) return;
+  const now = key ? byKey(key) : null;
+  const to = now && (part ? now.querySelector(`[data-part="${part}"]`) : now);
+  (to || list).focus({ preventScroll: true });
+}
+
 // ------------------------------------------------------------ components
 const MARKS = { up: ['up_arrow', 'info'], down: ['down_arrow', 'info'], ok: ['check', 'ok'], problem: ['warning', 'danger'], attention: ['warning', 'warn'], retry: ['retry', 'info'], local: ['check', 'ok'], cloud: ['cloud', 'muted'] };
 const MARK_NAMES = { up: 'Uploading', down: 'Downloading', ok: 'Done', problem: 'Problem', attention: 'Needs attention', retry: 'Will try again', local: 'On this computer', cloud: 'Cloud only' };
@@ -157,10 +268,10 @@ const MARK_NAMES = { up: 'Uploading', down: 'Downloading', ok: 'Done', problem: 
 function fileRow(f) {
   const chip = el('span', { class: `chip kind-${f.kind}`, text: f.chip || '' });
   if (f.kind === 'folder') chip.append(icon('folder'));
-  const text = el('div', { class: 'file-text' },
-    el('div', { class: 'file-name', text: f.name, title: f.name }),
+  const text = el('div', { class: 'file-text', 'data-tip': f.name, 'data-tip-more': f.place || undefined },
+    el('div', { class: 'file-name', text: f.name }),
     el('div', { class: 'meta', text: f.meta }));
-  const row = el('div', { class: 'file-row' }, chip, text);
+  const row = el('div', { class: 'file-row', 'data-key': f.key || undefined }, chip, text);
   const m = MARKS[f.mark];
   if (m) {
     const mk = el('span', { class: `mark tone-${m[1]}`, role: 'img', 'aria-label': MARK_NAMES[f.mark] });
@@ -300,6 +411,8 @@ document.addEventListener('keydown', (e) => {
       closeDialog();
     }
   }
+  // A key held down opened it: that is no answer to it.
+  if ((e.key === 'Enter' || e.key === ' ') && e.repeat && dialogOpen()) e.preventDefault();
   // Tab stays inside the dialog.
   if (e.key === 'Tab' && dialogOpen()) {
     const f = [...$('dialog').querySelectorAll('button, input')].filter((x) => !x.disabled);

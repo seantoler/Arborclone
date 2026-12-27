@@ -1,6 +1,6 @@
 # The Drime trial
 
-**Built, not yet run against Drime on GitHub** (D-110). First written as a plan, 26 Dec 2026; the owner's five changes of the same day are in it. The retest kit against the real Drime, on GitHub's Windows machine, started by hand. Each statement says where it comes from when it was not tried: "read" means in Drime's, GitHub's or rclone's own pages or source, "guess" means a guess.
+**Built (D-110) and run on GitHub on 26 Dec 2026:** *Look only* passed; the checks: 39 of 39 expected passed, and check 11 failed, because a limited token gets no account name at `cli/loggedUser` (`PROGRESS.md`). First written as a plan, 26 Dec 2026; the owner's five changes of the same day are in it. The retest kit against the real Drime, on GitHub's Windows machine, started by hand. Each statement says where it comes from when it was not tried: "read" means in Drime's, GitHub's or rclone's own pages or source, "guess" means a guess.
 
 ## In short
 

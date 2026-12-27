@@ -8,7 +8,7 @@
 //! item (SERVICE-BATCH 2.1 to 2.3); the panel shows them.
 
 use serde::Serialize;
-use serde_json::Value;
+use serde_json::{json, Value};
 
 use crate::move_view::{self, MoveView};
 
@@ -78,6 +78,13 @@ pub struct FileRow {
     /// `up`, `down`, `ok`, `problem`, `attention`, `retry` or `none`.
     pub mark: &'static str,
     pub drive_id: Option<i64>,
+    /// The item in its drive, for the row's menu; empty: no menu.
+    pub path: String,
+    /// The same row on the next read, for the page.
+    pub key: String,
+    /// The tooltip's second line, under the full name: "Drime · Books ›
+    /// Recitals › 2026".
+    pub place: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -92,6 +99,10 @@ pub struct DriveLine {
     pub paused: bool,
     /// The drive's folder on this computer (Open folder).
     pub folder: String,
+    /// The tooltip's second line: "Drime · D:\Arborclone\Books".
+    pub place: String,
+    /// Its page on the web, when the service knows it already.
+    pub web_url: Option<String>,
     /// In progress first, then the latest finished; at most three.
     pub recent: Vec<FileRow>,
 }
@@ -165,6 +176,10 @@ pub struct TrashRow {
     pub is_dir: bool,
     /// "Yesterday · 48 MB · pCloud".
     pub meta: String,
+    /// For the question "Delete from the cloud?"; empty for an empty folder.
+    pub size: String,
+    pub drive: String,
+    pub place: String,
 }
 
 /// How many files an open drive shows.
@@ -252,13 +267,13 @@ pub fn model(i: &Inputs, clock: &Clock, filter: &Filter) -> Model {
             text: d["status_text"].as_str().unwrap_or("").to_string(),
             tone: tone_for(d["status"].as_str().unwrap_or("")),
         };
-        let mut recent: Vec<FileRow> = mine.iter().map(|t| moving_row(t, None)).collect();
+        let mut recent: Vec<FileRow> = mine.iter().map(|t| moving_row(t, None, &i.drives)).collect();
         for a in activity_rows(&i.latest, &i.drives) {
             if recent.len() >= RECENT_PER_DRIVE {
                 break;
             }
             if a.drive_id == Some(id) {
-                recent.push(finished_row(&a, clock, None));
+                recent.push(finished_row(&a, clock, None, &i.drives));
             }
         }
         recent.truncate(RECENT_PER_DRIVE);
@@ -276,6 +291,14 @@ pub fn model(i: &Inputs, clock: &Clock, filter: &Filter) -> Model {
             connected,
             paused,
             folder: d["folder"].as_str().unwrap_or("").to_string(),
+            place: {
+                let folder = d["folder"].as_str().unwrap_or("");
+                match service_beside(d) {
+                    Some(s) => format!("{s} \u{b7} {folder}"),
+                    None => folder.to_string(),
+                }
+            },
+            web_url: d["web_url"].as_str().map(str::to_string),
             recent,
         });
     }
@@ -287,7 +310,7 @@ pub fn model(i: &Inputs, clock: &Clock, filter: &Filter) -> Model {
     let in_progress: Vec<FileRow> = transfers
         .iter()
         .filter(|t| keep(t["drive_id"].as_i64(), t["name"].as_str().unwrap_or("")))
-        .map(|t| moving_row(t, t["drive"].as_str()))
+        .map(|t| moving_row(t, t["drive"].as_str(), &i.drives))
         .collect();
     let mut groups: Vec<Group> = Vec::new();
     for a in activity_rows(&i.activity, &i.drives) {
@@ -296,7 +319,7 @@ pub fn model(i: &Inputs, clock: &Clock, filter: &Filter) -> Model {
         }
         let drive = a.drive_id.and_then(name_of).unwrap_or_default();
         let title = day_title(a.at, clock);
-        let row = finished_row(&a, clock, Some(&drive));
+        let row = finished_row(&a, clock, Some(&drive), &i.drives);
         match groups.last_mut() {
             Some(g) if g.title == title => g.rows.push(row),
             _ => groups.push(Group { title, rows: vec![row] }),
@@ -312,8 +335,11 @@ pub fn model(i: &Inputs, clock: &Clock, filter: &Filter) -> Model {
             let name = last_segment(t["path"].as_str().unwrap_or("")).to_string();
             let is_dir = t["is_dir"].as_bool().unwrap_or(false);
             let mut meta = vec![deleted_when(t["deleted_at"].as_i64().unwrap_or(0), clock)];
-            if !is_dir {
-                meta.push(size_text(t["size"].as_u64().unwrap_or(0)));
+            // A folder's size is that of everything in it; none in an
+            // empty one.
+            let size = t["size"].as_u64().unwrap_or(0);
+            if !is_dir || size > 0 {
+                meta.push(size_text(size));
             }
             if let Some(d) = t["drive"].as_str().filter(|d| !d.is_empty()) {
                 meta.push(d.to_string());
@@ -321,10 +347,17 @@ pub fn model(i: &Inputs, clock: &Clock, filter: &Filter) -> Model {
             TrashRow {
                 id: t["id"].as_i64().unwrap_or(0),
                 chip: if is_dir { String::new() } else { chip(&name) },
-                kind: if is_dir { "other" } else { file_kind(&name) },
+                kind: if is_dir { "folder" } else { file_kind(&name) },
                 name,
                 is_dir,
                 meta: meta.join(" \u{b7} "),
+                size: if is_dir && size == 0 {
+                    String::new()
+                } else {
+                    size_text(size)
+                },
+                drive: t["drive"].as_str().unwrap_or("").to_string(),
+                place: place_in(&i.drives, t["drive_id"].as_i64(), t["path"].as_str().unwrap_or("")),
             }
         })
         .collect();
@@ -456,7 +489,42 @@ pub(crate) fn chip(name: &str) -> String {
     }
 }
 
-fn moving_row(t: &Value, drive: Option<&str>) -> FileRow {
+/// The service a drive is with, unless its name says so already ("OneDrive
+/// · Studio").
+pub(crate) fn service_beside(d: &Value) -> Option<&str> {
+    let service = d["service"].as_str().filter(|s| !s.is_empty())?;
+    let name = d["name"].as_str().unwrap_or("");
+    (name != service && !name.starts_with(&format!("{service} \u{b7}"))).then_some(service)
+}
+
+/// Where something is: the service and the drive, then the folders above
+/// it ("Drime · Books › Recitals › 2026").
+pub(crate) fn place(service: Option<&str>, drive: &str, path: &str) -> String {
+    let mut out = match service {
+        Some(s) => format!("{s} \u{b7} {drive}"),
+        None => drive.to_string(),
+    };
+    if let Some((parent, _)) = path.rsplit_once('/') {
+        for f in parent.split('/') {
+            out.push_str(" \u{203a} ");
+            out.push_str(f);
+        }
+    }
+    out
+}
+
+/// [`place`], of an item in the drive with this id.
+pub(crate) fn place_in(drives: &Value, id: Option<i64>, path: &str) -> String {
+    drives
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|d| d["id"].as_i64() == id && id.is_some())
+        .map(|d| place(service_beside(d), d["name"].as_str().unwrap_or(""), path))
+        .unwrap_or_default()
+}
+
+fn moving_row(t: &Value, drive: Option<&str>, drives: &Value) -> FileRow {
     let name = t["name"].as_str().unwrap_or("").to_string();
     let up = t["direction"] == "upload";
     let total = t["total"].as_u64().unwrap_or(0);
@@ -478,6 +546,9 @@ fn moving_row(t: &Value, drive: Option<&str>) -> FileRow {
         meta,
         mark: if up { "up" } else { "down" },
         drive_id: t["drive_id"].as_i64(),
+        path: t["path"].as_str().unwrap_or("").to_string(),
+        key: format!("moving:{}", t["id"]),
+        place: place_in(drives, t["drive_id"].as_i64(), t["path"].as_str().unwrap_or("")),
     }
 }
 
@@ -486,8 +557,12 @@ struct Done {
     at: i64,
     drive_id: Option<i64>,
     name: String,
+    path: String,
+    /// The service's number of the row.
+    id: i64,
     verb: String,
     mark: &'static str,
+    is_dir: bool,
     /// The file's size, as the service logged it (none for a folder).
     size: Option<u64>,
 }
@@ -583,8 +658,11 @@ fn activity_rows(list: &Value, drives: &Value) -> Vec<Done> {
             at: a["at"].as_i64().unwrap_or(0),
             drive_id: a["drive_id"].as_i64(),
             name: last_segment(path).to_string(),
+            path: path.to_string(),
+            id: a["id"].as_i64().unwrap_or(0),
             verb,
             mark,
+            is_dir: a["is_dir"].as_bool().unwrap_or(false),
             size: if a["is_dir"].as_bool().unwrap_or(false) {
                 None
             } else {
@@ -597,7 +675,7 @@ fn activity_rows(list: &Value, drives: &Value) -> Vec<Done> {
     out
 }
 
-fn finished_row(a: &Done, clock: &Clock, drive: Option<&str>) -> FileRow {
+fn finished_row(a: &Done, clock: &Clock, drive: Option<&str>, drives: &Value) -> FileRow {
     let mut meta = format!("{} · {}", a.verb, when(a.at, clock));
     // Its size, where the service gave one (SERVICE-BATCH 2.4).
     if let Some(n) = a.size {
@@ -607,12 +685,15 @@ fn finished_row(a: &Done, clock: &Clock, drive: Option<&str>) -> FileRow {
         meta.push_str(&format!(" · {d}"));
     }
     FileRow {
-        chip: chip(&a.name),
-        kind: file_kind(&a.name),
+        chip: if a.is_dir { String::new() } else { chip(&a.name) },
+        kind: if a.is_dir { "folder" } else { file_kind(&a.name) },
         name: a.name.clone(),
         meta,
         mark: a.mark,
         drive_id: a.drive_id,
+        path: a.path.clone(),
+        key: format!("done:{}:{}", a.id, a.at),
+        place: place_in(drives, a.drive_id, &a.path),
     }
 }
 
@@ -894,6 +975,8 @@ pub struct SearchRow {
     pub drive_id: i64,
     pub path: String,
     pub is_dir: bool,
+    /// As FileRow's.
+    pub place: String,
 }
 
 /// Search results grouped as the frame shows them.
@@ -925,17 +1008,11 @@ pub fn search_rows(hits: &Value) -> SearchView {
         // above the item.
         let service = h["service"].as_str().unwrap_or("");
         let drive = h["drive"].as_str().unwrap_or("");
-        let mut place = if !service.is_empty() && drive != service && !drive.starts_with(&format!("{service} \u{b7}")) {
-            format!("{service} \u{b7} {drive}")
-        } else {
-            drive.to_string()
-        };
-        if let Some((parent, _)) = path.rsplit_once('/') {
-            for f in parent.split('/') {
-                place.push_str(" \u{203a} ");
-                place.push_str(f);
-            }
-        }
+        let place = place(
+            service_beside(&json!({ "service": service, "name": drive })),
+            drive,
+            &path,
+        );
         let meta = match (is_dir, here) {
             (true, true) => format!("Folder \u{b7} on this computer \u{b7} {place}"),
             (true, false) => format!("Folder \u{b7} cloud only \u{b7} {place}"),
@@ -960,6 +1037,7 @@ pub fn search_rows(hits: &Value) -> SearchView {
             path,
             is_dir,
             name,
+            place,
         };
         if is_dir {
             v.folders.push(row);

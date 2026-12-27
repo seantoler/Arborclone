@@ -311,3 +311,32 @@ fn the_open_drime_button_goes_to_drimes_app() {
     let flow = std::fs::read_to_string(ui_dir().join("addflow.js")).unwrap();
     assert!(flow.contains("url: 'https://app.drime.cloud/drive',"), "addflow.js");
 }
+
+/// One kind of tooltip in the whole app (D-114): `data-tip`, never Windows'
+/// own white one, which a `title` attribute brings up.
+#[test]
+fn no_page_uses_windows_own_tooltip() {
+    let mut found = Vec::new();
+    for e in std::fs::read_dir(ui_dir()).unwrap().flatten() {
+        let name = e.file_name().to_string_lossy().to_string();
+        if !(name.ends_with(".html") || name.ends_with(".js")) {
+            continue;
+        }
+        let src = std::fs::read_to_string(e.path()).unwrap();
+        for (n, line) in src.lines().enumerate() {
+            // An attribute in a page; one given to `el(tag, { ... })`; one
+            // set on an element. A dialog's own `title: ` is its heading.
+            let given = line.match_indices("el('").any(|(i, _)| {
+                let attrs = line[i..]
+                    .split_once('{')
+                    .map_or("", |(_, a)| a.split('}').next().unwrap_or(""));
+                attrs.trim_start().starts_with("title:") || attrs.contains(", title:")
+            });
+            let set = line.contains(".title = ") && !line.contains("document.title = ");
+            if line.contains(" title=\"") || given || set || line.contains("setAttribute('title'") {
+                found.push(format!("{name}:{}: {}", n + 1, line.trim()));
+            }
+        }
+    }
+    assert!(found.is_empty(), "{found:#?}");
+}

@@ -121,6 +121,10 @@ param(
     # test machine). Without it, and without -Local, only the move on the
     # same disk is checked.
     [string]$OtherDisk,
+    # Check 16: the file of the recorder that vm-run.ps1 started with an
+    # administrator's rights (awake-recorder.ps1). With it, the check asks by
+    # name who keeps the computer awake; without it, only whether anything does.
+    [string]$AwakeRecord,
     # Check 2e: the size of the file renamed while it uploads. 0: 96 MB with
     # -Local, 16 MB otherwise. The Drime trial gives 96 (D-110).
     [int]$RenameUploadMB = 0,
@@ -941,7 +945,8 @@ function Start-LocalService {
     # drives are connected below, each on its own _synclone-test folder,
     # as a person does in the wizard.
     $text = ''
-    foreach ($n in 'a', 'b') {
+    # The third is for check 20 only: it is connected there, and never opened.
+    foreach ($n in 'a', 'b', 'c') {
         $cloud = Join-Path $base "_synclone-test\cloud-$n"
         [void](New-Item -ItemType Directory -Path (Join-Path $cloud '_synclone-test') -Force)
         $text += "[retest-$n]`ntype = alias`nremote = $cloud`n`n"
@@ -1744,7 +1749,10 @@ function Get-TransferPercent($D, [string]$Name, [string]$Direction) {
 # large upload. Two readings, neither needing an administrator: the
 # service's own (`keep_awake_held` in status, Windows' record of its
 # thread's request) and the system's state from CallNtPowerInformation,
-# which shows it unless another program already holds the same request.
+# which shows it unless another program already holds the same request. With
+# -AwakeRecord a third one: Windows' own list by name, which another program
+# can't hide anything in.
+$script:AwakePrograms = @('Arborclone.exe', 'arborclonectl.exe')
 function Get-SystemAwake {
     if (-not ('ArborcloneKit.Power' -as [type])) {
         Add-Type -Namespace ArborcloneKit -Name Power -MemberDefinition '[DllImport("powrprof.dll")] public static extern uint CallNtPowerInformation(int level, System.IntPtr inBuf, uint inLen, out uint outBuf, uint outLen);'
@@ -1755,7 +1763,8 @@ function Get-SystemAwake {
 }
 
 function Start-AwakeWatch {
-    $w = @{ Prev = $false; Others = (Get-SystemAwake); Held = $false; System = $false; Readings = 0; Started = $false }
+    $w = @{ Prev = $false; Others = (Get-SystemAwake); Held = $false; System = $false; Readings = 0; Started = $false; Looks = New-Object System.Collections.ArrayList }
+    if ($AwakeRecord) { [IO.File]::WriteAllText("$AwakeRecord.ask", '') }
     try {
         $w.Prev = [bool](Invoke-Rpc 'settings.get').keep_awake
         [void](Invoke-Rpc 'settings.set' @{ keep_awake = $true })
@@ -1770,6 +1779,7 @@ function Update-AwakeWatch($W) {
         $W.Readings++
         if ([bool](Invoke-Rpc 'status').keep_awake_held) { $W.Held = $true }
         if (Get-SystemAwake) { $W.System = $true }
+        if ($AwakeRecord) { [void]$W.Looks.Add((Read-AwakeRecord $AwakeRecord $script:AwakePrograms ([DateTime]::UtcNow))) }
     } catch { }
 }
 
@@ -1784,7 +1794,20 @@ function Complete-AwakeWatch($D, $W, [double]$UploadSecs) {
         $at = Get-Now
         Wait-Until { -not [bool](Invoke-Rpc 'status').keep_awake_held } -TimeoutSec 60 -What 'the service to let go of the request after the upload'
         $let = [int]((Get-Now) - $at).TotalSeconds
-        $sys = if ($W.Others) { 'another program held the same request before the check, so the system state cannot show it going' } else {
+        $sys = if ($AwakeRecord) {
+            # Only answers Windows gave after the service let go.
+            $from = [DateTime]::UtcNow; $after = New-Object System.Collections.ArrayList
+            $until = (Get-Now).AddSeconds(45)
+            do {
+                Start-Sleep -Seconds 2
+                $r = Read-AwakeRecord $AwakeRecord $script:AwakePrograms ([DateTime]::UtcNow)
+                if ($r.Status -eq 'NONE' -or $r.At -gt $from) { [void]$after.Add($r) }
+            } until (($after.Count -and $after[$after.Count - 1].Status -eq 'FREE') -or (Get-Now) -gt $until)
+            $wrong = Get-AwakeVerdict @($W.Looks) @($after)
+            Assert (-not $wrong) $wrong
+            $n = @($W.Looks | Where-Object { $_.Status -eq 'HELD' }).Count
+            "Windows' own list named Arborclone in $n looks during it, and not after$(if (@($after[$after.Count - 1].Names).Count) { " (still in it: $(@($after[$after.Count - 1].Names) -join ', '))" })"
+        } elseif ($W.Others) { 'another program held the same request before the check, so the system state cannot show it going' } else {
             Wait-Until { -not (Get-SystemAwake) } -TimeoutSec 10 -What "Windows' system state to show the request gone"
             'the system state too'
         }
@@ -1795,6 +1818,7 @@ function Complete-AwakeWatch($D, $W, [double]$UploadSecs) {
 }
 
 function Stop-AwakeWatch($W) {
+    if ($AwakeRecord) { Remove-Item -LiteralPath "$AwakeRecord.ask" -Force -ErrorAction SilentlyContinue }
     if ($W.Started) {
         try { [void](Invoke-Rpc 'settings.set' @{ keep_awake = $W.Prev }) } catch { }
         $W.Started = $false
@@ -2254,6 +2278,78 @@ function Invoke-Check11 {
             $S.Note = "$($S.Recycled) downloaded file(s) to the Recycle Bin; cloud unchanged; back as '$($D.Name)', $shown"
         }
     )
+}
+
+# ---------------------------------------------------------------------
+# Check 20 (D-116): a drive nobody has opened is disconnected. Its folder has
+# to be an ordinary one afterwards: left as a cloud folder in no drive, it
+# opened for nobody and stopped check 19b (round of 25 Dec). With -Local the
+# kit connects a cloud of its own for this. In the test machine check 11
+# brings in a drive that nobody opens and disconnects it, and its folder is
+# looked at here. It stays where it is, so check 19 moves it too.
+
+# The folders at the top of the Arborclone folder that are no connected
+# drive's: name = attributes. Read without opening any.
+function Get-LooseFolders {
+    $root = "$((Get-Status).sync_root)".TrimEnd('\')
+    $of = @(Invoke-Rpc 'drive.list' | Where-Object { "$($_.state)" -ne 'disconnected' } | ForEach-Object { "$($_.folder)".TrimEnd('\') })
+    $out = @{}
+    foreach ($p in [IO.Directory]::GetDirectories($root)) { if ($of -notcontains $p) { $out[(Split-Path $p -Leaf)] = [int][IO.File]::GetAttributes($p) } }
+    return $out
+}
+
+function Start-Check20 {
+    $script:LooseBefore = $null
+    if (-not (Test-Wanted '20')) { return }
+    try { $script:LooseBefore = Get-LooseFolders } catch { [void]$script:Notes.Add("The folders in no drive could not be looked at before check 11: $(Get-ErrorText $_)") }
+}
+
+function Invoke-Check20 {
+    if (-not (Test-Wanted '20')) { return }
+    $t = Get-Now
+    $logFrom = Get-LogLength
+    $title = 'A drive nobody opened is disconnected: its folder is an ordinary one'
+    $done = { param($Status, $Why) Add-Result '20' '(all drives)' $Status ((Get-Now) - $t).TotalSeconds $title $Why $(if ($Status -eq 'FAIL') { @(Get-LogLines $logFrom @('disconnect') 8) } else { @() }) }
+    try {
+        if ($null -eq $script:LooseBefore) { throw 'the folders in no drive were not looked at before check 11' }
+        $made = $null
+        if ($script:LocalMode) {
+            $cloud = Join-Path $script:LocalService.Base '_synclone-test\cloud-c\_synclone-test'
+            [void](New-Item -ItemType Directory -Path (Join-Path $cloud 'never opened') -Force)
+            [IO.File]::WriteAllText((Join-Path $cloud 'never opened\deep.txt'), 'deep')
+            # The time from the item itself: Windows brings a folder's time
+            # in a listing up to date late, so a listing can differ from the
+            # next one with nothing changed (27 Dec, 2 ms).
+            $there = { @(Get-ChildItem -LiteralPath $cloud -Recurse -Force | ForEach-Object { "$($_.FullName)|$($_.Length)|$([IO.File]::GetLastWriteTimeUtc($_.FullName).Ticks)" } | Sort-Object) }
+            $before = & $there
+            if ($InstalledCopy) {
+                # As for the two others: an installed copy gets the sign-in
+                # by bringing it in, which makes a drive of the whole cloud.
+                $b = @(Invoke-Rpc 'drive.bring_in' @{ names = @('retest-c') } 120 -Setup)
+                Assert ($b.Count -eq 1 -and -not $b[0].error -and $b[0].drive) "the third cloud was not brought in: $(@($b | ForEach-Object { $_.error }) -join '; ')"
+                $made = $b[0].drive
+            } else {
+                $made = Invoke-Rpc 'drive.connect' @{ remote = 'retest-c:_synclone-test'; name = 'Local-c never opened' } 300 -Setup
+            }
+            $dir = "$(@(@(Invoke-Rpc 'drive.list') | Where-Object { $_.id -eq $made.id })[0].folder)".TrimEnd('\')
+            Assert ([IO.Directory]::Exists($dir)) "the drive has no folder ($dir)"
+            $was = [int][IO.File]::GetAttributes($dir)
+            [void](Invoke-Rpc 'drive.remove' @{ drive_id = $made.id; forget = $true } 300 -Setup)
+            Assert ([IO.Directory]::Exists($dir)) 'the folder did not keep its place'
+            $diff = @(Compare-Lines $before (& $there))
+            Assert ($diff.Count -eq 0) "the cloud changed: $($diff -join '; ')"
+            # Opened by some other program meanwhile: that is another case.
+            if (-not (Test-UnopenedCloudFolder $was)) { & $done 'INCONCLUSIVE' ('the folder had been opened already before it was disconnected (attributes 0x{0:X})' -f $was); return }
+        } elseif (-not $script:Brought.Count) {
+            & $done 'N/A' 'check 11 brought no drive in, so there is none that nobody opened'
+            return
+        }
+        $now = Get-LooseFolders
+        Assert ($now.Count -gt 0) 'the disconnected drive''s folder is not there'
+        $bad = @(Get-NewCloudFolders $script:LooseBefore $now)
+        Assert ($bad.Count -eq 0) "still a cloud folder, in no drive: $(@($bad | ForEach-Object { '{0} (0x{1:X})' -f $_, $now[$_] }) -join ', ')"
+        & $done 'PASS' "$($now.Count) folder(s) in no drive, all ordinary; check 19 moves them with the rest"
+    } catch { & $done 'FAIL' (Get-ErrorText $_) }
 }
 
 # ---------------------------------------------------------------------
@@ -3368,7 +3464,10 @@ try {
     # After 6a: check 11 removes the drive and adds it back, which puts the
     # downloaded files (6a's among them) in the Recycle Bin, and 6a would
     # then read a new placeholder showing Drime's own time (D-073).
+    Start-Check20
     Invoke-Check11
+    # Before 19, which then moves the folder left by it.
+    Invoke-Check20
     # Before 14, so that what a move writes in the log is looked through too.
     Invoke-Check19
     # With the run's files still there to look for.

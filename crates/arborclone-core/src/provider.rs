@@ -91,6 +91,13 @@ pub enum ProviderEvent {
         drive: DriveId,
         path: RelPath,
     },
+    /// Deleted by the program that is deleting the drive's main folder,
+    /// just before or while it does: part of that delete, not one of its
+    /// own (D-113).
+    LocalDeletedWithDrive {
+        drive: DriveId,
+        path: RelPath,
+    },
     /// A file or folder left its drive: to another drive, to the Arborclone
     /// folder itself, or out of the Arborclone folder. Moving out is copying
     /// (the owner's rule, 29 Nov): the cloud original stays and shows here
@@ -163,6 +170,11 @@ pub trait Provider: Send + Sync {
     /// The Arborclone folder's place, for words about it.
     fn folder_path(&self) -> PathBuf {
         PathBuf::new()
+    }
+    /// Free bytes for this person on the disk that holds `at`, or `None`
+    /// when the system doesn't say.
+    fn free_bytes(&self, _at: &std::path::Path) -> Option<u64> {
+        None
     }
     /// Create the drive's top-level folder. Never the Arborclone folder
     /// itself.

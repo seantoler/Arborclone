@@ -676,6 +676,31 @@ impl Db {
         )
     }
 
+    /// What is at or under `p`: how much is only in the cloud, how much is
+    /// here, and how much of that the cloud doesn't have yet.
+    pub fn under(&self, drive: DriveId, p: &RelPath) -> DbResult<crate::engine::on_demand::Under> {
+        let c = self.lock();
+        let mut st = c.prepare_cached(
+            "SELECT count(*) FILTER (WHERE local_state = 'placeholder' AND remote_size IS NOT NULL),
+                    COALESCE(sum(max(remote_size, 0)) FILTER (WHERE local_state = 'placeholder'), 0),
+                    COALESCE(max(remote_size) FILTER (WHERE local_state = 'placeholder'), 0),
+                    count(*) FILTER (WHERE local_state = 'downloaded'),
+                    count(*) FILTER (WHERE local_state = 'downloaded' AND (dirty OR synced_size IS NULL))
+             FROM items WHERE drive_id = ?1 AND is_dir = 0 AND unsyncable IS NULL
+              AND (path = ?2 OR (path > ?2 || '/' AND path < ?2 || '0'))",
+        )?;
+        st.query_row(params![drive, p.as_str()], |r| {
+            let n = |i: usize| -> DbResult<u64> { Ok(r.get::<_, i64>(i)?.max(0) as u64) };
+            Ok(crate::engine::on_demand::Under {
+                cloud_only: n(0)?,
+                cloud_only_bytes: n(1)?,
+                largest: n(2)?,
+                downloaded: n(3)?,
+                not_uploaded: n(4)?,
+            })
+        })
+    }
+
     fn migrate(&self) -> DbResult<()> {
         let mut c = self.lock();
         let v: i64 = c.query_row("PRAGMA user_version", [], |r| r.get(0))?;
@@ -1284,14 +1309,44 @@ impl Db {
         Ok(c.last_insert_rowid())
     }
 
-    /// Pending ops whose time has come, oldest first.
+    /// Pending ops whose time has come, of the drives that can sync now
+    /// (connected, not paused, not held): each drive's oldest first, and the
+    /// drives take turns, so that one with thousands of waiting steps holds
+    /// up no other. Taken oldest first over all drives, the steps of a drive
+    /// that couldn't run them filled every batch and nothing synced any more
+    /// (D-112). The check of a drive's missing folder comes before the steps
+    /// that wait for it.
     pub fn due_ops(&self, now: i64, limit: usize) -> DbResult<Vec<Op>> {
         let c = self.lock();
+        let drives: Vec<DriveId> = c
+            .prepare_cached(
+                "SELECT id FROM drives WHERE state = 'connected' AND paused = 0 AND attention IS NULL ORDER BY id",
+            )?
+            .query_map([], |r| r.get(0))?
+            .collect::<DbResult<_>>()?;
         let mut st = c.prepare_cached(&format!(
-            "SELECT {OP_COLS} FROM ops WHERE state = 'pending' AND not_before <= ?1 ORDER BY id LIMIT ?2"
+            "SELECT {OP_COLS} FROM ops WHERE drive_id = ?1 AND state = 'pending' AND not_before <= ?2
+             ORDER BY kind = 'rootcheck' DESC, id LIMIT ?3"
         ))?;
-        let rows = st.query_map(params![now, limit as i64], op_from_row)?;
-        rows.collect()
+        let mut waiting = Vec::new();
+        for d in drives {
+            let ops: Vec<Op> = st
+                .query_map(params![d, now, limit as i64], op_from_row)?
+                .collect::<DbResult<_>>()?;
+            waiting.push(ops.into_iter());
+        }
+        let mut out = Vec::new();
+        while out.len() < limit {
+            let before = out.len();
+            for ops in &mut waiting {
+                out.extend(ops.next());
+            }
+            if out.len() == before {
+                break;
+            }
+        }
+        out.truncate(limit);
+        Ok(out)
     }
 
     pub fn ops(&self, state: Option<&str>) -> DbResult<Vec<Op>> {
@@ -1312,12 +1367,24 @@ impl Db {
         rows.collect()
     }
 
-    /// The earliest `not_before` of any pending op.
-    pub fn next_op_time(&self) -> DbResult<Option<i64>> {
+    /// Whether another unfinished op of this kind than `not_this` waits.
+    pub fn other_op_of_kind(&self, drive: DriveId, kind: &str, not_this: i64) -> DbResult<bool> {
         self.lock()
-            .query_row("SELECT min(not_before) FROM ops WHERE state = 'pending'", [], |r| {
-                r.get(0)
-            })
+            .prepare_cached(
+                "SELECT EXISTS (SELECT 1 FROM ops WHERE drive_id = ?1 AND kind = ?2 AND id <> ?3 AND state <> 'failed')",
+            )?
+            .query_row(params![drive, kind, not_this], |r| r.get(0))
+    }
+
+    /// The earliest `not_before` of any pending op that can run: a paused
+    /// or held drive's steps wait for the drive, not for a time.
+    pub fn next_op_time(&self) -> DbResult<Option<i64>> {
+        self.lock().query_row(
+            "SELECT min(not_before) FROM ops WHERE state = 'pending' AND drive_id IN
+                 (SELECT id FROM drives WHERE state = 'connected' AND paused = 0 AND attention IS NULL)",
+            [],
+            |r| r.get(0),
+        )
     }
 
     pub fn mark_op_running(&self, id: i64) -> DbResult<bool> {
@@ -2021,6 +2088,12 @@ mod tests {
         assert_eq!(a, b);
         assert!(db.due_ops(15, 10).unwrap().is_empty(), "debounced to 20");
         assert_eq!(db.due_ops(20, 10).unwrap().len(), 1);
+        assert_eq!(db.next_op_time().unwrap(), Some(20));
+        // A paused drive's steps are neither due nor waited for.
+        db.set_paused(d, true).unwrap();
+        assert!(db.due_ops(20, 10).unwrap().is_empty());
+        assert_eq!(db.next_op_time().unwrap(), None);
+        db.set_paused(d, false).unwrap();
         assert!(db.mark_op_running(a).unwrap());
         assert!(!db.mark_op_running(a).unwrap());
         assert_eq!(db.reset_running_ops().unwrap(), 1);

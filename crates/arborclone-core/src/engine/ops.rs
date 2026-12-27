@@ -465,6 +465,15 @@ impl Engine {
         let d = self.drive(op.drive_id)?;
         match op.kind.as_str() {
             "reconcile" => self.reconcile(&d, &op.path, Want::Sync).await,
+            "download_now" => self.download_now_step(&d, &op.path).await,
+            // Of "Download now": a file freed inside a kept folder stays
+            // marked so, as no mark changes.
+            "hydrate" if op.payload["now"] == true => {
+                if !self.may_download_now(&d, &op.path)? {
+                    return Ok(Outcome::Done);
+                }
+                self.reconcile(&d, &op.path, Want::Download).await
+            }
             "hydrate" => {
                 // Opened or saved on purpose: no longer "freed" (item 15).
                 self.db.clear_freed(d.id, &op.path)?;
@@ -499,6 +508,7 @@ impl Engine {
                 Ok(Outcome::Done)
             }
             "movedout" => self.moved_out(&d, &op.path),
+            "putback" => self.put_back_deleted(&d, &op.path, op.id),
             "copyin" => {
                 let from_drive = op.payload.get("from_drive").and_then(|v| v.as_i64()).unwrap_or(-1);
                 let from = op
@@ -541,12 +551,13 @@ impl Engine {
 /// What a step was doing, in plain words, for "Could not ...".
 pub fn failed_action(kind: &str) -> &'static str {
     match kind {
-        "hydrate" | "recover" => "download",
+        "hydrate" | "recover" | "download_now" => "download",
         "pin" => "save to this device",
         "move" => "rename or move",
         "empty_trash" => "delete from the cloud",
         "list" => "list",
         "copyin" => "copy",
+        "putback" => "put back",
         _ => "sync",
     }
 }

@@ -1,6 +1,6 @@
 # Progress
 
-_Last updated: 2026-12-26 (the Drime trial built; its practice run in the test machine passed)._
+_Last updated: 2026-12-26 (the Drime trial's checks on GitHub: 39 of 39 passed, check 11 failed; the menus batch is planned)._
 
 ## The owner's own Arborclone on this PC (24 Dec): never stop, change, remove or connect to it
 
@@ -15,7 +15,7 @@ The owner installed the published 0.1.0-alpha.4 in their own Windows account and
 
 Tests, developer builds and scripts have names of their own for each of these. How that is made sure: D-097.
 
-## Now: the Drime trial (asked 26 Dec), branch `drime-trial`
+## Now: the Drime trial (asked 26 Dec), merged 26 Dec as #75 (899b090)
 
 The retest kit against the real Drime on GitHub's Windows machine, started by hand.
 
@@ -34,15 +34,43 @@ The retest kit against the real Drime on GitHub's Windows machine, started by ha
   - Two files that held the token before the trial were left alone. One of them, the sign-ins of the machine's installed Arborclone, went when the trial uninstalled Arborclone with its settings, as planned there; the snapshot brings it back.
   - Not shown by this run: whether the limited token is enough (this sign-in has full rights), and whether Drime answers GitHub's machines.
 - [x] The full tests on this PC are skipped for this push (the owner): since e125514 only a test changed under `crates`, and CI runs everything. The kit with `-Local`, as the kit changed: 78 passed, 0 failed (4 skipped, 3 not applicable, as before); nothing left in the account.
-- [x] Pushed 26 Dec, PR #75 against main (1c9d7e2), on d52f6c0. Its checks: Linux passed (672 tests, 7 min); the Intel Mac passed (678, 30 min); `windows-installer` passed (kit 70, installer check 6; 33 min); **Windows failed** (32 min): `the_service_answers_while_a_large_file_is_read_for_its_digest` (1.52 s; 847 passed), the known gap, and **two checks of `test-round-helpers.ps1`**, which stopped the work. The kit's `-Local` passed there (78). GitHub reported no error about the new workflow file.
+- [x] Pushed 26 Dec, PR #75 against main (1c9d7e2), on d52f6c0. Its checks: Linux passed (671 tests, 7 min); the Intel Mac passed (677, 30 min); `windows-installer` passed (kit 70, installer check 6; 33 min); **Windows failed** (32 min): `the_service_answers_while_a_large_file_is_read_for_its_digest` (1.52 s; 846 others passed), the known gap, and **two checks of `test-round-helpers.ps1`**, which stopped the work. The kit's `-Local` passed there (78). GitHub reported no error about the new workflow file.
   - The two: "one cloud not reached stops it after two tries, by name" (D-109) and "a privacy check that misses a planted example, or knows no details, lets nothing out" (D-110). **A fault of the checks, not of what they check:** GitHub starts a step from a dot-sourced file, so the script's functions are not global, and a script block made with `GetNewClosure` does not find them. With `-File`, as on this PC until then, it does. Neither had run on GitHub before.
 - [x] Fixed (26 Dec, the owner's word): the three script blocks are no closures any more; what the two checks prove is unchanged. Eleven faults put back one at a time in copies (six in the look at the clouds, five in the privacy check): the old checks and the new ones catch each with the same words, the new ones started both ways.
 - [x] New check: both steps of the workflow that get the token are started with the workflow's own lines, as GitHub starts them, without a token. On GitHub's machine the script must get past the look at the machine and stop for want of a token; on this PC it must stop because it isn't the test machine. No report, no `report=yes`, no request (a web request would come to the check's own port). It prints which of the two it saw. Tried with stand-ins for the script: ten faults, each caught.
 - [x] Looked for other checks that depend on how they are started: all 55 passed on this PC both ways, and started as GitHub does no function was missing in any of them, also not in an error a check had caught. The other script blocks with `GetNewClosure` use only values and PowerShell's own commands. `drime-trial.ps1`, `vm-guest.ps1` and `vm-run.ps1` have none.
-- [ ] The second push of #75 and its checks.
-- [ ] After "yes, merge": the environment `drime-trial` with the rule for main, shown to the owner; the token (the owner); *Look only*; the checks. Each start only after the owner's word.
+- [x] The second push, a298f5c (26 Dec): all checks passed at the first try. Linux 671 tests (7 min); the Intel Mac 677 (26 min); Windows 847, `large_file_answers` too, the kit's `-Local` 78 and the 55 round checks (40 min); `windows-installer` kit 70, installer check 6 (22 min). The new check, started as GitHub does: both steps got past the look at the machine and stopped for want of a token; nothing was sent.
+- [x] Merged 26 Dec as #75 (899b090), on the owner's word; the branch is deleted. The environment `drime-trial` is made: one rule, the branch `main`; read back and shown to the owner, who then put the token in.
+- [x] ***Look only* (26 Dec, run 52027411785): PASSED.** Drime answers GitHub's machines, asked plainly and through rclone. The limited token is enough for every step but one: `cli/loggedUser` is refused ("the token may not do this"), `users/me` answers. Privacy check 12 of 12, nothing found in the report; this run's folder deleted and looked for; no copy of the token left.
+- [x] **The checks (26 Dec, run 52029630414, 899b090): FAILED. 39 of 39 expected checks passed, and check 11 failed.** Build 12.6 minutes, the trial 13, the clean-up half a minute.
+  - Check 11 isn't one of the 39. It should end as "not applicable" on GitHub, as in the practice run. It asks first whether the drive shows its account's name, and there is none: the limited token is refused at `cli/loggedUser`, as *Look only* had already said. It stopped there: neither the drive nor its sign-in was removed. That *Look only*'s finding would fail check 11 was not foreseen.
+  - The cause is item 7 of the menus batch. With the name from `users/me`, check 11 should go on to "not applicable" again (code; not tried). The check stays as it is.
+  - At least 1,042 requests by Arborclone and 108 by the kit; none slowed down, none refused. The question for the account's name isn't in that count: it doesn't go through rclone.
+  - Privacy check 12 of 12, nothing found in the report; no email address and no token in the public logs either. This run's folder deleted and looked for; no copy of the token left.
+- [x] CI on the merge commit 899b090 (run 52026926472): Linux 671 tests, Windows 847, `large_file_answers` too, the kit's `-Local` 78. The Mac job was canceled: GitHub had no machine for it, no test ran.
+- [ ] The checks once more, after item 7 is on main. Only after the owner's word.
 
-## For the menus batch
+## Next: the menus batch and "Download now" (asked 26 Dec), branch `menus-batch`
+
+- [x] The newer DESIGN.md and FRAMES.md copied from the owner's design folder.
+- [x] The plan, no code: `docs/plans/menus-batch.md`. It has ten items, an experiment each for the entry in File Explorer, the folder's check mark and the main folder, the risk to files with its test for each item, and eight decisions.
+- [x] The owner's decisions (27 Dec, at night), by the plan's numbers: 1a three pull requests; 2a one start of the test machine for the experiments; 3a Google's `_retest-manual` to its trash if everything in it is the kit's; 4a "Download now" doesn't start without room; 5a the classic entry if the package can't be had; 6a everything is put back and the notification is shown; 7b the entry is built for Windows 11 first; 8a alpha.5 after pull requests 1 and 2. The limited Drime token stays, check 11 stays as it is.
+- [ ] The night of 27 Dec, in this order: **A** the experiments; **B** pull request 1, pushed once and at most twice more, then its test-machine checks (no full round); **C** if time is left, pull request 2, locally only. No merge, tag, release, Drime trial on GitHub, or pull request 3.
+  - [x] **A**, the machine restored and off again. Findings in the plan ("What the experiments showed") and D-111. Two faults found, both in alpha.4 too: a main folder deleted with Shift+Delete, or halfway with `rd /s`, leaves its files in Arborclone's Trash; and a drive with more than 256 waiting steps whose folder is gone stops all drives from syncing.
+  - [ ] **B**, pull request 1.
+    - [x] A drive with many waiting steps no longer stops the others (D-112): 4 new tests, which failed before.
+    - [x] A main folder's delete that doesn't finish puts its files back (D-113): 7 tests with the stand-in, 3 on real Windows folders (Shift+Delete's own call, `rd /s`, PowerShell); the first of these failed before, with 40 entries in the Trash. A delete stopped halfway before Windows asks about the main folder stays as it is: question 9 in the plan.
+    - [x] The panel (items 1 to 3) and "Download now" there and in the service (D-114): right-click menus, "Open on the web" on an open drive, two icons on each Trash row with "Delete from the cloud?", one tooltip. A folder in the Trash or in All activity now has the folder's picture and, in the Trash, its size. Tests: 10 for the service's part, 2 through the real service and rclone, the panel's model, and the real panel driven by mouse and keys in both looks. Still to do: read the address of one file's page from Google's and OneDrive's own answers, in the test machine; the owner looks at one page of each.
+    - [x] Item 7 (D-115): Drime's account name comes from `users/me`, which also answers a limited token. Item 10: the trial's last line without a token.
+    - [x] Item 8 (D-116): check 16 asks by name; `_retest-manual` is cleared at a round's start; new check 20, a drive nobody opened (with planted fault 2 back, 20 and 19a fail; without it 28 of 28 passed); why the folder test passed with planted fault 3 (it only looked at the end; it now looks during the steps and fails with the fault). `test-round-helpers.ps1`: 59 of 59. Still to run in the test machine: check 16 with the recorder, and the `_retest-manual` step.
+    - [x] Item 9, one sitting: `IncompleteMessage` in the sign-in test was not reproduced (333 sign-ins, all whole). The likely cause, from rclone's source: sending the page and closing the connection race. Details and a proposal in the plan. The test and the known gap stay as they are.
+    - [x] All tests on this PC (27 Dec, the owner's Arborclone closed): fmt, clippy (1.100.1 and 1.101.0); workspace 878 passed, 0 failed, 31 skipped (switched on elsewhere); the kit's `-Local` 79 passed, 0 failed; the app with its windows and the tray panel, light and dark; Explorer windows 7; `test-desktop-run.ps1`, `test-round-helpers.ps1` and `test-program-files.ps1` passed. Nothing of the tests left in the account. Three failed on the way, all faults of the tests or the kit, not of Arborclone; each was put right without asking less, and everything around it ran again:
+      - two window tests of the panel: one still clicked the word "Restore", which is now an icon; one sent a key to an element the panel had just drawn again.
+      - new check 20: "the cloud changed", because Windows brings a folder's time in a listing up to date late (2 ms; 148 of 300 tries with nothing changed). It now reads the time from the item itself: 0 of 300.
+    - [x] Screens, light and dark: `menus-1` in the owner's sheets folder.
+- [ ] **A job of its own: try Arborclone on Windows 10.** The README says it works there; nobody has tested it. There is no machine with Windows 10 yet.
+
+Asked for earlier, all in the plan:
 
 - Check 16 asks Windows by name what keeps the computer awake, instead of whether anything does (the owner, 26 Dec; cause in Known gaps). Windows names them only to an administrator, so `vm-run.ps1` has to ask, not the kit on tester's desktop. Until then the check stays as it is, and can fail on Drime as it did.
 - The kit's clean-up at the start of a round also clears a left-over `_retest-manual`, on all three clouds (the owner, 26 Dec). First look whether Google's account still has the one of 9 Dec (rounds of 9 Dec, point 5); Drime's is gone.

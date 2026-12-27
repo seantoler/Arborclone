@@ -406,7 +406,15 @@ impl Engine {
             }
             // What went away with the folder was not deleted; the scan when
             // it is back finds every real change.
-            E::LocalCreated { .. } | E::LocalModified { .. } | E::LocalDeleted { .. } if !self.folder_there() => {}
+            E::LocalCreated { .. }
+            | E::LocalModified { .. }
+            | E::LocalDeleted { .. }
+            | E::LocalDeletedWithDrive { .. }
+                if !self.folder_there() => {}
+            E::LocalDeletedWithDrive { drive, path } => {
+                self.touch_parent(drive, &path);
+                self.deleted_with_drive(drive, &path)?;
+            }
             E::LocalCreated { drive, path } | E::LocalModified { drive, path } | E::LocalDeleted { drive, path } => {
                 self.touch_parent(drive, &path);
                 self.enqueue_reconcile(drive, &path, deb)?;
@@ -2264,33 +2272,8 @@ impl Engine {
                 self.db.upsert_item(&t)?;
                 continue;
             }
-            let st = self.status_here(&d, &t.path)?;
-            let dirty = match st {
-                LocalStatus::File(fp) => t.local_base != Some(fp) || t.synced.is_none(),
-                _ => false,
-            };
-            if dirty || disk_step(|| self.provider.is_open(&d, &t.path))? {
+            if !self.free_file(&d, &mut t)? {
                 kept.push(t.path.clone());
-                self.db.upsert_item(&t)?;
-                continue;
-            }
-            // One file that cannot be freed (open in a program, changed
-            // meanwhile) must not stop the rest (bug 3 of the alpha.1 trial).
-            if let Err(e) = disk_step(|| self.provider.set_state(&d, &t.path, LocalState::Placeholder)) {
-                tracing::info!("not freeing {}: {e:#}", t.path);
-                kept.push(t.path.clone());
-                self.db.upsert_item(&t)?;
-                continue;
-            }
-            // `local_base` stays: it is the size and time of the version
-            // this placeholder now stands for. A file found here later with
-            // exactly that size and time was filled in by the OS, not
-            // edited (F9 of the 5 Dec retest).
-            t.local_state = LocalState::Placeholder;
-            self.db.upsert_item(&t)?;
-            if self.pinned(d.id, &t.path)? {
-                // Inside a folder kept on this device: this file stays free.
-                self.db.set_freed(d.id, &t.path)?;
             }
         }
         self.db.log_activity(
@@ -2301,6 +2284,37 @@ impl Engine {
             false,
         );
         Ok(kept)
+    }
+
+    /// Take a downloaded file's content off this computer. `false`: it stays,
+    /// because it changed here, is open in a program, or the system refused.
+    pub(crate) fn free_file(&self, d: &Drive, t: &mut Item) -> Result<bool> {
+        let dirty = match self.status_here(d, &t.path)? {
+            LocalStatus::File(fp) => t.local_base != Some(fp) || t.synced.is_none(),
+            _ => false,
+        };
+        if dirty || disk_step(|| self.provider.is_open(d, &t.path))? {
+            self.db.upsert_item(t)?;
+            return Ok(false);
+        }
+        // One file that cannot be freed (open in a program, changed
+        // meanwhile) must not stop the rest (bug 3 of the alpha.1 trial).
+        if let Err(e) = disk_step(|| self.provider.set_state(d, &t.path, LocalState::Placeholder)) {
+            tracing::info!("not freeing {}: {e:#}", t.path);
+            self.db.upsert_item(t)?;
+            return Ok(false);
+        }
+        // `local_base` stays: it is the size and time of the version
+        // this placeholder now stands for. A file found here later with
+        // exactly that size and time was filled in by the OS, not
+        // edited (F9 of the 5 Dec retest).
+        t.local_state = LocalState::Placeholder;
+        self.db.upsert_item(t)?;
+        if self.pinned(d.id, &t.path)? {
+            // Inside a folder kept on this device: this file stays free.
+            self.db.set_freed(d.id, &t.path)?;
+        }
+        Ok(true)
     }
 
     /// A local rename (`from` → `to`), journaled as a "move" op.

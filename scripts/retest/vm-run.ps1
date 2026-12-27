@@ -423,6 +423,36 @@ function Add-OtherDisk {
     Say $disk
 }
 
+# awake-recorder.ps1 beside the kit's checks, with an administrator's rights
+# and no window, and its end.
+function Start-AwakeRecorder {
+    $script:AwakeTask = Invoke-Command -Session $script:Session -ArgumentList $guestKit, $guestDir -ScriptBlock {
+        param($kit, $dir)
+        $record = Join-Path $dir 'awake.json'
+        foreach ($x in '', '.ask', '.stop', '.new') { Remove-Item -LiteralPath "$record$x" -Force -ErrorAction SilentlyContinue }
+        $act = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$kit\awake-recorder.ps1`" -Record `"$record`""
+        $who = New-ScheduledTaskPrincipal -UserId 'S-1-5-18' -RunLevel Highest
+        $set = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Hours 8)
+        [void](Register-ScheduledTask -TaskName 'ArborcloneAgent-awake' -Action $act -Principal $who -Settings $set -Force)
+        Start-ScheduledTask -TaskName 'ArborcloneAgent-awake'
+        $record
+    }
+    return $script:AwakeTask
+}
+function Stop-AwakeRecorder {
+    if (-not $script:AwakeTask) { return }
+    $record = $script:AwakeTask; $script:AwakeTask = $null
+    try {
+        Invoke-Command -Session $script:Session -ArgumentList $record -ScriptBlock {
+            param($record)
+            [IO.File]::WriteAllText("$record.stop", '')
+            Start-Sleep -Seconds 5
+            Stop-ScheduledTask -TaskName 'ArborcloneAgent-awake' -ErrorAction SilentlyContinue
+            Unregister-ScheduledTask -TaskName 'ArborcloneAgent-awake' -Confirm:$false -ErrorAction SilentlyContinue
+        }
+    } catch { Say "NOTE: the recorder of check 16 could not be stopped: $($_.Exception.Message)" }
+}
+
 function Invoke-Step([string]$Title, [string]$Script, [int]$TimeoutSec, [string]$Name, [switch]$Elevated) {
     Say ''
     Say "== $Title"
@@ -605,6 +635,10 @@ try {
         if ($r.Exit -ne '0') { throw 'the accounts could not be marked; nothing else was run' }
     }
 
+    # Only where a round uses the clouds anyway, and before its drives are
+    # connected: what an interrupted round left in _retest-manual.
+    if (-not $SkipDrives -and -not $DrimeTrial) { [void](Invoke-Step 'Folders _retest-manual left by earlier rounds' "& '$guest' -Step manual-leftovers; exit `$LASTEXITCODE" 900 'manual-leftovers') }
+
     $modes = if ($SkipDrives) { @() } elseif ($Mode -eq 'Both') { @('WholeCloud', 'Folder') } else { @($Mode) }
     # The large files and the desktop checks: one kind of drives each, by turns.
     $script:Turns = Read-RoundTurns $OutRoot
@@ -644,7 +678,11 @@ try {
             if ($Only) { $a += " -Only $(($Only | ForEach-Object { "'$_'" }) -join ',')" }
             if ($LargeFile -and $largeModes -contains $m) { $a += ' -LargeFile' }
             if (-not $Only -or (($Only -join ',') -split '[,\s]+') -contains '19') { Add-OtherDisk; $a += " -OtherDisk 'T:\'" }
-            [void](Invoke-Step "Retest kit ($what)" "& powershell.exe -NoProfile -ExecutionPolicy Bypass -File '$guestKit\retest.ps1' $a; exit `$LASTEXITCODE" 14400 "retest-$m")
+            # Check 16 comes with the large files: who keeps the computer
+            # awake, by name, is asked with an administrator's rights.
+            if ($a -match ' -LargeFile') { $a += " -AwakeRecord '$(Start-AwakeRecorder)'" }
+            try { [void](Invoke-Step "Retest kit ($what)" "& powershell.exe -NoProfile -ExecutionPolicy Bypass -File '$guestKit\retest.ps1' $a; exit `$LASTEXITCODE" 14400 "retest-$m") }
+            finally { Stop-AwakeRecorder }
         }
         if (-not $SkipDesktopChecks -and $deskModes -contains $m -and (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'desktop-checks.ps1'))) {
             $a = "-OutRoot '$guestRun'"

@@ -1120,3 +1120,99 @@ fn a_refused_download_is_no_row_of_the_panel() {
     let all: Vec<&str> = m.groups.iter().flat_map(|d| &d.rows).map(|r| r.meta.as_str()).collect();
     assert_eq!(all.len(), 3, "All activity: {all:?}");
 }
+
+/// The menus and the tooltips (D-114): each row names its item and drive,
+/// keeps one key from one read to the next, and says where it is. The
+/// service is left out where the drive's name says it.
+#[test]
+fn rows_name_their_item_keep_their_key_and_say_where_they_are() {
+    let mut books = drive(2, "Books", "drime");
+    books["service"] = json!("Drime");
+    let mut studio = drive(3, "OneDrive \u{b7} Studio", "onedrive");
+    studio["service"] = json!("OneDrive");
+    let mut plain = drive(4, "Dropbox", "dropbox");
+    plain["service"] = json!("Dropbox");
+    plain["web_url"] = json!("https://www.dropbox.com/home");
+    let mut i = inputs("Syncing", vec![books, studio, plain]);
+    i.status["transfers"] = json!([transfer(2, "Books", "Recitals/2026/a.mp4", "download", 1, 10)]);
+    let done = act(
+        9,
+        NOW - MIN,
+        3,
+        "Lessons/b.docx",
+        "upload",
+        "Uploaded Lessons/b.docx",
+        false,
+    );
+    i.latest = json!([done]);
+    i.activity = json!([act(12, NOW, 4, "c.txt", "upload", "Uploaded c.txt", false), done]);
+    i.trash = json!([trashed(7, 2, "Books", "Old/2019/<b>x.txt", 2_048, NOW)]);
+    let m = model(&i);
+    let of = |id: i64| m.drives.iter().find(|d| d.id == id).unwrap();
+    assert_eq!(of(2).place, "Drime \u{b7} C:\\Users\\Sean\\Arborclone\\Books");
+    assert_eq!(
+        of(3).place,
+        "C:\\Users\\Sean\\Arborclone\\OneDrive \u{b7} Studio",
+        "the name says the service"
+    );
+    assert_eq!(of(2).web_url, None);
+    assert_eq!(of(4).web_url.as_deref(), Some("https://www.dropbox.com/home"));
+
+    let moving = &of(2).recent[0];
+    assert_eq!(
+        (moving.path.as_str(), moving.drive_id),
+        ("Recitals/2026/a.mp4", Some(2))
+    );
+    assert_eq!(moving.place, "Drime \u{b7} Books \u{203a} Recitals \u{203a} 2026");
+    assert_eq!(m.in_progress[0].key, moving.key, "one key for one transfer");
+    let finished = &of(3).recent[0];
+    assert_eq!(finished.path, "Lessons/b.docx");
+    assert_eq!(finished.place, "OneDrive \u{b7} Studio \u{203a} Lessons");
+    let rows: Vec<_> = m.groups.iter().flat_map(|g| &g.rows).collect();
+    assert_eq!(rows[0].place, "Dropbox", "at the top of a drive");
+    assert_ne!(rows[0].key, rows[1].key);
+    // Another read, with a newer row above: the same keys.
+    let before = rows[1].key.clone();
+    let mut later = i;
+    later
+        .activity
+        .as_array_mut()
+        .unwrap()
+        .insert(0, act(13, NOW + MIN, 2, "d.txt", "upload", "Uploaded d.txt", false));
+    let m2 = model(&later);
+    let rows: Vec<_> = m2.groups.iter().flat_map(|g| &g.rows).collect();
+    assert_eq!(rows[2].key, before);
+
+    // A folder: its own tile, and the size of everything in it.
+    later.trash = json!([
+        {"id": 8, "drive_id": 2, "drive": "Books", "path": "Old/v1.2 drafts", "is_dir": true, "size": 50_331_648, "deleted_at": NOW - 9 * MIN},
+        {"id": 9, "drive_id": 2, "drive": "Books", "path": "Empty", "is_dir": true, "size": 0, "deleted_at": NOW - 10 * MIN},
+    ]);
+    later.activity = json!([{"id": 20, "at": NOW - MIN, "drive_id": 2, "path": "New folder", "kind": "upload",
+        "message": "Uploaded New folder", "is_error": false, "details": null, "is_dir": true}]);
+    let folders = model(&later);
+    let shown: Vec<_> = folders
+        .trash
+        .iter()
+        .map(|t| (t.kind, t.chip.as_str(), t.meta.as_str()))
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            ("folder", "", "9 min ago \u{b7} 48 MB \u{b7} Books"),
+            ("folder", "", "10 min ago \u{b7} Books")
+        ]
+    );
+    assert_eq!(folders.groups[0].rows[0].kind, "folder");
+
+    let t = &m.trash[0];
+    assert_eq!(
+        (t.name.as_str(), t.size.as_str(), t.drive.as_str()),
+        ("<b>x.txt", "2.0 KB", "Books")
+    );
+    assert_eq!(t.place, "Drime \u{b7} Books \u{203a} Old \u{203a} 2019");
+    let v = panel::search_rows(&json!([
+        {"drive_id": 2, "drive": "Books", "service": "Drime", "path": "Old/x.txt", "name": "x.txt", "is_dir": false, "size": 1, "on_computer": false, "problem": false}
+    ]));
+    assert_eq!(v.files[0].place, "Drime \u{b7} Books \u{203a} Old");
+}

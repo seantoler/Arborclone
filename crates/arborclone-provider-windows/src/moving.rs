@@ -24,6 +24,16 @@ use crate::{location, recycle_bin, win};
 #[derive(Debug, Clone, Copy, Default)]
 pub struct WindowsDisk;
 
+/// Free bytes for this person at `p`, or at the nearest folder above it
+/// that exists.
+pub(crate) fn free_at(p: &Path) -> Result<u64> {
+    let at = there(p);
+    let mut free = 0u64;
+    unsafe { GetDiskFreeSpaceExW(&HSTRING::from(at.as_os_str()), Some(&mut free), None, None) }
+        .with_context(|| format!("asking for the free space at {}", at.display()))?;
+    Ok(free)
+}
+
 /// `p`, or the nearest folder above it that is there.
 fn there(p: &Path) -> PathBuf {
     p.ancestors()
@@ -65,11 +75,7 @@ impl MoveDisk for WindowsDisk {
     }
 
     fn free_bytes(&self, p: &Path) -> Result<Option<u64>> {
-        let at = there(p);
-        let mut free = 0u64;
-        unsafe { GetDiskFreeSpaceExW(&HSTRING::from(at.as_os_str()), Some(&mut free), None, None) }
-            .with_context(|| format!("asking for the free space at {}", at.display()))?;
-        Ok(Some(free))
+        free_at(p).map(Some)
     }
 
     fn is_open_for_writing(&self, p: &Path) -> Result<bool> {

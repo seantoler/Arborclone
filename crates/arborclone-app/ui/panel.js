@@ -6,8 +6,9 @@
 const openDrives = new Set(JSON.parse(sessionStorage.getItem('openDrives') || '[]'));
 function driveLine(d) {
   const open = openDrives.has(d.id);
-  const head = el('button', { class: 'drive-head', 'aria-expanded': String(open) });
-  head.append(icon(open ? 'down' : 'right', 'chevron'), logoTile(d), el('span', { class: 'drive-name', text: d.name, title: d.name }), statusBadge(d.status));
+  const head = el('button', { class: 'drive-head', 'aria-expanded': String(open), 'data-key': `drive:${d.id}` });
+  head.menu = async () => driveMenu(d, await drivePage(d));
+  head.append(icon(open ? 'down' : 'right', 'chevron'), logoTile(d), el('span', { class: 'drive-name', text: d.name, 'data-tip': d.name, 'data-tip-more': d.place }), statusBadge(d.status));
   head.onclick = () => {
     if (openDrives.has(d.id)) openDrives.delete(d.id); else openDrives.add(d.id);
     sessionStorage.setItem('openDrives', JSON.stringify([...openDrives]));
@@ -16,13 +17,20 @@ function driveLine(d) {
   const box = el('div', { class: `drive${open ? ' open' : ''}${d.connected ? '' : ' disconnected'}` }, head);
   if (!open) return box;
   const actions = el('div', { class: 'drive-actions' });
-  if (d.connected) actions.append(button('ghost', 'Open folder', () => invoke('panel_open_folder', { path: d.folder })));
+  if (d.connected) {
+    actions.append(button('ghost', 'Open folder', () => invoke('panel_open_folder', { path: d.folder })));
+    // Left out where the service has no page (known after the first look).
+    const page = d.web_url || drivePages.get(d.id);
+    if (page) actions.append(button('ghost', 'Open on the web', () => openPage(page)));
+    else if (page === undefined) drivePage(d).then((u) => { if (u) render(); });
+  }
   actions.append(el('span', { class: 'spacer' }));
-  const more = iconButton('more', `More for ${d.name}`, () => openMenu(more, driveMenu(d)));
+  const more = iconButton('more', `More for ${d.name}`, () => openMenu(more, driveMenu(d, d.web_url || drivePages.get(d.id))));
   more.setAttribute('aria-haspopup', 'menu');
   actions.append(more);
+  for (const b of actions.querySelectorAll('button')) b.dataset.part = b.textContent || 'more';
   box.append(actions);
-  if (d.recent.length) for (const f of d.recent) box.append(fileRow(f));
+  if (d.recent.length) for (const f of d.recent) box.append(itemRow(f));
   else box.append(el('p', { class: 'empty', text: 'No recent activity' }));
   const all = el('button', { class: 'link', text: `Show all ${d.name} activity` });
   all.onclick = () => { filter.drive_id = d.id; $('filter-drive').value = String(d.id); setTab('activity'); };
@@ -30,14 +38,103 @@ function driveLine(d) {
   return box;
 }
 
+// A drive's page on the web: asked of the service once, which reads it from
+// the cloud at most once. '' is none. A cloud that can't be reached is asked
+// again after a minute at the earliest, not with every look at the drives.
+const drivePages = new Map();
+const pageAskedAt = new Map();
+async function drivePage(d) {
+  if (!d.connected) return '';
+  if (d.web_url) return d.web_url;
+  if (!drivePages.has(d.id) && performance.now() - (pageAskedAt.get(d.id) ?? -60_000) >= 60_000) {
+    pageAskedAt.set(d.id, performance.now());
+    try { drivePages.set(d.id, (await rpc('drive.web_url', { drive_id: d.id })).url || ''); } catch (e) { console.warn(errorText(e)); }
+  }
+  return drivePages.get(d.id) || '';
+}
+async function openPage(url) {
+  await invoke('panel_hide');
+  await invoke('open_url', { url });
+}
+
+// Something from a menu that can't be done after all, in the service's
+// words.
+function refused(title) {
+  return (e) => openDialog({ title, lines: [{ text: errorText(e) }], buttons: [{ label: 'Close', kind: 'primary' }] });
+}
+
+// The menu of a file or folder (DESIGN.md section 12): what can't work now
+// is left out. `it` is { drive_id, path, name }.
+async function itemMenu(it) {
+  if (!it.path || it.drive_id === null || it.drive_id === undefined) return [];
+  const at = { drive_id: it.drive_id, path: it.path };
+  const place = { driveId: it.drive_id, path: it.path };
+  const can = await rpc('item.actions', at);
+  if (!can || !can.there) return [];
+  const items = [
+    { label: 'Open', run: () => invoke('panel_open_result', { ...place, isDir: can.is_dir }).catch(refused("Can't open it")) },
+    { label: 'Show in folder', run: () => invoke('panel_show_result', place).catch(refused("Can't show it")) },
+  ];
+  if (can.web_url) items.push({ label: 'Open on the web', run: () => openPage(can.web_url).catch(fail) });
+  if (can.download || can.free) items.push('-');
+  if (can.download) items.push({ label: 'Download now', run: () => downloadNow(at, it.name).catch(refused("Can't download it now")) });
+  if (can.free) items.push({ label: 'Free up space', run: () => freeUp(at, it.name).catch(refused("Can't free up space now")) });
+  return items;
+}
+async function downloadNow(at, name) {
+  const r = await rpc('item.download', at);
+  if (r && r.started === false) {
+    openDialog({
+      title: `There isn't enough space on ${r.disk}`,
+      lines: [
+        { parts: [`Downloading ${name} needs `, { strong: size(r.needed) }, `, and ${r.disk} has `, { strong: size(r.free) }, ' free.'] },
+        { text: `Free up at least ${size(r.needed - r.free)} there first. Nothing has been downloaded.` },
+      ],
+      buttons: [{ label: 'Close', kind: 'primary' }],
+    });
+  }
+  refresh();
+}
+async function freeUp(at, name) {
+  const { left } = await rpc('item.free', at);
+  if (left && left.length) {
+    const one = left.length === 1;
+    openDialog({
+      title: one ? '1 file stays on this computer' : `${left.length} files stay on this computer`,
+      lines: [
+        { text: one ? `${left[0].split('/').pop()} has just been changed, or a program has it open.` : 'They have just been changed, or a program has them open.' },
+        { text: `Everything else in ${name} now takes no space here.`, small: true },
+      ].slice(0, at.path === left[0] ? 1 : 2),
+      buttons: [{ label: 'Close', kind: 'primary' }],
+    });
+  }
+  refresh();
+}
+// A FileRow with its menu.
+function itemRow(f) {
+  const row = fileRow(f);
+  if (f.path) {
+    row.menu = () => itemMenu(f);
+    row.tabIndex = 0;
+    row.setAttribute('role', 'group');
+    row.setAttribute('aria-label', `${f.name}, ${f.meta}`);
+    row.setAttribute('aria-haspopup', 'menu');
+  }
+  return row;
+}
+
 // Details, Disconnect and Remove open the drive's page in Settings (with
 // the question, for the last two).
-function driveMenu(d) {
+function driveMenu(d, page) {
   const act = (action) => () => invoke('panel_drive', { driveId: d.id, action }).then(refresh, fail);
   if (!d.connected) {
     return [{ label: 'Connect again', run: act('connect') }, '-', { label: 'Remove\u2026', run: act('remove') }];
   }
+  const web = page ? [{ label: 'Open on the web', run: () => openPage(page).catch(fail) }] : [];
   return [
+    { label: 'Open folder', run: () => invoke('panel_open_folder', { path: d.folder }).catch(fail) },
+    ...web,
+    '-',
     { label: 'Refresh', run: act('refresh') },
     d.paused ? { label: 'Resume', run: act('resume') } : { label: 'Pause', run: act('pause') },
     '-',
@@ -213,6 +310,8 @@ matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`).addEventListener('cha
 const TABS = ['drives', 'activity', 'trash'];
 function setTab(t) {
   tab = t;
+  menuAsked++;
+  closeMenu();
   for (const x of TABS) $(`tab-${x}`).setAttribute('aria-selected', String(t === x));
   $('list').scrollTop = 0;
   refresh();
@@ -253,7 +352,7 @@ function render() {
   $('first-run-root').textContent = m.sync_root || '';
 
   if (onAttention) renderNotices(m);
-  else if (m.set_up && tab === 'drives') $('list').replaceChildren(...m.drives.map(driveLine));
+  else if (m.set_up && tab === 'drives') redraw($('list'), m.drives.map(driveLine));
   else if (m.set_up && tab === 'trash') renderTrash(m);
   else if (m.set_up) renderActivity(m);
   updateFades($('list'));
@@ -288,32 +387,95 @@ function renderActivity(m) {
   sel.value = filter.drive_id === null ? '' : String(filter.drive_id);
   const nodes = [];
   if (m.in_progress.length) {
-    nodes.push(el('h3', { class: 'group', text: 'In progress' }), ...m.in_progress.map(fileRow));
+    nodes.push(el('h3', { class: 'group', text: 'In progress' }), ...m.in_progress.map(itemRow));
   }
-  for (const g of m.groups) nodes.push(el('h3', { class: 'group', text: g.title }), ...g.rows.map(fileRow));
+  for (const g of m.groups) nodes.push(el('h3', { class: 'group', text: g.title }), ...g.rows.map(itemRow));
   if (!nodes.length) nodes.push(el('p', { class: 'empty', text: 'No recent activity' }));
-  $('list').replaceChildren(...nodes);
+  redraw($('list'), nodes);
 }
 
-// The Trash tab: each item with Restore; Restore all, Empty Trash.
+// The Trash tab: each item with Restore and Delete from the cloud; Restore
+// all, Empty Trash.
 function renderTrash(m) {
   $('trash-summary').textContent = m.trash_summary;
   // No question to come: no "…" (DESIGN.md section 3).
   $('empty-trash').textContent = asksBeforeEmptying() ? 'Empty Trash\u2026' : 'Empty Trash';
   if (!m.trash.length) {
     const leaf = icon('leaf');
-    $('list').replaceChildren(el('div', { class: 'empty-state' }, leaf,
+    redraw($('list'), [el('div', { class: 'empty-state' }, leaf,
       el('h2', { text: 'The Trash is empty' }),
-      el('p', { text: `Files you delete in the ${APP} folder wait here, and stay in the cloud until you empty the Trash.` })));
+      el('p', { text: `Files you delete in the ${APP} folder wait here, and stay in the cloud until you empty the Trash.` }))]);
     return;
   }
-  $('list').replaceChildren(...m.trash.map((t) => {
-    const row = fileRow({ name: t.name, chip: t.chip, kind: t.kind, meta: t.meta });
-    const cloud = el('span', { class: 'mark cloud-mark', role: 'img', 'aria-label': 'Still in the cloud', 'data-tip': 'Still in the cloud' });
-    cloud.append(icon('cloud'));
-    row.append(cloud, button('ghost', 'Restore', () => rpc('trash.restore', { id: t.id }).then(refresh, fail)));
-    return row;
-  }));
+  redraw($('list'), m.trash.map(trashRow));
+}
+function trashRow(t) {
+  const row = fileRow({ name: t.name, chip: t.chip, kind: t.kind, meta: t.meta, place: t.place, key: `trash:${t.id}` });
+  row.tabIndex = 0;
+  row.setAttribute('role', 'group');
+  row.setAttribute('aria-label', `${t.name}, ${t.meta}`);
+  row.setAttribute('aria-haspopup', 'menu');
+  const restore = () => rpc('trash.restore', { id: t.id }).then(refresh, fail);
+  const back = iconButton('undo', 'Restore to File Explorer', () => { if (!trashRests()) restore(); });
+  const bin = iconButton('trash', 'Delete from the cloud', () => deleteOne(t));
+  bin.classList.add('danger-hover');
+  back.dataset.part = 'restore';
+  bin.dataset.part = 'delete';
+  row.append(el('div', { class: 'row-buttons' }, back, bin));
+  row.menu = async () => {
+    const web = await rpc('trash.web_url', { id: t.id }).catch(() => null);
+    return [
+      { label: 'Restore', run: restore },
+      ...(web && web.url ? [{ label: 'Open on the web', run: () => openPage(web.url).catch(fail) }] : []),
+      '-',
+      // No question to come: no "…" (DESIGN.md section 3).
+      { label: asksBeforeEmptying() ? 'Delete from the cloud\u2026' : 'Delete from the cloud', danger: true, run: () => deleteOne(t) },
+    ];
+  };
+  return row;
+}
+
+// The rows' buttons do nothing while an item is being deleted, nor for a
+// moment after the rows moved up: the second click of a double click would
+// land on the next item.
+let trashBusy = false;
+let trashRestUntil = 0;
+const trashRests = () => trashBusy || performance.now() < trashRestUntil;
+
+// "Delete from the cloud", for this one item: the one clicked, by its
+// number, whatever the list shows by the time it is answered.
+function deleteOne(t) {
+  if (trashRests()) return;
+  const run = async () => {
+    if (trashBusy) return;
+    trashBusy = true;
+    let r;
+    try {
+      r = await rpc('trash.empty', { confirm: true, ids: [t.id] });
+      await refresh();
+    } finally {
+      trashBusy = false;
+      trashRestUntil = performance.now() + 700;
+    }
+    $('list').focus({ preventScroll: true });
+    // Not deleted, and not in the Trash any more: it had changed.
+    if (r && r.deleted === 0 && !r.still_working && model && !model.trash.some((x) => x.id === t.id)) {
+      setTimeout(() => openDialog({
+        title: `${t.name} was put back`,
+        lines: [{ text: 'It has changed in the cloud since you deleted it, so it was not deleted there.' }],
+        buttons: [{ label: 'Close', kind: 'primary' }],
+      }), 0);
+    }
+  };
+  if (!asksBeforeEmptying()) return run().catch(refused("Can't delete it now"));
+  openDialog({
+    title: 'Delete from the cloud?',
+    lines: [
+      { text: `${t.name}${t.is_dir && t.size ? ' and everything in it' : ''}${t.size ? ` (${t.size})` : ''} will be removed from ${t.drive}.` },
+      { text: 'If the cloud has a trash of its own, it goes there, and you can restore it on its website for a while.', small: true },
+    ],
+    buttons: [{ label: 'Delete from the cloud', kind: 'primary', run }, { label: 'Cancel' }],
+  });
 }
 
 // Empty the Trash: the items shown, never one that came in since.
@@ -428,20 +590,16 @@ async function runSearch() {
   render();
 }
 function resultRow(r) {
-  const row = fileRow({ name: r.name, chip: r.chip, kind: r.kind, meta: r.meta, mark: r.mark });
+  const row = fileRow({ name: r.name, chip: r.chip, kind: r.kind, meta: r.meta, mark: r.mark, place: r.place, key: `hit:${r.drive_id}:${r.path}` });
   row.tabIndex = 0;
   row.setAttribute('role', 'button');
   const where = { driveId: r.drive_id, path: r.path };
   const showIt = () => invoke('panel_show_result', where).catch(fail);
-  const openIt = () => invoke('panel_open_result', { ...where, isDir: r.is_dir }).catch(fail);
   row.onclick = showIt;
-  row.oncontextmenu = (e) => {
-    e.preventDefault();
-    openMenu(row, [{ label: 'Open', run: openIt }, { label: 'Show in folder', run: showIt }]);
-  };
+  row.menu = () => itemMenu(r);
+  row.setAttribute('aria-haspopup', 'menu');
   row.onkeydown = (e) => {
     if (e.key === 'Enter') { e.preventDefault(); showIt(); }
-    if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) { e.preventDefault(); row.oncontextmenu(e); }
   };
   return row;
 }
@@ -469,7 +627,9 @@ function clearSearch() {
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   e.preventDefault();
+  menuAsked++;
   if (menuOpen()) { const b = menuFor; closeMenu(); if (b) b.focus(); return; }
+  unmark();
   hideTip();
   // Esc in a search clears it first; the next one hides the panel.
   if (searching() || $('search').value) { clearSearch(); $('search').focus(); return; }
@@ -492,6 +652,7 @@ window.onPanelHidden = () => {
   clearInterval(timer);
   timer = null;
   clearTimeout(again);
+  menuAsked++;
   closeMenu();
   hideTip();
   if (dialogOpen()) closeDialog();

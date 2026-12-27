@@ -8,9 +8,15 @@ What changed for people who use Arborclone. The release notes on the [Releases p
 
 - **Move the Arborclone folder** in Settings, General: to another folder or another disk, with everything in it. Files with content are copied and checked before anything old is deleted, files that are only in the cloud stay there, and nothing changes in your clouds. You can hide the window and cancel until the switch begins.
 - A new Arborclone folder can be opened only by you, also on a disk where other people using this computer could look into new folders before.
+- **Right-click in the panel**: on a drive, on a file in All activity and in search, and on an item in the Trash. What can't be done with it at the moment is left out.
+- **Download now**, on a file or folder that is only in the cloud: downloads it once, without marking it as always kept. It doesn't start when there isn't enough room on the disk, and says how much is missing.
+- **Open on the web**, on an open drive in the panel, and on single files and folders where the service has a page for them.
+- **Delete from the cloud**, on a single item in Arborclone's Trash. It asks first, as Empty Trash does.
 
 ### Fixed
 
+- **Deleting a drive's main folder for good (Shift+Delete) no longer puts all its files in Arborclone's Trash.** The empty folder stayed and the drive was still connected, so emptying the Trash would have deleted those files in the cloud. Now they come back as files that are only in the cloud. If you did this with 0.1.0-alpha.4 or earlier, choose **Restore all** in the Trash before you empty it.
+- One drive that couldn't sync and had many files waiting, for example a paused one, could stop all other drives from syncing.
 - **Save a report** hides more: your user name and the names of files and folders in every form they are written in the logs, also of files that are long gone, and this computer's name. In 0.1.0-alpha.4 a report can still show some of them, so look through one before you share it.
 - The panel no longer calls a file "Downloaded" when a program, such as File Explorer making a preview, asked for it in the background and Arborclone did not download it.
 - Arborclone never tells Windows that a folder of another sync program is empty. Windows could ask it by mistake, and would then have shown that folder as empty.
@@ -21,6 +27,7 @@ What changed for people who use Arborclone. The release notes on the [Releases p
 
 ### Changed
 
+- The Trash has two icons on each item, **Restore to File Explorer** and **Delete from the cloud**, instead of the word Restore. A folder has the folder's picture and its size.
 - Deleting a folder with many files reaches Arborclone's Trash faster: the cloud is asked about the folder, not about every file in it.
 
 ## 0.1.0-alpha.4 (23 December 2026)

@@ -1651,7 +1651,7 @@ async fn panel_trash_and_quit_against_the_service() {
     click(&c, "#tab-trash").await;
     wait_visible(&c, "#list .file-row", 15).await;
     assert_eq!(text(&c, "#tab-trash").await, "Trash \u{b7} 1");
-    click(&c, "#list .file-row .button").await; // Restore
+    click(&c, "#list .file-row [data-part=restore]").await;
     wait_for("restored", 20, || async { stub.exists() }).await;
     assert!(d.cloud().join("old.txt").exists());
 

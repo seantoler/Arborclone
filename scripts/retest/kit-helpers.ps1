@@ -15,6 +15,55 @@ function Add-CallCount($Total, $Last, $Now) {
     return @{ Total = $sum; Last = $n; Restarted = $anew }
 }
 
+# Check 16: which programs keep the computer awake, by name, from what
+# `powercfg /requests` prints ($Text): the file names under SYSTEM. Windows
+# tells this to an administrator only, so in the test machine a recorder with
+# those rights (awake-recorder.ps1, started by vm-run.ps1) asks it and writes
+# the answer to a file.
+function Get-AwakePrograms([string]$Text) {
+    $in = $false
+    return , @(foreach ($l in ($Text -split "`r?`n")) {
+        if ($l -match '^([A-Z]+):\s*$') { $in = $Matches[1] -eq 'SYSTEM'; continue }
+        if ($in -and $l -match '^\[PROCESS\]\s+(.+?)\s*$') { ($Matches[1] -split '\\')[-1] }
+    })
+}
+
+# One look at the recorder's file. Status: 'HELD' or 'FREE' (does one of
+# $Programs keep the computer awake), or 'NONE' with why: no file, an empty
+# or broken one, one that says nothing Windows says, or an old one.
+function Read-AwakeRecord([string]$Path, [string[]]$Programs, [DateTime]$NowUtc, [int]$MaxAgeSec = 20) {
+    $no = { param($why) return @{ Status = 'NONE'; Why = $why; At = $null; Names = @() } }
+    $t = $null
+    foreach ($i in 1..5) { try { $t = [IO.File]::ReadAllText($Path); break } catch { Start-Sleep -Milliseconds 100 } }
+    if ($null -eq $t) { return (& $no 'the recorder left no file') }
+    if (-not $t.Trim()) { return (& $no 'the recorder''s file is empty') }
+    try { $r = $t | ConvertFrom-Json; $at = [DateTime]::ParseExact("$($r.at)", 'yyyy-MM-ddTHH:mm:ssZ', [Globalization.CultureInfo]::InvariantCulture, 'AssumeUniversal, AdjustToUniversal') } catch { return (& $no 'the recorder''s file can''t be read') }
+    if ("$($r.text)" -notmatch '(?m)^SYSTEM:\s*$') { return (& $no "Windows did not answer the recorder: $("$($r.text)".Trim() -replace '\s+', ' ')") }
+    $age = [int]($NowUtc - $at).TotalSeconds
+    if ([Math]::Abs($age) -gt $MaxAgeSec) { return (& $no "the recorder's last answer is $age s old") }
+    $names = Get-AwakePrograms "$($r.text)"
+    $held = @($names | Where-Object { $Programs -contains $_ }).Count -gt 0
+    return @{ Status = $(if ($held) { 'HELD' } else { 'FREE' }); Why = ''; At = $at; Names = $names }
+}
+
+# What the looks during the upload and those after the service let go say;
+# '' when all is well, otherwise what is wrong. $After: the looks in order,
+# only those the recorder took after that moment.
+function Get-AwakeVerdict($During, $After) {
+    $held = @($During | Where-Object { $_.Status -eq 'HELD' }).Count
+    if (-not $held) {
+        $bad = @($During | Where-Object { $_.Status -eq 'NONE' }) | Select-Object -Last 1
+        if (-not @($During).Count) { return 'Windows'' list was not looked at during the upload' }
+        if ($bad) { return "Windows' list never named Arborclone during the upload; $($bad.Why)" }
+        return "Windows' list never named Arborclone during the upload ($(@($During).Count) looks; it named: $((@($During | ForEach-Object { $_.Names }) | Select-Object -Unique) -join ', '))"
+    }
+    $end = @($After) | Select-Object -Last 1
+    if (-not $end) { return 'Windows'' list was not looked at after the upload' }
+    if ($end.Status -eq 'NONE') { return "after the upload: $($end.Why)" }
+    if ($end.Status -eq 'HELD') { return 'Windows'' list still names Arborclone after the service let go' }
+    return ''
+}
+
 # The ID of the entry named $Name in `rclone lsjson` output ($Out: its
 # lines, or one string). Windows PowerShell 5.1's ConvertFrom-Json passes
 # a JSON array on as one object, so it is unrolled here first (round
@@ -142,6 +191,19 @@ function Get-MoveRefusal($Params, $Places) {
     if (-not $to) { return 'the kit moves the Arborclone folder only to a place it names' }
     if (@($Places | Where-Object { $_ -and "$_".TrimEnd('\') -eq $to }).Count) { return $null }
     return "the kit does not move the Arborclone folder to $to"
+}
+
+# Whether a folder with these attributes is still one Windows asks
+# Arborclone about before it opens (check 20). Such a folder in no connected
+# drive opens for nobody and stops every move to another disk.
+function Test-UnopenedCloudFolder([int]$Attributes) {
+    return ($Attributes -band (0x400000 -bor 0x40000 -bor 0x1000)) -ne 0
+}
+
+# Of the folders in no connected drive: those that are one now and were not
+# one before. Each list: name = attributes.
+function Get-NewCloudFolders([hashtable]$Before, [hashtable]$Now) {
+    return @($Now.Keys | Where-Object { (Test-UnopenedCloudFolder $Now[$_]) -and -not ($Before.ContainsKey($_) -and (Test-UnopenedCloudFolder $Before[$_])) } | Sort-Object)
 }
 
 # What differs between two lists of "name|...": lines that went and came.

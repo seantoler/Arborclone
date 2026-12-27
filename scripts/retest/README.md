@@ -9,6 +9,7 @@ Does the file work of a retest round in the test account, checks the results and
 | `desktop-checks.ps1` | The steps of the manual page a script can do on the desktop after all: Explorer's Home, Send to > Compressed (zipped) folder, Compress to > ZIP file, the status icons, "What needs attention" with two items, Windows Security's history, and on Drime the website's editor saving in place (in Edge, in the session already signed in). It works Explorer's own menus, so nobody may be at the keyboard. |
 | `vm-run.ps1` | Runs a whole round in the Hyper-V test machine from the PC that hosts it: snapshot, install, connect, the three scripts above, reports back, a one-screen summary. See "The test machine" below. |
 | `vm-guest.ps1` | The part of `vm-run.ps1` that runs inside the machine. Not for use by hand. |
+| `awake-recorder.ps1` | Writes down what Windows says keeps the machine awake, for check 16. Started by `vm-run.ps1`; not for use by hand. |
 | `guest-network.ps1` | The machine's network address and its way to the clouds, at the start of a round. Not for use by hand. |
 | `installer-gui.ps1` (in `scripts/`) | Presses the installer's and the uninstaller's buttons; shared with the release workflow's installer test. |
 
@@ -74,6 +75,14 @@ After each move, for every drive: each file and folder of the run with its size,
 
 The other disk is `-OtherDisk <its top>`. In a round `vm-run.ps1` makes one inside the machine (T:, a virtual disk). Without it 19a to 19c are `N/A`. With `-Local` a folder counts as the other disk (`ARBORCLONE_MOVE_OTHER_DISK`, developer builds only). The kit moves the folder only to its own two places and back home; if a case fails it moves it home when it can, and the report's notes say where it is otherwise.
 
+## Check 20: a drive nobody opened is disconnected
+
+Runs after check 11 and before check 19 (D-116). Afterwards the drive's folder has to be an ordinary one: left as a cloud folder in no drive, it opened for nobody and stopped a move to another disk (25 Dec). With `-Local` the kit connects a third cloud for it, opens nothing and disconnects it. In the test machine it looks at the folder of the drive that check 11 brings in and disconnects; where check 11 brings none in, it is `N/A`. The folder stays, so check 19 moves it with the rest.
+
+## Check 16: who keeps the computer awake
+
+Windows says who only to an administrator. In a round `vm-run.ps1` starts `awake-recorder.ps1` with those rights beside the steps with `-LargeFile`; it asks Windows every 3 seconds while the kit wants to know, and the kit reads its file (`-AwakeRecord`). Arborclone must be named during the upload and no longer after it, whatever else keeps the computer awake. Without a fresh answer the check fails and says why. Without a recorder the check reads Windows' state for the whole computer, as it did before D-116.
+
 ## Proving the kit (`-Local`)
 
 ```powershell
@@ -81,7 +90,7 @@ cargo build -p arborclone-cli
 powershell -ExecutionPolicy Bypass -File scripts\retest\retest.ps1 -Local -ServiceExe target\debug\arborclonectl.exe
 ```
 
-Starts a developer build of the service in `target\tmp\retest-local-<pid>` with its own settings folder, pipe, Arborclone folder and a temporary rclone config holding two drives backed by rclone's local backend, then runs the same checks. No cloud account, no real Arborclone folder and no real rclone settings are used. CI runs this on Windows on every push (`ci.yml`), and the release workflow runs it against the installed build (`-InstalledCopy`, CI only).
+Starts a developer build of the service in `target\tmp\retest-local-<pid>` with its own settings folder, pipe, Arborclone folder and a temporary rclone config holding two drives backed by rclone's local backend, and a third for check 20, then runs the same checks. No cloud account, no real Arborclone folder and no real rclone settings are used. CI runs this on Windows on every push (`ci.yml`), and the release workflow runs it against the installed build (`-InstalledCopy`, CI only).
 
 What the local backend cannot show is reported as SKIP, never PASS: check 6a (Drime moving a file's time by itself).
 
@@ -118,7 +127,9 @@ What it does, in order: restores the snapshot; waits for tester's desktop; copie
 
 **The way to the clouds (D-109).** After every restore the machine gets a new network address (a snapshot comes back with an old one, which leads nowhere once this PC has restarted). Then each of Google Drive, OneDrive and Drime must answer with the sign-ins in the snapshot, before anything is copied in or installed. If one does not, both are tried once more; then the round stops with "the test machine can't reach" and the cloud's name. With `-SkipDrives` the clouds are not looked at. To try only this: `vm-run.ps1 -Snapshot "<snapshot>" -CloudCheckOnly`.
 
-**The Drime trial (D-110).** `.github/workflows/drime-trial.yml` runs the kit against the real Drime on GitHub's Windows machine, started by hand on main; `docs/plans/drime-trial.md` says what it does and what the public may see. `drime-trial.ps1` is its script, `drime-trial-lib.ps1` the parts that `test-round-helpers.ps1` checks with stand-ins. After a change to either, run it once in the test machine before the pull request: `vm-run.ps1 -DrimeTrial -Snapshot "<snapshot with a Drime sign-in>" -Installer <setup.exe>`. It uses the machine's own Drime sign-in, lists and clears what rounds left there (`drime-leftovers\list.txt`; one thing that is not the kit's, and nothing is deleted and the run stops), runs the look, the checks and the clean-up as GitHub would, and leaves the public reports in `drime-trial-public` in the round's folder, with the kit's full report beside them. A round that uses Drime first asks GitHub whether a trial is running, and waits until it is over.
+**Folders left by earlier rounds (D-116).** Before the drives are connected, a folder named exactly `_retest-manual`, at the top of a cloud or in `_synclone-test`, goes to the service's own trash, on each of the three clouds. Only in an account with the mark, and only when everything in it is what the kit makes there; otherwise nothing is deleted and the step fails and says what it found. That trash isn't emptied for it.
+
+**The Drime trial (D-110). `.github/workflows/drime-trial.yml` runs the kit against the real Drime on GitHub's Windows machine, started by hand on main; `docs/plans/drime-trial.md` says what it does and what the public may see. `drime-trial.ps1` is its script, `drime-trial-lib.ps1` the parts that `test-round-helpers.ps1` checks with stand-ins. After a change to either, run it once in the test machine before the pull request: `vm-run.ps1 -DrimeTrial -Snapshot "<snapshot with a Drime sign-in>" -Installer <setup.exe>`. It uses the machine's own Drime sign-in, lists and clears what rounds left there (`drime-leftovers\list.txt`; one thing that is not the kit's, and nothing is deleted and the run stops), runs the look, the checks and the clean-up as GitHub would, and leaves the public reports in `drime-trial-public` in the round's folder, with the kit's full report beside them. A round that uses Drime first asks GitHub whether a trial is running, and waits until it is over.
 
 **Following a round, and what is left running (D-082).** `watch-round.ps1` follows the running round from another window: it prints the results and steps as they come (`-All` for every line), says when this PC's free memory falls below 3 GB, stops the round and shuts the machine down below 1.5 GB, and ends by itself when the round ends or stops. It is one PowerShell process that reads `run.txt` itself; use it rather than `tail` and `grep`, which stay running after the round and keep the folder open. Only one runs at a time (a new one stops the one before; `-SkipExisting` prints only what comes after it started). `vm-run.ps1` checks before a round: another round still running stops it; a watcher, `tail`, `grep` or the like still reading `target\vm-runs` is stopped; anything else with that folder open is listed and left alone. At the end of a round it stops any watcher that has not ended by itself. `test-round-helpers.ps1` checks all of this with stand-in rounds (CI runs it); `-Only` and `-Except` run a part of it, so that parts can run side by side.
 

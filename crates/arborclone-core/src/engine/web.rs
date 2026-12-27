@@ -81,6 +81,20 @@ pub fn folder_page(kind: &str, id: &str, cfg: &Map<String, Value>) -> Option<Str
     }
 }
 
+/// The page of a file or folder inside a drive, from its ID, where the
+/// service has one. Drime has none for either, so there it is left out
+/// (not its whole drive's page, which is not what the entry says).
+pub fn item_page(kind: &str, id: &str, is_dir: bool, cfg: &Map<String, Value>) -> Option<String> {
+    match kind {
+        "drime" => None,
+        "drive" if !is_dir => clean(id, "_-").map(|id| format!("https://drive.google.com/file/d/{id}/view")),
+        // The same form for a file as for a folder.
+        "onedrive" => folder_page(kind, id, cfg),
+        _ if is_dir => folder_page(kind, id, cfg),
+        _ => None,
+    }
+}
+
 impl Engine {
     /// A drive's page on the web, if it is known without asking the cloud
     /// (for the drive list, which is asked every few seconds).
@@ -150,6 +164,38 @@ mod tests {
 
     fn cfg(v: Value) -> Map<String, Value> {
         v.as_object().unwrap().clone()
+    }
+
+    #[test]
+    fn a_file_has_a_page_where_the_service_has_one() {
+        let one = cfg(json!({"type": "onedrive", "drive_id": "ABC", "drive_type": "personal"}));
+        let work = cfg(json!({"type": "onedrive", "drive_id": "b!x", "drive_type": "business"}));
+        let none = Map::new();
+        assert_eq!(
+            item_page("drive", "1a_B-c", false, &none).as_deref(),
+            Some("https://drive.google.com/file/d/1a_B-c/view")
+        );
+        assert_eq!(
+            item_page("drive", "1a_B-c", true, &none).as_deref(),
+            Some("https://drive.google.com/drive/folders/1a_B-c")
+        );
+        for is_dir in [false, true] {
+            assert_eq!(
+                item_page("onedrive", "ABC#ABC!123", is_dir, &one).as_deref(),
+                Some("https://onedrive.live.com?cid=abc&id=ABC!123")
+            );
+            assert_eq!(item_page("onedrive", "b!x#01AB", is_dir, &work), None);
+            assert_eq!(item_page("drime", "123", is_dir, &none), None, "no page for an item");
+            assert_eq!(item_page("s3", "123", is_dir, &none), None);
+        }
+        assert_eq!(item_page("box", "77", false, &none), None);
+        assert_eq!(
+            item_page("box", "77", true, &none).as_deref(),
+            Some("https://app.box.com/folder/77")
+        );
+        for bad in ["", "a/b", "a?b", "a&id=c", "https://x", "a b", "<b>"] {
+            assert_eq!(item_page("drive", bad, false, &none), None, "{bad}");
+        }
     }
 
     #[test]

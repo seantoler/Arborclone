@@ -172,6 +172,19 @@ async fn a_look_during_drimes_rename_steps_leaves_the_file_here_and_nothing_in_t
 }
 
 /// A folder goes the same way on Drime (`DirMove` uses the same steps).
+///
+/// Looking only at the end, this test passed with the fault put back (25
+/// Dec). The order of events, recorded then with the steps held for up to 10
+/// seconds each: in the first step the folder here was renamed to the
+/// temporary name, files and all; in the second it lost its place in the
+/// cloud in the records, and the looks queued for that waited for the
+/// rename. The finished rename writes down the folder alone, not what is in
+/// it. So the next look met each file at its new place as one it knows by
+/// its ID, and moved it back here. A single file has no such second look:
+/// the rename writes down that very file, and what bore the temporary name
+/// went to the Recycle Bin. No file in a folder was lost, but a person saw
+/// it under a strange name meanwhile, so that is looked at too, during the
+/// steps.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_look_during_drimes_folder_rename_steps_leaves_the_folder_here() {
     for ms in LOOKS {
@@ -187,6 +200,18 @@ async fn a_look_during_drimes_folder_rename_steps_leaves_the_folder_here() {
             h.eng.index_dir(&h.d, &rp("b/sub")).await.unwrap();
             h.eng.index_dir(&h.d, &rp("b")).await.unwrap();
             let _ = h.eng.run_until_idle(false, 5).await;
+            for (n, content) in [("one.txt", b"one"), ("two.txt", b"two")] {
+                assert_eq!(
+                    h.read_local(&format!("b/out/{n}")).as_deref(),
+                    Some(&content[..]),
+                    "just after a look at {ms} ms: {n} is where it was put"
+                );
+            }
+            for p in ["b/sub", "b"] {
+                let p = format!("{p}/out.{DRIME_TEMP_SUFFIX}");
+                assert!(!h.local(&p).exists(), "just after a look at {ms} ms: no {p} here");
+                assert!(h.item(&p).is_none(), "just after a look at {ms} ms: no record of {p}");
+            }
         };
         let run = async {
             h.eng.run_until_idle(true, 50).await.unwrap();

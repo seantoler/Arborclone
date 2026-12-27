@@ -35,8 +35,8 @@
 .search-field input[type=search] { padding-left: 40px; padding-right: 40px; }
 .search-field input[type=search]::-webkit-search-cancel-button { display: none; }
 .search-clear { position: absolute; right: 4px; top: 4px; width: 28px; height: 28px; color: var(--color-ink-muted); }
-#results .file-row { cursor: default; border-radius: var(--radius-md); }
-#results .file-row:hover, #results .file-row:focus-visible { background: var(--color-surface-raised); outline: none; }
+#results .file-row { cursor: default; }
+#results .file-row:hover::before { background: var(--color-surface-raised); }
 .chip.kind-folder .icon { width: 20px; height: 20px; }
 .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 
@@ -55,6 +55,8 @@
 .drive-actions { display: flex; align-items: center; gap: var(--spacing-2); padding: 0 var(--spacing-3) var(--spacing-1) 40px; }
 .drive-actions .spacer { flex: 1; }
 .drive .file-row { padding-inline: var(--spacing-3); }
+.drive .file-row[data-key]::before { inset-inline: 4px; }
+.drive-head.marked, .drive.open .drive-head.marked { background: var(--color-surface-raised); }
 .drive .empty { margin: var(--spacing-1) var(--spacing-3) var(--spacing-2) 40px; }
 .link { display: block; width: 100%; padding: var(--spacing-2) 0 var(--spacing-3); color: var(--color-accent); font-size: var(--text-sm); font-weight: 600; text-align: center; }
 .link:hover { text-decoration: underline; }
@@ -64,8 +66,11 @@
 .trash-head .intro { margin: 0 0 var(--spacing-3); color: var(--color-ink-muted); font-size: var(--text-sm); line-height: 1.45; }
 .trash-bar { display: flex; align-items: center; gap: var(--spacing-2); }
 .trash-summary { flex: 1; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.file-row .cloud-mark { color: var(--color-ink-muted); }
-.file-row .button.ghost { flex: none; }
+.row-buttons { display: flex; flex: none; margin-right: calc(-1 * var(--spacing-2)); }
+.row-buttons .icon-button { color: var(--color-ink-muted); }
+.row-buttons .icon-button:hover { color: var(--color-ink); }
+.row-buttons .icon-button.danger-hover:hover { color: var(--color-danger); }
+#list { outline: none; }
 
 /* The first-run card, centred in the space between the bars. */
 #first-run:not(.hidden) { display: flex; flex-direction: column; padding-top: var(--spacing-3); padding-bottom: var(--spacing-3); }

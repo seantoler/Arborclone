@@ -171,6 +171,11 @@ pub trait Provider: Send + Sync {
     fn folder_path(&self) -> PathBuf {
         PathBuf::new()
     }
+    /// Free bytes for this person on the disk that holds `at`, or `None`
+    /// when the system doesn't say.
+    fn free_bytes(&self, _at: &std::path::Path) -> Option<u64> {
+        None
+    }
     /// Create the drive's top-level folder. Never the Arborclone folder
     /// itself.
     fn register_drive(&self, drive: &Drive) -> ProviderResult<()>;

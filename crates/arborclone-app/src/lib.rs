@@ -85,6 +85,11 @@ pub const UI_METHODS: &[&str] = &[
     // The panel's search (SERVICE-BATCH 3.1).
     "search",
     "search.place",
+    // The panel's menus (D-114).
+    "item.actions",
+    "item.download",
+    "item.free",
+    "trash.web_url",
     // The new-version check (SERVICE-BATCH 3.4).
     "update.check",
     "update.noted",

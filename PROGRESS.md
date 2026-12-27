@@ -60,6 +60,7 @@ The retest kit against the real Drime on GitHub's Windows machine, started by ha
   - [ ] **B**, pull request 1.
     - [x] A drive with many waiting steps no longer stops the others (D-112): 4 new tests, which failed before.
     - [x] A main folder's delete that doesn't finish puts its files back (D-113): 7 tests with the stand-in, 3 on real Windows folders (Shift+Delete's own call, `rd /s`, PowerShell); the first of these failed before, with 40 entries in the Trash. A delete stopped halfway before Windows asks about the main folder stays as it is: question 9 in the plan.
+    - [x] The panel (items 1 to 3) and "Download now" there and in the service (D-114): right-click menus, "Open on the web" on an open drive, two icons on each Trash row with "Delete from the cloud?", one tooltip. A folder in the Trash or in All activity now has the folder's picture and, in the Trash, its size. Tests: 10 for the service's part, 2 through the real service and rclone, the panel's model, and the real panel driven by mouse and keys in both looks. Still to do: read the address of one file's page from Google's and OneDrive's own answers, in the test machine; the owner looks at one page of each.
 - [ ] **A job of its own: try Arborclone on Windows 10.** The README says it works there; nobody has tested it. There is no machine with Windows 10 yet.
 
 Asked for earlier, all in the plan:

@@ -1038,6 +1038,10 @@ impl Provider for WindowsProvider {
         self.inner.root.clone()
     }
 
+    fn free_bytes(&self, at: &Path) -> Option<u64> {
+        crate::moving::free_at(at).map_err(|e| tracing::warn!("{e:#}")).ok()
+    }
+
     fn attach_transfers(&self, transfers: Arc<arborclone_core::engine::progress::Transfers>) {
         let _ = self.inner.transfers.set(transfers);
     }

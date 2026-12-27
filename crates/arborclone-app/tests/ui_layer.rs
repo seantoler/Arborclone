@@ -172,6 +172,136 @@ async fn deleting_selected_trash_items_leaves_the_others() {
     assert!(d.cloud().join("a.txt").exists());
 }
 
+/// "Delete from the cloud" of one item that changed in the cloud since it
+/// was deleted here (D-114): the new contents stay in the cloud, the file is
+/// back in the folder, and the answer says that nothing was deleted.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn one_trash_item_that_changed_in_the_cloud_is_put_back() {
+    let d = daemon().await;
+    let c = &d.client;
+    for n in ["a.txt", "b.txt", "c.txt"] {
+        std::fs::write(d.cloud().join(n), n).unwrap();
+    }
+    let added = c
+        .add_drive(
+            json!({"type": "alias", "name": "Cloud", "params": {"remote": d.cloud().display().to_string()}}),
+            &mut |_| {},
+        )
+        .await
+        .unwrap();
+    let folder = std::path::PathBuf::from(added["folder"].as_str().unwrap());
+    c.ui_call("sync", json!({})).await.unwrap();
+    let here = |n: &str| folder.join(format!("{n}{}", arborclone_provider_stub_ext()));
+    for n in ["a.txt", "b.txt", "c.txt"] {
+        std::fs::remove_file(here(n)).unwrap();
+    }
+    let list = || async { c.ui_call("trash.list", json!({})).await.unwrap() };
+    wait_for("three trash entries", 20, || async {
+        list().await.as_array().unwrap().len() == 3
+    })
+    .await;
+    let id = list()
+        .await
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["path"] == "b.txt")
+        .unwrap()["id"]
+        .clone();
+    std::fs::write(d.cloud().join("b.txt"), "written by someone else since").unwrap();
+    let r = c
+        .ui_call("trash.empty", json!({"confirm": true, "ids": [id]}))
+        .await
+        .unwrap();
+    assert_eq!(r["deleted"], 0, "{r}");
+    assert_eq!(
+        std::fs::read_to_string(d.cloud().join("b.txt")).unwrap(),
+        "written by someone else since"
+    );
+    wait_for("the file is back", 20, || async { here("b.txt").exists() }).await;
+    let left = list().await;
+    let mut names: Vec<_> = left
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["path"].as_str().unwrap())
+        .collect();
+    names.sort();
+    assert_eq!(names, ["a.txt", "c.txt"], "the others still wait in the Trash");
+    assert!(d.cloud().join("a.txt").exists() && d.cloud().join("c.txt").exists());
+}
+
+/// The panel's menu of a file, through the service (D-114): what it offers,
+/// "Download now", "Free up space"; and paths that lead out of the drive, or
+/// a drive that isn't there, are refused with nothing read or written.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_menu_of_a_file_downloads_and_frees_it_and_stays_in_the_drive() {
+    let d = daemon().await;
+    let c = &d.client;
+    std::fs::create_dir_all(d.cloud().join("Books")).unwrap();
+    std::fs::write(d.cloud().join("Books/one.txt"), "one").unwrap();
+    // Beside the drive's folder in the cloud, and beside it here.
+    let beside = d.cloud().parent().unwrap().join("beside.txt");
+    std::fs::write(&beside, "not in the drive").unwrap();
+    let added = c
+        .add_drive(
+            json!({"type": "alias", "name": "Cloud", "params": {"remote": d.cloud().display().to_string()}}),
+            &mut |_| {},
+        )
+        .await
+        .unwrap();
+    let id = added["id"].as_i64().unwrap();
+    let folder = std::path::PathBuf::from(added["folder"].as_str().unwrap());
+    c.ui_call("sync", json!({})).await.unwrap();
+    let at = json!({"drive_id": id, "path": "Books/one.txt"});
+    let a = c.ui_call("item.actions", at.clone()).await.unwrap();
+    assert_eq!(
+        (&a["there"], &a["is_dir"], &a["download"], &a["free"]),
+        (&json!(true), &json!(false), &json!(true), &json!(false)),
+        "{a}"
+    );
+    let r = c.ui_call("item.download", at.clone()).await.unwrap();
+    assert_eq!(r, json!({"started": true}));
+    let real = folder.join("Books").join("one.txt");
+    wait_for("the download", 20, || async {
+        std::fs::read_to_string(&real).is_ok_and(|s| s == "one")
+    })
+    .await;
+    let a = c.ui_call("item.actions", at.clone()).await.unwrap();
+    assert_eq!((&a["download"], &a["free"]), (&json!(false), &json!(true)), "{a}");
+    let r = c.ui_call("item.free", at.clone()).await.unwrap();
+    assert_eq!(r, json!({"left": []}));
+    assert!(!real.exists(), "cloud only again");
+    let a = c.ui_call("item.actions", at).await.unwrap();
+    assert_eq!((&a["download"], &a["free"]), (&json!(true), &json!(false)), "{a}");
+
+    let up = "..\\beside.txt";
+    for path in [
+        "../beside.txt",
+        "Books/../../beside.txt",
+        up,
+        "C:/Windows/win.ini",
+        "/etc/passwd",
+    ] {
+        for m in ["item.actions", "item.download", "item.free"] {
+            let r = c.ui_call(m, json!({"drive_id": id, "path": path})).await;
+            let nothing = m == "item.actions" && r.as_ref().is_ok_and(|a| a["there"] == false);
+            assert!(r.is_err() || nothing, "{m} {path}: {r:?}");
+        }
+    }
+    for m in ["item.actions", "item.download", "item.free"] {
+        let r = c
+            .ui_call(m, json!({"drive_id": id + 77, "path": "Books/one.txt"}))
+            .await;
+        assert!(r.is_err(), "{m}: {r:?}");
+    }
+    let none = c.ui_call("trash.web_url", json!({"id": 4711})).await.unwrap();
+    assert_eq!(none["url"], json!(null), "not in the Trash: no page");
+    assert_eq!(std::fs::read_to_string(&beside).unwrap(), "not in the drive");
+    assert_eq!(std::fs::read_to_string(d.cloud().join("Books/one.txt")).unwrap(), "one");
+    assert!(!real.exists());
+}
+
 /// Trash window: a local delete waits in the trash with the cloud copy
 /// intact; Restore brings it back; Empty deletes it from the cloud.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

@@ -330,7 +330,7 @@ function addFlow(root, opts) {
       if (f.unavailable) {
         const t = tiles.querySelector("[data-type='drive']");
         t.disabled = true;
-        t.title = 'Not available in this copy';
+        t.dataset.tip = 'Not available in this copy';
       }
     }).catch(() => {});
   }

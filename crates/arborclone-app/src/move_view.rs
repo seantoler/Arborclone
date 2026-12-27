@@ -7,7 +7,7 @@ use arborclone_core::app_name;
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::panel::{chip, file_kind, last_segment, FileRow};
+use crate::panel::{chip, file_kind, last_segment, place, place_in, service_beside, FileRow};
 
 pub const MOVING_TITLE: &str = concat!("Moving the ", app_name!(), " folder");
 
@@ -267,6 +267,14 @@ fn row(path: &str, root: &str, drives: &Value, mark: &'static str, why: Option<&
         chip: chip(&name),
         kind: file_kind(&name),
         drive_id: drive.and_then(|d| d["id"].as_i64()),
+        key: format!("move:{path}"),
+        // No menu while the folder is being moved.
+        path: String::new(),
+        place: drive.map_or_else(String::new, |d| {
+            let rest = inside.trim_start_matches(['/', '\\']).replace('\\', "/");
+            let rest = rest.split_once('/').map_or("", |(_, r)| r);
+            place(service_beside(d), &text(&d["name"]), rest)
+        }),
         name,
         meta,
         mark,
@@ -303,6 +311,9 @@ fn transfer(t: &Value, drives: &Value) -> FileRow {
         meta,
         mark: if t["direction"] == "upload" { "up" } else { "down" },
         drive_id: t["drive_id"].as_i64(),
+        path: String::new(),
+        key: format!("moving:{}", t["id"]),
+        place: place_in(drives, t["drive_id"].as_i64(), t["path"].as_str().unwrap_or("")),
     }
 }
 

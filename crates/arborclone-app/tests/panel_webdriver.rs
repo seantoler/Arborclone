@@ -15,6 +15,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use fantoccini::actions::{InputSource, MouseActions, PointerAction, MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT};
 use fantoccini::{Client as Wd, ClientBuilder};
 use serde_json::{json, Value};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -69,6 +70,16 @@ async fn serve(name: String, state: Arc<Mutex<Value>>, calls: Calls) {
                             }
                             json!({ "first_run": false, "ui": *ui })
                         }
+                        // With "live", what is deleted is gone from the
+                        // list, as in the service.
+                        "trash.empty" if s["live"] == json!(true) => {
+                            let mut s = s;
+                            let ids = req["params"]["ids"].as_array().cloned().unwrap_or_default();
+                            let list = s["trash.list"].as_array_mut().unwrap();
+                            let before = list.len();
+                            list.retain(|t| !ids.contains(&t["id"]));
+                            json!({ "deleted": before - list.len(), "still_working": false })
+                        }
                         m => s.get(m).cloned().unwrap_or(Value::Null),
                     }
                 };
@@ -87,8 +98,17 @@ const ROOT: &str = r"C:\Users\Sean\Arborclone";
 static UI: std::sync::LazyLock<Mutex<Value>> = std::sync::LazyLock::new(|| Mutex::new(json!({})));
 
 fn drive(id: i64, name: &str, kind: &str, remote: &str) -> Value {
+    let service = match kind {
+        "drime" => "Drime",
+        "onedrive" => "OneDrive",
+        "drive" => "Google Drive",
+        "dropbox" => "Dropbox",
+        "pcloud" => "pCloud",
+        other => other,
+    };
     json!({
         "id": id, "name": name, "type": kind, "remote": remote, "state": "connected",
+        "service": service,
         "paused": false, "folder": format!(r"{ROOT}\{name}"),
         "status": "up_to_date", "status_text": "Up to date",
     })
@@ -868,18 +888,11 @@ async fn the_tray_panel_in_every_state_and_both_themes() {
             texts(&c, "#list .file-row .meta").await[0],
             "Yesterday \u{b7} 48 MB \u{b7} pCloud"
         );
+        // Two icons on each row, named for a screen reader (D-114). That
+        // the items are still in the cloud, the line above the list says.
         assert_eq!(
-            texts(&c, "#list .file-row .button").await,
-            ["Restore", "Restore", "Restore", "Restore"]
-        );
-        assert_eq!(
-            js(
-                &c,
-                "return document.querySelectorAll('#list .file-row .cloud-mark').length;"
-            )
-            .await,
-            json!(4),
-            "each row says it is still in the cloud"
+            js(&c, "return [...document.querySelectorAll('#list .file-row')].map(r => [...r.querySelectorAll('button')].map(b => [b.textContent, b.getAttribute('aria-label')]));").await,
+            json!(vec![json!([["", "Restore to File Explorer"], ["", "Delete from the cloud"]]); 4])
         );
         shot(&c, &format!("trash-{theme}")).await;
 
@@ -1157,6 +1170,7 @@ async fn the_tray_panel_in_every_state_and_both_themes() {
     assert_eq!(
         texts(&c, "#menu .menu-item").await,
         [
+            "Open folder",
             "Refresh",
             "Pause",
             "Details\u{2026}",
@@ -1184,7 +1198,7 @@ async fn the_tray_panel_in_every_state_and_both_themes() {
     show_state(&c, &state, busy(now), &format!("{HOME}; setTab('trash')")).await;
     js(
         &c,
-        "document.querySelectorAll('#list .file-row .button')[1].click(); return true;",
+        "document.querySelectorAll('#list .file-row [data-part=restore]')[1].click(); return true;",
     )
     .await;
     wait_until("trash.restore", 10, async || {
@@ -1293,6 +1307,596 @@ async fn the_tray_panel_in_every_state_and_both_themes() {
         )
         .await,
         json!(true)
+    );
+    let _ = c.close().await;
+}
+
+// ------------------------------------------------- menus, the Trash's rows
+
+/// A real press of a mouse button, `times` times, `dx` and `dy` from the
+/// middle of the thing.
+async fn press(c: &Wd, css: &str, button: u64, times: usize, (dx, dy): (f64, f64)) {
+    let at = js(c, &format!("const r = document.querySelector({css:?}).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2];")).await;
+    let at = |i: usize, d: f64| (at[i].as_f64().unwrap() + d).round();
+    let mut m = MouseActions::new("mouse".into()).then(PointerAction::MoveTo {
+        duration: Some(Duration::ZERO),
+        x: at(0, dx),
+        y: at(1, dy),
+    });
+    for _ in 0..times {
+        m = m
+            .then(PointerAction::Down { button })
+            .then(PointerAction::Up { button });
+    }
+    c.perform_actions(m).await.unwrap();
+}
+
+async fn keys(c: &Wd, k: &str) {
+    c.active_element().await.unwrap().send_keys(k).await.unwrap();
+}
+const ENTER: &str = "\u{e007}";
+const SHIFT_F10: &str = "\u{e008}\u{e03a}\u{e000}";
+const MENU_KEY_DOWN: &str = "\u{e015}";
+const ESC: &str = "\u{e00c}";
+
+async fn menu_shown(c: &Wd) -> Vec<String> {
+    wait_until("the menu", 10, async || {
+        js(c, "return menuOpen();").await == json!(true)
+    })
+    .await;
+    let inside = js(c, "const r = document.getElementById('menu').getBoundingClientRect(); return r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight;").await;
+    assert_eq!(inside, json!(true), "the menu is all inside the panel");
+    texts(c, "#menu .menu-item").await
+}
+
+async fn choose(c: &Wd, label: &str) {
+    let found = js(c, &format!("const b = [...document.querySelectorAll('#menu .menu-item')].find(b => b.textContent === {label:?}); if (b) b.click(); return !!b;")).await;
+    assert_eq!(found, json!(true), "{label}");
+}
+
+async fn dialog_title(c: &Wd) -> Option<String> {
+    js(
+        c,
+        "return dialogOpen() ? document.querySelector('#dialog h2').textContent : null;",
+    )
+    .await
+    .as_str()
+    .map(str::to_string)
+}
+
+/// The row a file's name stands on, as a selector.
+async fn row(c: &Wd, name: &str) -> String {
+    let key = js(c, &format!("const r = [...document.querySelectorAll('#list .file-row')].find(r => r.querySelector('.file-name').textContent === {name:?}); return r ? r.dataset.key : null;")).await;
+    format!(
+        "[data-key='{}']",
+        key.as_str().unwrap_or_else(|| panic!("no row {name}"))
+    )
+}
+
+/// What the menus need of the service, on top of a state.
+fn with_menus(mut s: Value) -> Value {
+    s["item.actions"] = json!({ "there": true, "is_dir": false, "download": false, "free": true, "web_url": "https://cloud.example/file" });
+    s["item.free"] = json!({ "left": [] });
+    s["item.download"] = json!({ "started": true });
+    s["drive.web_url"] = json!({ "url": "https://cloud.example/drive" });
+    s["trash.web_url"] = json!({ "url": "https://cloud.example/trashed" });
+    s
+}
+
+/// D-114: the right-click menus, the Trash's two icons with "Delete from the
+/// cloud?", and the one kind of tooltip, by mouse and by keys, in both
+/// themes. Every action names the item that was clicked, whatever the list
+/// shows by then.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "drives the tray panel: ARBORCLONE_WEBDRIVER=1, ARBORCLONE_WEBDRIVER_PANEL=1 and --include-ignored"]
+async fn the_right_click_menus_and_the_trash_rows_act_on_what_was_clicked() {
+    if !enabled() {
+        return;
+    }
+    let tmp = arborclone_testdir::tempdir().unwrap();
+    let pipe = format!(r"\\.\pipe\arborclone-panel-menus-{}", std::process::id());
+    let now = FIXED_NOW;
+    *UI.lock().unwrap() = json!({});
+    let state = Arc::new(Mutex::new(with_menus(busy_two(now))));
+    let calls: Calls = Default::default();
+    tokio::spawn(serve(pipe.clone(), state.clone(), calls.clone()));
+    let driver = start_driver(&pipe, tmp.path());
+    let c = session(&driver).await;
+    wait_until("the panel's page", 30, async || {
+        js(&c, "return typeof refresh === 'function' && !!model;").await == json!(true)
+    })
+    .await;
+    // Pages on the web: which one would open.
+    js(
+        &c,
+        "window.opened = []; openPage = async (u) => { window.opened.push(u); }; return true;",
+    )
+    .await;
+
+    for theme in ["dark", "light"] {
+        js(
+            &c,
+            &format!("localStorage.setItem('appearance', '{theme}'); applyTheme(); return true;"),
+        )
+        .await;
+
+        // ---- A drive (frame "Right click a drive").
+        show_state(&c, &state, with_menus(busy(now)), &format!("{HOME}; openDrives.add(2)")).await;
+        wait_until("the open drive's button", 10, async || {
+            texts(&c, ".drive.open .drive-actions .button").await == ["Open folder", "Open on the web"]
+        })
+        .await;
+        press(&c, "[data-key='drive:2']", MOUSE_BUTTON_RIGHT, 1, (-40.0, 6.0)).await;
+        assert_eq!(
+            menu_shown(&c).await,
+            [
+                "Open folder",
+                "Open on the web",
+                "Refresh",
+                "Pause",
+                "Details\u{2026}",
+                "Disconnect\u{2026}",
+                "Remove\u{2026}"
+            ]
+        );
+        assert_eq!(
+            js(
+                &c,
+                "return [...document.querySelectorAll('.marked')].map(e => e.dataset.key);"
+            )
+            .await,
+            json!(["drive:2"])
+        );
+        shot(&c, &format!("right-click-a-drive-{theme}")).await;
+        choose(&c, "Open on the web").await;
+        assert_eq!(
+            js(&c, "return window.opened.splice(0);").await,
+            json!(["https://cloud.example/drive"])
+        );
+        assert_eq!(
+            js(&c, "return document.querySelectorAll('.marked').length;").await,
+            json!(0)
+        );
+
+        // ---- A file on this computer (frame "Right click a file on this
+        // computer").
+        show_state(
+            &c,
+            &state,
+            with_menus(busy_two(now)),
+            &format!("{HOME}; setTab('activity')"),
+        )
+        .await;
+        let r = row(&c, "Lesson notes, Dec 8.docx").await;
+        press(&c, &r, MOUSE_BUTTON_RIGHT, 1, (-60.0, 0.0)).await;
+        assert_eq!(
+            menu_shown(&c).await,
+            ["Open", "Show in folder", "Open on the web", "Free up space"]
+        );
+        shot(&c, &format!("right-click-a-file-on-this-computer-{theme}")).await;
+        js(&c, "closeMenu(); return true;").await;
+
+        // ---- A file that is only in the cloud, with no page of its own.
+        let mut s = with_menus(busy_two(now));
+        s["item.actions"] = json!({ "there": true, "is_dir": false, "download": true, "free": false, "web_url": null });
+        show_state(&c, &state, s, "").await;
+        let r = row(&c, "PXL_20261206_160404.jpg").await;
+        press(&c, &r, MOUSE_BUTTON_RIGHT, 1, (-60.0, 0.0)).await;
+        assert_eq!(menu_shown(&c).await, ["Open", "Show in folder", "Download now"]);
+        shot(&c, &format!("right-click-a-cloud-only-file-{theme}")).await;
+        js(&c, "closeMenu(); return true;").await;
+
+        // No room: nothing starts, and both sizes are said.
+        state.lock().unwrap()["item.download"] =
+            json!({ "started": false, "disk": "D:", "needed": 5_368_709_120u64, "free": 1_073_741_824u64 });
+        press(&c, &r, MOUSE_BUTTON_RIGHT, 1, (-60.0, 0.0)).await;
+        menu_shown(&c).await;
+        choose(&c, "Download now").await;
+        wait_until("the answer", 10, async || dialog_title(&c).await.is_some()).await;
+        assert_eq!(dialog_title(&c).await.unwrap(), "There isn't enough space on D:");
+        assert_eq!(
+            texts(&c, "#dialog p").await,
+            [
+                "Downloading PXL_20261206_160404.jpg needs 5.0 GB, and D: has 1.0 GB free.",
+                "Free up at least 4.0 GB there first. Nothing has been downloaded."
+            ]
+        );
+        shot(&c, &format!("download-now-no-space-{theme}")).await;
+        js(&c, "closeDialog(); return true;").await;
+
+        // A file that stays when space is freed.
+        let mut s = with_menus(busy_two(now));
+        s["item.free"] = json!({ "left": ["Lessons/Lesson notes, Dec 8.docx"] });
+        show_state(&c, &state, s, "").await;
+        let r = row(&c, "Lesson notes, Dec 8.docx").await;
+        press(&c, &r, MOUSE_BUTTON_RIGHT, 1, (-60.0, 0.0)).await;
+        menu_shown(&c).await;
+        choose(&c, "Free up space").await;
+        wait_until("the answer", 10, async || dialog_title(&c).await.is_some()).await;
+        assert_eq!(dialog_title(&c).await.unwrap(), "1 file stays on this computer");
+        shot(&c, &format!("free-up-space-stays-{theme}")).await;
+        js(&c, "closeDialog(); return true;").await;
+
+        // ---- The Trash (frames "Right click an item in the Trash" and
+        // "Delete from the cloud question").
+        let mut s = with_menus(busy(now));
+        s["live"] = json!(true);
+        show_state(&c, &state, s, &format!("{HOME}; setTab('trash')")).await;
+        press(&c, "[data-key='trash:23']", MOUSE_BUTTON_RIGHT, 1, (-60.0, 0.0)).await;
+        assert_eq!(
+            menu_shown(&c).await,
+            ["Restore", "Open on the web", "Delete from the cloud\u{2026}"]
+        );
+        assert_eq!(
+            texts(&c, "#menu .menu-item.danger").await,
+            ["Delete from the cloud\u{2026}"]
+        );
+        shot(&c, &format!("right-click-an-item-in-the-trash-{theme}")).await;
+        calls.lock().unwrap().clear();
+        choose(&c, "Delete from the cloud\u{2026}").await;
+        assert_eq!(dialog_title(&c).await.unwrap(), "Delete from the cloud?");
+        assert_eq!(
+            texts(&c, "#dialog p").await,
+            [
+                "Old lesson plan.docx (31 KB) will be removed from OneDrive \u{b7} Studio.",
+                "If the cloud has a trash of its own, it goes there, and you can restore it on its website for a while."
+            ]
+        );
+        assert_eq!(
+            texts(&c, "#dialog .dialog-buttons .button").await,
+            ["Delete from the cloud", "Cancel"]
+        );
+        shot(&c, &format!("delete-from-the-cloud-question-{theme}")).await;
+        press(
+            &c,
+            "#dialog .dialog-buttons .button:last-child",
+            MOUSE_BUTTON_LEFT,
+            1,
+            (0.0, 0.0),
+        )
+        .await;
+        assert_eq!(dialog_title(&c).await, None);
+        assert!(called(&calls, "trash.empty").is_empty(), "Cancel deletes nothing");
+
+        // ---- Long names, and the tooltips (frames "Trash long names" and
+        // "Tooltips").
+        let long = "Lakeside Community Orchestra, winter recital 2026, full rehearsal with piano, second take, corrected tempo.m4a";
+        let mut s = with_menus(busy(now));
+        s["trash.list"][0]["path"] = json!(format!("Recitals/2026/{long}"));
+        s["trash.list"][0]["drive_id"] = json!(1);
+        s["trash.list"][0]["drive"] = json!("Drime");
+        s["trash.list"][1]["path"] = json!("Spring 2027 handouts and practice sheets for everyone");
+        s["trash.list"][1]["is_dir"] = json!(true);
+        show_state(&c, &state, s, "").await;
+        shot(&c, &format!("trash-long-names-{theme}")).await;
+        for (css, says, name) in [
+            (
+                "[data-key='trash:21'] .file-text",
+                json!([long, "Drime \u{203a} Recitals \u{203a} 2026"]),
+                "tooltip-long-name",
+            ),
+            (
+                "[data-key='trash:23'] [data-part=restore]",
+                json!(["Restore to File Explorer"]),
+                "tooltip-restore",
+            ),
+            (
+                "[data-key='trash:24'] [data-part=delete]",
+                json!(["Delete from the cloud"]),
+                "tooltip-delete",
+            ),
+        ] {
+            // A real pointer that rests there.
+            let el = c.find(fantoccini::Locator::Css(css)).await.unwrap();
+            let m = MouseActions::new("mouse".into()).then(PointerAction::MoveToElement {
+                element: el,
+                duration: Some(Duration::ZERO),
+                x: 0.0,
+                y: 0.0,
+            });
+            c.perform_actions(m).await.unwrap();
+            let tip = "const t = document.getElementById('tooltip'); return t.classList.contains('hidden') ? null : [...t.children].map(e => e.textContent);";
+            wait_until(name, 10, async || js(&c, tip).await == says).await;
+            let inside = js(&c, "const r = document.getElementById('tooltip').getBoundingClientRect(); return [r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight, [Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom), innerHeight]];").await;
+            assert_eq!(inside[0], json!(true), "{name} is inside the panel: {inside}");
+            // Until it has faded in.
+            tokio::time::sleep(Duration::from_millis(400)).await;
+            shot(&c, &format!("{name}-{theme}")).await;
+        }
+        assert_eq!(
+            js(&c, "return document.querySelectorAll('[title]').length;").await,
+            json!(0),
+            "never Windows' own tooltip"
+        );
+        js(&c, "hideTip(); return true;").await;
+    }
+
+    // ---- The list is drawn again, in another order, with the menu open:
+    // the click is for the file that was right-clicked.
+    show_state(
+        &c,
+        &state,
+        with_menus(busy_two(now)),
+        &format!("{HOME}; setTab('activity')"),
+    )
+    .await;
+    let r = row(&c, "Lesson notes, Dec 8.docx").await;
+    press(&c, &r, MOUSE_BUTTON_RIGHT, 1, (-60.0, 0.0)).await;
+    menu_shown(&c).await;
+    let mut s = with_menus(busy_two(now));
+    let list = s["activity"].as_array_mut().unwrap();
+    for i in 0..3 {
+        list.insert(
+            0,
+            json!({ "id": 100 + i, "at": now - 1000, "drive_id": 1, "path": format!("New/{i}.txt"), "kind": "upload",
+                    "message": format!("Uploaded New/{i}.txt"), "is_error": false, "details": null, "size": 5, "is_dir": false }),
+        );
+    }
+    show_state(&c, &state, s, "").await;
+    assert_eq!(js(&c, "return menuOpen();").await, json!(true), "the menu stays open");
+    assert_eq!(
+        js(
+            &c,
+            "return [...document.querySelectorAll('.marked .file-name')].map(e => e.textContent);"
+        )
+        .await,
+        json!(["Lesson notes, Dec 8.docx"]),
+        "the mark went with its row"
+    );
+    calls.lock().unwrap().clear();
+    choose(&c, "Free up space").await;
+    wait_until("item.free", 10, async || !called(&calls, "item.free").is_empty()).await;
+    assert_eq!(
+        called(&calls, "item.free"),
+        [json!({ "drive_id": 2, "path": "Lessons/Lesson notes, Dec 8.docx" })]
+    );
+    assert_eq!(dialog_title(&c).await, None, "nothing stayed: nothing to say");
+
+    // ---- By keys: Shift+F10 on a row, the arrows, Esc (which gives the
+    // row the focus back and leaves the panel open), Enter.
+    let r = row(&c, "Studio tour.mp4").await;
+    js(&c, &format!("document.querySelector({r:?}).focus(); return true;")).await;
+    keys(&c, SHIFT_F10).await;
+    menu_shown(&c).await;
+    let focus = "const e = document.activeElement; return e.dataset.key || e.textContent;";
+    assert_eq!(js(&c, focus).await, json!("Open"));
+    keys(&c, MENU_KEY_DOWN).await;
+    assert_eq!(js(&c, focus).await, json!("Show in folder"));
+    keys(&c, ESC).await;
+    assert_eq!(js(&c, "return menuOpen();").await, json!(false));
+    assert_eq!(
+        js(
+            &c,
+            &format!("return document.activeElement === document.querySelector({r:?});")
+        )
+        .await,
+        json!(true)
+    );
+    assert!(called(&calls, "search.place").is_empty());
+
+    // An item that isn't there any more has no menu.
+    let mut s = with_menus(busy_two(now));
+    s["item.actions"] = json!({ "there": false, "is_dir": false, "download": false, "free": false, "web_url": null });
+    show_state(&c, &state, s, "").await;
+    calls.lock().unwrap().clear();
+    let r = row(&c, "Lesson notes, Dec 8.docx").await;
+    press(&c, &r, MOUSE_BUTTON_RIGHT, 1, (-60.0, 0.0)).await;
+    wait_until("item.actions", 10, async || !called(&calls, "item.actions").is_empty()).await;
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert_eq!(
+        js(&c, "return [menuOpen(), document.querySelectorAll('.marked').length];").await,
+        json!([false, 0])
+    );
+
+    // ---- A name with web code in it is text, wherever it stands.
+    let code = "<img src=x onerror='window.hacked=1'>.docx";
+    let mut s = with_menus(busy_two(now));
+    s["activity"][0]["path"] = json!(format!("<b>x/{code}"));
+    s["trash.list"][0]["path"] = json!(code);
+    show_state(&c, &state, s, &format!("{HOME}; setTab('activity')")).await;
+    assert!(texts(&c, "#list .file-name").await.contains(&code.to_string()));
+    js(&c, &format!("showTip([...document.querySelectorAll('#list .file-text')].find(e => e.dataset.tip === {code:?})); return true;")).await;
+    assert_eq!(
+        js(
+            &c,
+            "return [...document.getElementById('tooltip').children].map(e => e.textContent);"
+        )
+        .await,
+        json!([code, "OneDrive \u{203a} <b>x"])
+    );
+    js(&c, "setTab('trash'); return true;").await;
+    wait_until("the Trash", 10, async || {
+        js(&c, "return !!document.querySelector(\"[data-key='trash:21']\");").await == json!(true)
+    })
+    .await;
+    js(
+        &c,
+        "document.querySelector(\"[data-key='trash:21'] [data-part=delete]\").click(); return true;",
+    )
+    .await;
+    assert!(texts(&c, "#dialog p").await[0].starts_with(&format!("{code} (48 MB) will be removed from ")));
+    assert_eq!(
+        js(&c, "return [window.hacked ?? null, document.querySelectorAll('#list img, #dialog img, #dialog b, #tooltip b').length];").await,
+        json!([null, 0])
+    );
+    keys(&c, ESC).await;
+
+    // ---- "Delete from the cloud": the question is open, the list is drawn
+    // again with new items above; the answer is for the item asked about.
+    let live = |now: i64| {
+        let mut s = with_menus(busy(now));
+        s["live"] = json!(true);
+        s
+    };
+    show_state(&c, &state, live(now), "").await;
+    calls.lock().unwrap().clear();
+    press(
+        &c,
+        "[data-key='trash:22'] [data-part=delete]",
+        MOUSE_BUTTON_LEFT,
+        1,
+        (0.0, 0.0),
+    )
+    .await;
+    assert_eq!(dialog_title(&c).await.unwrap(), "Delete from the cloud?");
+    let mut s = live(now);
+    s["trash.list"].as_array_mut().unwrap().insert(
+        0,
+        json!({ "id": 40, "drive_id": 1, "drive": "Drime", "path": "Just deleted.txt", "is_dir": false,
+                "size": 9u64, "deleted_at": now }),
+    );
+    show_state(&c, &state, s, "").await;
+    // Twice, quickly: one deletion.
+    press(
+        &c,
+        "#dialog .dialog-buttons .button.primary",
+        MOUSE_BUTTON_LEFT,
+        2,
+        (0.0, 0.0),
+    )
+    .await;
+    wait_until("the question closes", 10, async || dialog_title(&c).await.is_none()).await;
+    tokio::time::sleep(Duration::from_millis(900)).await;
+    assert_eq!(
+        called(&calls, "trash.empty"),
+        [json!({ "confirm": true, "ids": [22] })],
+        "one deletion, of the item asked about"
+    );
+    assert_eq!(
+        texts(&c, "#list .file-name").await,
+        [
+            "Just deleted.txt",
+            "Spring 2027 handouts.zip",
+            "Old lesson plan.docx",
+            "IMG_2041.jpg"
+        ]
+    );
+    let on_list = "return document.activeElement === document.getElementById('list');";
+    assert_eq!(js(&c, on_list).await, json!(true), "the focus is on the list");
+
+    // By keys: Enter on the bin asks, Enter answers, a third one does
+    // nothing to the next row.
+    calls.lock().unwrap().clear();
+    js(
+        &c,
+        "document.querySelector(\"[data-key='trash:21'] [data-part=delete]\").focus(); return true;",
+    )
+    .await;
+    keys(&c, ENTER).await;
+    assert_eq!(dialog_title(&c).await.unwrap(), "Delete from the cloud?");
+    assert!(called(&calls, "trash.empty").is_empty());
+    keys(&c, ENTER).await;
+    wait_until("the question closes", 10, async || dialog_title(&c).await.is_none()).await;
+    keys(&c, ENTER).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(called(&calls, "trash.empty"), [json!({ "confirm": true, "ids": [21] })]);
+    assert_eq!(js(&c, on_list).await, json!(true));
+
+    // ---- "Ask before emptying the Trash" off: no question, by the icon
+    // and by the menu; a double click deletes one item, not the next.
+    *UI.lock().unwrap() = json!({ "ask_before_empty": false });
+    show_state(&c, &state, live(now), "").await;
+    calls.lock().unwrap().clear();
+    press(
+        &c,
+        "[data-key='trash:22'] [data-part=delete]",
+        MOUSE_BUTTON_LEFT,
+        2,
+        (0.0, 0.0),
+    )
+    .await;
+    wait_until("trash.empty", 10, async || !called(&calls, "trash.empty").is_empty()).await;
+    // Once more where the next row now stands, right after it moved up.
+    wait_until("the row is gone", 10, async || {
+        js(&c, "return !document.querySelector(\"[data-key='trash:22']\");").await == json!(true)
+    })
+    .await;
+    js(
+        &c,
+        "document.querySelector(\"[data-key='trash:23'] [data-part=delete]\").click(); return true;",
+    )
+    .await;
+    tokio::time::sleep(Duration::from_millis(1000)).await;
+    assert_eq!(dialog_title(&c).await, None, "no question");
+    assert_eq!(called(&calls, "trash.empty"), [json!({ "confirm": true, "ids": [22] })]);
+    assert_eq!(js(&c, on_list).await, json!(true));
+    press(&c, "[data-key='trash:24']", MOUSE_BUTTON_RIGHT, 1, (-60.0, 0.0)).await;
+    assert_eq!(
+        menu_shown(&c).await,
+        ["Restore", "Open on the web", "Delete from the cloud"],
+        "no question to come: no dots"
+    );
+    choose(&c, "Delete from the cloud").await;
+    wait_until("trash.empty by the menu", 10, async || {
+        called(&calls, "trash.empty").len() == 2
+    })
+    .await;
+    assert_eq!(
+        called(&calls, "trash.empty")[1],
+        json!({ "confirm": true, "ids": [24] })
+    );
+    *UI.lock().unwrap() = json!({});
+
+    // ---- It had changed in the cloud: put back, and said.
+    let mut s = with_menus(busy(now));
+    s["trash.empty"] = json!({ "deleted": 0, "still_working": false });
+    show_state(&c, &state, s, "").await;
+    tokio::time::sleep(Duration::from_millis(800)).await;
+    js(
+        &c,
+        "document.querySelector(\"[data-key='trash:23'] [data-part=delete]\").click(); return true;",
+    )
+    .await;
+    state.lock().unwrap()["trash.list"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|t| t["id"] != json!(23));
+    js(
+        &c,
+        "document.querySelector('#dialog .dialog-buttons .button.primary').click(); return true;",
+    )
+    .await;
+    wait_until("what became of it", 10, async || {
+        dialog_title(&c).await.as_deref() == Some("Old lesson plan.docx was put back")
+    })
+    .await;
+    assert_eq!(
+        texts(&c, "#dialog p").await,
+        ["It has changed in the cloud since you deleted it, so it was not deleted there."]
+    );
+    shot(&c, "was-put-back-light").await;
+    js(&c, "closeDialog(); return true;").await;
+
+    // Restore, by the menu: this item.
+    calls.lock().unwrap().clear();
+    press(&c, "[data-key='trash:24']", MOUSE_BUTTON_RIGHT, 1, (-60.0, 0.0)).await;
+    menu_shown(&c).await;
+    choose(&c, "Restore").await;
+    wait_until("trash.restore", 10, async || {
+        !called(&calls, "trash.restore").is_empty()
+    })
+    .await;
+    assert_eq!(called(&calls, "trash.restore"), [json!({ "id": 24 })]);
+    assert!(called(&calls, "trash.empty").is_empty());
+
+    // "Show in folder" by keys; it puts the panel away, so it comes last.
+    show_state(
+        &c,
+        &state,
+        with_menus(busy_two(now)),
+        &format!("{HOME}; setTab('activity')"),
+    )
+    .await;
+    let r = row(&c, "Studio tour.mp4").await;
+    js(&c, &format!("document.querySelector({r:?}).focus(); return true;")).await;
+    keys(&c, SHIFT_F10).await;
+    menu_shown(&c).await;
+    keys(&c, MENU_KEY_DOWN).await;
+    keys(&c, ENTER).await;
+    wait_until("search.place", 10, async || !called(&calls, "search.place").is_empty()).await;
+    assert_eq!(
+        called(&calls, "search.place"),
+        [json!({ "drive_id": 4, "path": "Studio tour.mp4" })]
     );
     let _ = c.close().await;
 }

@@ -20,6 +20,7 @@ pub mod interval;
 pub mod logging;
 pub mod move_hold;
 pub mod moves;
+pub mod on_demand;
 pub mod ops;
 pub mod progress;
 pub mod put_back;

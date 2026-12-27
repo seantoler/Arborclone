@@ -23,6 +23,7 @@ use anyhow::{anyhow, bail, Context, Result};
 use arborclone_core::db::Db;
 use arborclone_core::engine::apart::disk_step;
 use arborclone_core::engine::drives::service_name;
+use arborclone_core::engine::on_demand::DownloadNow;
 use arborclone_core::engine::service::shown_name;
 use arborclone_core::provider::Provider;
 use arborclone_core::*;
@@ -1988,6 +1989,48 @@ impl Daemon {
                 let e2 = e.clone();
                 let local = tokio::task::spawn_blocking(move || e2.place(d.id, &path)).await??;
                 json!({ "local_path": local })
+            }
+            // The menu of one file or folder (D-114): what can be done with
+            // it now. Reads only; no cloud is asked.
+            "item.actions" => {
+                let d = self.drive_arg(&p)?;
+                let path = Self::path_arg(&p)?;
+                serde_json::to_value(e.item_actions(d.id, &path).await?)?
+            }
+            // "Download now": once, without a mark. Whether there is room
+            // is answered at once; the downloads go on beside this.
+            "item.download" => {
+                let d = self.drive_arg(&p)?;
+                let path = Self::path_arg(&p)?;
+                let e2 = e.clone();
+                let r = tokio::task::spawn_blocking(move || e2.download_now(d.id, &path)).await??;
+                self.wake.notify_one();
+                match r {
+                    DownloadNow::Started => json!({ "started": true }),
+                    DownloadNow::NoRoom(n) => json!({
+                        "started": false,
+                        "disk": mover::disk_name(&n.at),
+                        "needed": n.needed,
+                        "free": n.free,
+                    }),
+                }
+            }
+            // "Free up space": what is always kept stays, and so do files
+            // that changed or are open, which are named in the answer.
+            "item.free" => {
+                let d = self.drive_arg(&p)?;
+                let path = Self::path_arg(&p)?;
+                let e2 = e.clone();
+                let left = tokio::task::spawn_blocking(move || e2.free_unkept(d.id, &path)).await??;
+                json!({ "left": left })
+            }
+            // The page of an item in the Trash, which the cloud still has.
+            "trash.web_url" => {
+                let id = p
+                    .get("id")
+                    .and_then(Value::as_i64)
+                    .ok_or_else(|| anyhow!("which trash entry?"))?;
+                json!({ "url": e.trash_web_url(id).await? })
             }
             "drive.about" => {
                 let d = self.drive_arg(&p)?;

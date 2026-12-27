@@ -39,6 +39,8 @@ pub struct StubProvider {
     /// Every step on disk takes this long (tests: a busy disk), and which
     /// steps were taken meanwhile, in order.
     slow_disk: Mutex<Option<(std::time::Duration, Vec<String>)>>,
+    /// Free bytes on the disk (tests); `None`: it doesn't say.
+    free: Mutex<Option<u64>>,
     tx: UnboundedSender<ProviderEvent>,
     rx: Mutex<Option<UnboundedReceiver<ProviderEvent>>>,
     seq: AtomicU64,
@@ -83,6 +85,7 @@ impl StubProvider {
             on_open_check: Mutex::new(HashMap::new()),
             on_look: Mutex::new(HashMap::new()),
             slow_disk: Mutex::new(None),
+            free: Mutex::new(None),
             tx,
             rx: Mutex::new(Some(rx)),
             seq: AtomicU64::new(0),
@@ -91,6 +94,11 @@ impl StubProvider {
             lingering: Mutex::new(Vec::new()),
             db: std::sync::OnceLock::new(),
         }
+    }
+
+    /// The disk has this much room from now on (tests).
+    pub fn set_free(&self, bytes: Option<u64>) {
+        *self.free.lock().unwrap() = bytes;
     }
 
     /// Every look at the disk, and every other step on it, takes `each`
@@ -357,6 +365,10 @@ impl Provider for StubProvider {
 
     fn folder_path(&self) -> PathBuf {
         self.root.clone()
+    }
+
+    fn free_bytes(&self, _at: &Path) -> Option<u64> {
+        *self.free.lock().unwrap()
     }
 
     fn register_drive(&self, drive: &Drive) -> Result<()> {

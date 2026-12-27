@@ -676,6 +676,31 @@ impl Db {
         )
     }
 
+    /// What is at or under `p`: how much is only in the cloud, how much is
+    /// here, and how much of that the cloud doesn't have yet.
+    pub fn under(&self, drive: DriveId, p: &RelPath) -> DbResult<crate::engine::on_demand::Under> {
+        let c = self.lock();
+        let mut st = c.prepare_cached(
+            "SELECT count(*) FILTER (WHERE local_state = 'placeholder' AND remote_size IS NOT NULL),
+                    COALESCE(sum(max(remote_size, 0)) FILTER (WHERE local_state = 'placeholder'), 0),
+                    COALESCE(max(remote_size) FILTER (WHERE local_state = 'placeholder'), 0),
+                    count(*) FILTER (WHERE local_state = 'downloaded'),
+                    count(*) FILTER (WHERE local_state = 'downloaded' AND (dirty OR synced_size IS NULL))
+             FROM items WHERE drive_id = ?1 AND is_dir = 0 AND unsyncable IS NULL
+              AND (path = ?2 OR (path > ?2 || '/' AND path < ?2 || '0'))",
+        )?;
+        st.query_row(params![drive, p.as_str()], |r| {
+            let n = |i: usize| -> DbResult<u64> { Ok(r.get::<_, i64>(i)?.max(0) as u64) };
+            Ok(crate::engine::on_demand::Under {
+                cloud_only: n(0)?,
+                cloud_only_bytes: n(1)?,
+                largest: n(2)?,
+                downloaded: n(3)?,
+                not_uploaded: n(4)?,
+            })
+        })
+    }
+
     fn migrate(&self) -> DbResult<()> {
         let mut c = self.lock();
         let v: i64 = c.query_row("PRAGMA user_version", [], |r| r.get(0))?;

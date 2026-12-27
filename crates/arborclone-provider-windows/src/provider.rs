@@ -154,7 +154,21 @@ pub(crate) struct Inner {
     /// clock; 0: none yet). One store per download; read only by the layer 3
     /// test that a reader gets nothing before the check.
     pub check_passed_us: std::sync::atomic::AtomicU64,
+    /// What each program is deleting in each drive (D-113).
+    pub deletes: Mutex<HashMap<(u32, DriveId), DeleteRun>>,
 }
+
+/// Deletes by one program in one drive, one after the other.
+pub(crate) struct DeleteRun {
+    last: std::time::Instant,
+    /// Windows asked for the drive's main folder: all of it is one delete.
+    main_folder: bool,
+    /// What went before it asked for that.
+    paths: Vec<RelPath>,
+}
+
+/// Deletes further apart than this are not one delete.
+const DELETE_RUN_GAP: Duration = Duration::from_secs(5);
 
 impl Drop for Inner {
     fn drop(&mut self) {
@@ -168,6 +182,49 @@ impl Drop for Inner {
 impl Inner {
     pub fn emit(&self, ev: ProviderEvent) {
         let _ = self.tx.send(ev);
+    }
+
+    /// The run of deletes this one belongs to, or a new one.
+    fn with_delete_run<T>(&self, by: u32, d: DriveId, f: impl FnOnce(&mut DeleteRun) -> T) -> T {
+        let now = std::time::Instant::now();
+        let mut m = self.deletes.lock().unwrap();
+        m.retain(|_, r| now.duration_since(r.last) < DELETE_RUN_GAP);
+        let run = m.entry((by, d)).or_insert_with(|| DeleteRun {
+            last: now,
+            main_folder: false,
+            paths: Vec::new(),
+        });
+        run.last = now;
+        f(run)
+    }
+
+    /// Program `by` deleted `path`. Reported under the lock, so that the
+    /// event for the main folder is never overtaken.
+    pub fn note_deleted(&self, by: Option<u32>, d: DriveId, path: RelPath) {
+        let Some(by) = by else {
+            return self.emit(ProviderEvent::LocalDeleted { drive: d, path });
+        };
+        self.with_delete_run(by, d, |run| {
+            if run.main_folder {
+                self.emit(ProviderEvent::LocalDeletedWithDrive { drive: d, path });
+            } else {
+                run.paths.push(path.clone());
+                self.emit(ProviderEvent::LocalDeleted { drive: d, path });
+            }
+        });
+    }
+
+    /// Windows asks whether `by` may delete the main folder of `d`. What
+    /// that program deleted just before was part of it (File Explorer asks
+    /// in the middle, other programs at the end).
+    pub fn note_main_folder_delete(&self, by: Option<u32>, d: DriveId) {
+        let Some(by) = by else { return };
+        self.with_delete_run(by, d, |run| {
+            run.main_folder = true;
+            for path in std::mem::take(&mut run.paths) {
+                self.emit(ProviderEvent::LocalDeletedWithDrive { drive: d, path });
+            }
+        });
     }
 
     /// A background program asked for `rel` and was refused (finding 7 of
@@ -773,6 +830,7 @@ impl WindowsProvider {
             transfers: Default::default(),
             progress_reports: Default::default(),
             check_passed_us: Default::default(),
+            deletes: Default::default(),
         });
         connect_once_before(&root).with_context(|| format!("connecting to the {APP_NAME} folder"))?;
         let conn = Session::new()

@@ -22,6 +22,7 @@ pub mod move_hold;
 pub mod moves;
 pub mod ops;
 pub mod progress;
+pub mod put_back;
 pub mod remove;
 pub mod search;
 pub mod service;
@@ -200,6 +201,9 @@ pub struct Engine {
     /// and when. Not listed again while that holds, for a day at most
     /// (D-066).
     pub(crate) closed: std::sync::Mutex<ClosedFolders>,
+    /// Main folders of drives being deleted here now (D-113). In memory
+    /// only: after a restart the delete is over.
+    pub(crate) main_deletes: std::sync::Mutex<std::collections::HashMap<crate::types::DriveId, put_back::MainDelete>>,
     /// The Arborclone folder was found missing (see `hold`).
     pub(crate) folder_was_missing: Arc<std::sync::atomic::AtomicBool>,
     /// The last look at the Arborclone folder, for showing only (D-095).
@@ -248,6 +252,7 @@ impl Engine {
             about: Default::default(),
             log_hook: Default::default(),
             closed: Default::default(),
+            main_deletes: Default::default(),
             folder_was_missing: Default::default(),
             folder_seen: Default::default(),
             move_hold: Default::default(),

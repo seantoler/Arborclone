@@ -202,6 +202,16 @@ impl Engine {
                 rows.push(it);
             }
         }
+        // What was deleted on its own before the folder was has a row of its
+        // own in the Trash, and stays there.
+        let own: Vec<RelPath> = self
+            .db
+            .trash(Some("pending"))?
+            .into_iter()
+            .filter(|o| o.id != id && o.drive_id == d.id && o.path != t.path && o.path.starts_with(&t.path))
+            .map(|o| o.path)
+            .collect();
+        rows.retain(|r| !own.iter().any(|o| r.path.starts_with(o)));
         rows.sort_by_key(|r| r.path.depth());
         for mut r in rows {
             r.local_state = LocalState::Placeholder;

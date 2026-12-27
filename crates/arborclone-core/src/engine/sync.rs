@@ -406,7 +406,15 @@ impl Engine {
             }
             // What went away with the folder was not deleted; the scan when
             // it is back finds every real change.
-            E::LocalCreated { .. } | E::LocalModified { .. } | E::LocalDeleted { .. } if !self.folder_there() => {}
+            E::LocalCreated { .. }
+            | E::LocalModified { .. }
+            | E::LocalDeleted { .. }
+            | E::LocalDeletedWithDrive { .. }
+                if !self.folder_there() => {}
+            E::LocalDeletedWithDrive { drive, path } => {
+                self.touch_parent(drive, &path);
+                self.deleted_with_drive(drive, &path)?;
+            }
             E::LocalCreated { drive, path } | E::LocalModified { drive, path } | E::LocalDeleted { drive, path } => {
                 self.touch_parent(drive, &path);
                 self.enqueue_reconcile(drive, &path, deb)?;

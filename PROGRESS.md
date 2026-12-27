@@ -57,6 +57,9 @@ The retest kit against the real Drime on GitHub's Windows machine, started by ha
 - [x] The owner's decisions (27 Dec, at night), by the plan's numbers: 1a three pull requests; 2a one start of the test machine for the experiments; 3a Google's `_retest-manual` to its trash if everything in it is the kit's; 4a "Download now" doesn't start without room; 5a the classic entry if the package can't be had; 6a everything is put back and the notification is shown; 7b the entry is built for Windows 11 first; 8a alpha.5 after pull requests 1 and 2. The limited Drime token stays, check 11 stays as it is.
 - [ ] The night of 27 Dec, in this order: **A** the experiments; **B** pull request 1, pushed once and at most twice more, then its test-machine checks (no full round); **C** if time is left, pull request 2, locally only. No merge, tag, release, Drime trial on GitHub, or pull request 3.
   - [x] **A**, the machine restored and off again. Findings in the plan ("What the experiments showed") and D-111. Two faults found, both in alpha.4 too: a main folder deleted with Shift+Delete, or halfway with `rd /s`, leaves its files in Arborclone's Trash; and a drive with more than 256 waiting steps whose folder is gone stops all drives from syncing.
+  - [ ] **B**, pull request 1.
+    - [x] A drive with many waiting steps no longer stops the others (D-112): 4 new tests, which failed before.
+    - [x] A main folder's delete that doesn't finish puts its files back (D-113): 7 tests with the stand-in, 3 on real Windows folders (Shift+Delete's own call, `rd /s`, PowerShell); the first of these failed before, with 40 entries in the Trash. A delete stopped halfway before Windows asks about the main folder stays as it is: question 9 in the plan.
 - [ ] **A job of its own: try Arborclone on Windows 10.** The README says it works there; nobody has tested it. There is no machine with Windows 10 yet.
 
 Asked for earlier, all in the plan:

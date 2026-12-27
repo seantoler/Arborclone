@@ -1342,6 +1342,15 @@ impl Db {
         rows.collect()
     }
 
+    /// Whether another unfinished op of this kind than `not_this` waits.
+    pub fn other_op_of_kind(&self, drive: DriveId, kind: &str, not_this: i64) -> DbResult<bool> {
+        self.lock()
+            .prepare_cached(
+                "SELECT EXISTS (SELECT 1 FROM ops WHERE drive_id = ?1 AND kind = ?2 AND id <> ?3 AND state <> 'failed')",
+            )?
+            .query_row(params![drive, kind, not_this], |r| r.get(0))
+    }
+
     /// The earliest `not_before` of any pending op that can run: a paused
     /// or held drive's steps wait for the drive, not for a time.
     pub fn next_op_time(&self) -> DbResult<Option<i64>> {

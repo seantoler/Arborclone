@@ -499,6 +499,7 @@ impl Engine {
                 Ok(Outcome::Done)
             }
             "movedout" => self.moved_out(&d, &op.path),
+            "putback" => self.put_back_deleted(&d, &op.path, op.id),
             "copyin" => {
                 let from_drive = op.payload.get("from_drive").and_then(|v| v.as_i64()).unwrap_or(-1);
                 let from = op
@@ -547,6 +548,7 @@ pub fn failed_action(kind: &str) -> &'static str {
         "empty_trash" => "delete from the cloud",
         "list" => "list",
         "copyin" => "copy",
+        "putback" => "put back",
         _ => "sync",
     }
 }

@@ -739,7 +739,14 @@ impl SyncFilter for Filter {
         }
     }
 
-    fn delete(&self, _req: Request, ticket: ticket::Delete, _info: info::Delete) -> CResult<()> {
+    fn delete(&self, req: Request, ticket: ticket::Delete, info: info::Delete) -> CResult<()> {
+        if let (Place::TopLevel(f), false) = (paths::place(&self.inner.root, &req.path()), info.is_undelete()) {
+            if let Some(d) = self.inner.drive_by_folder(&f) {
+                if !self.inner.is_unregistering(d.id) {
+                    self.inner.note_main_folder_delete(req.process().map(|p| p.id()), d.id);
+                }
+            }
+        }
         // Allowed locally; the engine puts synced items in the trash queue
         // and nothing is sent to the cloud (§4.6).
         ticket.pass().map_err(|_| CloudErrorKind::Unsuccessful)
@@ -756,7 +763,7 @@ impl SyncFilter for Filter {
             Place::Inside { .. } => {
                 if let Some((d, rel)) = self.inner.locate(&path) {
                     if !self.inner.is_unregistering(d.id) {
-                        self.inner.emit(ProviderEvent::LocalDeleted { drive: d.id, path: rel });
+                        self.inner.note_deleted(req.process().map(|p| p.id()), d.id, rel);
                     }
                 }
             }

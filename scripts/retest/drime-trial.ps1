@@ -405,7 +405,7 @@ try {
         $left = Remove-Copies
         if ($left) { $exit = 1; Say "The token was still in $left file(s) after the clean-up; they are deleted now." }
         else {
-            Say 'Every copy of the token that this part made on this machine is deleted; looked for, none left.'
+            Say (Get-CopiesWords $token ($null -ne $script:Before))
             $stay = @($script:Before | Where-Object { $_ -and (Test-Path -LiteralPath $_) }).Count
             if ($stay) { Say "$stay file(s) that held it before this part began were left alone." }
         }

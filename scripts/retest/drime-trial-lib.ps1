@@ -37,6 +37,7 @@ $script:TrialNotPart = [ordered]@{
     '12' = 'the 4 GB file; only in the test machine'
     '16' = 'runs during the 4 GB file; only in the test machine'
     '19a to 19c' = 'need a second disk'
+    '20' = 'needs the drive check 11 brings in; only in the test machine and with -Local'
 }
 
 function Get-TrialKey([string]$Id, [string]$Drive) { if ($Drive -like '(*') { "$Id all" } else { $Id } }
@@ -274,14 +275,27 @@ function Test-KitMade([string]$Folder, [string]$Path, [bool]$IsDir, [int64]$Size
     return $false
 }
 
+# Why deleting with this sign-in would not go to the cloud's own trash, from
+# its entry in rclone's settings; '' when it does (rclone's standard).
+function Get-NoTrashReason($Entry) {
+    if ($null -eq $Entry) { return 'its sign-in could not be read' }
+    if ("$($Entry.hard_delete)" -and "$($Entry.hard_delete)" -ne 'false') { return 'this sign-in deletes for good instead of into the trash' }
+    if ("$($Entry.use_trash)" -and "$($Entry.use_trash)" -ne 'true') { return 'this sign-in deletes for good instead of into the trash' }
+    return ''
+}
+
 # Lists the folders named _retest-... at the top of the account and in
 # _synclone-test, with all that is in them. Only when the account is marked,
 # every such name is one of the kit's and everything in them is something the
 # kit makes, they are deleted, which moves them to Drime's trash; then it is
 # looked that they, and nothing else, are gone. Otherwise nothing is deleted.
 #   -Ask { param($Arguments, $Sec) }   rclone: Code, Out
+#   -ManualOnly   only the folder named exactly _retest-manual, by the same
+#                 rules; other names are left to the kit's own clean-up
+#   -Service      the cloud's name, for the lines
 # The caller makes sure that no round is running. Lines are not for the public.
-function Invoke-Leftovers([scriptblock]$Ask, [string]$Remote, [string]$KitText) {
+function Invoke-Leftovers([scriptblock]$Ask, [string]$Remote, [string]$KitText, [switch]$ManualOnly, [string]$Service = 'Drime') {
+    $names = if ($ManualOnly) { '\A_retest-manual\z' } else { $script:TrialRoundPattern }
     $R = [pscustomobject]@{ Ok = $false; Deleted = 0; Lines = New-Object System.Collections.ArrayList }
     $say = { param($t) [void]$R.Lines.Add("$t") }
     $list = {
@@ -299,8 +313,8 @@ function Invoke-Leftovers([scriptblock]$Ask, [string]$Remote, [string]$KitText) 
         $was = @(& $look)
         if (@($was | Where-Object { -not $_.Place -and -not $_.IsDir -and $_.Name -ceq $script:TrialMark }).Count -ne 1) { & $say 'The account does not have the mark of a throwaway account. Nothing was deleted.'; return $R }
         & $say 'The account has the mark of a throwaway account.'
-        $found = @($was | Where-Object { $_.Name -match $script:TrialRoundPattern })
-        & $say "Named _retest-...: $($found.Count)"
+        $found = @($was | Where-Object { $_.Name -cmatch $names })
+        & $say "Named $(if ($ManualOnly) { '_retest-manual' } else { '_retest-...' }): $($found.Count)"
         $bad = 0
         $manual = Get-ManualFiles $KitText
         foreach ($f in $found) {
@@ -326,14 +340,15 @@ function Invoke-Leftovers([scriptblock]$Ask, [string]$Remote, [string]$KitText) 
             $a = & $Ask @('purge', "${Remote}:$($f.Path)") 300
             if ($a.Code -ne 0) { throw "deleting $($f.Path) failed (code $($a.Code))" }
             $R.Deleted++
-            & $say "Moved to Drime's trash: $($f.Path)"
+            & $say "Moved to $Service's trash: $($f.Path)"
         }
         if ($found.Count) {
             $now = @(& $look)
             $as = { param($l) @($l | ForEach-Object { "$($_.Id) $($_.Path)" } | Sort-Object) -join "`n" }
-            if (@($now | Where-Object { $_.Name -match $script:TrialRoundPattern }).Count) { throw 'such a folder is still there' }
-            if ((& $as $now) -cne (& $as @($was | Where-Object { $_.Name -notmatch $script:TrialRoundPattern }))) { throw 'something else changed at the top or in the test folder meanwhile' }
-            & $say 'Looked again: they are gone, everything else at the top and in the test folder is as before. Drime''s trash was not emptied.'
+            if (@($now | Where-Object { $_.Name -cmatch $names }).Count) { throw 'such a folder is still there' }
+            if ((& $as $now) -cne (& $as @($was | Where-Object { $_.Name -cnotmatch $names }))) { throw 'something else changed at the top or in the test folder meanwhile' }
+            & $say 'Looked again: they are gone, everything else at the top and in the test folder is as before.'
+            & $say "$Service's trash was not emptied."
         }
         $R.Ok = $true
     } catch { & $say "STOPPED: $($_.Exception.Message). Deleted before that: $($R.Deleted)." }
@@ -356,6 +371,14 @@ function Find-TokenFiles([string]$Token, [string[]]$Places, [string]$Temp) {
             if ([Text.Encoding]::GetEncoding(28591).GetString($b).IndexOf($Token, [StringComparison]::Ordinal) -ge 0) { $f.FullName }
         } catch { }
     }
+}
+
+# The last line about the token's copies. $Looked: the look at what held it
+# before had run; only after that is any copy made.
+function Get-CopiesWords([string]$Token, [bool]$Looked) {
+    if (-not $Token) { return 'There was no token, so no copy of it was made.' }
+    if (-not $Looked) { return 'This part stopped before it made any copy of the token.' }
+    return 'Every copy of the token that this part made on this machine is deleted; looked for, none left.'
 }
 
 # At the end: those files are deleted, but for the ones that held it $Before
@@ -396,8 +419,9 @@ function Invoke-TrialLook($T, [switch]$CleanUp) {
     $L.Secrets = New-TrialSecrets -Token $T.Token -User $user -Ordinary $T.Ordinary
     & $T.Know $L.Secrets
     if (-not $CleanUp) {
-        $who = Get-DrimeAnswer (& $T.Web 'cli/loggedUser')
-        [void]$L.Lines.Add("The address Arborclone asks for the account's name (cli/loggedUser): $(if ($who -eq 'answers') { 'answers' } else { "$(Get-AnswerWords $who); the account's name will be missing in Arborclone" })")
+        # Arborclone asks for the account's name at the same address (D-115),
+        # and by now it has answered with an email address.
+        [void]$L.Lines.Add("The address Arborclone asks for the account's name (users/me): answers")
     }
     # The whole account: read, twice, and never again.
     $r = Invoke-TrialRclone $T @('lsjson', '--no-mimetype', '--no-modtime', "$($script:TrialLookRemote):")
@@ -594,6 +618,7 @@ function New-TrialReport($R, $Words, [int]$Planted, [int]$Ordinary) {
         if ($R.Calls) {
             $n = @('arborclone', 'kit', 'slowed', 'refused', 'kit_slowed' | ForEach-Object { [int64]$R.Calls.$_ })
             & $add "Requests to Drime: Arborclone at least $($n[0]), the kit $($n[1]). Told to slow down: Arborclone $($n[2]) times, the kit $($n[4]) times. Refused: $($n[3])."
+            & $add 'Counted is what goes through rclone. Arborclone''s own question for the account''s name (check 11) is not in these numbers, and neither is a refusal of it.'
         } else { & $add 'Requests to Drime: not counted, the kit did not get that far.' }
     }
     foreach ($l in @($R.Extra)) { if ($l) { & $add $l } }

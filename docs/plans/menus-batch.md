@@ -149,6 +149,8 @@ The limited token of the trial was refused at `cli/loggedUser` ("the token may n
 
 The trial's report counts only requests that go through rclone, so it said "Refused: 0" although this question was refused. The report gets one line that says so.
 
+**Built** (D-115).
+
 ### 8. The kit
 
 | Part | Plan | Risk, and how it shows |
@@ -157,6 +159,8 @@ The trial's report counts only requests that go through rclone, so it said "Refu
 | Clean-up of `_retest-manual` | At the start of a round, on all three clouds, through the kit's guard. The trial has these rules for Drime already: only in an account that carries the mark, only when everything in the folder is the kit's own, into the service's trash, which isn't emptied for it. | Deletes in a cloud, in the throwaway accounts only. With stand-ins: no mark, a stranger's file in it, a similar name, a path outside: nothing is deleted. |
 | `-Local`: disconnect a drive nobody opened | A new check: connect, open nothing, disconnect. The folder is an ordinary one afterwards, and moving the Arborclone folder isn't stopped. It has to fail with planted fault 2 put back. | Local test folders only. It runs in `-Local` and in the machine. |
 | Why the folder test passed with planted fault 3 | First guess (code): for a folder with files on this computer Arborclone doesn't delete at once but looks at each file again, and by then the rename is over. The test reads only the end result. To find out: put the fault back in a copy, record the order of events, and hold the rename at its middle step for longer. | If folders are safe for another reason, that is written beside the test. If they aren't, that is a fault that loses files here, reported before anything else is built. The test isn't loosened either way. |
+
+**Built** (D-116). The new check is number 20; with fault 2 put back, 20 and 19a fail. Fault 3 and folders: the first guess was wrong. The folder here did get the temporary name for the length of the rename, files and all, and the next look gave it its own name back, because each file in it is found by its ID. No file was lost, also with the steps held for 10 seconds each. Today's code doesn't rename it at all. The test now looks during the steps as well and fails with the fault.
 
 ### 9. `IncompleteMessage` in the sign-in test
 
@@ -167,7 +171,7 @@ Guess (rclone's source): rclone hands the sign-in code on before it has sent the
 ### 10. The two corrections from #75
 
 - `PROGRESS.md`: the test counts of the first push were one too high. **Done with this plan.**
-- The trial's last line without a token says it looked for copies of the token, although it hadn't. New words: "There was no token, so no copy of it was made." The check that starts the script without a token looks for them. Before the pull request the trial's script runs once in the test machine, as the README asks after a change to it.
+- The trial's last line without a token says it looked for copies of the token, although it hadn't. New words: "There was no token, so no copy of it was made." The check that starts the script without a token looks for them. **Built.** Before the pull request the trial's script runs once in the test machine, as the README asks after a change to it.
 
 **Risk to files:** none.
 

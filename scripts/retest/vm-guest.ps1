@@ -28,7 +28,7 @@
   sign-in.
 #>
 param(
-    [Parameter(Mandatory = $true)][ValidateSet('install', 'mark', 'connect', 'state', 'accounts', 'person-before', 'signins', 'signins-end', 'leftovers', 'trial')][string]$Step,
+    [Parameter(Mandatory = $true)][ValidateSet('install', 'mark', 'connect', 'state', 'accounts', 'person-before', 'signins', 'signins-end', 'leftovers', 'manual-leftovers', 'trial')][string]$Step,
     [string]$Setup,
     [ValidateSet('Folder', 'WholeCloud')][string]$Mode = 'Folder',
     # trial: where the public report and the kit's own go, and the commit.
@@ -271,6 +271,28 @@ switch ($Step) {
         [void](New-Item -ItemType Directory -Force $to)
         [IO.File]::WriteAllLines((Join-Path $to 'list.txt'), [string[]]@($x.Lines), (New-Object Text.UTF8Encoding $true))
         if (-not $x.Ok) { exit 1 }
+    }
+    'manual-leftovers' {
+        # _retest-manual, which a round that was stopped left on a cloud, on
+        # each of the three: into that cloud's trash, by Invoke-Leftovers'
+        # rules, or not at all (D-116).
+        [void](Wait-Service)
+        . (Join-Path $PSScriptRoot 'drime-trial-lib.ps1')
+        $kit = @('retest.ps1', 'kit-helpers.ps1', 'desktop-checks.ps1', 'upgrade-check.ps1', 'missing-folder-check.ps1', 'tray-icon-check.ps1' | ForEach-Object { [IO.File]::ReadAllText((Join-Path $PSScriptRoot $_)) }) -join "`n"
+        $names = @{ drive = 'Google Drive'; onedrive = 'OneDrive'; drime = 'Drime' }
+        foreach ($s in @(Get-SignIns | Where-Object { $names[$script:Kinds[$_]] })) {
+            $name = $names[$script:Kinds[$s]]
+            ''
+            "${name}:"
+            $dump = @((Invoke-Cloud @('config', 'dump')).Out) -join "`n"
+            $why = Get-NoTrashReason (($dump.Substring($dump.IndexOf('{'), $dump.LastIndexOf('}') - $dump.IndexOf('{') + 1) | ConvertFrom-Json).$s)
+            $dump = $null
+            if ($why) { "  $why; nothing was looked at or deleted"; $script:Bad = $true; continue }
+            $x = Invoke-Leftovers -ManualOnly -Service $name -Remote $s -KitText $kit -Ask { param([string[]]$A, [int]$Sec) $c = Invoke-Cloud $A $Sec; Start-Sleep -Milliseconds 1500; @{ Code = $c.Code; Out = $c.Out -join "`n" } }
+            $x.Lines | ForEach-Object { "  $_" }
+            if (-not $x.Ok) { $script:Bad = $true }
+        }
+        if ($script:Bad) { exit 1 }
     }
     'trial' {
         [void](Wait-Service)

@@ -16,7 +16,9 @@
 //!   rclone's sign-in does not ask for; `GET me/drive?$select=owner` works
 //!   with the Files scopes and names the owner (display name, and the email
 //!   address where Microsoft gives one).
-//! - Drime: `GET cli/loggedUser`: the account's email address.
+//! - Drime: `GET users/me`: the account's email address. (Not
+//!   `cli/loggedUser`, which gives the same but refuses a token limited to
+//!   some of the account's rights; seen on 26 Dec 2026, D-115.)
 
 use std::time::Duration;
 
@@ -54,7 +56,7 @@ pub fn url_for(kind: &str, cfg: &serde_json::Map<String, Value>) -> Option<Vec<S
             });
             Some(v)
         }
-        "drime" => Some(vec![format!("{}/cli/loggedUser", crate::drime::API)]),
+        "drime" => Some(vec![format!("{}/users/me", crate::drime::API)]),
         _ => None,
     }
 }
@@ -203,6 +205,18 @@ mod tests {
                 kind: "email"
             })
         );
+        // `users/me`, with the fields around it that Arborclone doesn't use.
+        assert_eq!(
+            parse(
+                "drime",
+                &json!({"status": "success", "user": {"id": 1, "email": "d@example.com", "display_name": "d",
+                        "first_name": "D", "last_name": "E", "space_used": 5}})
+            ),
+            Some(AccountName {
+                name: "d@example.com".into(),
+                kind: "email"
+            })
+        );
         assert_eq!(parse("drime", &json!({"status": "error"})), None);
         assert_eq!(parse("s3", &json!({})), None);
     }
@@ -221,6 +235,82 @@ mod tests {
         d.insert("access_token".into(), json!("xyz"));
         assert_eq!(token_of(&d).unwrap().0, "xyz");
         assert!(token_of(&serde_json::Map::new()).is_none());
+    }
+
+    /// A web server with Drime's two addresses, as a limited token meets
+    /// them: `cli/loggedUser` refuses, `users/me` answers (or refuses too).
+    /// Gives its address and what was asked of it.
+    async fn stand_in_drime(answers: bool) -> (String, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let at = format!("http://{}", l.local_addr().unwrap());
+        let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let log = asked.clone();
+        tokio::spawn(async move {
+            while let Ok((mut c, _)) = l.accept().await {
+                let mut b = Vec::new();
+                let mut part = [0u8; 2048];
+                while !b.windows(4).any(|w| w == b"\r\n\r\n") {
+                    let n = c.read(&mut part).await.unwrap();
+                    if n == 0 {
+                        break;
+                    }
+                    b.extend_from_slice(&part[..n]);
+                }
+                let line = String::from_utf8_lossy(&b).lines().next().unwrap_or("").to_string();
+                let ok = answers && line.contains("/users/me");
+                log.lock().unwrap().push(line);
+                let (status, body) = if ok {
+                    (
+                        "200 OK",
+                        r#"{"status":"success","user":{"id":1,"email":"d@example.com"}}"#,
+                    )
+                } else {
+                    (
+                        "403 Forbidden",
+                        r#"{"message":"This endpoint cannot be accessed with a restricted API key."}"#,
+                    )
+                };
+                let _ = c
+                    .write_all(
+                        format!(
+                            "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                            body.len()
+                        )
+                        .as_bytes(),
+                    )
+                    .await;
+            }
+        });
+        (at, asked)
+    }
+
+    /// The addresses Arborclone asks Drime, on the stand-in instead.
+    fn drime_urls(at: &str) -> Vec<String> {
+        url_for("drime", &serde_json::Map::new())
+            .unwrap()
+            .into_iter()
+            .map(|u| u.replace(crate::drime::API, at))
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn a_limited_drime_token_still_names_its_account() {
+        let (at, asked) = stand_in_drime(true).await;
+        let http = reqwest::Client::new();
+        let a = ask(&http, "drime", "limited", &drime_urls(&at)).await.unwrap();
+        assert_eq!(a.unwrap().name, "d@example.com");
+        assert_eq!(*asked.lock().unwrap(), ["GET /users/me HTTP/1.1"], "one question");
+    }
+
+    #[tokio::test]
+    async fn a_drime_token_refused_there_too_names_nobody() {
+        let (at, asked) = stand_in_drime(false).await;
+        let http = reqwest::Client::new();
+        let e = ask(&http, "drime", "secret-token", &drime_urls(&at)).await.unwrap_err();
+        assert_eq!(e.status, Some(403));
+        assert!(!e.to_string().contains("secret-token"), "{e}");
+        assert_eq!(asked.lock().unwrap().len(), 1);
     }
 
     #[test]

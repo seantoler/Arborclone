@@ -601,9 +601,9 @@ try {
         $c = @{ Files = [ordered]@{}; Next = 1300000100; Writes = 0; Log = New-Object System.Collections.ArrayList; Web = @{}; Fail = $null; Fixed = $null; BadFix = $false; Runs = @{}; Known = 0 }
         foreach ($p in $Paths) { $c.Files[$p] = @{ Id = "$($c.Next)"; Body = '' }; $c.Next++ }
         $c.Web['users/me'] = @{ Status = 200; Type = 'application/json'; Body = $trialUser; Ms = 80 }
-        $c.Web['cli/loggedUser'] = @{ Status = 200; Type = 'application/json'; Body = $trialUser; Ms = 80 }
+        $c.Asked = New-Object System.Collections.ArrayList
         $t = @{ Token = $trialToken; Run = $Run; Over = @(); Probes = 0; Dir = $base; Ordinary = $trialWords; Cloud = $c }
-        $t.Web = { param([string]$Path) if ($Path -like 'file-entries/*') { $Path = 'model' }; if ($c.Web[$Path]) { $c.Web[$Path] } else { @{ Status = 200; Type = 'application/json'; Body = '{}'; Ms = 50 } } }.GetNewClosure()
+        $t.Web = { param([string]$Path) [void]$c.Asked.Add($Path); if ($Path -like 'file-entries/*') { $Path = 'model' }; if ($c.Web[$Path]) { $c.Web[$Path] } else { @{ Status = 200; Type = 'application/json'; Body = '{}'; Ms = 50 } } }.GetNewClosure()
         $t.FixTop = { param([string]$Id) $c.Fixed = $Id }.GetNewClosure()
         $t.Runs = { $c.Runs }.GetNewClosure()
         $t.Know = { param($S) $c.Known++ }.GetNewClosure()
@@ -647,11 +647,13 @@ try {
         Need (@($t.Cloud.Log | Where-Object { $_ -match 'drime-look:' -and $_ -notmatch '^lsjson ' }).Count -eq 0) 'the whole account was not only read'
         Need ($t.Cloud.Files.Contains('holiday plans.docx') -and -not @($t.Cloud.Files.Keys | Where-Object { $_ -like '*.txt' -and $_ -ne 'synclone-throwaway-account.txt' }).Count) "left in the account: $(@($t.Cloud.Files.Keys) -join ', ')"
         Need (-not (@($l.Lines) -match 'holiday|Brandtner|some\.body|1300').Count) "its lines name something of the account: $(@($l.Lines) -join ' / ')"
-        # A limited token: the address Arborclone asks may refuse it. Said, and no stop.
+        # A limited token: refused at the old address, which nothing asks any
+        # more; the one Arborclone asks has answered.
         $t = New-StandInTrial
         $t.Cloud.Web['cli/loggedUser'] = @{ Status = 403; Type = 'application/json'; Body = '{"message":"This endpoint cannot be accessed with a restricted API key."}'; Ms = 80 }
         $l = Invoke-TrialLook $t
-        Need (-not $l.Stop -and @(@($l.Lines) -like '*cli/loggedUser): the token may not do this*').Count -eq 1) "loggedUser refused: $($l.Stop) $(@($l.Lines) -join ' / ')"
+        Need (-not $l.Stop -and @(@($l.Lines) -like "*account's name (users/me): answers").Count -eq 1) "the account's name: $($l.Stop) $(@($l.Lines) -join ' / ')"
+        Need (@($t.Cloud.Asked) -contains 'users/me' -and @($t.Cloud.Asked) -notcontains 'cli/loggedUser') "asked: $(@($t.Cloud.Asked) -join ', ')"
     }
 
     Check 'Drime trial: turned away, no token, slowed down, no answer, no details, another account: stopped with nothing written' {
@@ -975,6 +977,7 @@ try {
             $noToken = @($r.Out | Where-Object { $_ -clike 'STOPPED: There is no token in the secret DRIME_TRIAL_TOKEN*' }).Count -eq 1
             Need ($r.Exit -eq 1) "$($x[1]): $all"
             Need ($(if ($goesIn) { $noToken -and -not $guard } else { $guard -and -not $noToken -and -not $r.Out.Count })) "$($x[1]) on ${where}: not the message that belongs there: $all"
+            Need (-not $goesIn -or (@($r.Out | Where-Object { $_ -ceq 'There was no token, so no copy of it was made.' }).Count -eq 1 -and -not @($r.Out -match 'looked for').Count)) "$($x[1]): what it says about copies of the token: $all"
             Need (-not $r.Asked) "$($x[1]): it sent a request: $all"
             Need (-not @($r.Out -cmatch '^- |^PASSED|^CLEAN-UP|(?i)report').Count) "$($x[1]): it went on: $all"
             Need (-not $r.Told -and -not $r.Files.Count) "$($x[1]): it left a report or a file: $($r.Told) $($r.Files -join ', ')"
@@ -996,6 +999,10 @@ try {
         Need ($n -eq 2) "$n counted, not the 2 made since"
         foreach ($f in $theirs) { Need ([IO.File]::Exists($f)) "deleted although it was there before: $(Split-Path $f -Leaf)" }
         Need ((@(Find-TokenFiles $trialToken @($app) $tmp).Count) -eq 2 -and [IO.File]::Exists((Join-Path $app 'other.txt'))) 'something else than the copies made since is left or gone'
+        # What the last line says of it: a look is named only when there was one.
+        Need ((Get-CopiesWords '' $false) -ceq 'There was no token, so no copy of it was made.') "no token: $(Get-CopiesWords '' $false)"
+        Need ((Get-CopiesWords 'x y' $false) -clike '*stopped before it made any copy*') "stopped early: $(Get-CopiesWords 'x y' $false)"
+        Need ((Get-CopiesWords $trialToken $true) -clike '*looked for, none left.') "after a look: $(Get-CopiesWords $trialToken $true)"
         # None before, as on GitHub: all of them go.
         $n = Remove-TokenFiles $trialToken @($app) $tmp @()
         Need ($n -eq 2 -and -not @(Find-TokenFiles $trialToken @($app) $tmp).Count) "none before: $n"
@@ -1099,6 +1106,103 @@ try {
         # vm-run.ps1 runs the trial only after this step ended well.
         $v = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'vm-run.ps1')); $a = $v.IndexOf('-Step leftovers'); $b = $v.IndexOf("if (`$r.Exit -ne '0') { throw 'what rounds left on Drime", [Math]::Max($a, 0)); $d = $v.IndexOf('[void](Invoke-Step $trialStep')
         Need ($a -gt 0 -and $b -gt $a -and $d -gt $b) 'the trial does not wait for it'
+    }
+
+    # D-116: _retest-manual on each of the three clouds, at a round's start.
+    Check 'left by rounds, _retest-manual only: it goes to the trash when all in it is the kit''s; other names are not touched' {
+        $more = $manualIn.Clone(); $more['_synclone-test/_retest-manual'] = -1; $more['_synclone-test/_retest-manual/zip two.txt'] = 25
+        foreach ($k in '_retest-manual 2', '_retest-20261209-124801', '_retest-mine') { $more[$k] = -1; $more["$k/zip one.txt"] = 72 }
+        $c = New-LeftoverCloud $more
+        $r = Invoke-Leftovers -ManualOnly -Service 'Google Drive' -Ask $c.Ask -Remote 'drime' -KitText $kitText
+        Need ($r.Ok -and $r.Deleted -eq 2) "$($r.Deleted) deleted: $(@($r.Lines) -join ' / ')"
+        Need ((@($c.Asked | Where-Object { $_ -notmatch '^lsjson ' }) -join '|') -ceq 'purge drime:_retest-manual|purge drime:_synclone-test/_retest-manual') "asked: $(@($c.Asked) -join ' | ')"
+        foreach ($k in '_retest-manual 2', '_retest-20261209-124801', '_retest-mine', 'holiday plans.docx', '_synclone-test/keep.txt') { Need ($c.Files.ContainsKey($k)) "$k is gone" }
+        Need (@($r.Lines -like "Moved to Google Drive's trash: *").Count -eq 2 -and @($r.Lines -like "Google Drive's trash was not emptied.").Count -eq 1) "its lines: $(@($r.Lines) -join ' / ')"
+        # Without such a folder: nothing, and all is well. Each name in a
+        # cloud of its own: this stand-in's list takes names that differ
+        # only in case for one.
+        foreach ($k in '_retest-manual 2', '_Retest-manual') {
+            $c = New-LeftoverCloud @{ $k = -1; "$k/zip one.txt" = 72 }
+            $r = Invoke-Leftovers -ManualOnly -Service 'OneDrive' -Ask $c.Ask -Remote 'drime' -KitText $kitText
+            Need ($r.Ok -and -not $r.Deleted -and $c.Files.ContainsKey($k) -and -not @($c.Asked -match '^purge').Count) "only a similar name: $k"
+        }
+    }
+
+    Check 'left by rounds, _retest-manual only: no mark, a stranger''s file, a failed listing, and nothing is deleted' {
+        $cases = @(
+            @('no mark', @{}, @('synclone-throwaway-account.txt'), '', '*does not have the mark*'),
+            @('a stranger''s file', @{ '_retest-manual/tax 2026.pdf' = 5000 }, @(), '', '*NOT THE KIT''S*tax 2026.pdf*'),
+            @('a kit''s name with other content', @{ '_retest-manual/zip one.txt' = 73 }, @(), '', '*NOT THE KIT''S*zip one.txt*'),
+            @('a stranger''s file in the other one', @{ '_synclone-test/_retest-manual' = -1; '_synclone-test/_retest-manual/mine.txt' = 4 }, @(), '', '*NOT THE KIT''S*mine.txt*'),
+            @('a folder in it', @{ '_retest-manual/sub' = -1 }, @(), '', '*NOT THE KIT''S*sub*'),
+            @('a file of that name', @{ '_synclone-test/_retest-manual' = 12 }, @(), '', '*a file, not a folder*'),
+            @('a listing that fails', @{}, @(), '-R drime:_retest-manual', '*a listing failed*')
+        )
+        foreach ($x in $cases) {
+            $more = $manualIn.Clone(); foreach ($k in $x[1].Keys) { $more[$k] = $x[1][$k] }
+            $c = New-LeftoverCloud $more $x[2]; $c.Fail = $x[3]; $n = $c.Files.Count
+            $r = Invoke-Leftovers -ManualOnly -Service 'OneDrive' -Ask $c.Ask -Remote 'drime' -KitText $kitText
+            Need (-not $r.Ok -and $r.Deleted -eq 0 -and $c.Files.Count -eq $n -and -not @($c.Asked -match '^purge').Count -and @(@($r.Lines) -like $x[4]).Count -ge 1) "$($x[0]): ok $($r.Ok), $($r.Deleted) deleted: $(@($r.Lines) -join ' / ')"
+        }
+        # A sign-in that would delete for good is not used.
+        foreach ($x in @(@($null, 1), @([pscustomobject]@{ type = 'drive'; use_trash = 'false' }, 1), @([pscustomobject]@{ type = 'onedrive'; hard_delete = 'true' }, 1), @([pscustomobject]@{ type = 'drime'; hard_delete = 'false' }, 0), @([pscustomobject]@{ type = 'drive'; use_trash = 'true' }, 0), @([pscustomobject]@{ type = 'drive' }, 0))) {
+            Need ([bool](Get-NoTrashReason $x[0]) -eq [bool]$x[1]) "to the trash or not: $($x[0] | ConvertTo-Json -Compress): '$(Get-NoTrashReason $x[0])'"
+        }
+        $g = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'vm-guest.ps1')); $s = $g.IndexOf("'manual-leftovers' {"); $w = $g.IndexOf('Get-NoTrashReason', $s); $i = $g.IndexOf('Invoke-Leftovers -ManualOnly', $s)
+        Need ($s -gt 0 -and $w -gt $s -and $i -gt $w) 'the step does not look at the sign-in first'
+    }
+
+    # D-116: check 20. The numbers are what Windows gave for real folders.
+    Check 'kit, check 20: a cloud folder in no drive is noticed, one that was there before is not this run''s' {
+        . (Join-Path $PSScriptRoot 'kit-helpers.ps1')
+        foreach ($x in @(@(0x10, $false), @(0x410, $false), @(0x180410, $false), @(0x400410, $true), @(0x401410, $true), @(0x40410, $true))) {
+            Need ((Test-UnopenedCloudFolder $x[0]) -eq $x[1]) ('0x{0:X}' -f $x[0])
+        }
+        Need (@(Get-NewCloudFolders @{} @{ a = 0x400410; b = 0x10 }) -join '|' -eq 'a') 'a new one'
+        Need (@(Get-NewCloudFolders @{ a = 0x400410 } @{ a = 0x400410; b = 0x10 }).Count -eq 0) 'one that was there before'
+        Need (@(Get-NewCloudFolders @{ a = 0x10 } @{ a = 0x400410 }) -join '|' -eq 'a') 'an ordinary one that became one'
+        Need (@(Get-NewCloudFolders @{} @{}).Count -eq 0) 'none at all'
+    }
+
+    # D-116: check 16 by name. The text is what powercfg /requests prints.
+    Check 'kit, check 16: who keeps the computer awake is read by name, and only from a fresh answer of Windows' {
+        . (Join-Path $PSScriptRoot 'kit-helpers.ps1')
+        $f = Join-Path $base 'awake.json'; $now = [DateTime]::UtcNow; $of = @('Arborclone.exe', 'arborclonectl.exe')
+        $mine = '\Device\HarddiskVolume3\Users\tester\AppData\Local\Programs\Arborclone\Arborclone.exe'
+        $text = { param([string[]]$system, [string[]]$display) "DISPLAY:`r`n$(if ($display) { ($display | ForEach-Object { "[PROCESS] $_" }) -join "`r`n" } else { 'None.' })`r`n`r`nSYSTEM:`r`n$(if ($system) { ($system | ForEach-Object { "[PROCESS] $_`r`nsome reason" }) -join "`r`n" } else { 'None.' })`r`n`r`nAWAYMODE:`r`nNone.`r`n`r`nEXECUTION:`r`nNone.`r`n" }
+        $put = { param($t, $ageSec) [IO.File]::WriteAllText($f, (@{ at = $now.AddSeconds(-$ageSec).ToString('yyyy-MM-ddTHH:mm:ssZ'); text = $t } | ConvertTo-Json -Compress)) }
+        $look = { Read-AwakeRecord $f $of $now }
+        $other = '\Device\HarddiskVolume3\Windows\System32\msiexec.exe'
+        & $put (& $text @($other, $mine)) 3; $r = & $look; $held = $r
+        Need ($r.Status -eq 'HELD' -and ($r.Names -join '|') -eq 'msiexec.exe|Arborclone.exe') "both: $($r.Status) $($r.Names -join '|') $($r.Why)"
+        & $put (& $text @($other)) 3; $r = & $look; $others = $r
+        Need ($r.Status -eq 'FREE' -and ($r.Names -join '|') -eq 'msiexec.exe') "another only: $($r.Status) $($r.Names -join '|')"
+        & $put (& $text @()) 3; $r = & $look; $free = $r
+        Need ($r.Status -eq 'FREE' -and -not $r.Names.Count) "nobody: $($r.Status) $($r.Names -join '|')"
+        # Arborclone never keeps the screen on, and a name that only looks alike isn't it.
+        & $put (& $text @() @($mine)) 3; Need ((& $look).Status -eq 'FREE') 'the screen''s list was taken for the computer''s'
+        & $put (& $text @('\Device\HarddiskVolume3\x\NotArborclone.exe', '\Device\HarddiskVolume3\Arborclone.exe\other.exe')) 3; Need ((& $look).Status -eq 'FREE') 'a name that looks alike'
+        # Nothing to go by.
+        & $put (& $text @($mine)) 60; Need ((& $look).Status -eq 'NONE') 'an old answer was taken'
+        & $put 'This command requires administrator privileges and must be executed from an elevated command prompt.' 1; $r = & $look; Need ($r.Status -eq 'NONE' -and $r.Why -like '*administrator*') "refused by Windows: $($r.Status) $($r.Why)"
+        [IO.File]::WriteAllText($f, ''); Need ((& $look).Why -like '*empty*') 'an empty file'
+        [IO.File]::WriteAllText($f, '{"at":"2026'); Need ((& $look).Status -eq 'NONE') 'half a file'
+        Remove-Item -LiteralPath $f; $none = & $look; Need ($none.Why -like '*no file*') "no file: $($none.Why)"
+        # The verdict. Another program that holds it all the time hides nothing.
+        Need (-not (Get-AwakeVerdict @($others, $held, $held) @($others))) "another program all the time: $(Get-AwakeVerdict @($others, $held, $held) @($others))"
+        Need (-not (Get-AwakeVerdict @($free, $held) @($held, $free))) 'let go a little later'
+        foreach ($x in @(
+                @('never held', @($others, $free), @($free), '*never named Arborclone*msiexec.exe*'),
+                @('never let go', @($held), @($held, $held), '*still names Arborclone*'),
+                @('no file all the time', @($none, $none), @($none), '*never named Arborclone*no file*'),
+                @('no file after it', @($held), @($none), 'after the upload:*'),
+                @('no look during it', @(), @($free), '*not looked at during*'),
+                @('no look after it', @($held), @(), '*not looked at after*'))) {
+            Need ((Get-AwakeVerdict $x[1] $x[2]) -like $x[3]) "$($x[0]): '$(Get-AwakeVerdict $x[1] $x[2])'"
+        }
+        # The round gives the kit the recorder with the large files, and ends it.
+        $v = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'vm-run.ps1'))
+        Need ($v -match "if \(\`$a -match ' -LargeFile'\) \{ \`$a \+= "" -AwakeRecord" -and $v -match 'finally \{ Stop-AwakeRecorder \}') 'vm-run.ps1 does not start or end the recorder'
     }
 
     Check 'a round waits while a Drime trial is running on GitHub, and goes on when GitHub does not answer' {

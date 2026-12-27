@@ -62,7 +62,7 @@ function Get-AccountUrls([string]$Type, [string]$DriveId) {
             $own = if ($DriveId) { "https://graph.microsoft.com/v1.0/drives/$DriveId`?`$select=owner" } else { 'https://graph.microsoft.com/v1.0/me/drive?$select=owner' }
             return @($own, 'https://graph.microsoft.com/v1.0/me?$select=mail,userPrincipalName,displayName')
         }
-        'drime' { return @('https://app.drime.cloud/api/v1/cli/loggedUser') }
+        'drime' { return @('https://app.drime.cloud/api/v1/users/me') }
     }
     return @()
 }

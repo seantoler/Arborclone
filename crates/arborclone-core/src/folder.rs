@@ -173,7 +173,7 @@ const PATIENCE: std::time::Duration = std::time::Duration::from_secs(5);
 /// Do `f` again for a while as long as Windows refuses because a program
 /// has the file open: a virus scanner or the search index looks at a file
 /// that was just written, and lets go of it again.
-pub(crate) fn patiently<T>(mut f: impl FnMut() -> std::io::Result<T>) -> std::io::Result<T> {
+pub fn patiently<T>(mut f: impl FnMut() -> std::io::Result<T>) -> std::io::Result<T> {
     let t = std::time::Instant::now();
     loop {
         match f() {

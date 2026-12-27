@@ -94,6 +94,7 @@ impl Here {
 struct There {
     child: std::process::Child,
     socket: String,
+    base: PathBuf,
 }
 
 impl Drop for There {
@@ -104,6 +105,20 @@ impl Drop for There {
 }
 
 impl There {
+    /// What the services of this test said, for a failure nobody saw: the
+    /// end of their logs, and why one ended by itself.
+    fn told(&self) -> String {
+        let mut out = String::new();
+        for d in ["state/logs", "steps"] {
+            for e in std::fs::read_dir(self.base.join(d)).into_iter().flatten().flatten() {
+                let text = String::from_utf8_lossy(&std::fs::read(e.path()).unwrap_or_default()).into_owned();
+                let lines: Vec<&str> = text.lines().collect();
+                let last = lines[lines.len().saturating_sub(60)..].join("\n");
+                out.push_str(&format!("--- {d}/{}\n{last}\n", e.file_name().to_string_lossy()));
+            }
+        }
+        out
+    }
     async fn call(&self, m: &str, p: Value) -> anyhow::Result<Value> {
         rpc::call(&self.socket, m, p, &mut |_| {}).await
     }
@@ -138,11 +153,20 @@ impl There {
         self.ended().await;
     }
     async fn over(&self) -> Value {
-        until("the move is over", || async {
+        let t = Instant::now();
+        loop {
             // It starts again in the middle, and does not answer then.
-            matches!(self.call("status", json!({})).await, Ok(s) if s["move"].is_null())
-        })
-        .await;
+            let s = self.call("status", json!({})).await;
+            if matches!(&s, Ok(s) if s["move"].is_null()) {
+                break;
+            }
+            assert!(
+                t.elapsed() < Duration::from_secs(60),
+                "timed out: the move is over\nits last answer: {s:?}\n{}",
+                self.told()
+            );
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
         self.call("status", json!({})).await.unwrap()["move_result"].clone()
     }
 }
@@ -241,6 +265,9 @@ impl T {
         Here { now, task }
     }
     fn there(&self) -> There {
+        static STARTS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let n = STARTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let said = std::fs::File::create(self.base.join(format!("steps/said-{n:03}.txt"))).unwrap();
         let c = std::process::Command::new(env!("CARGO_BIN_EXE_arborclone-daemon"))
             .env_remove("ARBORCLONE_ROOT")
             .env("ARBORCLONE_STATE_DIR", self.state())
@@ -268,11 +295,12 @@ impl T {
             )
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
+            .stderr(said)
             .spawn()
             .unwrap();
         There {
             child: c,
+            base: self.base.clone(),
             socket: self.socket(),
         }
     }
@@ -757,6 +785,49 @@ async fn cut_off_anywhere_on_the_way_to_another_disk_it_is_undone_or_finished() 
 async fn cut_off_while_going_back_it_goes_back() {
     cut_off_at(&[("undoing", false)], true, true).await;
     cut_off_at(&[("undoing", false)], false, true).await;
+}
+
+/// A virus scanner or the search index looks at a file that was just
+/// written. To a service that starts again after a crash it is no other
+/// service: one that only reads is no hindrance, any other is waited for.
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_program_that_looks_at_the_lock_for_a_moment_is_no_other_service() {
+    let t = T::new("looked-at", false);
+    let r = t.in_use().await;
+    r.stop().await;
+    let had = files(&t.from());
+    let stop = t.base.join("steps/stop-waited");
+    std::fs::write(&stop, "").unwrap();
+    let mut r = t.there();
+    r.ready().await;
+    r.move_and_end(&t.to()).await;
+    std::fs::remove_file(&stop).unwrap();
+    use std::os::windows::fs::OpenOptionsExt;
+    let lock = t.state().join("move.lock");
+    let nobody_else = std::fs::OpenOptions::new().read(true).share_mode(0).open(&lock);
+    let mut r = t.there();
+    // As long as nobody else may open it, the service neither ends nor goes on.
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    assert!(r.child.try_wait().unwrap().is_none(), "the service ended\n{}", r.told());
+    assert!(arborclone_core::moving::record_file(&t.state()).exists());
+    drop(nobody_else.unwrap());
+    assert_eq!(r.over().await["ok"], false);
+    r.stop().await;
+    // One that lets others write reads all the time.
+    std::fs::write(&stop, "").unwrap();
+    let mut r = t.there();
+    r.ready().await;
+    r.move_and_end(&t.to()).await;
+    std::fs::remove_file(&stop).unwrap();
+    let reads = std::fs::File::open(&lock).unwrap();
+    let r = t.there();
+    assert_eq!(r.over().await["ok"], false);
+    drop(reads);
+    r.stop().await;
+    assert_eq!(files(&t.from()), had);
+    assert!(!t.to().exists());
+    t.assert_no_traces("looked at");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

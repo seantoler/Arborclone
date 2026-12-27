@@ -710,6 +710,7 @@ async fn settings_screens(s: &Screens, c: &Wd, calls: &Mutex<Vec<String>>) {
         "There isn't enough space on D:",
         &[
             "The move needs 13.4 GB, and D: has 8.2 GB free.",
+            "The size needed includes room to spare, so that the disk doesn't fill up.",
             "Free up at least 5.2 GB there, or choose another folder. Nothing has been moved.",
         ],
         &another,

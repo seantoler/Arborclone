@@ -350,8 +350,8 @@ impl Engine {
     }
 }
 
-/// "12.4 GB needed, 3.1 GB free."
+/// "12.4 GB needed with room to spare, 3.1 GB free."
 fn room_line(needed: u64, free: u64) -> String {
     let gb = |b: u64| format!("{:.1} GB", b as f64 / 1e9);
-    format!("{} needed, {} free.", gb(needed), gb(free))
+    format!("{} needed with room to spare, {} free.", gb(needed), gb(free))
 }

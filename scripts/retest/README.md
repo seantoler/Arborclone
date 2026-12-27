@@ -157,8 +157,11 @@ To build an installer from a branch on the host (about ten minutes; it is not si
 python scripts\third-party-licenses.py
 cd crates\arborclone-app
 $env:GITHUB_SHA = git rev-parse HEAD
+$env:ARBORCLONE_DISTRIBUTION = 1
 cargo tauri build --ci --config tauri.release.conf.json
 ```
+
+Without `ARBORCLONE_DISTRIBUTION` it is a developer build: installed, it refuses to use the installed copy's service (D-097) and ends at once, and the round stops at the install step after ten minutes (27 Dec).
 
 ## Refreshing the snapshots
 

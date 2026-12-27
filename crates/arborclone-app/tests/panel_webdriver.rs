@@ -1331,8 +1331,17 @@ async fn press(c: &Wd, css: &str, button: u64, times: usize, (dx, dy): (f64, f64
     c.perform_actions(m).await.unwrap();
 }
 
+/// Keys to what has the focus. A list drawn again just after that was looked
+/// up has another element in its place, with the focus: then nothing was
+/// typed yet, and the new one is looked up. A keyboard has no such gap.
 async fn keys(c: &Wd, k: &str) {
-    c.active_element().await.unwrap().send_keys(k).await.unwrap();
+    for _ in 0..5 {
+        match c.active_element().await.unwrap().send_keys(k).await {
+            Err(e) if format!("{e:?}").contains("StaleElementReference") => {}
+            r => return r.unwrap(),
+        }
+    }
+    panic!("what has the focus was drawn again five times in a row");
 }
 const ENTER: &str = "\u{e007}";
 const SHIFT_F10: &str = "\u{e008}\u{e03a}\u{e000}";
@@ -1426,6 +1435,7 @@ async fn the_right_click_menus_and_the_trash_rows_act_on_what_was_clicked() {
             texts(&c, ".drive.open .drive-actions .button").await == ["Open folder", "Open on the web"]
         })
         .await;
+        shot(&c, &format!("open-on-the-web-{theme}")).await;
         press(&c, "[data-key='drive:2']", MOUSE_BUTTON_RIGHT, 1, (-40.0, 6.0)).await;
         assert_eq!(
             menu_shown(&c).await,
@@ -1864,7 +1874,15 @@ async fn the_right_click_menus_and_the_trash_rows_act_on_what_was_clicked() {
         texts(&c, "#dialog p").await,
         ["It has changed in the cloud since you deleted it, so it was not deleted there."]
     );
-    shot(&c, "was-put-back-light").await;
+    // The loop above ended with the light theme.
+    for theme in ["light", "dark"] {
+        js(
+            &c,
+            &format!("localStorage.setItem('appearance', '{theme}'); applyTheme(); return true;"),
+        )
+        .await;
+        shot(&c, &format!("was-put-back-{theme}")).await;
+    }
     js(&c, "closeDialog(); return true;").await;
 
     // Restore, by the menu: this item.

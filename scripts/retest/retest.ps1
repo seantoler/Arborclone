@@ -2317,7 +2317,10 @@ function Invoke-Check20 {
             $cloud = Join-Path $script:LocalService.Base '_synclone-test\cloud-c\_synclone-test'
             [void](New-Item -ItemType Directory -Path (Join-Path $cloud 'never opened') -Force)
             [IO.File]::WriteAllText((Join-Path $cloud 'never opened\deep.txt'), 'deep')
-            $there = { @(Get-ChildItem -LiteralPath $cloud -Recurse -Force | ForEach-Object { "$($_.FullName)|$($_.Length)|$($_.LastWriteTimeUtc.Ticks)" } | Sort-Object) }
+            # The time from the item itself: Windows brings a folder's time
+            # in a listing up to date late, so a listing can differ from the
+            # next one with nothing changed (27 Dec, 2 ms).
+            $there = { @(Get-ChildItem -LiteralPath $cloud -Recurse -Force | ForEach-Object { "$($_.FullName)|$($_.Length)|$([IO.File]::GetLastWriteTimeUtc($_.FullName).Ticks)" } | Sort-Object) }
             $before = & $there
             if ($InstalledCopy) {
                 # As for the two others: an installed copy gets the sign-in

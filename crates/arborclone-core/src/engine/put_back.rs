@@ -25,6 +25,20 @@ pub const PUT_BACK_DELAY_MS: i64 = 4_000;
 
 const NOTE: &str = "its cloud drive's folder was not deleted after all";
 
+/// Windows can ask about the same folder several times for one delete
+/// (File Explorer's own second try, one program after another): told once.
+const TELL_AGAIN_MS: i64 = 10_000;
+
+/// A drive's main folder that somebody tried to take away.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct Kept {
+    /// When; also tells one from the next.
+    pub at: i64,
+    #[serde(skip)]
+    drive: DriveId,
+    pub text: String,
+}
+
 /// What is known of a drive's main folder being deleted.
 #[derive(Debug, Default)]
 pub(crate) struct MainDelete {
@@ -35,6 +49,31 @@ pub(crate) struct MainDelete {
 }
 
 impl Engine {
+    /// The main folder of `drive` was not allowed to go (D-117): say how it
+    /// can be taken off this computer.
+    pub(crate) fn main_folder_kept(&self, drive: DriveId) -> Result<()> {
+        let d = self.drive(drive)?;
+        let now = self.now();
+        let mut k = self.kept.lock().unwrap();
+        if k.as_ref()
+            .is_some_and(|k| k.drive == drive && now - k.at < TELL_AGAIN_MS)
+        {
+            return Ok(());
+        }
+        let text = format!(
+            "To take {} off this computer, choose Remove\u{2026} in {APP_NAME}.",
+            d.display_name
+        );
+        self.db.log_activity(Some(drive), None, "drive", &text, true);
+        *k = Some(Kept { at: now, drive, text });
+        Ok(())
+    }
+
+    /// The last main folder that was kept since the service started.
+    pub fn last_kept(&self) -> Option<Kept> {
+        self.kept.lock().unwrap().clone()
+    }
+
     /// `path` was deleted as part of a delete of its drive's main folder.
     pub(crate) fn deleted_with_drive(&self, drive: DriveId, path: &RelPath) -> Result<()> {
         let now = self.now();
@@ -109,8 +148,8 @@ impl Engine {
                     None,
                     "drive",
                     &format!(
-                        "The folder of {} was not deleted, so the files that were in it are back. To take {} off this computer, choose Remove\u{2026} in {APP_NAME}.",
-                        d.display_name, d.display_name
+                        "The folder of {} was not deleted, so the files that were in it are back.",
+                        d.display_name
                     ),
                     true,
                 );

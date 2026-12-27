@@ -27,6 +27,7 @@ What changed for people who use Arborclone. The release notes on the [Releases p
 
 ### Changed
 
+- **A drive's main folder can't be deleted or moved away in File Explorer any more** while Arborclone is running; that used to disconnect the drive. A notification says how to take the drive off this computer: **Remove…** in Arborclone. Files that Windows deleted first come back as files that are only in the cloud. Renaming the folder still renames the drive.
 - The Trash has two icons on each item, **Restore to File Explorer** and **Delete from the cloud**, instead of the word Restore. A folder has the folder's picture and its size.
 - Deleting a folder with many files reaches Arborclone's Trash faster: the cloud is asked about the folder, not about every file in it.
 

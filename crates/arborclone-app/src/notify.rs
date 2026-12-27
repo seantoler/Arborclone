@@ -54,6 +54,17 @@ impl AttentionWatch {
     }
 }
 
+/// A drive's main folder that somebody tried to delete or move away was
+/// kept (D-117): the service's `kept`, told once each. One from before the
+/// first look isn't told: the app has only just started.
+pub fn kept_notice(kept: &Value, seen: &mut Option<i64>) -> Option<String> {
+    let at = kept["at"].as_i64().unwrap_or(0);
+    let before = seen.replace(at.max(seen.unwrap_or(0)))?;
+    (at > before)
+        .then(|| kept["text"].as_str().map(str::to_string))
+        .flatten()
+}
+
 /// "A large upload or download finishes" (on, bigger than 1 GB by
 /// default) and "Every upload or download finishes" (off): what to tell of
 /// the service's `transfers.finished` items (SERVICE-BATCH 1.2). Only

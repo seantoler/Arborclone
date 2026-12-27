@@ -542,6 +542,7 @@ impl Engine {
                         .enqueue_op("list", drive, &path, &serde_json::json!({}), self.now())?;
                 }
             }
+            E::MainFolderKept { drive } => self.main_folder_kept(drive)?,
             // With the whole Arborclone folder missing this says nothing
             // about the drive's own (D-092).
             E::DriveRootRemoved { .. } if !self.folder_there() => {}

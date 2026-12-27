@@ -98,6 +98,11 @@ pub enum ProviderEvent {
         drive: DriveId,
         path: RelPath,
     },
+    /// Somebody tried to delete a drive's main folder, or to move it out of
+    /// the Arborclone folder, and it was kept (D-117).
+    MainFolderKept {
+        drive: DriveId,
+    },
     /// A file or folder left its drive: to another drive, to the Arborclone
     /// folder itself, or out of the Arborclone folder. Moving out is copying
     /// (the owner's rule, 29 Nov): the cloud original stays and shows here

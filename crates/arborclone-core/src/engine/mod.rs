@@ -205,6 +205,8 @@ pub struct Engine {
     /// Main folders of drives being deleted here now (D-113). In memory
     /// only: after a restart the delete is over.
     pub(crate) main_deletes: std::sync::Mutex<std::collections::HashMap<crate::types::DriveId, put_back::MainDelete>>,
+    /// The last main folder that was kept, for the notification (D-117).
+    pub(crate) kept: std::sync::Mutex<Option<put_back::Kept>>,
     /// The Arborclone folder was found missing (see `hold`).
     pub(crate) folder_was_missing: Arc<std::sync::atomic::AtomicBool>,
     /// The last look at the Arborclone folder, for showing only (D-095).
@@ -254,6 +256,7 @@ impl Engine {
             log_hook: Default::default(),
             closed: Default::default(),
             main_deletes: Default::default(),
+            kept: Default::default(),
             folder_was_missing: Default::default(),
             folder_seen: Default::default(),
             move_hold: Default::default(),

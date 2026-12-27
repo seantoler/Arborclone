@@ -356,8 +356,11 @@ async fn files_open_for_writing_are_detected() {
     assert!(!h.prov.is_open(&h.d, &rp("missing.txt")).unwrap());
 }
 
-/// Deleting a drive's folder disconnects the drive: nothing goes into the
-/// trash queue and nothing in the cloud changes (§3.1).
+/// A drive's folder deleted while nobody says no (D-117), as while
+/// Arborclone is closed, disconnects the drive: nothing goes into the trash
+/// queue and nothing in the cloud changes (§3.1). Windows doesn't ask us
+/// about our own steps, so this process deletes it. Asked, Arborclone says
+/// no: `delete_main_folder.rs`.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn deleting_the_drive_folder_disconnects_without_touching_the_cloud() {
     require_cloud_files!();
@@ -371,17 +374,15 @@ async fn deleting_the_drive_folder_disconnects_without_touching_the_cloud() {
     names(&h.local("d"));
     assert_eq!(read(&h.local("y.txt")), "y");
     let before = h.cloud_snapshot();
-    let out = ps(&format!(
-        "Add-Type -AssemblyName Microsoft.VisualBasic; [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory({}, 'OnlyErrorDialogs', 'SendToRecycleBin')",
-        q(&h.local(""))
-    ));
+    let out = std::fs::remove_dir_all(h.local(""));
     // If the delete itself failed, say so (CI once timed out below).
-    assert!(!h.local("").exists(), "the folder was not deleted: {out}");
+    assert!(!h.local("").exists(), "the folder was not deleted: {out:?}");
     // The same 20 s wait as `wait_for`, saying what Arborclone knew if it
     // runs out. It has in CI, three times by 8 Dec, never here; the cause
     // is not known (D-051), and the message alone gave nothing to go by.
     let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
     while h.eng.drive(h.d.id).unwrap().state != DriveState::Disconnected {
+        let _ = h.eng.scan_drive(h.d.id);
         if std::time::Instant::now() > until {
             panic!(
                 "timed out waiting for: drive disconnected

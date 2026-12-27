@@ -743,7 +743,12 @@ impl SyncFilter for Filter {
         if let (Place::TopLevel(f), false) = (paths::place(&self.inner.root, &req.path()), info.is_undelete()) {
             if let Some(d) = self.inner.drive_by_folder(&f) {
                 if !self.inner.is_unregistering(d.id) {
+                    // Refused (D-117). The files in it went first, one by
+                    // one, and come back once this delete is quiet (D-113).
                     self.inner.note_main_folder_delete(req.process().map(|p| p.id()), d.id);
+                    self.inner.emit(ProviderEvent::MainFolderKept { drive: d.id });
+                    tracing::info!("refused deleting {}", req.path().display());
+                    return Err(CloudErrorKind::InvalidRequest);
                 }
             }
         }
@@ -785,8 +790,15 @@ impl SyncFilter for Filter {
                 }
                 None => true,
             },
-            // Moving a drive folder out is like deleting it: a disconnect.
-            (Place::TopLevel(_), Place::Outside) => true,
+            // Moving a drive's folder out, into the Recycle Bin too, is like
+            // deleting it (D-117).
+            (Place::TopLevel(f), Place::Outside) => match inner.drive_by_folder(&f) {
+                Some(d) if !inner.is_unregistering(d.id) => {
+                    inner.emit(ProviderEvent::MainFolderKept { drive: d.id });
+                    false
+                }
+                _ => true,
+            },
             (Place::TopLevel(f), _) => inner.drive_by_folder(&f).is_none(),
             // Leaving its drive is allowed for everything: moving out is
             // copying (item 13, D-037). Out of the Arborclone folder, Windows

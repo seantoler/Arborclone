@@ -24,6 +24,8 @@ pub(crate) struct AppState {
     menu_key: std::sync::Mutex<String>,
     /// The newest trash entry already told about (None: not read yet).
     trash_seen: std::sync::Mutex<Option<i64>>,
+    /// The last main folder kept that was told of (D-117).
+    kept_seen: std::sync::Mutex<Option<i64>>,
     /// Attention items already told in a notification (UI batch 2).
     attention_seen: std::sync::Mutex<arborclone_app::notify::AttentionWatch>,
     /// When the service last said that it moves its folder.
@@ -59,6 +61,7 @@ pub fn run() {
         quitting: AtomicBool::new(false),
         menu_key: Default::default(),
         trash_seen: Default::default(),
+        kept_seen: Default::default(),
         attention_seen: Default::default(),
         move_seen: Default::default(),
         finished_seen: Default::default(),
@@ -456,6 +459,10 @@ async fn refresh_menu(app: &AppHandle, st: &AppState) {
             .map(|v| v["ui"].clone())
             .unwrap_or(Value::Null);
         notify_new_trash(app, st, s["trash_latest"].as_i64().unwrap_or(0), &ui);
+        let kept = arborclone_app::notify::kept_notice(&s["kept"], &mut st.kept_seen.lock().unwrap());
+        if let Some(text) = kept {
+            notify(app, &ui, &text, Target::Home);
+        }
         if let Ok(a) = st.client.call("attention", json!({})).await {
             let told = st.attention_seen.lock().unwrap().new_items(&a, &ui);
             for title in told {

@@ -89,7 +89,7 @@ The retest kit against the real Drime on GitHub's Windows machine, started by ha
   - [ ] On this PC, after the owner's word: the workspace, the kit's `-Local`, the app's windows light and dark, the Explorer windows.
   - [ ] In the test machine, after the owner's word: real File Explorer with the notification for Delete, Shift+Delete, a move on the same disk and to another disk, and the "Put them back" item; after each the Trash emptied and the stand-in cloud looked at.
   - [ ] The sheet `menus-2`, one push, the pull request, its checks.
-- [x] CI on the merge commit 5cb3d4d (run 52131912535, 27 Dec): Linux and the Intel Mac passed; Windows 878 passed, 1 failed: `the_service_answers_while_a_large_file_is_read_for_its_digest` (0.57 s), the known gap. The kit's `-Local` and the 59 round checks passed there.
+- [x] CI on the merge commit 5cb3d4d (run 52131912535, 27 Dec): Linux and the Intel Mac passed; Windows 877 passed, 1 failed: `the_service_answers_while_a_large_file_is_read_for_its_digest` (0.57 s), the known gap. The kit's `-Local` (79) and the 59 round checks passed there.
 - [x] alpha.4's release notes on GitHub have the known problem about Shift+Delete at the top (27 Dec, the owner's words). Nothing else there changed.
 - [x] The property test with random seeds, run 52094616281 (27 Dec), failed at GitHub, not in Arborclone: no Mac was available, and an internal error. There was no failing case.
 - [ ] **A job of its own: try Arborclone on Windows 10.** The README says it works there; nobody has tested it. There is no machine with Windows 10 yet.

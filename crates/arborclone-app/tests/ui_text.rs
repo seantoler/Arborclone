@@ -327,7 +327,9 @@ fn no_page_uses_windows_own_tooltip() {
             // An attribute in a page; one given to `el(tag, { ... })`; one
             // set on an element. A dialog's own `title: ` is its heading.
             let given = line.match_indices("el('").any(|(i, _)| {
-                let attrs = line[i..].split_once('{').map_or("", |(_, a)| a.split('}').next().unwrap_or(""));
+                let attrs = line[i..]
+                    .split_once('{')
+                    .map_or("", |(_, a)| a.split('}').next().unwrap_or(""));
                 attrs.trim_start().starts_with("title:") || attrs.contains(", title:")
             });
             let set = line.contains(".title = ") && !line.contains("document.title = ");

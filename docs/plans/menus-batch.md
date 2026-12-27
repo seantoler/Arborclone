@@ -168,6 +168,14 @@ Guess (rclone's source): rclone hands the sign-in code on before it has sent the
 
 **Time-boxed:** one sitting. At its end either the cause is shown and there is a proposal (for example a report to rclone's makers, sent only on the owner's word), or what was tried is written down. The test stays as it is. **Risk to files:** none.
 
+**What was tried (27 Dec, one sitting): not reproduced, so the cause is likely, not shown.** rclone v1.76.0's source (`lib/oauthutil/oauthutil.go`): `handleAuth` writes the page into the web server's buffer and hands the code on; the page is sent only when `handleAuth` ends. Whoever gets the code calls `Stop`, which closes every connection at once. So the two race, for a few millionths of a second. rclone's own log agrees with that order: "Got code" and "Closing auth server" come after the page is made (a page that takes 5 s to make holds the code back 5 s). The first guess, that the code goes out before the page is made, was wrong.
+
+- 333 sign-ins with a made-up code against the pinned rclone (an empty settings file, a token address on this PC, nothing sent out): every page came whole. 160 of them on a quiet PC, 173 with rclone sharing two processors with 2 to 5 busy loops.
+- A longer run with 4 busy loops was stopped before it gave its count. Three times nothing had come after 15 s; in two of these rclone's log shows it only got to the request later, so that was the load, and the third has no log lines. None was a closed connection.
+- A delay between the two can only be put into rclone's own code, and Go isn't installed here. A browser that reads slowly doesn't do it: the page still came whole.
+
+Proposal: leave it as the known gap it is. A report to rclone's makers (let the page finish before closing: `Shutdown` instead of `Close`) would only have the source to go by; it's sent only on the owner's word.
+
 ### 10. The two corrections from #75
 
 - `PROGRESS.md`: the test counts of the first push were one too high. **Done with this plan.**

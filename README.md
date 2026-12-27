@@ -56,6 +56,7 @@ Click the Arborclone icon near the clock to open the panel. It shows:
 - **All activity**: what is syncing now, and what was synced lately.
 - **Trash**: files you deleted here that are still in the cloud (see [Deleting files](#deleting-files-and-arborclones-trash)).
 - **Search your files**: finds files and folders by name in all your cloud drives, also those that are only in the cloud.
+- **Right-click** a drive, a file or an item in the Trash for what you can do with it, for example **Download now** (once, without always keeping it), **Free up space** or **Open on the web**.
 - The **bell** opens **Needs attention**: files that changed in two places, sign-ins that ran out, and anything else that needs you.
 - The **gear** opens **Settings**.
 - **Pause all**, at the bottom, stops syncing until you choose **Resume all**.
@@ -92,7 +93,8 @@ A drive's page in **Settings**, **Cloud storage** says how Arborclone finds chan
 
 Deleting a file or folder in the Arborclone folder **does not delete it from the cloud**. It goes to **Arborclone's Trash**, the **Trash** tab in the panel, and waits there:
 
-- **Restore** brings a file back. **Restore all** brings everything back.
+- **Restore to File Explorer** (the arrow on an item) brings it back. **Restore all** brings everything back.
+- **Delete from the cloud** (the bin on an item) deletes only that item in the cloud. It asks first, too, unless you turned that off.
 - **Empty Trash…** deletes everything in the Trash from the cloud. It asks first, unless you turned that off. Where a service has a trash of its own (Google Drive and OneDrive do), the files go there, so you can still get them back on its website for a while.
 - The Trash can empty itself after 7, 30 or 90 days. This is off unless you turn it on in **Settings**, **General**.
 - If the file changed in the cloud after you deleted it here, emptying the trash keeps it and restores it instead.

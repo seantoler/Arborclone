@@ -188,7 +188,7 @@ function Get-TrialSummaryLines([string]$OutDir) {
 # end by themselves long before), and then throws. When GitHub can't be asked
 # the round goes on, and says so.
 function Wait-DrimeTrialOver {
-    param([scriptblock]$Ask, [scriptblock]$Say = { param($t) Write-Host $t }, [double]$PollSeconds = 120, [double]$MaxWaitMinutes = 150)
+    param([scriptblock]$Ask, [scriptblock]$Say = { param($t) Write-Host $t }, [double]$PollSeconds = 120, [double]$MaxWaitMinutes = 180)
     $clock = [Diagnostics.Stopwatch]::StartNew(); $waited = $false; $tries = 0
     while ($true) {
         try { $open = @(& $Ask | Where-Object { $_ -and $_ -ne 'completed' }); $tries = 0 }

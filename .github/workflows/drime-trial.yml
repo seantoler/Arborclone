@@ -87,7 +87,9 @@ jobs:
     if: ${{ !cancelled() && github.ref == 'refs/heads/main' && github.repository == 'seantoler/Arborclone' && (needs.build.result == 'success' || (needs.build.result == 'skipped' && inputs.what == 'Look only')) }}
     runs-on: windows-latest
     environment: drime-trial
-    timeout-minutes: 60
+    # The kit's own 60 (drime-trial.ps1, -KitMinutes), and half an hour for
+    # the look, the installer, the report and the clean-up.
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

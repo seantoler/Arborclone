@@ -4,7 +4,7 @@
 
 ## In short
 
-- One extra workflow, **Drime trial**, with two choices: *Look only* (2 to 3 minutes) and *Look and run the checks* (30 to 40 minutes, a guess from today's round).
+- One extra workflow, **Drime trial**, with two choices: *Look only* (2 to 3 minutes) and *Look and run the checks* (30 to 40 minutes, a guess from today's round; longer when Drime is slow, 90 at most).
 - One drive, on a folder of its own inside `_synclone-test`. 39 results are expected; 12 and 16 (the 4 GB file), 11, 8a, 19a to 19c and 6b do not run or do not apply.
 - The kit's own report is never uploaded: it holds the account's email address (check 11 writes it, in both one-folder reports looked at). GitHub gets a new, much smaller one, and a check that has to prove itself first.
 - The first thing to learn is whether Drime answers GitHub's machines at all. That is what *Look only* is for.
@@ -54,7 +54,7 @@ The test machine's rounds keep covering it. If the trial goes well, a 1 GB file 
 | Clean-up, privacy check, report | 2 to 3 |
 | **Together** | **30 to 40** |
 
-In the test machine, on 26 Dec, the look, the checks and the clean-up together took 14 minutes, the checks 12 of them. The checks' figure was a guess: today's one-folder pass took 27.7 minutes with three clouds; the parts Drime takes part in add up to about 17. The job with the token stops after 60 minutes at the latest. GitHub's machines cost nothing for a public repository (read).
+In the test machine, on 26 Dec, the look, the checks and the clean-up together took 14 minutes, the checks 12 of them. The checks' figure was a guess: today's one-folder pass took 27.7 minutes with three clouds; the parts Drime takes part in add up to about 17. The kit is stopped after 60 minutes, the job with the token after 90 at the latest (raised from 40 and 60 on 27 Dec 2026: Drime was slow that day, and 40 were not enough for the checks in the test machine). GitHub's machines cost nothing for a public repository (read).
 
 ## How it starts
 

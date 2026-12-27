@@ -41,8 +41,9 @@ param(
     # Test machine only: the kit's own report stays there, as in a round.
     [string]$KitOutRoot,
     # The kit is stopped after this long, so that there is time for a report
-    # and for cleaning up before GitHub ends the job.
-    [int]$KitMinutes = 40
+    # and for cleaning up before GitHub ends the job. Drime can be slow: 40
+    # were not enough in the test machine on 27 Dec 2026.
+    [int]$KitMinutes = 60
 )
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'

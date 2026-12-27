@@ -923,6 +923,11 @@ try {
         }
         Need ($jobs['clean-up'] -notmatch 'upload-artifact' -and $jobs['clean-up'] -match 'always\(\)') 'the clean-up uploads something, or does not always run'
         Need ([regex]::Matches($jobs['trial'], 'upload-artifact').Count -eq 1 -and $jobs['trial'] -match "steps\.trial\.outputs\.report == 'yes'") 'the upload does not wait for the privacy check'
+        # Time for the look, the installer, the report and the clean-up
+        # beside the kit's own.
+        $kit = [int][regex]::Match([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'drime-trial.ps1')), '\[int\]\$KitMinutes = (\d+)').Groups[1].Value
+        $job = [int][regex]::Match($jobs['trial'], '(?m)^    timeout-minutes: (\d+)$').Groups[1].Value
+        Need ($kit -ge 60 -and $job -ge $kit + 30) "the kit has $kit minutes and its job $job"
         Need ($code -match '(?ms)^permissions:\n  contents: read\n  actions: read\n\n' -and $code -match 'cancel-in-progress: false') 'its rights or its one-at-a-time rule'
     }
 

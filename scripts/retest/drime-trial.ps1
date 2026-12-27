@@ -337,6 +337,7 @@ try {
     $T = @{
         Token = $token; Run = $RunName; Over = @(); Probes = 0; Dir = $dir; Ordinary = $words
         Web = { param([string]$Path) Invoke-Plain $Path }
+        Wait = { param([int]$Sec) Start-Sleep -Seconds $Sec }
         Rclone = { param([string[]]$Arguments, [int]$Sec) Start-TrialTool $Rclone (@('--config', $conf) + $Arguments + @('--retries', '2', '--low-level-retries', '3', '--contimeout', '20s', '--timeout', '60s')) $Sec }
         FixTop = { param([string]$Id) Write-Sign $Id }
         Runs = { Get-GitHubRuns }

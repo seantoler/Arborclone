@@ -141,6 +141,9 @@ struct World {
     /// Files the user deleted here, alone or with a folder, and did not
     /// restore or write again since: only these may be in the Trash.
     user_deleted: HashSet<String>,
+    /// Of those, the names something was saved under since. Moved away
+    /// before it was uploaded, it leaves the deleted one in the Trash.
+    saved_over: HashSet<String>,
 }
 
 impl World {
@@ -174,6 +177,7 @@ impl World {
             deleted_at: BTreeMap::new(),
             by_hash: Default::default(),
             user_deleted: HashSet::new(),
+            saved_over: HashSet::new(),
         }
     }
 
@@ -353,6 +357,7 @@ impl World {
                 if path.is_dir() || path.parent().map(|x| x.is_file()).unwrap_or(false) {
                     return;
                 }
+                let there = path.is_file() || self.is_placeholder(p);
                 // The user replaces what they see at p: the local file, the
                 // file a placeholder stands for, or a file they just deleted.
                 let prev = self
@@ -373,7 +378,12 @@ impl World {
                 std::fs::write(&path, &c).unwrap();
                 bump_mtime(&path);
                 self.must_exist.insert(c);
-                self.user_deleted.remove(p);
+                // Written into a file that was renamed onto the deleted name:
+                // an edit of that file, and the deleted one may stay in the
+                // Trash, as it does after the rename (issue #31).
+                if !there && self.user_deleted.remove(p) {
+                    self.saved_over.insert(p.to_string());
+                }
                 let _ = self
                     .eng
                     .handle_event(ProviderEvent::LocalModified { drive: id, path: rp(p) });
@@ -438,6 +448,9 @@ impl World {
                     }
                 } else {
                     return;
+                }
+                if self.saved_over.remove(from) {
+                    self.user_deleted.insert(from.to_string());
                 }
                 // What was deleted at `to` before stays in the Trash: a
                 // rename never moves onto it in the cloud (issue #31).
@@ -642,6 +655,26 @@ impl World {
         }
     }
 
+    /// With `ARBORCLONE_PROPTEST_TRACE=log`: what is on record now.
+    fn trace(&self, after: &str) {
+        if !std::env::var_os("ARBORCLONE_PROPTEST_TRACE").is_some_and(|t| t == "log") {
+            return;
+        }
+        eprintln!("after {after}: cloud {:?}", self.mock.store(FS).files.keys());
+        for i in self.eng.db.subtree(self.d.id, &RelPath::root()).unwrap() {
+            let here = self.stub.local_status(&self.d, &i.path).unwrap();
+            let (state, seen, cloud) = (i.local_state, i.seen_here, i.remote.is_some());
+            eprintln!(
+                "  {}: {state:?}, here {here:?}, seen {seen}, in the cloud {cloud}",
+                i.path
+            );
+        }
+        for t in self.eng.trash_list().unwrap() {
+            let items: Vec<_> = t.snapshot.items.iter().map(|(p, _)| p.as_str()).collect();
+            eprintln!("  in the Trash: {} with {items:?}", t.path);
+        }
+    }
+
     fn check(&self, acts: &[Act]) {
         self.trash_is_the_users();
         let present = self.all_present();
@@ -741,6 +774,50 @@ const REGRESSIONS: &[(&str, &[Act])] = {
             "#31: a new file renamed onto the name of a deleted new file, then renamed away, is uploaded at its last name",
             &[LocalWrite(2), LocalWrite(3), LocalDelete(2), LocalRename(3, 2), LocalRename(2, 0)],
         ),
+        (
+            "a file renamed onto the name of a cloud file that is renamed in the cloud: it stays, and is not taken for deleted (D-121)",
+            &[
+                LocalWrite(1),
+                RemoteWrite(0),
+                Open(1),
+                LocalRename(1, 0),
+                PollOnly,
+                RemoteRename(0, 2),
+            ],
+        ),
+        (
+            "a file renamed here to a name the cloud has, and in the cloud to another (D-121)",
+            &[
+                LocalWrite(0),
+                Sync,
+                RemoteWrite(1),
+                LocalRename(0, 1),
+                RemoteRename(0, 2),
+                Free(0),
+            ],
+        ),
+        (
+            "model: a new file saved under a deleted name and moved away leaves the old one in the Trash",
+            &[
+                RemoteWrite(3),
+                Sync,
+                LocalDelete(3),
+                Open(0),
+                LocalWrite(3),
+                LocalRename(3, 0),
+            ],
+        ),
+        (
+            "a file renamed here onto a name the cloud then writes and deletes (D-121)",
+            &[
+                LocalWrite(1),
+                Open(0),
+                LocalRename(1, 3),
+                RemoteWrite(3),
+                PollOnly,
+                RemoteDelete(3),
+            ],
+        ),
     ]
 };
 
@@ -800,8 +877,10 @@ fn run_case_in(acts: &[Act], folders: bool) {
         };
         for a in acts {
             w.apply(a).await;
+            w.trace(&format!("{a:?}"));
         }
         w.quiesce().await;
+        w.trace("the end");
         w.check(acts);
     });
 }
@@ -827,6 +906,25 @@ fn issue_31_a_new_file_renamed_onto_a_deleted_name_then_away_is_uploaded() {
         LocalRename(3, 2),
         LocalRename(2, 0),
     ]);
+}
+
+/// A folder deleted here and made again by saving a file in it (D-121):
+/// what else was in it is in the Trash, not nowhere.
+#[test]
+fn a_folder_deleted_and_made_again_keeps_track_of_what_was_in_it() {
+    use Act::*;
+    run_case_in(
+        &[
+            OpenFolderWhile(0, Meanwhile::RemoteWrite(2)),
+            Sync,
+            LocalWrite(3),
+            Open(0),
+            LocalDeleteFolder(0, false),
+            Open(0),
+            LocalWrite(2),
+        ],
+        true,
+    );
 }
 
 /// The lost file of 27 December (D-120): a file deleted, then its folder;
@@ -877,7 +975,12 @@ fn no_content_is_ever_lost() {
 fn never_lost(test: &str, act: BoxedStrategy<Act>, folders: bool) {
     use proptest::test_runner::{Config, FileFailurePersistence, RngSeed, TestRunner};
     let seeds = seeds();
-    let per_seed = (cases() / seeds.len() as u32).max(1);
+    // A case with folders takes longer; a pull request runs 4 000 of them.
+    let all = match std::env::var_os("PROPTEST_CASES") {
+        None if folders => 4_000,
+        _ => cases(),
+    };
+    let per_seed = (all / seeds.len() as u32).max(1);
     for seed in seeds {
         eprintln!("property test: seed {seed}, {per_seed} cases");
         let mut runner = TestRunner::new(Config {

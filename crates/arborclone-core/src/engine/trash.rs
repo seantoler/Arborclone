@@ -295,51 +295,57 @@ impl Engine {
                 open.truncate(n);
             }
             let mut parts = Vec::new();
-            for folder in &open {
-                for it in self.db.children(d.id, folder)? {
-                    if it.path == *path || open.contains(&it.path) || own.contains(&it.path) {
-                        continue;
-                    }
-                    let items: Vec<_> = f
-                        .snapshot
-                        .items
-                        .iter()
-                        .filter(|(p, _)| p.starts_with(&it.path))
-                        .cloned()
-                        .collect();
-                    if items.is_empty() {
-                        continue;
-                    }
-                    let within = |p: &RelPath| own.iter().any(|o| p.starts_with(o));
-                    let files = items.iter().filter(|(p, m)| !m.is_dir && !within(p)).count() as i64;
-                    parts.push((
-                        TrashEntry {
-                            id: 0,
-                            drive_id: d.id,
-                            path: it.path.clone(),
-                            is_dir: it.is_dir,
-                            size: items
-                                .iter()
-                                .filter(|(_, m)| !m.is_dir)
-                                .map(|(_, m)| m.size.max(0))
-                                .sum(),
-                            deleted_at: f.deleted_at,
-                            snapshot: TrashSnapshot {
-                                items,
-                                downloaded: f
-                                    .snapshot
-                                    .downloaded
-                                    .iter()
-                                    .filter(|(p, _)| p.starts_with(&it.path))
-                                    .cloned()
-                                    .collect(),
-                            },
-                            status: "pending".into(),
-                            note: None,
-                        },
-                        files,
-                    ));
+            // By what the entry lists, not by the records: a folder between
+            // can have none yet, and what is in it would be nowhere (found
+            // by the property test, D-121).
+            let within = |p: &RelPath| own.iter().any(|o| p.starts_with(o));
+            let mut tops: Vec<_> = f.snapshot.items.iter().collect();
+            tops.sort_by_key(|(p, _)| p.depth());
+            let mut dirs: Vec<&RelPath> = Vec::new();
+            for one in tops {
+                let (top, is_dir) = (&one.0, one.1.is_dir);
+                let covered = dirs.iter().any(|t| top.starts_with(t));
+                if covered || within(top) || open.contains(top) || top.starts_with(path) {
+                    continue;
                 }
+                if self.db.item(d.id, top)?.is_none() {
+                    continue;
+                }
+                let items: Vec<_> = if is_dir {
+                    dirs.push(top);
+                    let all = f.snapshot.items.iter();
+                    all.filter(|(p, _)| p.starts_with(top)).cloned().collect()
+                } else {
+                    vec![one.clone()]
+                };
+                let files = items.iter().filter(|(p, m)| !m.is_dir && !within(p)).count() as i64;
+                parts.push((
+                    TrashEntry {
+                        id: 0,
+                        drive_id: d.id,
+                        path: top.clone(),
+                        is_dir,
+                        size: items
+                            .iter()
+                            .filter(|(_, m)| !m.is_dir)
+                            .map(|(_, m)| m.size.max(0))
+                            .sum(),
+                        deleted_at: f.deleted_at,
+                        snapshot: TrashSnapshot {
+                            items,
+                            downloaded: f
+                                .snapshot
+                                .downloaded
+                                .iter()
+                                .filter(|(p, _)| p.starts_with(top))
+                                .cloned()
+                                .collect(),
+                        },
+                        status: "pending".into(),
+                        note: None,
+                    },
+                    files,
+                ));
             }
             for folder in &open {
                 let Some(mut it) = self.db.item(d.id, folder)? else {

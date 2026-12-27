@@ -13,3 +13,8 @@ cc 997a938a70fd887983e5791c9b2f3c7e9b1dc14f970dd51eb828c87f2b9532d0
 cc 21b8b6e634cf5dbe67d9de2614e2c6e624027cb1deb40f0d9cc75c80ee28730e
 cc 1555751e6bf7d31fc423742bdb0349ce77a9fbb4b55b537973283fd7bf0048ad # shrinks to [RemoteWrite(3), Open(3), LocalRename(3, 0), LocalDelete(0), LocalWrite(3), RemoteRename(0, 0)]
 cc 5c53999d6258a947aec6d32ff588abfb20ef3240b71ab36e15b28f94c6862d2d # shrinks to [LocalWrite(2), LocalWrite(3), LocalDelete(2), LocalRename(3, 2), LocalRename(2, 0)]
+cc ae659725c0621fa2638299bf5f1387477de76256d6888814aa71eda58a00cf9a # shrinks to [LocalWrite(1), RemoteWrite(0), Open(1), LocalRename(1, 0), PollOnly, RemoteRename(0, 2)]
+cc 676a390a8c17669af9cbe3b34f00b9b364d408a8aed22f04ebacc33466349c18 # shrinks to [RemoteWrite(3), Sync, LocalDelete(3), Open(0), LocalWrite(3), LocalRename(3, 0)]
+cc 2eba1f3798f0420f08701919a4e88ff76453ed9c290c499a47e35bba64824524 # shrinks to [LocalWrite(0), Sync, RemoteWrite(1), LocalRename(0, 1), RemoteRename(0, 2), Free(0)]
+cc 610c90b9c307b819722574e6e3f87cf37e4a001b82e1da0160592fcf0903e7b2 # shrinks to [LocalWrite(1), Open(0), LocalRename(1, 3), RemoteWrite(3), PollOnly, RemoteDelete(3)]
+cc bf7399c024d8205642cfc138480665c3a264f61f44b326a7fe382a0f0c0b589a # shrinks to [LocalWrite(3), RemoteWrite(2), Sync, LocalDelete(2), Open(0), RemoteRename(3, 0), LocalRename(3, 2), LocalWrite(2), Free(0)]

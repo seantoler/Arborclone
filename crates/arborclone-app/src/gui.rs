@@ -22,8 +22,8 @@ pub(crate) struct AppState {
     quitting: AtomicBool,
     /// The last menu shown, to rebuild it only when something changed.
     menu_key: std::sync::Mutex<String>,
-    /// The newest trash entry already told about (None: not read yet).
-    trash_seen: std::sync::Mutex<Option<i64>>,
+    /// What of the Trash was told already.
+    trash_seen: std::sync::Mutex<arborclone_app::notify::TrashWatch>,
     /// The last main folder kept that was told of (D-117).
     kept_seen: std::sync::Mutex<Option<i64>>,
     /// Attention items already told in a notification (UI batch 2).
@@ -729,22 +729,18 @@ fn free_space(path: String) -> Option<u64> {
 }
 
 fn notify_new_trash(app: &AppHandle, st: &AppState, latest: i64, ui: &Value) {
-    let mut seen = st.trash_seen.lock().unwrap();
-    let next = latest.max(seen.unwrap_or(0));
-    let before = seen.replace(next);
-    if let Some(b) = before {
-        if latest > b {
-            drop(seen);
-            notify(
-                app,
-                ui,
-                &format!(
-                    "Moved to {}. Nothing has been deleted from the cloud.",
-                    arborclone_core::trash_name()
-                ),
-                Target::Trash,
-            );
-        }
+    let now = arborclone_core::db::now_ms();
+    let told = st.trash_seen.lock().unwrap().new_delete(latest, now);
+    if told {
+        notify(
+            app,
+            ui,
+            &format!(
+                "Moved to {}. Nothing has been deleted from the cloud.",
+                arborclone_core::trash_name()
+            ),
+            Target::Trash,
+        );
     }
 }
 

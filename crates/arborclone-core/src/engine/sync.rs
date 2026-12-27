@@ -327,7 +327,16 @@ impl Engine {
             && !(item.is_dir && self.holds_more_than_recorded(d, &item.path, &subtree)?)
         {
             // Placeholders only (rule 6 for placeholders): drop them.
-            if self.status_here(d, &item.path)? != LocalStatus::Absent {
+            let here = self.status_here(d, &item.path)?;
+            if !item.is_dir && matches!(here, LocalStatus::File(_)) {
+                // Not the deleted item, which was only in the cloud: another
+                // file was renamed or saved onto its name here, and nobody
+                // has looked at it yet. It stays (found by the property
+                // test, D-121).
+                self.db.delete_item(d.id, &item.path)?;
+                return self.enqueue_reconcile(d.id, &item.path, 0);
+            }
+            if here != LocalStatus::Absent {
                 self.provider.remove_local(d, &item.path)?;
             }
             self.db.delete_subtree(d.id, &item.path)?;
@@ -2677,8 +2686,26 @@ impl Engine {
     pub(crate) fn relocate_local(&self, d: &Drive, from: &RelPath, to: &RelPath) -> Result<()> {
         let src = self.status_here(d, from)?;
         let dst = self.status_here(d, to)?;
-        if src != LocalStatus::Absent && dst == LocalStatus::Absent {
+        // A file at `from` that is not the renamed item: that one was only in
+        // the cloud, and another file was renamed or saved onto its name
+        // here. It stays (found by the property test, D-121).
+        let other = match (src, self.db.item(d.id, to)?) {
+            (LocalStatus::File(fp), Some(it)) => {
+                !it.is_dir && it.local_state == LocalState::Placeholder && it.local_base != Some(fp)
+            }
+            _ => false,
+        };
+        if src != LocalStatus::Absent && dst == LocalStatus::Absent && !other {
             self.provider.rename_local(d, from, to)?;
+            // The cloud has another item under the old name, which that file
+            // stood in front of: nobody has seen it here. It is put there,
+            // and is not taken for deleted (found by the property test,
+            // D-121).
+            let hidden = self.db.item(d.id, from)?;
+            if hidden.is_some_and(|i| i.local_state == LocalState::Placeholder && i.remote.is_some()) {
+                self.not_seen_yet(d, from)?;
+                self.enqueue_reconcile(d.id, from, 0)?;
+            }
             return Ok(());
         }
         if src != LocalStatus::Absent {

@@ -56,7 +56,9 @@ pub enum ListingStep {
 /// Called in every listing of a folder, on Windows' own thread, so that a
 /// test can change something exactly there. The app never sets one.
 #[derive(Clone)]
-pub struct ListingHook(pub Arc<dyn Fn(ListingStep, &Path) + Send + Sync>);
+pub struct ListingHook(pub Arc<ListingCall>);
+
+pub type ListingCall = dyn Fn(ListingStep, &Path) + Send + Sync;
 
 impl std::fmt::Debug for ListingHook {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

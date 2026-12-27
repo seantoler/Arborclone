@@ -13,7 +13,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, bail, Result};
-use arborclone_core::db::DbResult;
+use arborclone_core::db::{DbResult, Item};
 use arborclone_core::provider::ProviderEvent;
 use arborclone_core::*;
 use cloud_filter::error::{CResult, CloudErrorKind};
@@ -22,7 +22,7 @@ use cloud_filter::placeholder_create_info::PlaceholderCreateInfo;
 use cloud_filter::utility::WriteAt;
 
 use crate::paths::{self, Place};
-use crate::provider::{PinMark, SharedInner};
+use crate::provider::{ListingStep, PinMark, SharedInner};
 use crate::requester::{reads_for_display, refusal, Requester};
 use crate::verify::Hasher;
 use crate::win;
@@ -391,15 +391,28 @@ impl Filter {
         });
     }
 
-    fn children_infos(&self, d: &Drive, rel: &RelPath, dir: &Path) -> DbResult<Vec<PlaceholderCreateInfo>> {
-        let kids = self.inner.db.children(d.id, rel)?;
-        Ok(kids
-            .into_iter()
-            .filter(|c| c.local_state != LocalState::Trashed && c.unsyncable.is_none())
-            .filter(|c| !dir.join(&*paths::local_name(c.path.name())).exists())
-            .map(|c| self.inner.create_info(d, &c.meta()))
-            .collect())
+    /// Windows asks whether `path` may be deleted or renamed, so it is
+    /// there: gone after this, it was the user's doing (D-120).
+    fn was_here(&self, path: &Path) {
+        if let Some((d, rel)) = self.inner.locate(path).filter(|(_, rel)| !rel.is_root()) {
+            if let Err(e) = self.inner.db.note_seen_here(d.id, [&rel], true) {
+                tracing::warn!("{rel}: {e}");
+            }
+        }
     }
+
+    /// What a folder shows on this computer, of what the records say is in
+    /// it: not what is in the Trash or cannot be on this computer.
+    fn shown_children(&self, d: &Drive, rel: &RelPath) -> DbResult<Vec<Item>> {
+        let mut kids = self.inner.db.children(d.id, rel)?;
+        kids.retain(|c| c.local_state != LocalState::Trashed && c.unsyncable.is_none());
+        Ok(kids)
+    }
+}
+
+/// Whether something with this cloud name is in the folder `dir`.
+fn is_in(dir: &Path, name: &str) -> bool {
+    std::fs::symlink_metadata(dir.join(&*paths::local_name(name))).is_ok()
 }
 
 /// The answer to a request to list a folder that is in no drive of ours.
@@ -693,42 +706,55 @@ impl SyncFilter for Filter {
                 while (inner.db.listed_at(d.id, &rel).ok().flatten().is_none() || copying()) && Instant::now() < until {
                     std::thread::sleep(Duration::from_millis(50));
                 }
-                // Every name the folder shows now: those already there and
-                // those handed to Windows here.
-                let shown: HashSet<String> = inner
-                    .db
-                    .children(d.id, &rel)
-                    .unwrap_or_default()
-                    .into_iter()
-                    .map(|c| c.path.name().to_string())
-                    .collect();
-                let mut infos = self.children_infos(&d, &rel, &path).map_err(|e| {
+                let kids = self.shown_children(&d, &rel).map_err(|e| {
                     // As below: "nothing in it" would be kept for good.
                     tracing::warn!("listing {}: {e}", path.display());
                     CloudErrorKind::Unsuccessful
                 })?;
+                let (there, to_hand): (Vec<Item>, Vec<Item>) =
+                    kids.into_iter().partition(|c| is_in(&path, c.path.name()));
+                let mut infos: Vec<PlaceholderCreateInfo> =
+                    to_hand.iter().map(|c| inner.create_info(&d, &c.meta())).collect();
+                inner.at_listing(ListingStep::Ready, &path);
                 if let Err(e) = ticket.pass_with_placeholders(&mut infos) {
                     // Usually a name created meanwhile; the rest went in.
                     tracing::info!("listing {}: {e}", path.display());
                 }
-                // Anything the engine indexed while this ran: only names not
-                // shown above. One shown and deleted since (within these
-                // 300 ms) must not come back (found by the #31 layer 3 test
-                // in CI: the delete never reached Arborclone's Trash).
+                // Only what is in the folder now: there before, or really
+                // handed to Windows just now. Never what the records merely
+                // know of: a file in the Trash is not in this listing, and
+                // one restored while it ran would be in no listing at all,
+                // and be taken for deleted here (D-120).
+                let mut shown: HashSet<RelPath> = there.into_iter().map(|c| c.path).collect();
+                for (c, i) in to_hand.into_iter().zip(&infos) {
+                    if i.result().is_ok() || is_in(&path, c.path.name()) {
+                        shown.insert(c.path);
+                    }
+                }
+                // Said before Windows ends the listing: nobody can have
+                // deleted one of them yet.
+                if let Err(e) = inner.db.note_seen_here(d.id, &shown, true) {
+                    tracing::warn!("listing {}: {e}", path.display());
+                }
+                inner.at_listing(ListingStep::Handed, &path);
+                // Anything the engine indexed or brought back while this
+                // ran: only what is not in `shown`. One shown and deleted
+                // since (within these 300 ms) must not come back (found by
+                // the #31 layer 3 test in CI: the delete never reached
+                // Arborclone's Trash).
+                if !inner.second_look {
+                    return Ok(());
+                }
                 let me = Filter { inner: inner.clone() };
                 std::thread::spawn(move || {
                     std::thread::sleep(Duration::from_millis(300));
-                    for c in me.inner.db.children(d.id, &rel).unwrap_or_default() {
-                        if shown.contains(c.path.name()) {
+                    for c in me.shown_children(&d, &rel).unwrap_or_default() {
+                        if shown.contains(&c.path) {
                             me.inner.mark_freed_again(&d, &c.path);
-                        }
-                        if c.local_state == LocalState::Trashed
-                            || c.unsyncable.is_some()
-                            || shown.contains(c.path.name())
-                        {
                             continue;
                         }
-                        if let Err(e) = me.inner.create_placeholder(&d, &path, &c.meta()) {
+                        let made = me.inner.create_placeholder(&d, &path, &c.meta());
+                        if let Err(e) = made.and_then(|_| Ok(me.inner.db.note_seen_here(d.id, [&c.path], true)?)) {
                             tracing::debug!("{e:#}");
                         }
                     }
@@ -754,6 +780,7 @@ impl SyncFilter for Filter {
         }
         // Allowed locally; the engine puts synced items in the trash queue
         // and nothing is sent to the cloud (§4.6).
+        self.was_here(&req.path());
         ticket.pass().map_err(|_| CloudErrorKind::Unsuccessful)
     }
 
@@ -811,6 +838,7 @@ impl SyncFilter for Filter {
             tracing::info!("refused moving {} to {}", src.display(), dst.display());
             return Err(CloudErrorKind::InvalidRequest);
         }
+        self.was_here(&src);
         ticket.pass().map_err(|_| CloudErrorKind::Unsuccessful)?;
         // Out of its drive, but not into another drive (the "renamed"
         // notification reports those) and not into the Recycle Bin (that is

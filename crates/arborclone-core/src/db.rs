@@ -233,6 +233,10 @@ const MIGRATIONS: &[&str] = &[
         answered_at INTEGER
     );
     "#,
+    // 14: whether an item was seen in its folder on this computer since it
+    // is on record there or came back there (D-120). What is on record from
+    // before counts as seen, as it did.
+    "ALTER TABLE items ADD COLUMN seen_here INTEGER NOT NULL DEFAULT 1;",
 ];
 
 /// What search compares: an item's name, lowercased (Unicode).
@@ -359,6 +363,13 @@ pub struct Item {
     /// (Drime; D-048). `None`: not known, and content is compared instead.
     #[serde(default)]
     pub synced_tag: Option<String>,
+    /// Seen in its folder on this computer since it is on record or came
+    /// back (D-120). While it was not, its absence says nothing: it is put
+    /// there, and never taken for a delete made here. Read only:
+    /// [`Db::upsert_item`] sets it by its own rules, [`Db::note_seen_here`]
+    /// by hand.
+    #[serde(default)]
+    pub seen_here: bool,
 }
 
 impl Item {
@@ -376,6 +387,7 @@ impl Item {
             unsyncable: None,
             synced_sum: None,
             synced_tag: None,
+            seen_here: false,
         }
     }
 
@@ -505,7 +517,7 @@ fn remote_from(
     })
 }
 
-const ITEM_COLS: &str = "drive_id, path, is_dir, remote_id, remote_size, remote_mtime, remote_hash, local_state, pinned, synced_size, synced_mtime, synced_hash, local_size, local_mtime, dirty, unsyncable, synced_id, synced_sum, synced_tag";
+pub(crate) const ITEM_COLS: &str = "drive_id, path, is_dir, remote_id, remote_size, remote_mtime, remote_hash, local_state, pinned, synced_size, synced_mtime, synced_hash, local_size, local_mtime, dirty, unsyncable, synced_id, synced_sum, synced_tag, seen_here";
 
 pub(crate) fn item_row(r: &Row) -> DbResult<Item> {
     item_from_row(r)
@@ -532,6 +544,7 @@ fn item_from_row(r: &Row) -> DbResult<Item> {
         unsyncable: r.get(15)?,
         synced_sum: r.get(17)?,
         synced_tag: r.get(18)?,
+        seen_here: r.get(19)?,
     })
 }
 
@@ -1045,20 +1058,26 @@ impl Db {
         Self::upsert_item_on(&c, it)
     }
 
+    /// `seen_here` is not taken from `it`, whose copy can be old: a new item
+    /// was not seen here yet unless its content is here; one that comes back
+    /// out of the Trash has to be seen again; content that is here was seen.
     pub fn upsert_item_on(c: &Connection, it: &Item) -> DbResult<()> {
         let parent = it.path.parent().map(|p| p.as_str().to_string()).unwrap_or_default();
         let r = it.remote.as_ref();
         let s = it.synced.as_ref();
         let id = r.and_then(|r| r.id.clone()).or_else(|| s.and_then(|s| s.id.clone()));
         c.execute(
-            "INSERT INTO items (drive_id, path, parent_path, is_dir, remote_id, remote_size, remote_mtime, remote_hash, local_state, pinned, synced_size, synced_mtime, synced_hash, local_size, local_mtime, dirty, unsyncable, last_seen_remote, synced_id, synced_sum, synced_tag, name_key)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22)
+            "INSERT INTO items (drive_id, path, parent_path, is_dir, remote_id, remote_size, remote_mtime, remote_hash, local_state, pinned, synced_size, synced_mtime, synced_hash, local_size, local_mtime, dirty, unsyncable, last_seen_remote, synced_id, synced_sum, synced_tag, name_key, seen_here)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?9 = 'downloaded')
              ON CONFLICT(drive_id, path) DO UPDATE SET
                is_dir=excluded.is_dir, remote_id=excluded.remote_id, remote_size=excluded.remote_size, remote_mtime=excluded.remote_mtime,
                remote_hash=excluded.remote_hash, local_state=excluded.local_state, pinned=excluded.pinned, synced_size=excluded.synced_size,
                synced_mtime=excluded.synced_mtime, synced_hash=excluded.synced_hash, local_size=excluded.local_size, local_mtime=excluded.local_mtime,
                dirty=excluded.dirty, unsyncable=excluded.unsyncable, last_seen_remote=excluded.last_seen_remote,
-               synced_id=excluded.synced_id, synced_sum=excluded.synced_sum, synced_tag=excluded.synced_tag, name_key=excluded.name_key",
+               synced_id=excluded.synced_id, synced_sum=excluded.synced_sum, synced_tag=excluded.synced_tag, name_key=excluded.name_key,
+               seen_here = CASE WHEN excluded.local_state = 'downloaded' THEN 1
+                                WHEN items.local_state = 'trashed' AND excluded.local_state != 'trashed' THEN 0
+                                ELSE items.seen_here END",
             params![
                 it.drive_id,
                 it.path.as_str(),
@@ -1086,6 +1105,30 @@ impl Db {
             ],
         )?;
         Ok(())
+    }
+
+    /// `paths` are in their folders on this computer now (`seen`), or are to
+    /// come there and were not seen there yet (D-120). Paths not on record
+    /// are left out.
+    pub fn note_seen_here<'a>(
+        &self,
+        drive: DriveId,
+        paths: impl IntoIterator<Item = &'a RelPath>,
+        seen: bool,
+    ) -> DbResult<usize> {
+        let mut c = self.lock();
+        let tx = c.transaction()?;
+        let mut n = 0;
+        {
+            let mut st = tx.prepare_cached(
+                "UPDATE items SET seen_here = ?3 WHERE drive_id = ?1 AND path = ?2 AND seen_here != ?3",
+            )?;
+            for p in paths {
+                n += st.execute(params![drive, p.as_str(), seen])?;
+            }
+        }
+        tx.commit()?;
+        Ok(n)
     }
 
     /// Keep the digest of a synced file that was read after its record was

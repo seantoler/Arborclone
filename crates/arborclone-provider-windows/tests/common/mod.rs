@@ -134,6 +134,22 @@ pub async fn harness_cfg(setup_cloud: impl FnOnce(&Path), tweak: impl FnOnce(&mu
         state,
     );
     let d = eng.connect_remote("cloud", Some("Cloud")).await.unwrap();
+    let tasks = work(&eng, &prov);
+    H {
+        base,
+        cloud,
+        root,
+        rclone,
+        eng,
+        prov,
+        d,
+        account,
+        tasks,
+    }
+}
+
+/// What the service does all the time: events and steps, each as it comes.
+fn work(eng: &Arc<Engine>, prov: &Arc<WindowsProvider>) -> Vec<tokio::task::JoinHandle<()>> {
     let mut tasks = Vec::new();
     let mut rx = prov.take_events().unwrap();
     let e = eng.clone();
@@ -155,17 +171,7 @@ pub async fn harness_cfg(setup_cloud: impl FnOnce(&Path), tweak: impl FnOnce(&mu
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
     }));
-    H {
-        base,
-        cloud,
-        root,
-        rclone,
-        eng,
-        prov,
-        d,
-        account,
-        tasks,
-    }
+    tasks
 }
 
 /// Remove what earlier test processes could not: their directories (files
@@ -276,6 +282,27 @@ impl H {
             t.abort();
         }
         self.prov.disconnect();
+    }
+
+    /// The service started again after [`Self::stop`], on the same folder
+    /// and records.
+    pub fn start_again(&mut self) {
+        let mut cfg = WindowsProviderConfig::new(&self.root);
+        cfg.account = self.account.clone();
+        cfg.display_name = format!("Arborclone {}", self.account);
+        cfg.list_wait = Duration::from_secs(15);
+        let db = self.eng.db.clone();
+        self.prov = Arc::new(WindowsProvider::start(cfg, db.clone(), self.rclone.endpoint().clone()).unwrap());
+        self.eng = Engine::new(
+            db,
+            self.eng.api.clone(),
+            self.prov.clone(),
+            Arc::new(SystemClock),
+            self.eng.settings.clone(),
+            self.base.join("state"),
+        );
+        self.eng.recover().unwrap();
+        self.tasks = work(&self.eng, &self.prov);
     }
 
     /// A second cloud drive, `name`, on its own fake cloud folder

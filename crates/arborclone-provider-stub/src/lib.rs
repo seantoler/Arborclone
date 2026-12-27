@@ -53,6 +53,10 @@ pub struct StubProvider {
     /// The engine's records, for the cloud name of a name shown with a
     /// look-alike (D-071).
     db: std::sync::OnceLock<std::sync::Arc<arborclone_core::db::Db>>,
+    /// Folders Arborclone makes stay empty until somebody opens them, as on
+    /// Windows; which ones nobody has opened yet.
+    on_demand: std::sync::atomic::AtomicBool,
+    unlisted: Mutex<HashSet<(DriveId, RelPath)>>,
 }
 
 pub fn fingerprint(meta: &std::fs::Metadata) -> LocalFingerprint {
@@ -93,7 +97,67 @@ impl StubProvider {
             open_folders: Mutex::new(Vec::new()),
             lingering: Mutex::new(Vec::new()),
             db: std::sync::OnceLock::new(),
+            on_demand: Default::default(),
+            unlisted: Default::default(),
         }
+    }
+
+    /// From now on a folder Arborclone makes is filled when it is opened
+    /// ([`Self::open_folder`]), as on Windows.
+    pub fn fill_on_demand(&self) {
+        self.on_demand.store(true, Ordering::Relaxed);
+    }
+
+    /// Folders of `d` on disk that nobody has opened yet.
+    pub fn unlisted(&self, d: &Drive) -> Vec<RelPath> {
+        let g = self.unlisted.lock().unwrap();
+        let mut v: Vec<RelPath> = g
+            .iter()
+            .filter(|(id, p)| *id == d.id && self.path_of(d, p).is_dir())
+            .map(|(_, p)| p.clone())
+            .collect();
+        v.sort();
+        v
+    }
+
+    /// The user opens a folder nobody has opened yet. What it shows is what
+    /// the records said when the listing began, `kids`; anything can have
+    /// happened since. Nothing looks again afterwards, unlike on Windows:
+    /// what came back or was new in between is missed.
+    pub fn open_folder(&self, d: &Drive, p: &RelPath, mut kids: Vec<arborclone_core::db::Item>) -> Result<()> {
+        let db = self.db.get().ok_or_else(|| anyhow!("no engine yet"))?;
+        kids.retain(|c| c.local_state != LocalState::Trashed && c.unsyncable.is_none());
+        // A cloud item that went meanwhile is not shown.
+        kids.retain(|c| matches!(db.item(d.id, &c.path), Ok(Some(_))));
+        let metas: Vec<ItemMeta> = kids.iter().map(|c| c.meta()).collect();
+        self.upsert_placeholders(d, p, &metas)?;
+        self.unlisted.lock().unwrap().remove(&(d.id, p.clone()));
+        db.note_seen_here(d.id, kids.iter().map(|c| &c.path), true)?;
+        Ok(())
+    }
+
+    /// The user deletes a folder with all that is in it. What is only in
+    /// the cloud goes for good, the rest to the recycle folder.
+    pub fn delete_folder(&self, d: &Drive, p: &RelPath) -> Result<()> {
+        self.unlisted
+            .lock()
+            .unwrap()
+            .retain(|(id, x)| *id != d.id || !x.starts_with(p));
+        self.to_recycle(&self.path_of(d, p))
+    }
+
+    /// Makes `p` and the folders above it, as far as they are missing.
+    fn make_folder(&self, d: &Drive, p: &RelPath) -> Result<()> {
+        if !self.on_demand.load(Ordering::Relaxed) || p.is_root() {
+            return Ok(std::fs::create_dir_all(self.path_of(d, p))?);
+        }
+        let real = self.path_of(d, p);
+        if !real.is_dir() {
+            self.make_folder(d, &p.parent().unwrap_or_default())?;
+            std::fs::create_dir_all(&real)?;
+            self.unlisted.lock().unwrap().insert((d.id, p.clone()));
+        }
+        Ok(())
     }
 
     /// The disk has this much room from now on (tests).
@@ -417,11 +481,10 @@ impl Provider for StubProvider {
 
     fn upsert_placeholders(&self, drive: &Drive, parent: &RelPath, items: &[ItemMeta]) -> Result<()> {
         self.require_root()?;
-        let pdir = self.path_of(drive, parent);
-        std::fs::create_dir_all(&pdir)?;
+        self.make_folder(drive, parent)?;
         for it in items {
             if it.is_dir {
-                std::fs::create_dir_all(self.path_of(drive, &it.path))?;
+                self.make_folder(drive, &it.path)?;
             } else if !self.path_of(drive, &it.path).exists() {
                 let stub = self.stub_of(drive, &it.path);
                 if !stub.exists() {
@@ -531,9 +594,7 @@ impl Provider for StubProvider {
         }
         self.require_root()?;
         let real = self.path_of(drive, path);
-        if let Some(p) = real.parent() {
-            std::fs::create_dir_all(p)?;
-        }
+        self.make_folder(drive, &path.parent().unwrap_or_default())?;
         if std::fs::rename(staged, &real).is_err() {
             std::fs::copy(staged, &real).with_context(|| format!("placing {}", real.display()))?;
         }
@@ -555,10 +616,21 @@ impl Provider for StubProvider {
         if dst.exists() || self.path_of(drive, to).exists() || self.stub_of(drive, to).exists() {
             bail!("{to} already exists locally; not overwriting it");
         }
-        if let Some(p) = dst.parent() {
-            std::fs::create_dir_all(p)?;
-        }
+        self.make_folder(drive, &to.parent().unwrap_or_default())?;
         std::fs::rename(src, dst)?;
+        // A folder takes along which of its folders nobody has opened.
+        let mut g = self.unlisted.lock().unwrap();
+        let moved: Vec<_> = g
+            .iter()
+            .filter(|(id, p)| *id == drive.id && p.starts_with(from))
+            .cloned()
+            .collect();
+        for x in moved {
+            g.remove(&x);
+            if let Some(p) = x.1.rebase(from, to) {
+                g.insert((x.0, p));
+            }
+        }
         Ok(())
     }
 
@@ -597,7 +669,7 @@ impl Provider for StubProvider {
     fn is_populated(&self, drive: &Drive, dir: &RelPath) -> bool {
         self.on_disk("is_populated", dir.as_str());
         // As Windows: a folder that is not there has not been listed.
-        self.path_of(drive, dir).is_dir()
+        self.path_of(drive, dir).is_dir() && !self.unlisted.lock().unwrap().contains(&(drive.id, dir.clone()))
     }
 
     fn refresh_in_sync(&self, _drive: &Drive, path: &RelPath) -> Result<()> {

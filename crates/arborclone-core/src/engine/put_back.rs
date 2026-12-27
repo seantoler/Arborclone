@@ -168,9 +168,10 @@ impl Engine {
         it.local_base = None;
         it.dirty = false;
         self.db.upsert_item(&it)?;
+        self.not_seen_yet(d, p)?;
         let parent = p.parent().unwrap_or_default();
         if disk_step(|| self.provider.is_populated(d, &parent)) {
-            self.provider.upsert_placeholders(d, &parent, &[it.meta()])?;
+            self.show_here(d, &parent, &[it.meta()])?;
         }
         if !it.is_dir && (it.pinned || self.pinned(d.id, p)?) {
             self.db

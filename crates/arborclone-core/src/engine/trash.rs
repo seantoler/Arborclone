@@ -208,6 +208,9 @@ impl Engine {
         }
         self.require_folder()?;
         let d = self.drive(t.drive_id)?;
+        if note.is_none() {
+            self.trash_folder_just_deleted_above(&d, &t.path)?;
+        }
         self.open_folders_above(&d, &t.path)?;
         let rows = self.db.subtree(d.id, &t.path)?;
         let mut rows: Vec<_> = rows;
@@ -231,7 +234,7 @@ impl Engine {
             self.db.upsert_item(&r)?;
             let parent = r.path.parent().unwrap_or_default();
             if self.provider.is_populated(&d, &parent) {
-                self.provider.upsert_placeholders(&d, &parent, &[r.meta()])?;
+                self.show_here(&d, &parent, &[r.meta()])?;
             }
             if !r.is_dir && (r.pinned || self.pinned(d.id, &r.path)?) {
                 self.db
@@ -253,11 +256,30 @@ impl Engine {
         Ok(())
     }
 
+    /// The user takes `path` out of the Trash right after deleting a folder
+    /// it is in, whose own step has not run yet. The folder goes to the Trash
+    /// first, so that `path` comes back out of it; its step would otherwise
+    /// take `path` along to the Trash again (found by the property test,
+    /// D-121).
+    fn trash_folder_just_deleted_above(&self, d: &Drive, path: &RelPath) -> Result<()> {
+        let Some(f) = self.deleted_folder_above(d, path)? else {
+            return Ok(());
+        };
+        // Not deleted, but on its way to another name or place.
+        if self.pending_move_involving(d.id, &f)? || self.pending_move_out_covering(d.id, &f)? {
+            return Ok(());
+        }
+        match self.db.item(d.id, &f)? {
+            Some(it) if it.is_dir && it.remote.is_some() => self.trash_local_delete(d, &it),
+            _ => Ok(()),
+        }
+    }
+
     /// `path` comes back out of folders that were deleted after it and are
     /// in the Trash themselves. Emptying such a folder would delete `path`
     /// from the cloud after all, so the folder comes back too, and what
     /// else went with it stays in the Trash as entries of its own.
-    fn open_folders_above(&self, d: &Drive, path: &RelPath) -> Result<()> {
+    pub(crate) fn open_folders_above(&self, d: &Drive, path: &RelPath) -> Result<()> {
         for f in self.db.pending_trash_above(d.id, path)? {
             let own = self.db.pending_trash_beneath(d.id, &f.path)?;
             // The folders from this one down to `path`, or to the next one
@@ -327,7 +349,7 @@ impl Engine {
                 self.db.upsert_item(&it)?;
                 let parent = folder.parent().unwrap_or_default();
                 if self.provider.is_populated(d, &parent) {
-                    self.provider.upsert_placeholders(d, &parent, &[it.meta()])?;
+                    self.show_here(d, &parent, &[it.meta()])?;
                 }
             }
             self.db.split_trash(f.id, &parts)?;

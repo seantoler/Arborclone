@@ -693,9 +693,15 @@ impl Engine {
                 }
                 _ => {}
             }
+            if item.as_ref().is_some_and(|i| !i.seen_here) {
+                self.seen_here_now(&d, &e.path)?;
+            }
             let differs = match (&item, e.status) {
                 (None, LocalStatus::File(_) | LocalStatus::Dir) => true,
                 (None, _) => false,
+                // Saved again under the name of a deleted file, and no event
+                // said so (the service was stopped): an edit (D-121).
+                (Some(i), LocalStatus::File(_)) if i.local_state == LocalState::Trashed => !i.is_dir,
                 (Some(i), _) if i.local_state == LocalState::Trashed => false,
                 (Some(i), LocalStatus::File(fp)) => {
                     i.local_base != Some(fp) || i.local_state == LocalState::Placeholder
@@ -739,7 +745,10 @@ impl Engine {
                 if !seen.contains(&c.path) {
                     if c.remote.is_some() || c.synced.is_some() {
                         self.enqueue_reconcile(d.id, &c.path, self.settings.debounce_ms)?;
-                        self.db.note_gone(d.id, &c.path, self.now(), false)?;
+                        // One that never was there is put there by its step.
+                        if c.seen_here {
+                            self.db.note_gone(d.id, &c.path, self.now(), false)?;
+                        }
                         queued += 1;
                     }
                     continue;
@@ -755,7 +764,7 @@ impl Engine {
                 d.display_name,
                 items.len()
             );
-            if let Err(err) = self.provider.upsert_placeholders(&d, parent, items) {
+            if let Err(err) = self.show_here(&d, parent, items) {
                 tracing::warn!("placeholders in {parent}: {err:#}");
             }
         }
@@ -814,6 +823,24 @@ impl Engine {
             return Ok(Outcome::Done);
         }
         let local = self.status_here(d, p)?;
+        if local != LocalStatus::Absent && item.as_ref().is_some_and(|i| !i.seen_here) {
+            self.db.note_seen_here(d.id, [p], true)?;
+        }
+        // A folder made again under the name of one in the Trash, and a file
+        // in it: the folder comes out of the Trash, and what else went with
+        // it stays there as entries of its own (D-121). Until then nothing
+        // in the new folder was uploaded before the Trash was emptied.
+        if matches!(local, LocalStatus::File(_)) && !self.db.pending_trash_above(d.id, p)?.is_empty() {
+            self.open_folders_above(d, p)?;
+            if self.db.pending_trash_covering(d.id, p)?.is_none() {
+                if let Some(mut it) = item.clone().filter(|i| i.local_state == LocalState::Trashed) {
+                    // It was in that folder and is saved again: an edit, as
+                    // for a file deleted on its own, below.
+                    it.local_state = LocalState::Downloaded;
+                    self.db.upsert_item(&it)?;
+                }
+            }
+        }
         if let Some(t) = self.db.pending_trash_covering(d.id, p)? {
             if &t.path == p && !t.is_dir && matches!(local, LocalStatus::File(_)) {
                 // Deleted, then a file was saved under the same name again
@@ -879,7 +906,7 @@ impl Engine {
     /// The topmost folder above `p` that is on record and no longer on this
     /// computer, although the folder it is in has been listed (so it is not
     /// just "not created yet").
-    fn deleted_folder_above(&self, d: &Drive, p: &RelPath) -> Result<Option<RelPath>> {
+    pub(crate) fn deleted_folder_above(&self, d: &Drive, p: &RelPath) -> Result<Option<RelPath>> {
         let mut found = None;
         let mut above = p.parent();
         while let Some(a) = above {
@@ -889,7 +916,8 @@ impl Engine {
             let parent = a.parent().unwrap_or_default();
             if self.status_here(d, &a)? == LocalStatus::Absent
                 && disk_step(|| self.provider.is_populated(d, &parent))
-                && self.db.item(d.id, &a)?.is_some()
+                // One that never was there is "not created yet" too (D-120).
+                && self.db.item(d.id, &a)?.is_some_and(|i| i.seen_here)
             {
                 found = Some(a);
             }
@@ -991,8 +1019,7 @@ impl Engine {
                     }
                     self.db.upsert_item(&it)?;
                     if parent_populated {
-                        self.provider
-                            .upsert_placeholders(d, &p.parent().unwrap_or_default(), &[it.meta()])?;
+                        self.show_here(d, &p.parent().unwrap_or_default(), &[it.meta()])?;
                     }
                     if want == Want::Download || self.pinned(d.id, p)? {
                         return self.download(d, p, &it, on_disk, want).await;
@@ -1006,6 +1033,21 @@ impl Engine {
             (Some(mut it), _) if it.local_state == LocalState::Trashed => {
                 it.local_state = LocalState::Placeholder;
                 self.db.upsert_item(&it)?;
+                Ok(Outcome::Done)
+            }
+
+            // ---------- on record, and never seen in its folder ----------
+            (Some(mut it), LocalStatus::Absent) if remote.is_some() && !it.seen_here => {
+                // New in the cloud, or back from the Trash, and something
+                // went wrong before it was in its folder (D-120): nobody
+                // can have deleted it here. It is put there now.
+                tracing::info!("{p} in {} was not in its folder yet; putting it there", d.display_name);
+                it.remote = remote;
+                self.db.upsert_item(&it)?;
+                self.show_here(d, &p.parent().unwrap_or_default(), &[it.meta()])?;
+                if want == Want::Download || it.pinned || self.pinned(d.id, p)? {
+                    return self.download(d, p, &it, LocalStatus::Placeholder, want).await;
+                }
                 Ok(Outcome::Done)
             }
 
@@ -1065,8 +1107,7 @@ impl Engine {
                     self.db.upsert_item(&it)?;
                     if changed && parent_populated {
                         // Rule 1: update placeholder metadata.
-                        self.provider
-                            .upsert_placeholders(d, &p.parent().unwrap_or_default(), &[it.meta()])?;
+                        self.show_here(d, &p.parent().unwrap_or_default(), &[it.meta()])?;
                     }
                     if want == Want::Download || it.pinned || self.pinned(d.id, p)? {
                         return self.download(d, p, &it, on_disk, want).await;
@@ -1318,12 +1359,19 @@ impl Engine {
                 let it = Item::new_remote(d.id, p.clone(), r);
                 self.db.upsert_item(&it)?;
                 if parent_populated {
-                    self.provider
-                        .upsert_placeholders(d, &p.parent().unwrap_or_default(), &[it.meta()])?;
+                    self.show_here(d, &p.parent().unwrap_or_default(), &[it.meta()])?;
                 }
                 Ok(Outcome::Done)
             }
             (None, _, None) => Ok(Outcome::Done),
+            // As for a file: never seen there, so not deleted there (D-120).
+            (Some(mut it), LocalStatus::Absent, Some(r)) if parent_populated && !it.seen_here => {
+                tracing::info!("{p} in {} was not in its folder yet; putting it there", d.display_name);
+                it.remote = Some(r);
+                self.db.upsert_item(&it)?;
+                self.show_here(d, &p.parent().unwrap_or_default(), &[it.meta()])?;
+                Ok(Outcome::Done)
+            }
             (Some(it), LocalStatus::Absent, remote) if parent_populated => match remote {
                 Some(r) => {
                     let mut it = it;
@@ -1567,6 +1615,7 @@ impl Engine {
             unsyncable: None,
             synced_sum: None,
             synced_tag: None,
+            seen_here: true,
         });
         it.unsyncable = Some(why.into());
         self.db.upsert_item(&it)?;
@@ -2664,9 +2713,10 @@ impl Engine {
             }
             self.db.upsert_item(&r)?;
             if st == LocalStatus::Absent {
+                self.not_seen_yet(d, &r.path)?;
                 let parent = r.path.parent().unwrap_or_default();
                 if disk_step(|| self.provider.is_populated(d, &parent)) {
-                    self.provider.upsert_placeholders(d, &parent, &[r.meta()])?;
+                    self.show_here(d, &parent, &[r.meta()])?;
                 }
             }
         }
@@ -2688,10 +2738,12 @@ impl Engine {
             it.dirty = false;
         }
         self.db.upsert_item(&it)?;
-        let parent = it.path.parent().unwrap_or_default();
-        if disk_step(|| self.provider.is_populated(d, &parent)) && self.status_here(d, &it.path)? == LocalStatus::Absent
-        {
-            self.provider.upsert_placeholders(d, &parent, &[it.meta()])?;
+        if self.status_here(d, &it.path)? == LocalStatus::Absent {
+            self.not_seen_yet(d, &it.path)?;
+            let parent = it.path.parent().unwrap_or_default();
+            if disk_step(|| self.provider.is_populated(d, &parent)) {
+                self.show_here(d, &parent, &[it.meta()])?;
+            }
         }
         Ok(())
     }

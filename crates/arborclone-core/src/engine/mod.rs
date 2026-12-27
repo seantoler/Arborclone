@@ -27,6 +27,7 @@ pub mod progress;
 pub mod put_back;
 pub mod remove;
 pub mod search;
+mod seen_here;
 pub mod service;
 pub mod status;
 pub mod storage;

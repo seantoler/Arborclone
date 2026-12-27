@@ -677,8 +677,9 @@ impl Engine {
             if r.is_dir {
                 match st {
                     LocalStatus::Absent if r.remote.is_some() && r.local_state == LocalState::Placeholder => {
+                        self.not_seen_yet(d, &r.path)?;
                         if self.provider.is_populated(d, &parent) {
-                            self.provider.upsert_placeholders(d, &parent, &[r.meta()])?;
+                            self.show_here(d, &parent, &[r.meta()])?;
                         }
                     }
                     _ => self.enqueue_reconcile(d.id, &r.path, 0)?,
@@ -687,8 +688,9 @@ impl Engine {
             }
             match (r.local_state, st) {
                 (LocalState::Placeholder, LocalStatus::Absent) if r.remote.is_some() => {
+                    self.not_seen_yet(d, &r.path)?;
                     if self.provider.is_populated(d, &parent) {
-                        self.provider.upsert_placeholders(d, &parent, &[r.meta()])?;
+                        self.show_here(d, &parent, &[r.meta()])?;
                     }
                 }
                 (LocalState::Downloaded, LocalStatus::File(fp)) if r.synced.is_some() && r.local_base == Some(fp) => {

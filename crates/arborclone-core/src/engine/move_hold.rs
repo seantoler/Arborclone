@@ -151,7 +151,8 @@ impl Engine {
             }
         }
         for (parent, items) in again {
-            if let Err(e) = disk_step(|| self.provider.upsert_placeholders(d, &parent, &items)) {
+            self.db.note_seen_here(d.id, items.iter().map(|i| &i.path), false)?;
+            if let Err(e) = self.show_here(d, &parent, &items) {
                 tracing::warn!("{} cloud-only item(s) of {parent} are not back yet: {e:#}", items.len());
             }
             for i in items {

@@ -9,6 +9,11 @@
 //! Plus convergence: after quiescence every local file has the same content
 //! as the remote file at the same path, and no op is left failed.
 //!
+//! A second test (D-120) adds folders to that: deleted whole, restored one by
+//! one or all together, filled only when somebody opens them, as on Windows,
+//! and something coming back or new at the very moment that happens. There,
+//! nothing may ever be in the Trash that the user did not delete.
+//!
 //! Seeds (D-028): by default the cases come from [`FIXED_SEEDS`], so a pull
 //! request runs the same 10 000 cases every time (`PROPTEST_CASES`, split
 //! across the seeds), after the saved cases: [`REGRESSIONS`] and the seeds
@@ -46,7 +51,27 @@ enum Act {
     ScanOnly,
     EmptyTrash,
     RestoreTrash,
+    /// A folder with all that is in it; `true`: the system reports each file.
+    LocalDeleteFolder(usize, bool),
+    /// One entry of the Trash.
+    RestoreOne(usize),
+    /// A folder nobody has opened yet is opened, and this happens between
+    /// the look at the records and the end of the listing.
+    OpenFolderWhile(usize, Meanwhile),
 }
+
+#[derive(Debug, Clone)]
+enum Meanwhile {
+    Nothing,
+    RestoreAll,
+    RestoreOne(usize),
+    /// New or changed in the cloud, and noticed.
+    RemoteWrite(usize),
+}
+
+const FOLDERS: &[&str] = &["d", "d/e"];
+/// [`PATHS`] and one more, so that a folder has two files of its own.
+const FOLDER_PATHS: &[&str] = &["a.txt", "b.txt", "d/c.txt", "d/e/f.txt", "d/g.txt"];
 
 fn act() -> impl Strategy<Value = Act> {
     let i = 0..PATHS.len();
@@ -64,6 +89,34 @@ fn act() -> impl Strategy<Value = Act> {
         1 => Just(Act::ScanOnly),
         1 => Just(Act::EmptyTrash),
         1 => Just(Act::RestoreTrash),
+    ]
+}
+
+fn act_with_folders() -> impl Strategy<Value = Act> {
+    let (p, f) = (0..FOLDER_PATHS.len(), 0..FOLDERS.len());
+    let meanwhile = prop_oneof![
+        1 => Just(Meanwhile::Nothing),
+        2 => Just(Meanwhile::RestoreAll),
+        3 => (0..4usize).prop_map(Meanwhile::RestoreOne),
+        2 => p.clone().prop_map(Meanwhile::RemoteWrite),
+    ];
+    prop_oneof![
+        2 => p.clone().prop_map(Act::LocalWrite),
+        3 => p.clone().prop_map(Act::LocalDelete),
+        1 => (p.clone(), p.clone()).prop_map(|(a, b)| Act::LocalRename(a, b)),
+        5 => p.clone().prop_map(Act::RemoteWrite),
+        1 => p.clone().prop_map(Act::RemoteDelete),
+        1 => (p.clone(), p.clone()).prop_map(|(a, b)| Act::RemoteRename(a, b)),
+        1 => p.clone().prop_map(Act::Open),
+        1 => p.clone().prop_map(Act::Free),
+        5 => Just(Act::Sync),
+        1 => Just(Act::PollOnly),
+        1 => Just(Act::ScanOnly),
+        1 => Just(Act::EmptyTrash),
+        1 => Just(Act::RestoreTrash),
+        3 => (f.clone(), any::<bool>()).prop_map(|(i, each)| Act::LocalDeleteFolder(i, each)),
+        3 => (0..4usize).prop_map(Act::RestoreOne),
+        5 => (f, meanwhile).prop_map(|(i, m)| Act::OpenFolderWhile(i, m)),
     ]
 }
 
@@ -85,6 +138,9 @@ struct World {
     deleted_at: BTreeMap<String, Vec<u8>>,
     /// Every content written, by md5 (the mock's hash type).
     by_hash: std::collections::HashMap<String, Vec<u8>>,
+    /// Files the user deleted here, alone or with a folder, and did not
+    /// restore or write again since: only these may be in the Trash.
+    user_deleted: HashSet<String>,
 }
 
 impl World {
@@ -117,6 +173,88 @@ impl World {
             placeholder_moves: BTreeMap::new(),
             deleted_at: BTreeMap::new(),
             by_hash: Default::default(),
+            user_deleted: HashSet::new(),
+        }
+    }
+
+    /// Folders are filled when they are opened.
+    async fn with_folders() -> Self {
+        let w = Self::new().await;
+        w.stub.fill_on_demand();
+        w
+    }
+
+    /// The user opens the folders above `p` that nobody has opened yet, as
+    /// any program does that uses a file in them.
+    async fn open_above(&self, p: &str) {
+        let mut above: Vec<RelPath> = rp(p).ancestors().into_iter().filter(|a| !a.is_root()).collect();
+        above.sort_by_key(|a| a.depth());
+        for a in above {
+            self.open_folder(&a).await;
+        }
+    }
+
+    /// Nothing happens if somebody opened `f` before.
+    async fn open_folder(&self, f: &RelPath) {
+        if !self.stub.unlisted(&self.d).contains(f) {
+            return;
+        }
+        let drive = self.d.id;
+        if self.eng.db.listed_at(drive, f).unwrap().is_none() {
+            // Windows waits until the cloud was asked.
+            let path = f.clone();
+            let _ = self.eng.handle_event(ProviderEvent::FolderEnumerated { drive, path });
+            self.eng.run_until_idle(true, 20).await.unwrap();
+            if !self.stub.unlisted(&self.d).contains(f) || self.eng.db.listed_at(drive, f).unwrap().is_none() {
+                return;
+            }
+        }
+        let kids = self.eng.db.children(drive, f).unwrap();
+        self.stub.open_folder(&self.d, f, kids).unwrap();
+    }
+
+    /// The user takes `entries` out of the Trash.
+    fn restores(&mut self, entries: &[arborclone_core::db::TrashEntry], all: &[arborclone_core::db::TrashEntry]) {
+        for t in entries {
+            self.eng.restore_trash(t.id, None).unwrap();
+            for (p, _) in &t.snapshot.items {
+                // Deleted on its own before its folder was: stays there.
+                let own = all
+                    .iter()
+                    .any(|o| o.path != t.path && o.path.starts_with(&t.path) && p.starts_with(&o.path));
+                if !own {
+                    self.user_deleted.remove(p.as_str());
+                    self.deleted_at.remove(p.as_str());
+                }
+            }
+        }
+    }
+
+    fn restore_one(&mut self, n: usize) {
+        let mut all = self.eng.trash_list().unwrap();
+        all.sort_by_key(|t| t.id);
+        if !all.is_empty() {
+            let one = all[n % all.len()].clone();
+            self.restores(&[one], &all);
+        }
+    }
+
+    fn restore_every(&mut self) {
+        let mut all = self.eng.trash_list().unwrap();
+        all.sort_by_key(|t| t.path.depth());
+        self.restores(&all.clone(), &[]);
+    }
+
+    /// Nothing is in the Trash that the user did not delete.
+    fn trash_is_the_users(&self) {
+        for t in self.eng.trash_list().unwrap() {
+            for (p, m) in &t.snapshot.items {
+                assert!(
+                    m.is_dir || self.user_deleted.contains(p.as_str()),
+                    "{p} is in the Trash (with {}) and nobody deleted it",
+                    t.path
+                );
+            }
         }
     }
 
@@ -209,7 +347,8 @@ impl World {
         let id = self.d.id;
         match a {
             Act::LocalWrite(i) => {
-                let p = PATHS[*i];
+                let p = FOLDER_PATHS[*i];
+                self.open_above(p).await;
                 let path = self.local_path(p);
                 if path.is_dir() || path.parent().map(|x| x.is_file()).unwrap_or(false) {
                     return;
@@ -234,12 +373,14 @@ impl World {
                 std::fs::write(&path, &c).unwrap();
                 bump_mtime(&path);
                 self.must_exist.insert(c);
+                self.user_deleted.remove(p);
                 let _ = self
                     .eng
                     .handle_event(ProviderEvent::LocalModified { drive: id, path: rp(p) });
             }
             Act::LocalDelete(i) => {
-                let p = PATHS[*i];
+                let p = FOLDER_PATHS[*i];
+                self.open_above(p).await;
                 let path = self.local_path(p);
                 if let Some(c) = self.local_content(p) {
                     // Only content that exists nowhere else is gone by the user's choice.
@@ -257,15 +398,18 @@ impl World {
                         return;
                     }
                 }
+                self.user_deleted.insert(p.to_string());
                 let _ = self
                     .eng
                     .handle_event(ProviderEvent::LocalDeleted { drive: id, path: rp(p) });
             }
             Act::LocalRename(a, b) => {
-                let (from, to) = (PATHS[*a], PATHS[*b]);
+                let (from, to) = (FOLDER_PATHS[*a], FOLDER_PATHS[*b]);
                 if from == to {
                     return;
                 }
+                self.open_above(from).await;
+                self.open_above(to).await;
                 let src = self.local_path(from);
                 let dst = self.local_path(to);
                 let src_stub = std::path::PathBuf::from(format!("{}.sclstub", src.display()));
@@ -295,6 +439,8 @@ impl World {
                 } else {
                     return;
                 }
+                // What was deleted at `to` before stays in the Trash: a
+                // rename never moves onto it in the cloud (issue #31).
                 let _ = self.eng.handle_event(ProviderEvent::LocalRenamed {
                     drive: id,
                     from: rp(from),
@@ -302,7 +448,7 @@ impl World {
                 });
             }
             Act::RemoteWrite(i) => {
-                let p = PATHS[*i];
+                let p = FOLDER_PATHS[*i];
                 if self.mock.store(FS).dirs.contains_key(p) {
                     return;
                 }
@@ -321,14 +467,14 @@ impl World {
                 self.must_exist.insert(c);
             }
             Act::RemoteDelete(i) => {
-                let p = PATHS[*i];
+                let p = FOLDER_PATHS[*i];
                 if let Some(prev) = self.mock.get(FS, p) {
                     self.must_exist.remove(&prev);
                     self.mock.remove(FS, p);
                 }
             }
             Act::RemoteRename(a, b) => {
-                let (from, to) = (PATHS[*a], PATHS[*b]);
+                let (from, to) = (FOLDER_PATHS[*a], FOLDER_PATHS[*b]);
                 if from == to || self.mock.get(FS, from).is_none() || self.mock.exists(FS, to) {
                     return;
                 }
@@ -342,15 +488,16 @@ impl World {
                 self.mock.rename(FS, from, to);
             }
             Act::Open(i) => {
+                self.open_above(FOLDER_PATHS[*i]).await;
                 let _ = self.eng.handle_event(ProviderEvent::HydrationRequested {
                     drive: id,
-                    path: rp(PATHS[*i]),
+                    path: rp(FOLDER_PATHS[*i]),
                 });
                 self.eng.run_until_idle(true, 20).await.unwrap();
                 // No snapshot: opening a file does not poll the cloud.
             }
             Act::Free(i) => {
-                let _ = self.eng.free(id, &rp(PATHS[*i]), true);
+                let _ = self.eng.free(id, &rp(FOLDER_PATHS[*i]), true);
             }
             Act::Sync => {
                 self.eng.sync_drive_now(id).await.unwrap();
@@ -366,6 +513,7 @@ impl World {
             Act::EmptyTrash => {
                 // Run pending work first so the trash reflects it.
                 self.eng.sync_drive_now(id).await.unwrap();
+                self.trash_is_the_users();
                 let before = self.remote_contents();
                 let trashed: HashSet<Vec<u8>> = self
                     .eng
@@ -388,7 +536,7 @@ impl World {
                 self.snapshot_remote();
             }
             Act::RestoreTrash => {
-                self.eng.restore_all().unwrap();
+                self.restore_every();
                 // Only deletes the engine had queued come back.
                 let restored: Vec<String> = self
                     .deleted_at
@@ -400,6 +548,85 @@ impl World {
                     self.deleted_at.remove(&p);
                 }
             }
+            Act::RestoreOne(n) => self.restore_one(*n),
+            Act::LocalDeleteFolder(i, each) => {
+                let f = FOLDERS[*i];
+                self.open_above(f).await;
+                if !self.local_path(f).is_dir() {
+                    return;
+                }
+                let inside: Vec<&str> = FOLDER_PATHS
+                    .iter()
+                    .filter(|p| rp(p).starts_with(&rp(f)))
+                    .copied()
+                    .collect();
+                let mut gone = Vec::new();
+                for p in inside {
+                    let real = self.local_content(p);
+                    if real.is_some() || self.is_placeholder(p) {
+                        gone.push(p);
+                    }
+                    let content = match real {
+                        Some(c) => {
+                            if !self.remote_contents().contains(&c) {
+                                self.must_exist.remove(&c);
+                            }
+                            Some(c)
+                        }
+                        None => self.placeholder_content(p),
+                    };
+                    if let Some(c) = content {
+                        self.deleted_at.insert(p.to_string(), c);
+                    }
+                    self.user_deleted.insert(p.to_string());
+                }
+                // Whatever else is in it goes too: conflict copies.
+                let on_disk = self.stub.scan(&self.d).unwrap().into_iter().map(|e| e.path);
+                let on_record = self.eng.db.subtree(id, &rp(f)).unwrap().into_iter().map(|i| i.path);
+                self.user_deleted.extend(
+                    on_disk
+                        .chain(on_record)
+                        .filter(|p| p.starts_with(&rp(f)))
+                        .map(|p| p.to_string()),
+                );
+                self.stub.delete_folder(&self.d, &rp(f)).unwrap();
+                let files = gone.into_iter().filter(|_| *each);
+                for p in files.chain([f]) {
+                    let _ = self
+                        .eng
+                        .handle_event(ProviderEvent::LocalDeleted { drive: id, path: rp(p) });
+                }
+            }
+            Act::OpenFolderWhile(i, m) => {
+                let f = rp(FOLDERS[*i]);
+                self.open_above(FOLDERS[*i]).await;
+                if let Meanwhile::RemoteWrite(i) = m {
+                    // The look at the cloud cannot run inside the listing
+                    // here; what it does is find the file, so the file goes
+                    // on record before and is shown to the listing after.
+                    let before = self.eng.db.children(id, &f).unwrap();
+                    Box::pin(self.apply(&Act::RemoteWrite(*i))).await;
+                    if self.stub.unlisted(&self.d).contains(&f) {
+                        self.eng.poll_drive(id).await.unwrap();
+                        self.snapshot_remote();
+                        self.stub.open_folder(&self.d, &f, before).unwrap();
+                    }
+                    return;
+                }
+                // The restores need the model, which the listing borrows.
+                if !self.stub.unlisted(&self.d).contains(&f) {
+                    return;
+                }
+                let before = self.eng.db.children(id, &f).unwrap();
+                match m {
+                    Meanwhile::RestoreAll => self.restore_every(),
+                    Meanwhile::RestoreOne(n) => self.restore_one(*n),
+                    _ => {}
+                }
+                if self.eng.db.listed_at(id, &f).unwrap().is_some() {
+                    self.stub.open_folder(&self.d, &f, before).unwrap();
+                }
+            }
         }
     }
 
@@ -407,9 +634,16 @@ impl World {
         for _ in 0..4 {
             self.eng.sync_drive_now(self.d.id).await.unwrap();
         }
+        // Everything opened, and what the listings missed looked for.
+        while let Some(f) = self.stub.unlisted(&self.d).first().cloned() {
+            self.open_folder(&f).await;
+            assert!(!self.stub.unlisted(&self.d).contains(&f), "{f} cannot be listed");
+            self.eng.sync_drive_now(self.d.id).await.unwrap();
+        }
     }
 
     fn check(&self, acts: &[Act]) {
+        self.trash_is_the_users();
         let present = self.all_present();
         for c in &self.must_exist {
             assert!(
@@ -538,6 +772,10 @@ fn seeds() -> Vec<u64> {
 }
 
 fn run_case(acts: &[Act]) {
+    run_case_in(acts, false)
+}
+
+fn run_case_in(acts: &[Act], folders: bool) {
     // To find a case that never ends: ARBORCLONE_PROPTEST_TRACE=1 prints each
     // case before it runs (with `-- --nocapture`); the last one printed is it.
     // With `=log`, the engine's log is printed too.
@@ -555,7 +793,11 @@ fn run_case(acts: &[Act]) {
         .build()
         .unwrap();
     rt.block_on(async {
-        let mut w = World::new().await;
+        let mut w = if folders {
+            World::with_folders().await
+        } else {
+            World::new().await
+        };
         for a in acts {
             w.apply(a).await;
         }
@@ -587,8 +829,52 @@ fn issue_31_a_new_file_renamed_onto_a_deleted_name_then_away_is_uploaded() {
     ]);
 }
 
+/// The lost file of 27 December (D-120): a file deleted, then its folder;
+/// the folder restored, and the file while somebody opens the folder.
+#[test]
+fn a_file_restored_while_its_folder_is_opened_is_not_lost() {
+    use Act::*;
+    for (one, all) in [(true, false), (false, true)] {
+        let back = if one {
+            Meanwhile::RestoreOne(0)
+        } else {
+            Meanwhile::RestoreAll
+        };
+        assert_ne!(one, all);
+        run_case_in(
+            &[
+                RemoteWrite(2),
+                RemoteWrite(4),
+                Sync,
+                LocalDelete(2),
+                Sync,
+                LocalDeleteFolder(0, false),
+                Sync,
+                RestoreOne(1),
+                OpenFolderWhile(0, back),
+                Sync,
+                EmptyTrash,
+            ],
+            true,
+        );
+    }
+}
+
+#[test]
+fn no_content_is_ever_lost_with_folders_that_go_and_come_back() {
+    never_lost(
+        "no_content_is_ever_lost_with_folders_that_go_and_come_back",
+        act_with_folders().boxed(),
+        true,
+    );
+}
+
 #[test]
 fn no_content_is_ever_lost() {
+    never_lost("no_content_is_ever_lost", act().boxed(), false);
+}
+
+fn never_lost(test: &str, act: BoxedStrategy<Act>, folders: bool) {
     use proptest::test_runner::{Config, FileFailurePersistence, RngSeed, TestRunner};
     let seeds = seeds();
     let per_seed = (cases() / seeds.len() as u32).max(1);
@@ -599,17 +885,19 @@ fn no_content_is_ever_lost() {
             max_shrink_iters: 2000,
             rng_seed: RngSeed::Fixed(seed),
             source_file: Some(file!()),
-            failure_persistence: Some(Box::new(FileFailurePersistence::SourceParallel("proptest-regressions"))),
+            // The seeds in the file are of cases without folders.
+            failure_persistence: (!folders)
+                .then(|| Box::new(FileFailurePersistence::SourceParallel("proptest-regressions")) as _),
             ..Config::default()
         });
-        let strategy = proptest::collection::vec(act(), 1..24);
+        let strategy = proptest::collection::vec(act.clone(), 1..24);
         if let Err(e) = runner.run(&strategy, |acts| {
-            run_case(&acts);
+            run_case_in(&acts, folders);
             Ok(())
         }) {
             let report = format!(
                 "seed: {seed}\ncases: {per_seed}\nreplay: ARBORCLONE_PROPTEST_SEED={seed} PROPTEST_CASES={per_seed} \
-                 cargo test -p arborclone-provider-stub --test property no_content_is_ever_lost\n{e}\n"
+                 cargo test -p arborclone-provider-stub --test property -- --exact {test}\n{e}\n"
             );
             if let Some(f) = std::env::var_os("ARBORCLONE_PROPTEST_REPORT") {
                 std::fs::write(f, &report).unwrap();

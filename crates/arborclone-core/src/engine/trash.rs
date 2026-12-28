@@ -32,6 +32,10 @@ pub struct EmptyReport {
 /// How often a request to empty the Trash looks whether it is done.
 const EMPTYING_LOOK: Duration = Duration::from_millis(50);
 
+/// How long before a folder was seen to be gone it can have been gone
+/// already, for what came into it in the cloud in between (D-133).
+const LATE_MS: i64 = 10 * 60 * 1000;
+
 impl Engine {
     /// Rule: local delete of a synced item → trash row; nothing is sent.
     pub(crate) fn trash_local_delete(&self, d: &Drive, it: &crate::db::Item) -> Result<()> {
@@ -63,7 +67,19 @@ impl Engine {
         if it.is_dir && !rows.iter().any(|r| r.path == it.path) {
             rows.push(it.clone());
         }
+        let now = self.now();
+        let gone_at = self.db.gone_at(d.id, &it.path)?.unwrap_or(now);
+        // What came into it in the cloud when it was gone here already was
+        // deleted by nobody (D-133): it stays out, and is looked at below.
+        let late = if it.is_dir {
+            self.db.came_late(d.id, &it.path, gone_at - LATE_MS)?
+        } else {
+            Default::default()
+        };
         for mut r in rows {
+            if late.contains(&r.path) && r.local_state != LocalState::Trashed {
+                continue;
+            }
             if let Some(m) = r.remote.clone().or_else(|| r.synced.clone()) {
                 if !m.is_dir {
                     size += m.size.max(0);
@@ -80,7 +96,6 @@ impl Engine {
             self.db.upsert_item(&r)?;
         }
         // Any queued work for the deleted paths is moot.
-        let now = self.now();
         let entry = TrashEntry {
             id: 0,
             drive_id: d.id,
@@ -92,7 +107,6 @@ impl Engine {
             status: "pending".into(),
             note: None,
         };
-        let gone_at = self.db.gone_at(d.id, &it.path)?.unwrap_or(now);
         self.db.insert_deleted(
             &entry,
             gone_at,
@@ -111,6 +125,16 @@ impl Engine {
             ),
             false,
         );
+        if it.is_dir {
+            // Those, and what was put on record only just now, are new files
+            // in the cloud: the folder comes back with them.
+            for r in self.db.subtree(d.id, &it.path)? {
+                if r.local_state != LocalState::Trashed {
+                    self.db.note_came_late(d.id, &r.path, None)?;
+                    self.enqueue_reconcile(d.id, &r.path, 0)?;
+                }
+            }
+        }
         Ok(())
     }
 

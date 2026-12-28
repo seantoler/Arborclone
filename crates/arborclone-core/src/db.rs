@@ -1,6 +1,7 @@
 //! The state database (SQLite, WAL). Schema per PLAN.md §2.6, with the
 //! additions listed in DECISIONS.md D-011.
 
+use std::collections::HashSet;
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
 
@@ -248,11 +249,21 @@ const MIGRATIONS: &[&str] = &[
     // is on record there or came back there (D-120). What is on record from
     // before counts as seen, as it did.
     "ALTER TABLE items ADD COLUMN seen_here INTEGER NOT NULL DEFAULT 1;",
+    // 15: when an item came into its folder in the cloud while that folder
+    // was already gone here (D-133); NULL for all others.
+    "ALTER TABLE items ADD COLUMN came_late INTEGER;",
 ];
 
 /// What search compares: an item's name, lowercased (Unicode).
 pub fn name_key(path: &str) -> String {
     path.rsplit('/').next().unwrap_or("").to_lowercase()
+}
+
+/// [`Db::note_came_late`], within a transaction.
+pub(crate) fn came_late_on(c: &Connection, drive: DriveId, path: &RelPath, at: Option<i64>) -> DbResult<()> {
+    c.prepare_cached("UPDATE items SET came_late = ?3 WHERE drive_id = ?1 AND path = ?2 AND came_late IS NOT ?3")?
+        .execute(params![drive, path.as_str(), at])?;
+    Ok(())
 }
 
 /// One row [`Db::search_names`] gives.
@@ -1156,10 +1167,32 @@ impl Db {
             )?;
             for p in paths {
                 n += st.execute(params![drive, p.as_str(), seen])?;
+                if seen {
+                    came_late_on(&tx, drive, p, None)?;
+                }
             }
         }
         tx.commit()?;
         Ok(n)
+    }
+
+    /// `path` came into its folder in the cloud at `at`, when that folder was
+    /// already gone here (D-133); `None`: that is settled.
+    pub fn note_came_late(&self, drive: DriveId, path: &RelPath, at: Option<i64>) -> DbResult<()> {
+        came_late_on(&self.lock(), drive, path, at)
+    }
+
+    /// What came into `dir`, or into a folder in it, after it was gone here,
+    /// since `since`.
+    pub fn came_late(&self, drive: DriveId, dir: &RelPath, since: i64) -> DbResult<HashSet<RelPath>> {
+        let c = self.lock();
+        let mut st = c.prepare(&format!(
+            "SELECT path FROM items WHERE drive_id = ?1 AND {} AND path != ?2 AND came_late >= ?3",
+            subtree_sql("path", 2)
+        ))?;
+        let rows = st.query_map(params![drive, dir.as_str(), since], |r| r.get::<_, String>(0))?;
+        let paths: DbResult<Vec<String>> = rows.collect();
+        Ok(paths?.iter().filter_map(|p| RelPath::new(p)).collect())
     }
 
     /// Keep the digest of a synced file that was read after its record was
@@ -1392,6 +1425,16 @@ impl Db {
              ORDER BY length(path) LIMIT 1",
         )?;
         st.query_row(params![drive, path.as_str()], trash_from_row).optional()
+    }
+
+    /// Whether `path` is in the Trash since `since` or later, on its own or
+    /// with a folder it is in.
+    pub(crate) fn trashed_since_on(c: &Connection, drive: DriveId, path: &RelPath, since: i64) -> DbResult<bool> {
+        c.prepare_cached(
+            "SELECT EXISTS (SELECT 1 FROM trash WHERE drive_id = ?1 AND status = 'pending' AND deleted_at >= ?3
+             AND (path = ?2 OR substr(?2, 1, length(path) + 1) = path || '/'))",
+        )?
+        .query_row(params![drive, path.as_str(), since], |r| r.get(0))
     }
 
     /// The pending entries of the folders `path` is in, the outermost first.

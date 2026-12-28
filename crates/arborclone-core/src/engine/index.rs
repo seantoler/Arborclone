@@ -12,6 +12,7 @@ use anyhow::Result;
 use arborclone_rclone::{ErrorKind, ListOpts, RcloneError, RemoteEntry};
 use serde::{Deserialize, Serialize};
 
+use super::apart::disk_step;
 use super::Engine;
 use crate::compare::{remote_meta, Verdict, VersionRules};
 use crate::db::{Db, Item};
@@ -48,6 +49,10 @@ pub(crate) struct DirTask {
     /// The folder or one above it is pinned ("save to device").
     pub(crate) pinned: bool,
 }
+
+/// How long a folder deleted here is still looked into at each check of the
+/// drive: some ten checks. Emptying the Trash looks once more.
+const TRASHED_LISTED_MS: i64 = 60 * 60 * 1000;
 
 impl Engine {
     fn list_opts(&self, d: &Drive) -> ListOpts {
@@ -309,6 +314,11 @@ impl Engine {
         let collisions: HashMap<String, String> = local_collisions(names.iter().copied(), name_rules);
         let listed_names: HashSet<String> = entries.iter().map(|e| e.name.clone()).collect();
 
+        // Gone here already: what is new in it now is no part of that delete
+        // (D-133).
+        let gone_here = self.gone_here(drive, &task.path);
+        let mut new_here: Vec<RelPath> = Vec::new();
+
         let mut subdirs = Vec::new();
         let mut placeholders: Vec<ItemMeta> = Vec::new();
         let mut changed: Vec<(RelPath, RemoteChange)> = Vec::new();
@@ -400,7 +410,13 @@ impl Engine {
                                 }
                             }
                         }
-                        if meta.is_dir && it.unsyncable.is_none() && it.local_state != LocalState::Trashed {
+                        // One in the Trash is looked into for a while still:
+                        // a new file in it brings it back (rule 8, D-133).
+                        if meta.is_dir
+                            && it.unsyncable.is_none()
+                            && (it.local_state != LocalState::Trashed
+                                || Db::trashed_since_on(&tx, drive.id, &rel, self.now() - TRASHED_LISTED_MS)?)
+                        {
                             subdirs.push((rel.clone(), task.pinned || it.pinned));
                         }
                     }
@@ -421,6 +437,10 @@ impl Engine {
                         let mut it = Item::new_remote(drive.id, rel.clone(), meta.clone());
                         it.unsyncable = reason.clone();
                         Db::upsert_item_on(&tx, &it)?;
+                        if gone_here {
+                            crate::db::came_late_on(&tx, drive.id, &rel, Some(self.now()))?;
+                        }
+                        new_here.push(rel.clone());
                         report.added += 1;
                         if reason.is_some() {
                             report.unsyncable += 1;
@@ -476,6 +496,9 @@ impl Engine {
                 it.remote = Some(meta.clone());
                 self.db.upsert_item(&it)?;
                 // The old path may already be in `missing` (its folder was listed first).
+                if old_parent != task.path {
+                    new_here.push(new_path.clone());
+                }
                 missing.retain(|m| {
                     !(m.path == old.path && m.remote.as_ref().and_then(|r| r.id.as_deref()) == meta.id.as_deref())
                 });
@@ -490,6 +513,7 @@ impl Engine {
             } else {
                 let it = Item::new_remote(drive.id, new_path.clone(), meta.clone());
                 self.db.upsert_item(&it)?;
+                new_here.push(new_path.clone());
                 report.added += 1;
                 placeholders.push(it.meta());
                 changed.push((new_path.clone(), RemoteChange::Added));
@@ -504,6 +528,17 @@ impl Engine {
                 tracing::warn!("placeholders in {}: {e}", task.path);
             }
         }
+        // Asked again: the folder can have gone while it was listed.
+        if !new_here.is_empty() && (gone_here || self.gone_here(drive, &task.path)) {
+            for p in &new_here {
+                self.db.note_came_late(drive.id, p, Some(self.now()))?;
+                // In the Trash already: brought back from there (rule 8). If
+                // not, its delete is still to come and leaves this out.
+                if self.db.pending_trash_covering(drive.id, p)?.is_some() {
+                    self.enqueue_reconcile(drive.id, p, 0)?;
+                }
+            }
+        }
         for p in &learn {
             self.enqueue_reconcile(drive.id, p, 0)?;
         }
@@ -511,6 +546,21 @@ impl Engine {
             self.on_remote_change(drive, &p, &c, task.pinned)?;
         }
         Ok(subdirs)
+    }
+
+    /// Whether the folder `dir`, or one it is in, was deleted (or renamed)
+    /// here: it is missing in a folder whose content is shown here. One in a
+    /// folder nobody has opened yet is not missing.
+    fn gone_here(&self, d: &Drive, dir: &RelPath) -> bool {
+        let absent = |p: &RelPath| !p.is_root() && matches!(self.status_here(d, p), Ok(LocalStatus::Absent));
+        if !absent(dir) {
+            return false;
+        }
+        let mut top = dir.clone();
+        while let Some(up) = top.parent().filter(|u| absent(u)) {
+            top = up;
+        }
+        disk_step(|| self.provider.is_populated(d, &top.parent().unwrap_or_default()))
     }
 
     /// Items missing from their folder's listing: deleted remotely.

@@ -2608,8 +2608,11 @@ function Invoke-Check19 {
                     Assert ($r.Code -eq 0 -and -not $r.Out.Trim()) "Always keep on this device was refused: $($r.Out.Trim())"
                 }
             }
-            # Check 12's gigabytes stay in the cloud during the moves.
-            if (Test-RunFile $d 'c12/large.bin') { Set-FreeUpSpace $d 'c12/large.bin'; Wait-Until { Test-CloudOnly $d 'c12/large.bin' } -TimeoutSec 120 -What 'the large file to be cloud-only' }
+            # Check 12's gigabytes stay in the cloud during the moves. Not
+            # asked of a file that is only there already: Windows then keeps
+            # the asking's own mark on it, which no move to another disk
+            # takes along, and 19b found it missing (round 20261228-094012).
+            if ((Test-RunFile $d 'c12/large.bin') -and -not (Test-CloudOnly $d 'c12/large.bin')) { Set-FreeUpSpace $d 'c12/large.bin'; Wait-Until { Test-CloudOnly $d 'c12/large.bin' } -TimeoutSec 120 -What 'the large file to be cloud-only' }
             foreach ($f in $script:MoveFiles.Keys) { Wait-Icon $d $f @($script:MoveFiles[$f]) 'before the move' }
         }
         # A last look at each cloud, so that no time or size is still new.

@@ -61,6 +61,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'test-machine-only.ps1')
+. (Join-Path $PSScriptRoot 'kit-helpers.ps1')
 Assert-TestMachine
 # Time for deadlines and durations: a start time plus a stopwatch, which a
 # change of the machine's clock cannot move (after a snapshot was restored
@@ -368,9 +369,8 @@ function Open-Submenu($e) {
 }
 
 # Error boxes Explorer put up (the zip folder's "0x8007018B" box, for one).
-# A box counts as an error only when it is there at two looks, two seconds
-# apart, both times without a progress bar and without a title ending in
-# "...". Windows' own "Compressing..." box has, for a moment while it
+# A box counts as an error only when Test-ErrorBox says so at two looks, two
+# seconds apart. Windows' own "Compressing..." box has, for a moment while it
 # opens, neither its title nor its bar: looked at once, it was taken for
 # an error (D3 on OneDrive, 10 Dec; the picture shows the box at work).
 function Get-ErrorBoxes {
@@ -382,14 +382,17 @@ function Get-ErrorBoxes {
 }
 
 function Get-ErrorBoxesOnce {
-    $root = [System.Windows.Automation.AutomationElement]::RootElement
+    $A = [System.Windows.Automation.AutomationElement]
+    $children = [System.Windows.Automation.TreeScope]::Children
+    $class = { param($c) New-Object System.Windows.Automation.PropertyCondition($A::ClassNameProperty, $c) }
+    # On the desktop, or a folder window's own.
+    $from = @($A::RootElement) + @($A::RootElement.FindAll($children, (& $class 'CabinetWClass')))
     $out = @()
-    foreach ($top in @($root.FindAll([System.Windows.Automation.TreeScope]::Children, (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ClassNameProperty, '#32770'))))) {
+    foreach ($top in @($from | ForEach-Object { $f = $_; foreach ($c in '#32770', 'OperationStatusWindow') { try { $f.FindAll($children, (& $class $c)) } catch { } } })) {
         try {
             $text = @($top.FindAll([System.Windows.Automation.TreeScope]::Descendants, (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Text))) | ForEach-Object { $_.Current.Name }) -join ' '
-            # "Compressing...", "Copying...": a box with a progress bar is work going on.
             $bar = $top.FindFirst([System.Windows.Automation.TreeScope]::Descendants, (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::ProgressBar)))
-            if ($null -ne $bar -or "$($top.Current.Name)" -like '*...') { continue }
+            if (-not (Test-ErrorBox "$($top.Current.ClassName)" "$($top.Current.Name)" $text ($null -ne $bar))) { continue }
             $out += @{ Title = "$($top.Current.Name)"; Text = $text; Handle = [IntPtr]$top.Current.NativeWindowHandle }
         } catch { }
     }
@@ -873,6 +876,20 @@ function Send-Click([int]$X, [int]$Y, [switch]$Twice) {
     }
 }
 
+# Drime's website offers "Invite friends" in a pop-up over the file list (it
+# hid the row to click in the round of 28 Dec: D9a and D9b, inconclusive).
+# "Later" closes it, as a person would; nothing is pressed when it is not
+# there.
+function Close-DrimeInvitation {
+    foreach ($i in 1..3) {
+        if (-not (Find-OnPage 'Invite friends')) { return }
+        $later = Find-OnPage 'Later'
+        if (-not $later) { return }
+        Send-Click $later[0] $later[1]
+        Start-Sleep -Seconds 2
+    }
+}
+
 # Drime's website, in Edge as tester left it signed in: walks to the file
 # through the website's own folders, opens it in the website's editor with
 # a double click, turns the last four letters into HERE and saves with
@@ -897,7 +914,12 @@ function Edit-OnDrimeWebsite($D, [string]$Name, [string]$Id) {
     Start-Sleep -Seconds 1
     foreach ($step in @($inside + @($Name))) {
         $at = $null
-        foreach ($i in 1..3) { $at = Find-OnPage $step; if ($at) { break }; Start-Sleep -Seconds 5 }
+        foreach ($i in 1..3) {
+            Close-DrimeInvitation
+            $at = Find-OnPage $step
+            if ($at) { break }
+            Start-Sleep -Seconds 5
+        }
         if (-not $at) { Save-Screen "$Id $($D.name) website, no $step"; Send-Key 'CTRL+W'; throw "INCONCLUSIVE: Drime's website did not show '$step' (signed out, or the page changed); the picture shows what it showed" }
         Send-Click $at[0] $at[1] -Twice
         Start-Sleep -Seconds 7

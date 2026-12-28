@@ -220,6 +220,20 @@ function Get-DisconnectRefusal {
     return $null
 }
 
+# Whether a window of Windows' own is an error box, by its class, title and
+# text and whether it has a progress bar. File Explorer says that a copy
+# failed in the window of the copy itself, titled "Copy File" or "1
+# Interrupted Action": check D3 took that for nothing at all (round
+# 20261228-094012).
+function Test-ErrorBox([string]$Class, [string]$Title, [string]$Text, [bool]$Bar) {
+    if ($Class -notin '#32770', 'OperationStatusWindow') { return $false }
+    if ($Text -match '\bError 0x[0-9A-Fa-f]{8}\b') { return $true }
+    # Without an error's number, the copy window is work going on, or asks.
+    if ($Class -ne '#32770') { return $false }
+    # "Compressing...", "Copying...": a box with a progress bar is work too.
+    return -not $Bar -and $Title -notlike '*...'
+}
+
 # What tells whether a file was touched: its SHA-256, size and time. The
 # content is never shown.
 function Get-FileStamp([string]$Path) {

@@ -1313,8 +1313,8 @@ async fn the_tray_panel_in_every_state_and_both_themes() {
 
 // ------------------------------------------------- menus, the Trash's rows
 
-/// A real press of a mouse button, `times` times, `dx` and `dy` from the
-/// middle of the thing.
+/// A real press of a mouse button, `times` times (0: the pointer only goes
+/// there), `dx` and `dy` from the middle of the thing.
 async fn press(c: &Wd, css: &str, button: u64, times: usize, (dx, dy): (f64, f64)) {
     let at = js(c, &format!("const r = document.querySelector({css:?}).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2];")).await;
     let at = |i: usize, d: f64| (at[i].as_f64().unwrap() + d).round();
@@ -1332,16 +1332,25 @@ async fn press(c: &Wd, css: &str, button: u64, times: usize, (dx, dy): (f64, f64
 }
 
 /// Keys to what has the focus. A list drawn again just after that was looked
-/// up has another element in its place, with the focus: then nothing was
-/// typed yet, and the new one is looked up. A keyboard has no such gap.
+/// up has another element in its place, with the focus, and a question that
+/// was just closed takes the looked up button with it: then nothing was
+/// typed yet, and what has the focus is looked up again. A keyboard has no
+/// such gap. The focus on something that stays hidden is a fault.
 async fn keys(c: &Wd, k: &str) {
+    let mut last = String::new();
     for _ in 0..5 {
         match c.active_element().await.unwrap().send_keys(k).await {
-            Err(e) if format!("{e:?}").contains("StaleElementReference") => {}
-            r => return r.unwrap(),
+            Err(e) => {
+                last = format!("{e:?}");
+                let gap = ["StaleElementReference", "ElementNotInteractable"];
+                assert!(gap.iter().any(|g| last.contains(g)), "{last}");
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            Ok(()) => return,
         }
     }
-    panic!("what has the focus was drawn again five times in a row");
+    let at = js(c, "return document.activeElement.outerHTML.slice(0, 300);").await;
+    panic!("nothing could be typed five times in a row; the focus is on {at}\n{last}");
 }
 const ENTER: &str = "\u{e007}";
 const SHIFT_F10: &str = "\u{e008}\u{e03a}\u{e000}";
@@ -1603,15 +1612,9 @@ async fn the_right_click_menus_and_the_trash_rows_act_on_what_was_clicked() {
                 "tooltip-delete",
             ),
         ] {
-            // A real pointer that rests there.
-            let el = c.find(fantoccini::Locator::Css(css)).await.unwrap();
-            let m = MouseActions::new("mouse".into()).then(PointerAction::MoveToElement {
-                element: el,
-                duration: Some(Duration::ZERO),
-                x: 0.0,
-                y: 0.0,
-            });
-            c.perform_actions(m).await.unwrap();
+            // A real pointer that rests there: on the place, as a list drawn
+            // again takes the element away.
+            press(&c, css, MOUSE_BUTTON_LEFT, 0, (0.0, 0.0)).await;
             let tip = "const t = document.getElementById('tooltip'); return t.classList.contains('hidden') ? null : [...t.children].map(e => e.textContent);";
             wait_until(name, 10, async || js(&c, tip).await == says).await;
             let inside = js(&c, "const r = document.getElementById('tooltip').getBoundingClientRect(); return [r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight, [Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom), innerHeight]];").await;

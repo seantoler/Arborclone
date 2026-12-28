@@ -120,8 +120,14 @@ The retest kit against the real Drime on GitHub's Windows machine, started by ha
   - Run A, first try (27 Dec, 19:44, on a9d5fd3): the workspace 914 passed, **2 failed**, 33 skipped; the windows and the kit were held back, because the code changes. Nothing left over.
     - `cut_off_while_going_back_it_goes_back`: a fault in Arborclone, fixed with a test that failed first (D-123): the service started again after a crash gave up when its database's `-shm` file was still mapped by another program. No file is in danger from it; the next start works.
     - `to_another_disk`: a race in the test. The service keeps a move's result before it clears the move's record, so that a crash between the two loses neither; for a moment its status has both, and the test took the result alone for "over". It waits for both now, as its sister test does, and the app shows the end only then.
-  - [ ] Run A again, on the final code.
-  - [ ] The sheet `menus-2`, one push, the pull request, its checks.
+  - [x] **Run A again (27 Dec, 20:12 to 21:04, on 776e628, the final code of the app; only tests and these notes changed after it).** Nothing left over; the owner's install, folder and settings are the same as before.
+    - The workspace: **916 passed, 1 failed**, 33 skipped. Both move tests of the first try passed.
+    - The app's windows, light and dark: **339 passed, 1 failed**, 4 skipped. The Explorer windows: 7 passed. The kit's `-Local`: **79 passed, 0 failed**, 4 skipped, 3 not applicable.
+    - `uninstall_stops_what_runs_from_the_install_folder_and_leaves_no_empty_data_folder`: a fault of the test. A program's file can be held for a moment after the program ended; the uninstaller waits up to 15 s for that, the test tried once. It waits up to 5 s now; what it asks for is the same.
+    - `the_right_click_menus_and_the_trash_rows_act_on_what_was_clicked` (light): a fault of the test. It types into what has the focus after looking that up; between the two a question had closed. It looks up again for a moment, as it did for a row that was replaced, and fails, with what has the focus, when nothing can be typed five times in a row.
+    - Both passed in the rest of the same run. Repeated alone: the uninstall test 10 of 10; the window test 8 of 10, then with a second place of the same kind corrected (the pointer was sent to a row that the list, drawn again every 3 s, had just replaced; it goes to the place now) 10 of 10.
+  - [x] The sheet `menus-2`: 10 window pictures (light and dark) from run A, 7 from the test machine; copied to the owner's folder of sheets.
+  - [ ] One push, the pull request, its checks.
 - [x] CI on the merge commit 5cb3d4d (run 52131912535, 27 Dec): Linux and the Intel Mac passed; Windows 877 passed, 1 failed: `the_service_answers_while_a_large_file_is_read_for_its_digest` (0.57 s), the known gap. The kit's `-Local` (79) and the 59 round checks passed there.
 - [x] alpha.4's release notes on GitHub have the known problem about Shift+Delete at the top (27 Dec, the owner's words). Nothing else there changed.
 - [x] The property test with random seeds, run 52094616281 (27 Dec), failed at GitHub, not in Arborclone: no Mac was available, and an internal error. There was no failing case.

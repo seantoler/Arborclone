@@ -11,6 +11,7 @@ use arborclone_rclone::ConfigQuestion;
 use serde_json::{Map, Value};
 
 use super::apart::disk_step;
+use super::sync::missing_placeholders_key;
 use super::Engine;
 use crate::scope;
 use crate::types::*;
@@ -269,6 +270,9 @@ impl Engine {
         self.require_folder()?;
         d.id = self.db.insert_drive(&d)?;
         self.db.ensure_root(d.id)?;
+        // No older version's data here: what is missing at the first look
+        // was deleted (D-124).
+        self.db.set_setting(&missing_placeholders_key(d.id), "done")?;
         if let Err(e) = self.probe_drive(&mut d).await {
             tracing::warn!("could not read capabilities of {}: {e}", d.remote_name);
         }

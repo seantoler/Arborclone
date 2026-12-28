@@ -728,8 +728,9 @@ impl Engine {
         // item whose "can't sync" reason went while the cloud file stayed as
         // it was got no placeholder (bug list, 15 Dec). Such a record says
         // cloud-only and never synced, and nothing is on disk; it is put in
-        // the folder now rather than taken for a delete made here.
-        let repair_key = format!("repair:missing-placeholders:{}", d.id);
+        // the folder now rather than taken for a delete made here. Not one
+        // whose delete was reported: that one was there (D-124).
+        let repair_key = missing_placeholders_key(d.id);
         let repair = self.db.setting(&repair_key)?.as_deref() != Some("done");
         let mut put_back: std::collections::BTreeMap<RelPath, Vec<ItemMeta>> = Default::default();
         // Known items that vanished locally (only in folders the OS populated).
@@ -747,6 +748,7 @@ impl Engine {
                     && c.local_state == LocalState::Placeholder
                     && c.remote.is_some()
                     && c.synced.is_none()
+                    && self.db.gone_at(d.id, &c.path)?.is_none()
                 {
                     put_back.entry(dir.clone()).or_default().push(c.meta());
                     continue;
@@ -2777,6 +2779,12 @@ impl Engine {
 }
 
 /// Split a local file path into (directory as rclone fs, file name).
+/// The setting that says the one-time repair of [`Engine::scan_drive`] is
+/// done for a drive, or not needed.
+pub(super) fn missing_placeholders_key(drive: DriveId) -> String {
+    format!("repair:missing-placeholders:{drive}")
+}
+
 pub(crate) fn split_local(path: &Path) -> Result<(String, String)> {
     let dir = path
         .parent()

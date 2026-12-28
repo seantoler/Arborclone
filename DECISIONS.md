@@ -1555,3 +1555,12 @@ In the workspace run of 27 Dec a service that was started again right after a cr
 - Opening is safe to repeat: it is what the next start would do.
 - The test holds each of the three files, and maps the `-shm` file, for 1.5 s; it failed with this error before.
 - This may also be what kept the service in `cut_off_anywhere_on_the_same_disk…` ("timed out: the move is over") that same morning. Not proven: that run's logs are gone. It is a second fault beside `move.lock` (D-101) with the same look.
+
+## D-124 A file deleted before the first look at its drive's folder goes to the Trash
+
+Pull request #77's Linux job failed: 120 files deleted at once, and no question about them. The first look at a drive's folder repairs, once, what 0.1.0-alpha.3 and before could leave behind: a cloud-only file on record that was never put in the folder. It took any cloud-only file that was missing at that moment for one of those, also on a new drive and also when its delete had been reported and was waiting its 3 seconds. Those files came back by themselves. Nothing was lost, but a delete didn't count, and with many files the question of D-118 didn't come. On Windows the first look comes up to 60 seconds after a drive is connected.
+
+- A new drive has no older version's data: the repair counts as done from the start.
+- On a drive from an older version a file whose delete was reported was there, so it is left to its step.
+- Files deleted on such an old drive while the service was stopped, before its first look, still come back once. The record can't tell them from the old fault, and a file too many is better than one in the Trash that nobody deleted.
+- `first_look.rs` has the three cases; all failed before. The service's test failed on Windows as it did on Linux when the first look came after 4 seconds, and passes now.

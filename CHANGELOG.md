@@ -24,6 +24,7 @@ What changed for people who use Arborclone. The release notes on the [Releases p
 - A file you restore right after deleting the folder it was in comes back, instead of going to the Trash with the folder.
 - After a crash, Arborclone could fail to start again if a virus scanner was looking at its database at that moment. It waits now.
 - When you delete many files, "Moved to Arborclone's Trash" is shown once, not again and again, and it makes way when something more important comes.
+- Files deleted in the first minute after a drive was connected could come back by themselves. They go to Arborclone's Trash now.
 - One drive that couldn't sync and had many files waiting, for example a paused one, could stop all other drives from syncing.
 - **Save a report** hides more: your user name and the names of files and folders in every form they are written in the logs, also of files that are long gone, and this computer's name. In 0.1.0-alpha.4 a report can still show some of them, so look through one before you share it.
 - The panel no longer calls a file "Downloaded" when a program, such as File Explorer making a preview, asked for it in the background and Arborclone did not download it.

@@ -458,7 +458,6 @@ async fn refresh_menu(app: &AppHandle, st: &AppState) {
             .await
             .map(|v| v["ui"].clone())
             .unwrap_or(Value::Null);
-        notify_new_trash(app, st, s["trash_latest"].as_i64().unwrap_or(0), &ui);
         let kept = arborclone_app::notify::kept_notice(&s["kept"], &mut st.kept_seen.lock().unwrap());
         if let Some(text) = kept {
             notify(app, &ui, &text, Target::Home);
@@ -469,6 +468,9 @@ async fn refresh_menu(app: &AppHandle, st: &AppState) {
                 notify(app, &ui, &title, Target::Attention);
             }
         }
+        // After what matters more, which would otherwise wait behind it
+        // (D-122).
+        notify_new_trash(app, st, s["trash_latest"].as_i64().unwrap_or(0), &ui);
         // Uploads and downloads that finished since the last look, asked
         // by number so a quick one between two looks is not missed.
         let after = *st.finished_seen.lock().unwrap();
@@ -577,7 +579,7 @@ fn notify(app: &AppHandle, ui: &Value, body: &str, target: Target) {
     let sound = arborclone_app::notify::sound_for(ui);
     if installed() {
         // The click comes back through the class served at start.
-        if let Err(e) = toast::show(toast::APP_USER_MODEL_ID, &toast::toast_xml(body, target, sound)) {
+        if let Err(e) = toast::show(toast::APP_USER_MODEL_ID, &toast::toast_xml(body, target, sound), target) {
             tracing::warn!("a notification: {e:?}");
         }
         return;

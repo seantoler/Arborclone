@@ -1536,3 +1536,13 @@ Nothing in the Trash may be something the user did not delete; the property test
 - **What was in a folder without a record yet** (made here moments before it was deleted with its parent) stayed marked as in the Trash without an entry there, when the parent came back out of the Trash. The entries are now made from what the parent's own entry lists, not from the records.
 
 **"Moved to Arborclone's Trash" is told once for one delete.** The app looks every 3 seconds, and each look that found new entries told again. Windows shows notifications one after another, so with 251 files several of them stood before "251 files were deleted", which matters more. Entries that come with less than 10 seconds between them are one delete.
+
+## D-122 What matters more takes "Moved to Arborclone's Trash" off the screen
+
+Windows shows one notification of a program after another, and in the test machine it sometimes kept one for minutes instead of 6.5 seconds, Windows PowerShell's own as well; everything after it waits unseen. In 9 of 15 tries "251 files … were deleted" stood behind "Moved to Arborclone's Trash". The owner chose that Arborclone takes that one back.
+
+- "Moved to Arborclone's Trash" carries a tag of its own. A notification that asks for something (an item in Needs attention) or says why a drive's folder stayed takes it away first, by that tag and under Arborclone's own ID. No other program's notification can be meant, and none of Arborclone's others. A finished transfer or a new version takes nothing back.
+- It leaves Windows' list of notifications as well; Windows has no way to take one off the screen only. Nothing is lost by it: the files are in the Trash tab, and the more important one leads there too.
+- When both come in the same look (every 3 seconds), the more important one goes first.
+- A second "Moved to Arborclone's Trash" replaces the first in Windows' list, because of the tag.
+- A build run from the source folder borrows PowerShell's ID and takes nothing back.

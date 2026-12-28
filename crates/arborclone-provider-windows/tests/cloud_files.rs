@@ -409,6 +409,58 @@ Recent activity: {:#?}",
     assert_eq!(h.cloud_snapshot(), before, "the cloud is untouched");
 }
 
+/// A listing that was on its way when the drive's folder was deleted doesn't
+/// make the folder again: the drive stayed connected to one with a few
+/// entries in it (D-128).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn what_comes_late_does_not_make_a_deleted_drive_folder_again() {
+    require_cloud_files!();
+    let h = harness_with(|c| {
+        std::fs::create_dir_all(c.join("d")).unwrap();
+        std::fs::write(c.join("d/x.txt"), b"x").unwrap();
+        std::fs::write(c.join("y.txt"), b"y").unwrap();
+    })
+    .await;
+    names(&h.local(""));
+    names(&h.local("d"));
+    let inside = h.eng.db.children(h.d.id, &rp("d")).unwrap();
+    assert_eq!(inside.len(), 1);
+    let before = h.cloud_snapshot();
+    let out = std::fs::remove_dir_all(h.local(""));
+    assert!(!h.local("").exists(), "the folder was not deleted: {out:?}");
+    let late = h.prov.upsert_placeholders(&h.d, &rp("d"), &[inside[0].meta()]);
+    assert!(!h.local("").exists(), "the folder is back: {late:?}");
+    assert!(late.is_err());
+    wait_for("drive disconnected", 20, || {
+        h.eng.drive(h.d.id).unwrap().state == DriveState::Disconnected
+    })
+    .await;
+    assert!(h.eng.trash_list().unwrap().is_empty());
+    assert_eq!(h.cloud_snapshot(), before, "the cloud is untouched");
+}
+
+/// The first look into the Arborclone folder, by File Explorer or any other
+/// program, asks us what is in it. A drive's folder deleted just before
+/// stays deleted: the answer made it again, and the drive stayed connected
+/// (the test further up failed with that on 28 Dec; D-128).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_first_look_into_the_arborclone_folder_does_not_make_a_deleted_drive_folder_again() {
+    require_cloud_files!();
+    let h = harness_with(|c| std::fs::write(c.join("y.txt"), b"y").unwrap()).await;
+    let before = h.cloud_snapshot();
+    // At once: File Explorer looks by itself about a second later.
+    let out = std::fs::remove_dir_all(h.local(""));
+    assert!(!h.local("").exists(), "the folder was not deleted: {out:?}");
+    let there = names(&h.root);
+    assert!(!h.local("").exists(), "the folder is back: {there}");
+    wait_for("drive disconnected", 20, || {
+        h.eng.drive(h.d.id).unwrap().state == DriveState::Disconnected
+    })
+    .await;
+    assert!(h.eng.trash_list().unwrap().is_empty());
+    assert_eq!(h.cloud_snapshot(), before, "the cloud is untouched");
+}
+
 /// Renaming a drive's folder renames the drive; the files keep working.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn renaming_the_drive_folder_renames_the_drive() {

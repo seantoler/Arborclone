@@ -655,24 +655,11 @@ impl SyncFilter for Filter {
         let path = req.path();
         match paths::place(&inner.root, &path) {
             Place::Root => {
-                // The app folder: one folder per connected drive.
-                let mut infos: Vec<PlaceholderCreateInfo> = inner
-                    .db
-                    .drives()
-                    .unwrap_or_default()
-                    .into_iter()
-                    .filter(|d| d.state == DriveState::Connected && !inner.root.join(&d.display_name).exists())
-                    .map(|d| {
-                        let meta = ItemMeta {
-                            path: RelPath::new(&d.display_name).unwrap_or_default(),
-                            is_dir: true,
-                            size: 0,
-                            mtime_ns: Some(d.added_at * 1_000_000),
-                        };
-                        inner.create_info(&d, &meta)
-                    })
-                    .collect();
-                if let Err(e) = ticket.pass_with_placeholders(&mut infos) {
+                // The app folder. Nothing to add: each connected drive got
+                // its folder when it was registered. One that is missing was
+                // deleted, and made here again, in the first look that File
+                // Explorer takes, it kept the drive connected (D-128).
+                if let Err(e) = ticket.pass_with_placeholders(&mut []) {
                     tracing::warn!("listing the Arborclone folder: {e}");
                 }
                 Ok(())

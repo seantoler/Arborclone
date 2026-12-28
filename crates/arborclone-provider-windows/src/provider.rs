@@ -460,8 +460,12 @@ impl Inner {
                 continue;
             }
             if p.is_root() {
-                self.ensure_drive_folder(d)?;
-                continue;
+                // Only connecting makes the drive's own folder. One that is
+                // gone was deleted, and what comes late, such as a listing
+                // that was on its way, must not make it again: the drive
+                // stayed connected to it (D-128).
+                self.require_root()?;
+                return Err(arborclone_core::folder::DriveFolderMissing(d.display_name.clone()).into());
             }
             let parent = path
                 .parent()

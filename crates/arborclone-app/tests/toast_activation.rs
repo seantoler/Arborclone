@@ -103,10 +103,9 @@ fn wait_held(aumid: &str, want: &[&str], what: &str) {
 #[test]
 #[ignore = "shows notifications under two test IDs: ARBORCLONE_SHOW_TOASTS=1 and --include-ignored"]
 fn what_matters_more_takes_only_moved_to_trash_off_the_screen() {
-    assert!(
-        std::env::var("ARBORCLONE_SHOW_TOASTS").is_ok_and(|v| v == "1"),
-        "set ARBORCLONE_SHOW_TOASTS=1"
-    );
+    if !arborclone_testdir::switched_on("ARBORCLONE_SHOW_TOASTS", "to show notifications under two test IDs") {
+        return;
+    }
     let exe = std::env::current_exe().unwrap();
     let apps = [(SHOW_CLSID_TEXT, SHOW_AUMID), (OTHER_CLSID_TEXT, OTHER_AUMID)];
     struct Clean([(&'static str, &'static str); 2]);

@@ -1246,7 +1246,10 @@ fn uninstall_stops_what_runs_from_the_install_folder_and_leaves_no_empty_data_fo
     }
     let _ = left_running.wait();
     assert!(exited, "the program in the install folder was left running: {log}");
-    std::fs::remove_file(install.join("rclone.exe")).expect("its file can be deleted");
+    // The uninstaller waits until a program's file is free (AppWaitUntilFree):
+    // a virus scanner may look at it for a moment after its program ended.
+    arborclone_core::folder::patiently(|| std::fs::remove_file(install.join("rclone.exe")))
+        .expect("its file can be deleted");
     std::fs::remove_dir(&install).expect("and the install folder");
     assert!(
         !state.exists(),

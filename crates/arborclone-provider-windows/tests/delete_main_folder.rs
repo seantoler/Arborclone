@@ -49,18 +49,46 @@ fn shell_delete(p: &Path) {
     ));
 }
 
+/// The Shell's delete into the Recycle Bin, without a question. What File
+/// Explorer says about a folder it can't delete isn't shown either.
+fn recycle(p: &Path) {
+    ps(&format!(
+        "Add-Type -Namespace S -Name R -MemberDefinition '[StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)] public struct O {{ public IntPtr h; public uint f; public string from; public string to; public ushort flags; public bool any; public IntPtr m; public string t; }} [DllImport(\"shell32.dll\", CharSet=CharSet.Unicode)] public static extern int SHFileOperationW(ref O o);'; \
+         $o = New-Object S.R+O; $o.f = 3; $o.from = {} + [char]0 + [char]0; $o.flags = 0x0654; [S.R]::SHFileOperationW([ref]$o)",
+        q(p)
+    ));
+}
+
 fn in_trash(h: &H) -> Vec<String> {
     h.eng.trash_list().unwrap().iter().map(|t| t.path.to_string()).collect()
 }
 
-/// The drive goes, and nothing else: as when it is disconnected.
-async fn only_disconnected(h: &H, cloud: &[(String, u64, std::time::SystemTime)]) {
-    wait_for("the drive disconnected", 30, || {
-        h.eng.drive(h.d.id).unwrap().state == DriveState::Disconnected
-    })
-    .await;
-    assert!(h.eng.db.trash(Some("pending")).unwrap().is_empty());
-    assert_eq!(h.cloud_snapshot(), cloud);
+/// The main folder is still there and the drive connected, everything the
+/// cloud has is listed in it again, and emptying the Trash deletes nothing.
+async fn kept_whole(h: &H, cloud: &[(String, u64, std::time::SystemTime)]) {
+    tokio::time::sleep(Duration::from_secs(6)).await;
+    wait_for("everything put back", 60, || h.eng.db.ops(None).unwrap().is_empty()).await;
+    assert!(h.local("").exists(), "the main folder went");
+    assert_eq!(h.eng.drive(h.d.id).unwrap().state, DriveState::Connected);
+    assert!(in_trash(h).is_empty(), "in the Trash: {:?}", in_trash(h));
+    h.eng.request_empty_trash().unwrap();
+    wait_for("the Trash looked at", 30, || h.eng.db.ops(None).unwrap().is_empty()).await;
+    assert_eq!(h.cloud_snapshot(), cloud, "the cloud is untouched");
+    let seen = ps(&format!(
+        "(Get-ChildItem -LiteralPath {} -Recurse -Force -File).Count",
+        q(&h.local(""))
+    ));
+    assert_eq!(seen.trim(), "40", "3 x 13 files and top.txt");
+    let text = ps(&format!("Get-Content -LiteralPath {}", q(&h.local("B/1.txt"))));
+    assert_eq!(text.trim(), "B 1");
+    let told = h.eng.last_kept().expect("told how to take the drive off this computer");
+    assert_eq!(
+        told.text,
+        format!(
+            "To take {} off this computer, choose Remove\u{2026} in {APP_NAME}.",
+            h.d.display_name
+        )
+    );
 }
 
 /// Shift+Delete in File Explorer: the emptied main folder stays. The files
@@ -122,8 +150,12 @@ async fn deleted_by_rd() {
     }
     let h = drive().await;
     let cloud = h.cloud_snapshot();
-    ps(&format!("cmd /c rd /s /q ('\"' + {} + '\"')", q(&h.local(""))));
-    only_disconnected(&h, &cloud).await;
+    let said = ps(&format!(
+        "cmd /c rd /s /q ('\"' + {} + '\"') 2>&1 | ForEach-Object {{ \"$_\" }}; exit 0",
+        q(&h.local(""))
+    ));
+    assert!(!said.is_empty(), "rd was not refused");
+    kept_whole(&h, &cloud).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -133,6 +165,67 @@ async fn deleted_by_powershell() {
     }
     let h = drive().await;
     let cloud = h.cloud_snapshot();
-    ps(&format!("Remove-Item -LiteralPath {} -Recurse -Force", q(&h.local(""))));
-    only_disconnected(&h, &cloud).await;
+    let said = ps(&format!(
+        "try {{ Remove-Item -LiteralPath {} -Recurse -Force -ErrorAction Stop; 'deleted' }} catch {{ 'refused' }}",
+        q(&h.local(""))
+    ));
+    assert_eq!(said, "refused");
+    kept_whole(&h, &cloud).await;
+}
+
+/// Delete in File Explorer, which ends in Windows' Recycle Bin.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn deleted_into_the_recycle_bin() {
+    if !cloud_files_supported() {
+        return;
+    }
+    let h = drive().await;
+    let cloud = h.cloud_snapshot();
+    recycle(&h.local(""));
+    kept_whole(&h, &cloud).await;
+}
+
+/// Moved to another place on the same disk, which is one rename.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn moved_out_of_the_arborclone_folder() {
+    if !cloud_files_supported() {
+        return;
+    }
+    let h = drive().await;
+    let cloud = h.cloud_snapshot();
+    let to = h.base.join("moved out");
+    // From another program: Windows doesn't ask about our own steps.
+    ps(&format!(
+        "try {{ [IO.Directory]::Move({}, {}) }} catch {{ $_.Exception.Message }}",
+        q(&h.local("")),
+        q(&to)
+    ));
+    assert!(!to.exists(), "the main folder was moved out");
+    kept_whole(&h, &cloud).await;
+}
+
+/// A new name is still fine, and so is a disconnected drive's folder: that
+/// is an ordinary one, and Windows no longer asks about it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn renaming_and_a_disconnected_drives_folder_stay_free() {
+    if !cloud_files_supported() {
+        return;
+    }
+    let h = drive().await;
+    let cloud = h.cloud_snapshot();
+    let new = h.root.join("Renamed");
+    ps(&format!(
+        "Rename-Item -LiteralPath {} -NewName 'Renamed'",
+        q(&h.local(""))
+    ));
+    wait_for("the drive renamed", 30, || {
+        h.eng.drive(h.d.id).unwrap().display_name == "Renamed"
+    })
+    .await;
+    assert!(h.eng.last_kept().is_none());
+    h.eng.disconnect(h.d.id, false).await.unwrap();
+    ps(&format!("Remove-Item -LiteralPath {} -Recurse -Force", q(&new)));
+    assert!(!new.exists());
+    assert!(h.eng.last_kept().is_none());
+    assert_eq!(h.cloud_snapshot(), cloud);
 }

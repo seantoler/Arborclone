@@ -80,7 +80,7 @@ impl Engine {
             // the rest of its contents as for any folder (layer 3 test
             // `search_place`).
             let parent = path.parent().unwrap_or_default();
-            self.provider.upsert_placeholders(&d, &parent, &[it.meta()])?;
+            self.show_here(&d, &parent, &[it.meta()])?;
         }
         Ok(self.provider.content_path(&d, path))
     }

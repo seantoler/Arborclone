@@ -614,7 +614,7 @@ try {
         # and a trial on GitHub was waited for.
         $r = Invoke-Step 'Folders that rounds left on Drime' "& '$guest' -Step leftovers -OutRoot '$guestRun'; exit `$LASTEXITCODE" 900 'drime-leftovers'
         if ($r.Exit -ne '0') { throw 'what rounds left on Drime is not cleared (the list is in drime-leftovers); the trial was not run' }
-        [void](Invoke-Step $trialStep "& '$guest' -Step trial -Setup '$guestSetup' -OutRoot '$guestRun' -Commit '$(if ($commit) { & git -C $repo rev-parse HEAD })'; exit `$LASTEXITCODE" 4500 'drime-trial')
+        [void](Invoke-Step $trialStep "& '$guest' -Step trial -Setup '$guestSetup' -OutRoot '$guestRun' -Commit '$(if ($commit) { & git -C $repo rev-parse HEAD })'; exit `$LASTEXITCODE" 5700 'drime-trial')
     }
     if ($RecordTestAccounts) {
         if (-not $Snapshot) { throw '-RecordTestAccounts needs -Snapshot: the snapshot that holds only the test accounts' }

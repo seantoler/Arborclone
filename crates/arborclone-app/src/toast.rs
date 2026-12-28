@@ -87,6 +87,20 @@ pub fn toast_xml(body: &str, target: Target, sound: Option<&str>) -> String {
     )
 }
 
+/// The tag of the notification that a click on `target` belongs to, for the
+/// one notification Arborclone may take back: "Moved to Arborclone's Trash".
+pub fn tag(target: Target) -> Option<&'static str> {
+    (target == Target::Trash).then_some("moved-to-trash")
+}
+
+/// Whether a notification for `target` takes "Moved to Arborclone's Trash"
+/// off the screen (D-122): Windows shows one after another and sometimes
+/// keeps one for minutes, and one that asks for something, or says why a
+/// drive's folder stayed, must not wait behind it.
+pub fn takes_back(target: Target) -> bool {
+    matches!(target, Target::Attention | Target::Home)
+}
+
 /// What is written under HKCU for clicks to reach Arborclone (key, value
 /// name, "" for the key's default, and data): the class and the program
 /// that serves it, and the app's ID naming the class as its activator.
@@ -151,17 +165,40 @@ mod win {
     };
     use windows::UI::Notifications::{ToastNotification, ToastNotificationManager};
 
-    use super::{registry_keys_for, registry_values_for, target_for, Target};
+    use arborclone_core::APP_ID;
+
+    use super::{registry_keys_for, registry_values_for, tag, takes_back, target_for, Target};
 
     type Handler = Arc<dyn Fn(Target) + Send + Sync>;
 
     /// Show a notification (see [`super::toast_xml`]) as the app `aumid`.
-    pub fn show(aumid: &str, xml: &str) -> Result<()> {
+    /// One that matters more first takes "Moved to Arborclone's Trash" off the
+    /// screen, by its tag and under `aumid` only, so never another program's.
+    pub fn show(aumid: &str, xml: &str, target: Target) -> Result<()> {
         let doc = XmlDocument::new()?;
         doc.LoadXml(&HSTRING::from(xml))?;
         let toast = ToastNotification::CreateToastNotification(&doc)?;
+        if let Some(tag) = tag(target) {
+            toast.SetTag(&HSTRING::from(tag))?;
+            toast.SetGroup(&HSTRING::from(APP_ID))?;
+        }
+        if takes_back(target) {
+            if let Err(e) = take_back(aumid) {
+                // The other one is shown all the same.
+                tracing::warn!("taking a notification back: {e:?}");
+            }
+        }
         ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(aumid))?.Show(&toast)?;
         Ok(())
+    }
+
+    fn take_back(aumid: &str) -> windows::core::Result<()> {
+        let Some(tag) = tag(Target::Trash) else { return Ok(()) };
+        ToastNotificationManager::History()?.RemoveGroupedTagWithId(
+            &HSTRING::from(tag),
+            &HSTRING::from(APP_ID),
+            &HSTRING::from(aumid),
+        )
     }
 
     #[implement(INotificationActivationCallback)]
@@ -323,6 +360,22 @@ mod tests {
             "about:blank",
         ] {
             assert_eq!(target_for(other), None, "{other:?}");
+        }
+    }
+
+    /// Windows shows one notification after another, and sometimes keeps one
+    /// for minutes (D-122): only "Moved to Arborclone's Trash" can be taken
+    /// back, and only by one that asks for something or explains what was
+    /// stopped.
+    #[test]
+    fn only_moved_to_trash_is_taken_back_and_only_by_what_matters_more() {
+        for t in Target::ALL {
+            assert_eq!(tag(t).is_some(), t == Target::Trash, "{t:?} has a tag");
+            assert_eq!(
+                takes_back(t),
+                matches!(t, Target::Attention | Target::Home),
+                "{t:?} takes it back"
+            );
         }
     }
 

@@ -11,6 +11,17 @@ use crate::types::*;
 
 pub type DbResult<T> = rusqlite::Result<T>;
 
+/// How long a database that another program holds is waited for.
+const PATIENCE: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// What SQLite says on Windows when another program has one of the database's
+/// files open, or mapped: SQLite shortens the `-shm` file at the first start
+/// after a crash, which Windows refuses as long as it is mapped.
+fn held_by_another(e: &rusqlite::Error) -> bool {
+    use rusqlite::ErrorCode::{CannotOpen, SystemIoFailure};
+    cfg!(windows) && matches!(e.sqlite_error_code(), Some(CannotOpen | SystemIoFailure))
+}
+
 /// Migrations, applied in order; `PRAGMA user_version` records how many ran.
 const MIGRATIONS: &[&str] = &[
     // 1: initial schema
@@ -214,6 +225,29 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE items ADD COLUMN name_key TEXT;
     CREATE INDEX items_name ON items (name_key);
     "#,
+    // 13: many files deleted at once (D-118). `ops.gone_at`: when the file
+    // a step is about was seen to be gone here. `trash.gone_at` the same,
+    // `files` how many files went with the entry, `mass` the mass delete it
+    // is part of. Entries from before are part of none.
+    r#"
+    ALTER TABLE ops ADD COLUMN gone_at INTEGER;
+    ALTER TABLE trash ADD COLUMN gone_at INTEGER;
+    ALTER TABLE trash ADD COLUMN files INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE trash ADD COLUMN mass INTEGER;
+    CREATE INDEX trash_mass ON trash(mass) WHERE mass IS NOT NULL;
+    CREATE TABLE mass_deletes (
+        id INTEGER PRIMARY KEY,
+        drive_id INTEGER NOT NULL REFERENCES drives(id) ON DELETE CASCADE,
+        first_at INTEGER NOT NULL,
+        last_at INTEGER NOT NULL,
+        added_at INTEGER NOT NULL,
+        answered_at INTEGER
+    );
+    "#,
+    // 14: whether an item was seen in its folder on this computer since it
+    // is on record there or came back there (D-120). What is on record from
+    // before counts as seen, as it did.
+    "ALTER TABLE items ADD COLUMN seen_here INTEGER NOT NULL DEFAULT 1;",
 ];
 
 /// What search compares: an item's name, lowercased (Unicode).
@@ -234,6 +268,28 @@ pub struct NameHit {
 
 /// Rows of All activity kept for each drive (and for those of no drive).
 pub const ACTIVITY_KEPT_PER_DRIVE: i64 = 1000;
+
+/// One entry of a mass delete ([`Db::unanswered_entries`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MassEntry {
+    pub id: i64,
+    pub drive_id: DriveId,
+    pub path: RelPath,
+    pub files: i64,
+    pub mass: i64,
+}
+
+/// A mass delete as the database keeps it ([`Db::open_mass_deletes`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MassRow {
+    pub id: i64,
+    pub drive_id: DriveId,
+    pub first_at: i64,
+    /// When the last entry was added to it.
+    pub added_at: i64,
+    /// Its files still in the Trash.
+    pub files: i64,
+}
 
 /// The kind of a row that says a file was NOT downloaded: a program asked
 /// for it in the background and was refused.
@@ -318,6 +374,13 @@ pub struct Item {
     /// (Drime; D-048). `None`: not known, and content is compared instead.
     #[serde(default)]
     pub synced_tag: Option<String>,
+    /// Seen in its folder on this computer since it is on record or came
+    /// back (D-120). While it was not, its absence says nothing: it is put
+    /// there, and never taken for a delete made here. Read only:
+    /// [`Db::upsert_item`] sets it by its own rules, [`Db::note_seen_here`]
+    /// by hand.
+    #[serde(default)]
+    pub seen_here: bool,
 }
 
 impl Item {
@@ -335,6 +398,7 @@ impl Item {
             unsyncable: None,
             synced_sum: None,
             synced_tag: None,
+            seen_here: false,
         }
     }
 
@@ -464,7 +528,7 @@ fn remote_from(
     })
 }
 
-const ITEM_COLS: &str = "drive_id, path, is_dir, remote_id, remote_size, remote_mtime, remote_hash, local_state, pinned, synced_size, synced_mtime, synced_hash, local_size, local_mtime, dirty, unsyncable, synced_id, synced_sum, synced_tag";
+pub(crate) const ITEM_COLS: &str = "drive_id, path, is_dir, remote_id, remote_size, remote_mtime, remote_hash, local_state, pinned, synced_size, synced_mtime, synced_hash, local_size, local_mtime, dirty, unsyncable, synced_id, synced_sum, synced_tag, seen_here";
 
 pub(crate) fn item_row(r: &Row) -> DbResult<Item> {
     item_from_row(r)
@@ -491,6 +555,7 @@ fn item_from_row(r: &Row) -> DbResult<Item> {
         unsyncable: r.get(15)?,
         synced_sum: r.get(17)?,
         synced_tag: r.get(18)?,
+        seen_here: r.get(19)?,
     })
 }
 
@@ -548,15 +613,47 @@ fn trash_from_row(r: &Row) -> DbResult<TrashEntry> {
     })
 }
 
+fn insert_trash_row(c: &Connection, t: &TrashEntry) -> DbResult<i64> {
+    c.execute(
+        "INSERT INTO trash (drive_id, path, is_dir, size, deleted_at, remote_snapshot_json, status, note) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        params![
+            t.drive_id,
+            t.path.as_str(),
+            t.is_dir,
+            t.size,
+            t.deleted_at,
+            serde_json::to_string(&t.snapshot).unwrap_or_default(),
+            t.status,
+            t.note
+        ],
+    )?;
+    Ok(c.last_insert_rowid())
+}
+
 /// SQL condition "path is `?n` or below it", without LIKE (names may contain `%` or `_`).
 fn subtree_sql(col: &str, n: usize) -> String {
     format!("({col} = ?{n} OR ?{n} = '' OR substr({col}, 1, length(?{n}) + 1) = ?{n} || '/')")
 }
 
 impl Db {
+    /// Another program may have one of its files open for a moment: a virus
+    /// scanner, or a service that crashed and is not all gone yet. It is
+    /// waited for, up to [`PATIENCE`].
     pub fn open(path: &Path) -> DbResult<Self> {
-        let conn = Connection::open(path)?;
-        Self::init(conn)
+        let t = std::time::Instant::now();
+        let mut waited = false;
+        loop {
+            match Connection::open(path).and_then(Self::init) {
+                Err(e) if held_by_another(&e) && path.exists() && t.elapsed() < PATIENCE => {
+                    if !waited {
+                        tracing::warn!("the state database can't be opened yet: {e}; trying again");
+                        waited = true;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                }
+                r => return r,
+            }
+        }
     }
 
     /// A copy of the whole database as it is now, at `to` (one that is
@@ -919,7 +1016,7 @@ impl Db {
     pub fn clear_drive_state(&self, id: DriveId) -> DbResult<()> {
         let mut c = self.lock();
         let tx = c.transaction()?;
-        for t in ["items", "trash", "ops", "conflicts"] {
+        for t in ["items", "trash", "mass_deletes", "ops", "conflicts"] {
             tx.execute(&format!("DELETE FROM {t} WHERE drive_id = ?1"), [id])?;
         }
         tx.commit()
@@ -987,20 +1084,26 @@ impl Db {
         Self::upsert_item_on(&c, it)
     }
 
+    /// `seen_here` is not taken from `it`, whose copy can be old: a new item
+    /// was not seen here yet unless its content is here; one that comes back
+    /// out of the Trash has to be seen again; content that is here was seen.
     pub fn upsert_item_on(c: &Connection, it: &Item) -> DbResult<()> {
         let parent = it.path.parent().map(|p| p.as_str().to_string()).unwrap_or_default();
         let r = it.remote.as_ref();
         let s = it.synced.as_ref();
         let id = r.and_then(|r| r.id.clone()).or_else(|| s.and_then(|s| s.id.clone()));
         c.execute(
-            "INSERT INTO items (drive_id, path, parent_path, is_dir, remote_id, remote_size, remote_mtime, remote_hash, local_state, pinned, synced_size, synced_mtime, synced_hash, local_size, local_mtime, dirty, unsyncable, last_seen_remote, synced_id, synced_sum, synced_tag, name_key)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22)
+            "INSERT INTO items (drive_id, path, parent_path, is_dir, remote_id, remote_size, remote_mtime, remote_hash, local_state, pinned, synced_size, synced_mtime, synced_hash, local_size, local_mtime, dirty, unsyncable, last_seen_remote, synced_id, synced_sum, synced_tag, name_key, seen_here)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?9 = 'downloaded')
              ON CONFLICT(drive_id, path) DO UPDATE SET
                is_dir=excluded.is_dir, remote_id=excluded.remote_id, remote_size=excluded.remote_size, remote_mtime=excluded.remote_mtime,
                remote_hash=excluded.remote_hash, local_state=excluded.local_state, pinned=excluded.pinned, synced_size=excluded.synced_size,
                synced_mtime=excluded.synced_mtime, synced_hash=excluded.synced_hash, local_size=excluded.local_size, local_mtime=excluded.local_mtime,
                dirty=excluded.dirty, unsyncable=excluded.unsyncable, last_seen_remote=excluded.last_seen_remote,
-               synced_id=excluded.synced_id, synced_sum=excluded.synced_sum, synced_tag=excluded.synced_tag, name_key=excluded.name_key",
+               synced_id=excluded.synced_id, synced_sum=excluded.synced_sum, synced_tag=excluded.synced_tag, name_key=excluded.name_key,
+               seen_here = CASE WHEN excluded.local_state = 'downloaded' THEN 1
+                                WHEN items.local_state = 'trashed' AND excluded.local_state != 'trashed' THEN 0
+                                ELSE items.seen_here END",
             params![
                 it.drive_id,
                 it.path.as_str(),
@@ -1028,6 +1131,30 @@ impl Db {
             ],
         )?;
         Ok(())
+    }
+
+    /// `paths` are in their folders on this computer now (`seen`), or are to
+    /// come there and were not seen there yet (D-120). Paths not on record
+    /// are left out.
+    pub fn note_seen_here<'a>(
+        &self,
+        drive: DriveId,
+        paths: impl IntoIterator<Item = &'a RelPath>,
+        seen: bool,
+    ) -> DbResult<usize> {
+        let mut c = self.lock();
+        let tx = c.transaction()?;
+        let mut n = 0;
+        {
+            let mut st = tx.prepare_cached(
+                "UPDATE items SET seen_here = ?3 WHERE drive_id = ?1 AND path = ?2 AND seen_here != ?3",
+            )?;
+            for p in paths {
+                n += st.execute(params![drive, p.as_str(), seen])?;
+            }
+        }
+        tx.commit()?;
+        Ok(n)
     }
 
     /// Keep the digest of a synced file that was read after its record was
@@ -1116,10 +1243,17 @@ impl Db {
         Self::children_on(&c, drive, parent)
     }
 
+    /// The index is named: left to choose, SQLite reads the whole drive in
+    /// the order of its paths (D-130).
+    fn children_sql() -> String {
+        format!(
+            "SELECT {ITEM_COLS} FROM items INDEXED BY items_parent
+             WHERE drive_id = ?1 AND parent_path = ?2 AND path != '' ORDER BY path"
+        )
+    }
+
     pub fn children_on(c: &Connection, drive: DriveId, parent: &RelPath) -> DbResult<Vec<Item>> {
-        let mut st = c.prepare_cached(&format!(
-            "SELECT {ITEM_COLS} FROM items WHERE drive_id = ?1 AND parent_path = ?2 AND path != '' ORDER BY path"
-        ))?;
+        let mut st = c.prepare_cached(&Self::children_sql())?;
         let rows = st.query_map(params![drive, parent.as_str()], item_from_row)?;
         rows.collect()
     }
@@ -1222,21 +1356,7 @@ impl Db {
     // ---------------- trash ----------------
 
     pub fn insert_trash(&self, t: &TrashEntry) -> DbResult<i64> {
-        let c = self.lock();
-        c.execute(
-            "INSERT INTO trash (drive_id, path, is_dir, size, deleted_at, remote_snapshot_json, status, note) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-            params![
-                t.drive_id,
-                t.path.as_str(),
-                t.is_dir,
-                t.size,
-                t.deleted_at,
-                serde_json::to_string(&t.snapshot).unwrap_or_default(),
-                t.status,
-                t.note
-            ],
-        )?;
-        Ok(c.last_insert_rowid())
+        insert_trash_row(&self.lock(), t)
     }
 
     pub fn trash(&self, status: Option<&str>) -> DbResult<Vec<TrashEntry>> {
@@ -1269,12 +1389,259 @@ impl Db {
         st.query_row(params![drive, path.as_str()], trash_from_row).optional()
     }
 
+    /// The pending entries of the folders `path` is in, the outermost first.
+    pub fn pending_trash_above(&self, drive: DriveId, path: &RelPath) -> DbResult<Vec<TrashEntry>> {
+        let c = self.lock();
+        let mut st = c.prepare_cached(
+            "SELECT id, drive_id, path, is_dir, size, deleted_at, remote_snapshot_json, status, note FROM trash
+             WHERE drive_id = ?1 AND status = 'pending' AND is_dir AND path <> ''
+             AND substr(?2, 1, length(path) + 1) = path || '/' ORDER BY length(path)",
+        )?;
+        let rows = st.query_map(params![drive, path.as_str()], trash_from_row)?;
+        rows.collect()
+    }
+
+    /// The folder entry `id` becomes `parts`, each with how many files it
+    /// holds: deleted when it was, and part of the same mass delete.
+    pub fn split_trash(&self, id: i64, parts: &[(TrashEntry, i64)]) -> DbResult<()> {
+        let mut c = self.lock();
+        let tx = c.transaction()?;
+        for (t, files) in parts {
+            let new = insert_trash_row(&tx, t)?;
+            tx.execute(
+                "UPDATE trash SET files = ?2, (gone_at, mass) = (SELECT gone_at, mass FROM trash WHERE id = ?3) WHERE id = ?1",
+                params![new, files, id],
+            )?;
+        }
+        // Its files are counted with the parts from now on.
+        tx.execute(
+            "UPDATE trash SET status = 'restored', note = NULL, files = 0 WHERE id = ?1",
+            [id],
+        )?;
+        tx.commit()
+    }
+
     pub fn set_trash_status(&self, id: i64, status: &str, note: Option<&str>) -> DbResult<()> {
         self.lock().execute(
             "UPDATE trash SET status = ?2, note = ?3 WHERE id = ?1",
             params![id, status, note],
         )?;
         Ok(())
+    }
+
+    // ---------------- many files deleted at once (D-118) ----------------
+
+    /// The step for `path` is there because the file was seen to be gone at
+    /// `at`. `again`: reported now, so this is the time that counts;
+    /// otherwise a time noted before stays.
+    pub fn note_gone(&self, drive: DriveId, path: &RelPath, at: i64, again: bool) -> DbResult<()> {
+        self.lock().execute(
+            "UPDATE ops SET gone_at = CASE WHEN ?4 THEN ?3 ELSE coalesce(gone_at, ?3) END
+             WHERE drive_id = ?1 AND path = ?2 AND kind = 'reconcile' AND state = 'pending'",
+            params![drive, path.as_str(), at, again],
+        )?;
+        Ok(())
+    }
+
+    /// When `path` was seen to be gone, as its step has it.
+    pub fn gone_at(&self, drive: DriveId, path: &RelPath) -> DbResult<Option<i64>> {
+        self.lock()
+            .prepare_cached("SELECT max(gone_at) FROM ops WHERE drive_id = ?1 AND path = ?2 AND kind = 'reconcile'")?
+            .query_row(params![drive, path.as_str()], |r| r.get(0))
+    }
+
+    /// Whether steps for files that went are still on their way to the
+    /// Trash, or back out of it (D-113). One that was tried and waits for
+    /// its next try isn't counted.
+    pub fn deletes_under_way(&self, drive: DriveId) -> DbResult<bool> {
+        self.lock()
+            .prepare_cached(
+                "SELECT EXISTS (SELECT 1 FROM ops WHERE drive_id = ?1
+                 AND (kind = 'putback' OR (kind = 'reconcile' AND gone_at IS NOT NULL))
+                 AND (state = 'running' OR (state = 'pending' AND attempts = 0)))",
+            )?
+            .query_row([drive], |r| r.get(0))
+    }
+
+    /// A delete made here goes into the Trash: `files` files that went at
+    /// `gone_at`. With more than `many` of them within `within` ms it is
+    /// part of a mass delete: the one still open around that time, or a new
+    /// one with all the entries of that time.
+    pub fn insert_deleted(
+        &self,
+        t: &TrashEntry,
+        gone_at: i64,
+        files: i64,
+        now: i64,
+        (many, within): (i64, i64),
+    ) -> DbResult<i64> {
+        let mut c = self.lock();
+        let tx = c.transaction()?;
+        let id = insert_trash_row(&tx, t)?;
+        tx.execute(
+            "UPDATE trash SET gone_at = ?2, files = ?3 WHERE id = ?1",
+            params![id, gone_at, files],
+        )?;
+        let open: Option<i64> = tx
+            .prepare_cached(
+                "SELECT m.id FROM mass_deletes m WHERE m.drive_id = ?1 AND m.answered_at IS NULL
+                 AND ?2 BETWEEN m.first_at - ?3 AND m.last_at + ?3
+                 AND EXISTS (SELECT 1 FROM trash t WHERE t.mass = m.id AND t.status = 'pending' AND t.files > 0)
+                 ORDER BY m.id DESC LIMIT 1",
+            )?
+            .query_row(params![t.drive_id, gone_at, within], |r| r.get(0))
+            .optional()?;
+        let (mass, add) = match open {
+            Some(m) => (Some(m), vec![(id, gone_at)]),
+            None => {
+                let near: Vec<(i64, i64, i64)> = tx
+                    .prepare_cached(
+                        "SELECT id, gone_at, files FROM trash WHERE drive_id = ?1 AND status = 'pending'
+                         AND mass IS NULL AND gone_at BETWEEN ?2 - ?3 AND ?2 + ?3 ORDER BY gone_at, id",
+                    )?
+                    .query_map(params![t.drive_id, gone_at, within], |r| {
+                        Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+                    })?
+                    .collect::<DbResult<_>>()?;
+                // Every stretch of that length with enough files in it.
+                let mut add = std::collections::BTreeMap::new();
+                for (i, (_, from, _)) in near.iter().enumerate() {
+                    let stretch: Vec<_> = near[i..].iter().take_while(|(_, at, _)| *at <= from + within).collect();
+                    if stretch.iter().map(|(_, _, n)| n).sum::<i64>() > many {
+                        add.extend(stretch.iter().map(|(id, at, _)| (*id, *at)));
+                    }
+                }
+                if add.is_empty() {
+                    (None, Vec::new())
+                } else {
+                    tx.execute(
+                        "INSERT INTO mass_deletes (drive_id, first_at, last_at, added_at) VALUES (?1, ?2, ?2, ?3)",
+                        params![t.drive_id, gone_at, now],
+                    )?;
+                    (Some(tx.last_insert_rowid()), add.into_iter().collect())
+                }
+            }
+        };
+        if let Some(m) = mass {
+            for (id, at) in add {
+                tx.execute("UPDATE trash SET mass = ?2 WHERE id = ?1", params![id, m])?;
+                tx.execute(
+                    "UPDATE mass_deletes SET first_at = min(first_at, ?2), last_at = max(last_at, ?2), added_at = ?3 WHERE id = ?1",
+                    params![m, at, now],
+                )?;
+            }
+        }
+        tx.commit()?;
+        Ok(id)
+    }
+
+    /// The mass deletes nobody has answered yet that still have files in
+    /// the Trash, the first one first.
+    pub fn open_mass_deletes(&self) -> DbResult<Vec<MassRow>> {
+        let c = self.lock();
+        let mut st = c.prepare_cached(
+            "SELECT m.id, m.drive_id, m.first_at, m.added_at, sum(t.files) AS n
+             FROM mass_deletes m JOIN trash t ON t.mass = m.id
+             WHERE m.answered_at IS NULL AND t.status = 'pending'
+             GROUP BY m.id HAVING n > 0 ORDER BY m.id",
+        )?;
+        let rows = st.query_map([], |r| {
+            Ok(MassRow {
+                id: r.get(0)?,
+                drive_id: r.get(1)?,
+                first_at: r.get(2)?,
+                added_at: r.get(3)?,
+                files: r.get(4)?,
+            })
+        })?;
+        rows.collect()
+    }
+
+    /// The entries of a mass delete still in the Trash, folders before what
+    /// is in them.
+    pub fn mass_delete_entries(&self, mass: i64) -> DbResult<Vec<i64>> {
+        let c = self.lock();
+        let mut st = c.prepare_cached(
+            "SELECT id FROM trash WHERE mass = ?1 AND status = 'pending'
+             ORDER BY length(path) - length(replace(path, '/', '')), id",
+        )?;
+        let rows = st.query_map([mass], |r| r.get(0))?;
+        rows.collect()
+    }
+
+    /// The files of entry `id` came back because their main folder was not
+    /// deleted: nobody deleted them, so they are part of no mass delete. One
+    /// that is not more than `many` files without them was none.
+    pub fn was_no_delete(&self, id: i64, many: i64) -> DbResult<()> {
+        let mut c = self.lock();
+        let tx = c.transaction()?;
+        let mass: Option<i64> = tx
+            .query_row("SELECT mass FROM trash WHERE id = ?1", [id], |r| r.get(0))
+            .optional()?
+            .flatten();
+        if let Some(m) = mass {
+            tx.execute("UPDATE trash SET mass = NULL WHERE id = ?1", [id])?;
+            // Those restored or emptied by hand meanwhile were deleted too.
+            let left: i64 = tx.query_row("SELECT coalesce(sum(files), 0) FROM trash WHERE mass = ?1", [m], |r| {
+                r.get(0)
+            })?;
+            if left <= many && tx.execute("DELETE FROM mass_deletes WHERE id = ?1 AND answered_at IS NULL", [m])? > 0 {
+                tx.execute("UPDATE trash SET mass = NULL WHERE mass = ?1", [m])?;
+            }
+        }
+        tx.commit()
+    }
+
+    pub fn answer_mass_delete(&self, mass: i64, at: i64) -> DbResult<()> {
+        self.lock().execute(
+            "UPDATE mass_deletes SET answered_at = ?2 WHERE id = ?1 AND answered_at IS NULL",
+            params![mass, at],
+        )?;
+        Ok(())
+    }
+
+    /// What is still in the Trash of the mass deletes nobody has answered.
+    pub fn unanswered_entries(&self) -> DbResult<Vec<MassEntry>> {
+        let c = self.lock();
+        let mut st = c.prepare_cached(
+            "SELECT t.id, t.drive_id, t.path, t.files, t.mass FROM trash t JOIN mass_deletes m ON m.id = t.mass
+             WHERE t.status = 'pending' AND m.answered_at IS NULL ORDER BY t.id",
+        )?;
+        let rows = st.query_map([], |r| {
+            Ok(MassEntry {
+                id: r.get(0)?,
+                drive_id: r.get(1)?,
+                path: RelPath::from_normalized(r.get(2)?),
+                files: r.get(3)?,
+                mass: r.get(4)?,
+            })
+        })?;
+        rows.collect()
+    }
+
+    /// The entries of answered mass deletes still in the Trash: which
+    /// drive, which path, and when they were answered about.
+    pub fn mass_answers(&self) -> DbResult<Vec<(DriveId, RelPath, i64)>> {
+        let c = self.lock();
+        let mut st = c.prepare_cached(
+            "SELECT t.drive_id, t.path, m.answered_at FROM trash t JOIN mass_deletes m ON m.id = t.mass
+             WHERE t.status = 'pending' AND m.answered_at IS NOT NULL",
+        )?;
+        let rows = st.query_map([], |r| Ok((r.get(0)?, RelPath::from_normalized(r.get(1)?), r.get(2)?)))?;
+        rows.collect()
+    }
+
+    /// The paths of the pending entries beneath the folder `path`.
+    pub fn pending_trash_beneath(&self, drive: DriveId, path: &RelPath) -> DbResult<Vec<RelPath>> {
+        let c = self.lock();
+        let mut st = c.prepare_cached(&format!(
+            "SELECT path FROM trash WHERE drive_id = ?1 AND status = 'pending' AND path <> ?2 AND {}",
+            subtree_sql("path", 2)
+        ))?;
+        let rows = st.query_map(params![drive, path.as_str()], |r| {
+            Ok(RelPath::from_normalized(r.get(0)?))
+        })?;
+        rows.collect()
     }
 
     // ---------------- ops journal ----------------
@@ -1365,6 +1732,15 @@ impl Db {
         ))?;
         let rows = st.query_map([drive], op_from_row)?;
         rows.collect()
+    }
+
+    /// The waiting op `id` is about `path` now, with this payload.
+    pub fn redirect_op(&self, id: i64, path: &RelPath, payload: &serde_json::Value) -> DbResult<()> {
+        self.lock().execute(
+            "UPDATE ops SET path = ?2, payload_json = ?3, updated_at = ?4 WHERE id = ?1",
+            params![id, path.as_str(), payload.to_string(), now_ms()],
+        )?;
+        Ok(())
     }
 
     /// Whether another unfinished op of this kind than `not_this` waits.
@@ -1884,6 +2260,27 @@ mod tests {
         assert_eq!(items, vec!["a/b\u{FF1F}.txt", "a/plain-new.txt", "a/plain.txt"]);
     }
 
+    /// A folder's listing reads that folder's items, not the whole drive's,
+    /// and needs no sorting (D-130).
+    #[test]
+    fn a_listing_reads_only_its_folder() {
+        let dir = arborclone_testdir::tempdir().unwrap();
+        let db = Db::open(&dir.path().join("s.db")).unwrap();
+        let c = db.lock();
+        let mut st = c
+            .prepare(&format!("EXPLAIN QUERY PLAN {}", Db::children_sql()))
+            .unwrap();
+        let plan: Vec<String> = st
+            .query_map(params![1, "a"], |r| r.get(3))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        assert_eq!(
+            plan,
+            ["SEARCH items USING INDEX items_parent (drive_id=? AND parent_path=?)"]
+        );
+    }
+
     /// Schema 7 (D-047): rows from before have no digest of what was
     /// synced; one that is stored is read back, and goes with the synced
     /// version it describes.
@@ -2034,6 +2431,66 @@ mod tests {
                 id: Some(format!("id-{p}")),
             },
         )
+    }
+
+    /// The files of a database whose service crashed, held for a moment by
+    /// another program (a virus scanner, or the crashed service that Windows
+    /// has not cleared away yet): the next start waits, it doesn't give up.
+    #[cfg(windows)]
+    #[test]
+    fn a_database_that_another_program_holds_for_a_moment_is_waited_for() {
+        use std::os::windows::fs::OpenOptionsExt;
+        use std::os::windows::io::AsRawHandle;
+        use windows::Win32::Foundation::{CloseHandle, HANDLE};
+        use windows::Win32::System::Memory::{
+            CreateFileMappingW, MapViewOfFile, UnmapViewOfFile, FILE_MAP_READ, PAGE_READONLY,
+        };
+        for (held, mapped) in [
+            ("s.db", false),
+            ("s.db-wal", false),
+            ("s.db-shm", false),
+            ("s.db-shm", true),
+        ] {
+            let (dir, after) = (
+                arborclone_testdir::tempdir().unwrap(),
+                arborclone_testdir::tempdir().unwrap(),
+            );
+            let db = Db::open(&dir.path().join("s.db")).unwrap();
+            db.set_setting("kept", "yes").unwrap();
+            // As a crash leaves them: all three files, nothing put in order.
+            for n in ["s.db", "s.db-wal", "s.db-shm"] {
+                std::fs::copy(dir.path().join(n), after.path().join(n)).unwrap();
+            }
+            drop(db);
+            let p = after.path().join(held);
+            let (tx, rx) = std::sync::mpsc::channel();
+            let other = std::thread::spawn(move || {
+                let mut o = std::fs::OpenOptions::new();
+                o.read(true).share_mode(if mapped { 7 } else { 0 });
+                let f = o.open(&p).unwrap();
+                let map = mapped.then(|| unsafe {
+                    let m = CreateFileMappingW(HANDLE(f.as_raw_handle()), None, PAGE_READONLY, 0, 0, None).unwrap();
+                    (m, MapViewOfFile(m, FILE_MAP_READ, 0, 0, 0))
+                });
+                tx.send(()).unwrap();
+                std::thread::sleep(std::time::Duration::from_millis(1500));
+                if let Some((m, view)) = map {
+                    unsafe {
+                        UnmapViewOfFile(view).unwrap();
+                        CloseHandle(m).unwrap();
+                    }
+                }
+            });
+            rx.recv().unwrap();
+            let db = Db::open(&after.path().join("s.db"));
+            let db = db.unwrap_or_else(|e| panic!("{held}, mapped: {mapped}: {e}"));
+            assert_eq!(db.setting("kept").unwrap().as_deref(), Some("yes"), "{held}");
+            other.join().unwrap();
+        }
+        // One that can't be opened at all is said at once.
+        let t = std::time::Instant::now();
+        assert!(Db::open(Path::new(r"C:\no such folder\s.db")).is_err());
+        assert!(t.elapsed() < std::time::Duration::from_secs(1));
     }
 
     #[test]

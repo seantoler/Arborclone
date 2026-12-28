@@ -4,7 +4,7 @@
 
 ## In short
 
-- One extra workflow, **Drime trial**, with two choices: *Look only* (2 to 3 minutes) and *Look and run the checks* (30 to 40 minutes, a guess from today's round).
+- One extra workflow, **Drime trial**, with two choices: *Look only* (2 to 3 minutes) and *Look and run the checks* (30 to 40 minutes, a guess from today's round; longer when Drime is slow, 90 at most).
 - One drive, on a folder of its own inside `_synclone-test`. 39 results are expected; 12 and 16 (the 4 GB file), 11, 8a, 19a to 19c and 6b do not run or do not apply.
 - The kit's own report is never uploaded: it holds the account's email address (check 11 writes it, in both one-folder reports looked at). GitHub gets a new, much smaller one, and a check that has to prove itself first.
 - The first thing to learn is whether Drime answers GitHub's machines at all. That is what *Look only* is for.
@@ -54,7 +54,7 @@ The test machine's rounds keep covering it. If the trial goes well, a 1 GB file 
 | Clean-up, privacy check, report | 2 to 3 |
 | **Together** | **30 to 40** |
 
-In the test machine, on 26 Dec, the look, the checks and the clean-up together took 14 minutes, the checks 12 of them. The checks' figure was a guess: today's one-folder pass took 27.7 minutes with three clouds; the parts Drime takes part in add up to about 17. The job with the token stops after 60 minutes at the latest. GitHub's machines cost nothing for a public repository (read).
+In the test machine, on 26 Dec, the look, the checks and the clean-up together took 14 minutes, the checks 12 of them. The checks' figure was a guess: today's one-folder pass took 27.7 minutes with three clouds; the parts Drime takes part in add up to about 17. The kit is stopped after 60 minutes, the job with the token after 90 at the latest (raised from 40 and 60 on 27 Dec 2026: Drime was slow that day, and 40 were not enough for the checks in the test machine). GitHub's machines cost nothing for a public repository (read).
 
 ## How it starts
 
@@ -124,7 +124,7 @@ Known: Drime sits behind Cloudflare (seen from this PC, 26 Dec), a service that 
 | --- | --- | --- |
 | The plain request gets "403" or a web page in place of an answer, at the start | "Drime turned this machine away. No check was run." | Neither. Not a fault in Arborclone; the trial's answer is no. |
 | The plain request gets "401", or "missing the required scope" | "Drime doesn't accept the token" or "the token may not do this" | The token |
-| No answer at all | "Drime could not be reached" | The network or Drime |
+| No answer at all, three times, a minute apart (only the first request is tried again, and only when nothing answered) | "Drime could not be reached" | The network or Drime |
 | "429", or much longer times for plain request and rclone too | "Drime slowed us down", with how often. The kit waits 15, 30 and 60 seconds and stops when it goes on | Drime's limit |
 | Fine at the start, turned away later | "Drime stopped answering this machine after check N"; the rest counts as not run | Drime |
 | A check fails, and plain request and rclone work right then | "Failed, and Drime was answering": a possible fault | Arborclone or the kit. First repeated in the test machine |

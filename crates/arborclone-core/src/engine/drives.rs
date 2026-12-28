@@ -11,6 +11,7 @@ use arborclone_rclone::ConfigQuestion;
 use serde_json::{Map, Value};
 
 use super::apart::disk_step;
+use super::sync::missing_placeholders_key;
 use super::Engine;
 use crate::scope;
 use crate::types::*;
@@ -269,6 +270,9 @@ impl Engine {
         self.require_folder()?;
         d.id = self.db.insert_drive(&d)?;
         self.db.ensure_root(d.id)?;
+        // No older version's data here: what is missing at the first look
+        // was deleted (D-124).
+        self.db.set_setting(&missing_placeholders_key(d.id), "done")?;
         if let Err(e) = self.probe_drive(&mut d).await {
             tracing::warn!("could not read capabilities of {}: {e}", d.remote_name);
         }
@@ -629,6 +633,10 @@ impl Engine {
             // scan below finds the same work, and until it has put the
             // cloud-only files back, a step would take them for deleted.
             self.db.clear_ops(d.id)?;
+            // From here on the drive counts as connected, and its cloud-only
+            // files are not back yet: nothing that finds one of them missing
+            // may take it for deleted (D-126).
+            self.expect_cloud_only_back(&d)?;
         }
         d.state = DriveState::Connected;
         d.attention = None;
@@ -649,6 +657,24 @@ impl Engine {
             false,
         );
         Ok(d)
+    }
+
+    /// Disconnecting took the cloud-only files and folders of `d` out of its
+    /// folder. Each is on record as not seen there yet, until it is put back
+    /// (or found there: one that disconnecting could not take away). Before,
+    /// a late word from Windows about their going, or a look at the folder
+    /// that was due before all of them were back, put them into the Trash.
+    fn expect_cloud_only_back(&self, d: &Drive) -> Result<()> {
+        let rows = self.db.subtree(d.id, &RelPath::root())?;
+        let away = rows
+            .iter()
+            .filter(|r| r.local_state == LocalState::Placeholder && r.remote.is_some() && r.unsyncable.is_none())
+            .map(|r| &r.path);
+        self.db.note_seen_here(d.id, away, false)?;
+        // Nor does a delete that was reported before it was disconnected
+        // count any more: everything is looked at anew.
+        self.forget_all_said_deleted(d.id);
+        Ok(())
     }
 
     /// After a reconnect: bring the folder back in line with the records
@@ -677,8 +703,9 @@ impl Engine {
             if r.is_dir {
                 match st {
                     LocalStatus::Absent if r.remote.is_some() && r.local_state == LocalState::Placeholder => {
+                        self.not_seen_yet(d, &r.path)?;
                         if self.provider.is_populated(d, &parent) {
-                            self.provider.upsert_placeholders(d, &parent, &[r.meta()])?;
+                            self.show_here(d, &parent, &[r.meta()])?;
                         }
                     }
                     _ => self.enqueue_reconcile(d.id, &r.path, 0)?,
@@ -687,8 +714,9 @@ impl Engine {
             }
             match (r.local_state, st) {
                 (LocalState::Placeholder, LocalStatus::Absent) if r.remote.is_some() => {
+                    self.not_seen_yet(d, &r.path)?;
                     if self.provider.is_populated(d, &parent) {
-                        self.provider.upsert_placeholders(d, &parent, &[r.meta()])?;
+                        self.show_here(d, &parent, &[r.meta()])?;
                     }
                 }
                 (LocalState::Downloaded, LocalStatus::File(fp)) if r.synced.is_some() && r.local_base == Some(fp) => {
@@ -992,6 +1020,7 @@ impl Engine {
             }
             // Queued work is re-derived on reconnect (a scan and a full poll).
             self.db.clear_ops(id)?;
+            self.forget_all_said_deleted(id);
         }
         self.db.log_activity(
             Some(id),

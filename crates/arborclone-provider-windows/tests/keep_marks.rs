@@ -136,10 +136,18 @@ async fn a_file_freed_inside_a_kept_folder_stays_free_through_disconnect_and_con
     disconnect_and_connect(&h).await;
 
     wait_for("the folder is kept again", 30, || is_pinned(&h.local("docs"))).await;
-    wait_for("the freed file is shown again", 30, || {
-        h.local("docs/plain.txt").exists()
-    })
-    .await;
+    let shown = std::time::Instant::now();
+    while !h.local("docs/plain.txt").exists() {
+        assert!(
+            shown.elapsed() < std::time::Duration::from_secs(30),
+            "timed out waiting for: the freed file is shown again; on record: {:?}; in the Trash: {:?}; steps: {:?}; populated: {}",
+            h.item("docs/plain.txt"),
+            h.eng.trash_list().unwrap(),
+            h.eng.db.ops_for(h.d.id).unwrap(),
+            h.prov.is_populated(&h.d, &rp("docs"))
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
     // Long enough for a download to have come, by Windows or by Arborclone.
     h.eng.scan_drive(h.d.id).unwrap();
     h.poll().await;

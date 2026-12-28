@@ -1328,6 +1328,27 @@ impl Daemon {
         }
     }
 
+    /// "This includes 251 files of Books that were deleted at once.", one
+    /// sentence for each unanswered delete that emptying `ids` would touch.
+    fn deleted_at_once(&self, ids: &[i64]) -> Result<Vec<String>> {
+        let names = self.drive_names()?;
+        Ok(self
+            .engine
+            .unanswered_in(ids)?
+            .into_iter()
+            .map(|m| {
+                let one = m.files == 1;
+                format!(
+                    "This includes {} file{} of {} that {} deleted at once.",
+                    m.files,
+                    if one { "" } else { "s" },
+                    names.get(&m.drive_id).map(String::as_str).unwrap_or("a drive"),
+                    if one { "was" } else { "were" }
+                )
+            })
+            .collect())
+    }
+
     fn drive_names(&self) -> Result<std::collections::HashMap<DriveId, String>> {
         Ok(self
             .engine
@@ -1568,6 +1589,30 @@ impl Daemon {
                 }));
             }
         }
+        // Many files of a drive deleted at once (D-118): put them back, or
+        // leave them. Until then nothing empties them by itself.
+        for m in e.mass_deletes()? {
+            let one = m.files == 1;
+            items.push(json!({
+                "kind": "deleted",
+                "mass_id": m.id,
+                "drive_id": m.drive_id,
+                "files": m.files,
+                "at": m.at,
+                "title": format!(
+                    "{} file{} of {} {} deleted",
+                    m.files,
+                    if one { "" } else { "s" },
+                    name(m.drive_id),
+                    if one { "was" } else { "were" }
+                ),
+                "text": format!(
+                    "{} in {} and still in the cloud.",
+                    if one { "It's" } else { "They're" },
+                    arborclone_core::trash_name()
+                ),
+            }));
+        }
         let mut out: Vec<(attention::Shown, Value)> = items
             .into_iter()
             .map(|mut v| {
@@ -1578,6 +1623,7 @@ impl Daemon {
                         (format!("conflict:{id}"), false, id)
                     }
                     "folder" => ("folder".to_string(), true, 0),
+                    "deleted" => (format!("deleted:{}", v["mass_id"]), true, 0),
                     "move_open" => ("move_open".to_string(), true, 0),
                     "move" => {
                         let id = v["move_id"].as_str().unwrap_or("");
@@ -1747,6 +1793,9 @@ impl Daemon {
                     // The newest trash entry: the tray tells the user once per
                     // new delete (item 16 of the alpha.1 trial list).
                     "trash_latest": e.trash_list()?.iter().map(|t| t.id).max().unwrap_or(0),
+                    // A drive's main folder that was not let go (D-117): the
+                    // tray says once how to take it off this computer.
+                    "kept": e.last_kept(),
                     "conflicts": conflicts,
                     "unsyncable": unsyncable,
                     "drives_needing_attention": held + sign_in + empty,
@@ -2427,10 +2476,14 @@ impl Daemon {
             }
             "trash.list" => {
                 let names = self.drive_names()?;
+                let asked = e.always_asked()?;
                 serde_json::to_value(
                     e.trash_list()?
                         .into_iter()
-                        .map(|t| json!({"id": t.id, "drive_id": t.drive_id, "drive": names.get(&t.drive_id), "path": t.path, "is_dir": t.is_dir, "size": t.size, "deleted_at": t.deleted_at}))
+                        .map(|t| {
+                            let always = asked.contains(&(t.drive_id, t.path.clone()));
+                            json!({"id": t.id, "drive_id": t.drive_id, "drive": names.get(&t.drive_id), "path": t.path, "is_dir": t.is_dir, "size": t.size, "deleted_at": t.deleted_at, "always_ask": always})
+                        })
                         .collect::<Vec<_>>(),
                 )?
             }
@@ -2444,6 +2497,28 @@ impl Daemon {
                         .ok_or_else(|| anyhow!("which trash entry?"))?;
                     e.restore_trash(id, None)?;
                     json!({"restored": 1})
+                }
+            }
+            // Asked right before `ids` are emptied: what must be asked about
+            // whatever "Ask before emptying the Trash" says (D-118).
+            "trash.question" => {
+                let ids: Vec<i64> = serde_json::from_value(p.get("ids").cloned().unwrap_or_default())
+                    .context("which trash entries?")?;
+                let includes = self.deleted_at_once(&ids)?;
+                json!({ "always_ask": !includes.is_empty(), "includes": includes })
+            }
+            // The two answers to a mass delete's item in Needs attention
+            // (D-118).
+            "trash.put_back" | "trash.leave" => {
+                let id = p
+                    .get("id")
+                    .and_then(Value::as_i64)
+                    .ok_or_else(|| anyhow!("which files?"))?;
+                if method == "trash.put_back" {
+                    json!({"restored": e.put_back_mass_delete(id)?})
+                } else {
+                    e.leave_mass_delete(id)?;
+                    json!({})
                 }
             }
             "trash.empty" => {
@@ -2462,8 +2537,13 @@ impl Daemon {
                     total_size: entries.iter().map(|t| t.size).sum(),
                 };
                 if !p.get("confirm").and_then(Value::as_bool).unwrap_or(false) {
+                    let ids: Vec<i64> = entries.iter().map(|t| t.id).collect();
+                    let mut includes = self.deleted_at_once(&ids)?.join(" ");
+                    if !includes.is_empty() {
+                        includes.push(' ');
+                    }
                     bail!(
-                        "this deletes {} item(s), {} bytes, from the cloud (to the service's own trash where it has one). Confirm with --yes",
+                        "this deletes {} item(s), {} bytes, from the cloud (to the service's own trash where it has one). {includes}Confirm with --yes",
                         summary.count,
                         summary.total_size
                     );
@@ -2589,8 +2669,9 @@ impl Daemon {
                 let mut n = 0;
                 for (shown, item) in &all {
                     // Nothing syncs until the folder is back, or the file
-                    // is closed: these stay.
-                    if item["kind"] == "folder" || item["kind"] == "move_open" {
+                    // is closed, and only an answer settles a mass delete:
+                    // these stay.
+                    if item["kind"] == "folder" || item["kind"] == "move_open" || item["kind"] == "deleted" {
                         continue;
                     }
                     if key.is_some_and(|k| k != shown.key) || attention::hidden(&d, shown) {

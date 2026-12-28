@@ -796,13 +796,15 @@ fn needs_attention_shows_one_row_per_item_and_one_per_conflict() {
         g(json!({"kind": "unsyncable", "path": "a?.txt", "key": "unsyncable:1:a?.txt", "title": "\u{201c}a?.txt\u{201d} is not synced",
          "text": "x", "at": NOW - HOUR, "local_path": "C:\\A\\Audiobooks\\a？.txt"})),
         o(json!({"kind": "drive", "key": "drive:2", "title": "Syncing has stopped", "text": "x", "at": NOW - HOUR})),
+        g(json!({"kind": "deleted", "key": "deleted:3", "mass_id": 3, "title": "251 files of Audiobooks were deleted",
+         "text": "They're in Arborclone's Trash and still in the cloud.", "at": NOW - MIN})),
     ]});
     let m = model(&i);
-    assert_eq!(m.attention_count, 7, "the bell counts the rows");
+    assert_eq!(m.attention_count, 8, "the bell counts the rows");
     let tones: Vec<&str> = m.notices.iter().map(|n| n.tone).collect();
     assert_eq!(
         tones,
-        vec!["problem", "conflict", "conflict", "action", "action", "info", "problem"]
+        vec!["problem", "conflict", "conflict", "action", "action", "info", "problem", "action"]
     );
 
     let failed = &m.notices[0];
@@ -841,7 +843,14 @@ fn needs_attention_shows_one_row_per_item_and_one_per_conflict() {
     );
     assert_eq!(m.notices[5].path.as_deref(), Some("C:\\A\\Audiobooks\\a？.txt"));
     assert!(m.notices[6].actions.is_empty());
-    assert!(m.notices.iter().all(|n| n.key.is_some()));
+    // Many files deleted at once (D-118): one of its two buttons answers
+    // it, so there is no x.
+    let del = &m.notices[7];
+    assert_eq!(del.title, "251 files of Audiobooks were deleted");
+    let labels: Vec<_> = del.actions.iter().map(|a| (a.id, a.label)).collect();
+    assert_eq!(labels, [("put_back", "Put them back"), ("leave", "Leave in Trash")]);
+    assert_eq!((del.mass_id, del.key.as_deref()), (Some(3), None));
+    assert!(m.notices[..7].iter().all(|n| n.key.is_some()));
 }
 
 #[test]

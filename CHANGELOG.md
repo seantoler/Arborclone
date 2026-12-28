@@ -12,10 +12,23 @@ What changed for people who use Arborclone. The release notes on the [Releases p
 - **Download now**, on a file or folder that is only in the cloud: downloads it once, without marking it as always kept. It doesn't start when there isn't enough room on the disk, and says how much is missing.
 - **Open on the web**, on an open drive in the panel, and on single files and folders where the service has a page for them.
 - **Delete from the cloud**, on a single item in Arborclone's Trash. It asks first, as Empty Trash does.
+- **A question when many files go at once.** When more than 100 files of a drive are deleted within a minute, Needs attention says so, with **Put them back** and **Leave in Trash**. Until you answer, "Empty the Trash by itself" leaves those files alone, and Empty Trash asks first and names them, also with "Ask before emptying the Trash" off.
 
 ### Fixed
 
 - **Deleting a drive's main folder for good (Shift+Delete) no longer puts all its files in Arborclone's Trash.** The empty folder stayed and the drive was still connected, so emptying the Trash would have deleted those files in the cloud. Now they come back as files that are only in the cloud. If you did this with 0.1.0-alpha.4 or earlier, choose **Restore all** in the Trash before you empty it.
+- **A file restored from Arborclone's Trash stays restored.** When its folder was deleted after it and was still in the Trash, emptying the Trash deleted the restored file from the cloud with the folder.
+- **A restored file can no longer end up in the Trash again by itself.** It could when its folder had been deleted too and was opened, for example in a File Explorer window, at the moment the file came back; emptying the Trash then deleted it from the cloud. In 0.1.0-alpha.4 and earlier, look at the Trash again after **Restore all**, before you empty it.
+- A file you rename to a name that is deleted in the cloud at the same moment stays where it is. Before, it could be moved to the Recycle Bin.
+- A folder with the same name as one in Arborclone's Trash now syncs at once. Before, new files in it were not uploaded until the Trash was emptied.
+- A file you restore right after deleting the folder it was in comes back, instead of going to the Trash with the folder.
+- After a crash, Arborclone could fail to start again if a virus scanner was looking at its database at that moment. It waits now.
+- When you delete many files, "Moved to Arborclone's Trash" is shown once, not again and again, and it makes way when something more important comes.
+- Files deleted in the first minute after a drive was connected could come back by themselves. They go to Arborclone's Trash now.
+- **A file or folder renamed here and in the cloud at about the same time** could end up in Arborclone's Trash although nobody deleted it, for example a folder renamed to a name that the cloud had just given to another one, or a file you renamed while its folder got another name in the cloud. Emptying the Trash then deleted those files from the cloud. They stay now, or come back as files that are only in the cloud. Now and then one of them is there twice, or an entry that can't be opened is left; nothing is lost with either, and you can delete the one you don't need.
+- **Disconnecting a drive and connecting it again** could put files that are only in the cloud into Arborclone's Trash, if Arborclone looked at the folder before all of them were back in it. Emptying the Trash then deleted them from the cloud. If you did this with 0.1.0-alpha.4 or earlier, look at the Trash before you empty it.
+- A drive whose folder was deleted by another program could get an empty folder back and stay connected. It is disconnected now, as it should be; nothing in the cloud changes.
+- Renaming a folder in File Explorer could be refused with "Access is denied" when Arborclone was looking at what is in it, which it does once a minute. It lets go of the folder now.
 - One drive that couldn't sync and had many files waiting, for example a paused one, could stop all other drives from syncing.
 - **Save a report** hides more: your user name and the names of files and folders in every form they are written in the logs, also of files that are long gone, and this computer's name. In 0.1.0-alpha.4 a report can still show some of them, so look through one before you share it.
 - The panel no longer calls a file "Downloaded" when a program, such as File Explorer making a preview, asked for it in the background and Arborclone did not download it.
@@ -27,7 +40,10 @@ What changed for people who use Arborclone. The release notes on the [Releases p
 
 ### Changed
 
+- **A drive's main folder can't be deleted or moved away in File Explorer any more** while Arborclone is running; that used to disconnect the drive. A notification says how to take the drive off this computer: **Remove…** in Arborclone. Files that Windows deleted first come back as files that are only in the cloud. Renaming the folder still renames the drive.
+- "There isn't enough space" now says that the size needed includes room to spare.
 - The Trash has two icons on each item, **Restore to File Explorer** and **Delete from the cloud**, instead of the word Restore. A folder has the folder's picture and its size.
+- Drives with very many files are checked much faster, and their folders open faster.
 - Deleting a folder with many files reaches Arborclone's Trash faster: the cloud is asked about the folder, not about every file in it.
 
 ## 0.1.0-alpha.4 (23 December 2026)

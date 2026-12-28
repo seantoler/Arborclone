@@ -17,12 +17,21 @@ fn rclone() -> std::path::PathBuf {
 static SIGN_IN_PORT: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 async fn start(dir: &arborclone_testdir::TempDir) -> std::sync::Arc<RcloneDaemon> {
+    start_with(dir, false).await
+}
+
+/// `detailed`: rclone's log says every step, to the microsecond.
+async fn start_with(dir: &arborclone_testdir::TempDir, detailed: bool) -> std::sync::Arc<RcloneDaemon> {
     let mut cfg = DaemonConfig::new(rclone());
     // Data safety: never touch the user's real rclone config.
     let conf = dir.path().join("rclone.conf");
     std::fs::write(&conf, "").unwrap();
     cfg.config_file = Some(conf);
     cfg.log_file = Some(dir.path().join("rclone.log"));
+    if detailed {
+        cfg.detailed.store(true, std::sync::atomic::Ordering::SeqCst);
+        cfg.extra_args = vec!["--log-format".into(), "date,time,microseconds".into()];
+    }
     RcloneDaemon::start(cfg).await.expect("rclone rcd starts")
 }
 
@@ -322,6 +331,42 @@ async fn oauth_flow_starts_browser_server_and_can_be_cancelled() {
     d.shutdown().await;
 }
 
+/// What happened when, in one test. Printed only if the test fails, with
+/// rclone's own log beside it: on the Mac the last page of a sign-in
+/// sometimes comes back cut off (`IncompleteMessage`), and which side ended
+/// first is what tells why.
+#[derive(Clone)]
+struct Order {
+    log: std::path::PathBuf,
+    seen: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+}
+
+impl Order {
+    fn new(log: std::path::PathBuf) -> Self {
+        Order {
+            log,
+            seen: Default::default(),
+        }
+    }
+    fn note(&self, what: impl std::fmt::Display) {
+        let at = chrono::Local::now().format("%H:%M:%S%.6f");
+        self.seen.lock().unwrap().push(format!("{at}  {what}"));
+    }
+}
+
+/// Prints an [`Order`] when the test that holds it panics.
+struct PrintIfItFails(Order);
+
+impl Drop for PrintIfItFails {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            let seen = self.0.seen.lock().map(|s| s.join("\n")).unwrap_or_default();
+            let log = std::fs::read_to_string(&self.0.log).unwrap_or_else(|e| format!("(not read: {e})"));
+            eprintln!("The order of events:\n{seen}\nrclone's log:\n{log}");
+        }
+    }
+}
+
 /// Finding 5 of the 4 Dec retest: adding OneDrive opened two browser tabs.
 /// rclone opened the sign-in page itself, and Arborclone opened it too; the
 /// second tab came back after rclone's listener had closed ("localhost
@@ -331,7 +376,9 @@ async fn oauth_flow_starts_browser_server_and_can_be_cancelled() {
 async fn sign_in_opens_the_page_once_and_ends_on_a_arborclone_page() {
     let _port = SIGN_IN_PORT.lock().await;
     let dir = arborclone_testdir::tempdir().unwrap();
-    let d = start(&dir).await;
+    let order = Order::new(dir.path().join("rclone.log"));
+    let _print = PrintIfItFails(order.clone());
+    let d = start_with(&dir, true).await;
     let c = d.client();
     let c2 = c.clone();
     // Set when Arborclone offers the page: a person can only open it then.
@@ -339,6 +386,7 @@ async fn sign_in_opens_the_page_once_and_ends_on_a_arborclone_page() {
     // page, so the job ended with the page never offered.)
     let offered = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let offered2 = offered.clone();
+    let seen = order.clone();
     let browser = tokio::spawn(async move {
         // The person's browser: open the page Arborclone was given, sign in
         // (here: come straight back with a made-up code), read the result.
@@ -355,16 +403,23 @@ async fn sign_in_opens_the_page_once_and_ends_on_a_arborclone_page() {
                         .redirect(reqwest::redirect::Policy::none())
                         .build()
                         .unwrap();
-                    let r = http.get(&url).send().await.unwrap();
+                    seen.note("the browser opens the sign-in page");
+                    let r = http.get(&url).send().await;
+                    seen.note(format!(
+                        "the sign-in page answered: {:?}",
+                        r.as_ref().map(|r| r.status())
+                    ));
+                    let r = r.unwrap();
                     assert!(r.status().is_redirection(), "{}", r.status());
-                    let page = http
+                    seen.note("the browser comes back with the code");
+                    let r = http
                         .get(format!("http://127.0.0.1:53682/?state={state}&code=made-up"))
                         .send()
-                        .await
-                        .unwrap()
-                        .text()
-                        .await
-                        .unwrap();
+                        .await;
+                    seen.note(format!("the last page began: {:?}", r.as_ref().map(|r| r.status())));
+                    let page = r.unwrap().text().await;
+                    seen.note(format!("the last page ended: {:?}", page.as_ref().map(|p| p.len())));
+                    let page = page.unwrap();
                     return Some(page);
                 }
             }
@@ -377,6 +432,7 @@ async fn sign_in_opens_the_page_once_and_ends_on_a_arborclone_page() {
     let mut ev = |e: config_flow::FlowEvent| {
         if let config_flow::FlowEvent::OpenBrowser(_) = e {
             opened += 1;
+            order.note("Arborclone offers the sign-in page");
             offered.store(true, std::sync::atomic::Ordering::SeqCst);
         }
     };
@@ -388,11 +444,15 @@ async fn sign_in_opens_the_page_once_and_ends_on_a_arborclone_page() {
     // The made-up code is refused by Google (or there is no network): the
     // sign-in fails and the half-made remote is removed. What matters here
     // is how it went up to that point.
-    let _ = tokio::time::timeout(
+    let ended = tokio::time::timeout(
         Duration::from_secs(90),
         create_remote(c.as_ref(), "od", "onedrive", Map::new(), &mut ask, &mut ev, &settings),
     )
     .await;
+    order.note(format!(
+        "the sign-in is over for Arborclone: {:?}",
+        ended.map(|r| r.map(|_| ()).map_err(|e| e.kind))
+    ));
     let page = browser.await.unwrap().expect("the sign-in page was offered");
     assert_eq!(opened, 1, "Arborclone opens the sign-in page exactly once");
     let log = std::fs::read_to_string(dir.path().join("rclone.log")).unwrap();

@@ -22,8 +22,10 @@ pub(crate) struct AppState {
     quitting: AtomicBool,
     /// The last menu shown, to rebuild it only when something changed.
     menu_key: std::sync::Mutex<String>,
-    /// The newest trash entry already told about (None: not read yet).
-    trash_seen: std::sync::Mutex<Option<i64>>,
+    /// What of the Trash was told already.
+    trash_seen: std::sync::Mutex<arborclone_app::notify::TrashWatch>,
+    /// The last main folder kept that was told of (D-117).
+    kept_seen: std::sync::Mutex<Option<i64>>,
     /// Attention items already told in a notification (UI batch 2).
     attention_seen: std::sync::Mutex<arborclone_app::notify::AttentionWatch>,
     /// When the service last said that it moves its folder.
@@ -59,6 +61,7 @@ pub fn run() {
         quitting: AtomicBool::new(false),
         menu_key: Default::default(),
         trash_seen: Default::default(),
+        kept_seen: Default::default(),
         attention_seen: Default::default(),
         move_seen: Default::default(),
         finished_seen: Default::default(),
@@ -455,13 +458,19 @@ async fn refresh_menu(app: &AppHandle, st: &AppState) {
             .await
             .map(|v| v["ui"].clone())
             .unwrap_or(Value::Null);
-        notify_new_trash(app, st, s["trash_latest"].as_i64().unwrap_or(0), &ui);
+        let kept = arborclone_app::notify::kept_notice(&s["kept"], &mut st.kept_seen.lock().unwrap());
+        if let Some(text) = kept {
+            notify(app, &ui, &text, Target::Home);
+        }
         if let Ok(a) = st.client.call("attention", json!({})).await {
             let told = st.attention_seen.lock().unwrap().new_items(&a, &ui);
             for title in told {
                 notify(app, &ui, &title, Target::Attention);
             }
         }
+        // After what matters more, which would otherwise wait behind it
+        // (D-122).
+        notify_new_trash(app, st, s["trash_latest"].as_i64().unwrap_or(0), &ui);
         // Uploads and downloads that finished since the last look, asked
         // by number so a quick one between two looks is not missed.
         let after = *st.finished_seen.lock().unwrap();
@@ -570,7 +579,7 @@ fn notify(app: &AppHandle, ui: &Value, body: &str, target: Target) {
     let sound = arborclone_app::notify::sound_for(ui);
     if installed() {
         // The click comes back through the class served at start.
-        if let Err(e) = toast::show(toast::APP_USER_MODEL_ID, &toast::toast_xml(body, target, sound)) {
+        if let Err(e) = toast::show(toast::APP_USER_MODEL_ID, &toast::toast_xml(body, target, sound), target) {
             tracing::warn!("a notification: {e:?}");
         }
         return;
@@ -722,22 +731,18 @@ fn free_space(path: String) -> Option<u64> {
 }
 
 fn notify_new_trash(app: &AppHandle, st: &AppState, latest: i64, ui: &Value) {
-    let mut seen = st.trash_seen.lock().unwrap();
-    let next = latest.max(seen.unwrap_or(0));
-    let before = seen.replace(next);
-    if let Some(b) = before {
-        if latest > b {
-            drop(seen);
-            notify(
-                app,
-                ui,
-                &format!(
-                    "Moved to {}. Nothing has been deleted from the cloud.",
-                    arborclone_core::trash_name()
-                ),
-                Target::Trash,
-            );
-        }
+    let now = arborclone_core::db::now_ms();
+    let told = st.trash_seen.lock().unwrap().new_delete(latest, now);
+    if told {
+        notify(
+            app,
+            ui,
+            &format!(
+                "Moved to {}. Nothing has been deleted from the cloud.",
+                arborclone_core::trash_name()
+            ),
+            Target::Trash,
+        );
     }
 }
 

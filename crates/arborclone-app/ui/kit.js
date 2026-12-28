@@ -424,6 +424,9 @@ document.addEventListener('keydown', (e) => {
 
 // "Try again" on the missing folder (D-092), in the panel and in Settings.
 const NOT_FOUND = 'Still not there. If it is on another disk, check that the disk is connected.';
+// Under both "There isn't enough space": the size asked for is not the
+// file's own (a small picture asks for about 1 GB).
+const ROOM_TO_SPARE = "The size needed includes room to spare, so that the disk doesn't fill up.";
 
 // ------------------------------------------------------------------- fades
 // A list that scrolls fades at the bottom while more is below, and at the

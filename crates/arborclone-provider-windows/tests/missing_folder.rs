@@ -188,8 +188,10 @@ async fn missing_while_connected(replace: bool) {
     look_again_and_again(&h).await;
     assert!(h.eng.trash_list().unwrap().is_empty());
     assert_eq!(items(&h), before);
-    // A drive's own folder deleted is a disconnect, as before.
-    ps(&format!("Remove-Item -LiteralPath {} -Recurse -Force", q(&h.local(""))));
+    // A drive's own folder that went without Windows asking us, as while
+    // Arborclone is closed, is a disconnect, as before. (Asked, Arborclone
+    // says no: D-117, `delete_main_folder.rs`.)
+    std::fs::remove_dir_all(h.local("")).unwrap();
     wait_for("the drive disconnected", 30, || {
         let _ = h.eng.scan_drive(h.d.id);
         h.eng.drive(h.d.id).unwrap().state == DriveState::Disconnected

@@ -57,3 +57,5 @@ tray-icon-check,20261215-213500,kit,Windows places the icon off by part of a pix
 tray-panel-check,20261219-144510,kit,it waited for a Quit window that was gone
 desktop-checks,20261209-192312,kit,the files it starts from could not be made (D-055)
 16,20261226-102120,kit,"a Windows driver kept the machine awake, which the check's one look beforehand had not seen"
+install,20261227-061643,kit,the installer had been built as a developer build (without ARBORCLONE_DISTRIBUTION)
+drime-trial,20261227-075141,cloud,Drime answered three to five times slower than the day before and the 40 minutes ran out

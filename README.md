@@ -73,6 +73,7 @@ A right-click on the icon gives a short menu with **Pause all**, **Settings** an
 - **Changes upload by themselves**, a few seconds after you save. Changes made elsewhere show up within minutes; opening a folder checks it sooner. To check now, open the panel, click **•••** on the drive and choose **Refresh**.
 - **When a file changed in two places**, Arborclone keeps both copies. One of them is called `name (conflict - <computer> <date>)`. The panel lists it under **Needs attention** (the bell). **Show in folder** takes you to the files. When you have sorted them out, choose **Mark as done**.
 - **Disconnecting** a cloud drive (in the panel, **•••** on the drive, then **Disconnect…**) stops syncing it. Its folder stays, with the files you downloaded and any changes not uploaded yet, as ordinary files; files that are only in the cloud are removed from this computer. Nothing is deleted in the cloud. **Connect again** picks up where it left off: changes made in the meantime, on either side, sync by the usual rules.
+- **A cloud drive's own folder can't be deleted or moved away in File Explorer** while Arborclone is running. File Explorer says "The cloud operation is invalid", and a notification says where to go: **•••** on the drive, then **Remove…**. Files inside that Windows deleted first come back as cloud-only files; a file that wasn't uploaded yet can be lost if you delete for good (Shift+Delete). Renaming the folder is fine and renames the drive.
 - **Moving a file or folder out of a cloud drive copies it.** Drag it to another folder, or to another cloud drive, and the original stays in the cloud (it shows again as a cloud-only file). A move within one cloud drive is an ordinary move.
 - **When something needs you**, the tray icon gets an amber mark and the bell in the panel shows a number. Click the bell to see what it is.
 - **If the folder you connected is renamed or deleted in the cloud**, it shows under **Needs attention**. That drive stops syncing, and nothing on your computer is removed. The message says what to do.
@@ -97,6 +98,7 @@ Deleting a file or folder in the Arborclone folder **does not delete it from the
 - **Delete from the cloud** (the bin on an item) deletes only that item in the cloud. It asks first, too, unless you turned that off.
 - **Empty Trash…** deletes everything in the Trash from the cloud. It asks first, unless you turned that off. Where a service has a trash of its own (Google Drive and OneDrive do), the files go there, so you can still get them back on its website for a while.
 - The Trash can empty itself after 7, 30 or 90 days. This is off unless you turn it on in **Settings**, **General**.
+- When more than 100 files of a drive are deleted within a minute, Arborclone asks about them under **Needs attention**: **Put them back** or **Leave in Trash**. Until you answer, the Trash doesn't empty those files by itself.
 - If the file changed in the cloud after you deleted it here, emptying the trash keeps it and restores it instead.
 
 Files deleted in the cloud are removed here too. If you had downloaded them, the local copy goes to the Windows Recycle Bin.

@@ -22,7 +22,7 @@ This document is the complete brief for Claude Code. It is written so an agent c
 | Auto download of changes | Remote changes to files that are downloaded locally are applied, subject to the conflict rules in §5. |
 | Conflict safety | A file that is open or has unsynced local edits is never overwritten by a remote change. |
 | Queued deletes | Deleting locally does NOT delete from the cloud. It adds an entry to the app's trash queue. Cloud deletion happens only when the user chooses "Empty trash" in the tray / menu bar menu. Entries can be restored. |
-| Unmount, not delete | Removing a cloud drive (or deleting its top-level folder) only disconnects it. It never deletes anything in the cloud. |
+| Unmount, not delete | Removing a cloud drive only disconnects it. It never deletes anything in the cloud. Its top-level folder can't be deleted or moved away while Arborclone runs (D-117). |
 | Simple setup | "Add cloud storage" wizard with plain language. rclone terms ("remote", "backend", "mount") stay out of the default UI; they are allowed only in advanced settings and explanatory notes (§6.4). |
 | Existing rclone remotes | Remotes already in the user's rclone config appear automatically as cloud drives. |
 
@@ -176,7 +176,7 @@ The same API OneDrive, Google Drive and Dropbox use.
 - "Downloads stay": mark every hydrated file as pinned so Windows Storage Sense never dehydrates it automatically. (Setting: allow Storage Sense to manage space, off by default.)
 - Local change detection: the Cloud Files API does not report content edits. Run a `ReadDirectoryChangesW` watcher on each sync root (the `notify` crate) and reconcile with the in-sync state.
 - Local delete: handle the delete notification by allowing the local delete, writing a `trash` row, and suppressing re-creation of the placeholder while the row is pending.
-- A cloud drive's top-level folder deleted by the user → `DriveRootRemoved` → treat as disconnect: remove the local folder, mark the drive disconnected, keep its sign-in so it can be re-added in one click, write nothing to the trash queue, issue zero remote calls. Renaming a top-level folder renames the drive's display name only.
+- A cloud drive's top-level folder can't be deleted or moved away while Arborclone runs: Arborclone refuses and says where Remove… is (D-117). Found missing all the same, for example deleted while Arborclone was closed → `DriveRootRemoved` → treat as disconnect: remove the local folder, mark the drive disconnected, keep its sign-in so it can be re-added in one click, write nothing to the trash queue, issue zero remote calls. Renaming a top-level folder renames the drive's display name only.
 - Status icons: use the native in-sync / syncing / error states. No custom icon overlays.
 - A custom top-level right-click entry is not needed for v1, which avoids the Windows 11 packaged-app requirement.
 
@@ -248,6 +248,7 @@ The requirement: the whole folder tree should feel instantly available, without 
 - Tray menu shows "Trash (N)". Trash window: list, Restore selected, Restore all, **Empty trash and delete from cloud** (with confirmation showing the count and total size).
 - Emptying uses `operations/deletefile` / `operations/purge`, which sends items to the provider's own trash where the provider has one. Do not pass any hard-delete flag.
 - If the remote copy changed after the local delete, do not delete it. Restore its placeholder and report it.
+- More than 100 files of a drive deleted within a minute: one item in Needs attention, "Put them back" or "Leave in Trash"; until it is answered nothing empties those files by itself, and Empty Trash always asks (D-118).
 - Deleting a local file that was never uploaded is a plain local delete (it goes to the OS Recycle Bin / Trash as usual).
 
 ### 4.7 Special cases

@@ -18,6 +18,7 @@ pub mod hot;
 pub mod index;
 pub mod interval;
 pub mod logging;
+pub mod mass_delete;
 pub mod move_hold;
 pub mod moves;
 pub mod on_demand;
@@ -26,6 +27,7 @@ pub mod progress;
 pub mod put_back;
 pub mod remove;
 pub mod search;
+mod seen_here;
 pub mod service;
 pub mod status;
 pub mod storage;
@@ -188,6 +190,8 @@ pub struct Engine {
     /// Files and folders that came into a drive from another drive and
     /// are still at that name: never the new name of a rename (D-056).
     pub(crate) came_in: std::sync::Mutex<std::collections::HashSet<(crate::types::DriveId, String)>>,
+    /// Deletes the system reported whose step still waits (D-127).
+    pub(crate) said_deleted: std::sync::Mutex<std::collections::HashSet<(crate::types::DriveId, String)>>,
     /// Renames made here whose call to the cloud is under way now, by
     /// their old path: the cloud may show the item at neither name, or,
     /// on Drime, at a temporary one (D-080).
@@ -205,6 +209,8 @@ pub struct Engine {
     /// Main folders of drives being deleted here now (D-113). In memory
     /// only: after a restart the delete is over.
     pub(crate) main_deletes: std::sync::Mutex<std::collections::HashMap<crate::types::DriveId, put_back::MainDelete>>,
+    /// The last main folder that was kept, for the notification (D-117).
+    pub(crate) kept: std::sync::Mutex<Option<put_back::Kept>>,
     /// The Arborclone folder was found missing (see `hold`).
     pub(crate) folder_was_missing: Arc<std::sync::atomic::AtomicBool>,
     /// The last look at the Arborclone folder, for showing only (D-095).
@@ -249,11 +255,13 @@ impl Engine {
             behind_busy: Default::default(),
             refused: Default::default(),
             came_in: Default::default(),
+            said_deleted: Default::default(),
             renaming: Default::default(),
             about: Default::default(),
             log_hook: Default::default(),
             closed: Default::default(),
             main_deletes: Default::default(),
+            kept: Default::default(),
             folder_was_missing: Default::default(),
             folder_seen: Default::default(),
             move_hold: Default::default(),

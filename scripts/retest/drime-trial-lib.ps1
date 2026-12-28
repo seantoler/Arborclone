@@ -395,16 +395,26 @@ function Remove-TokenFiles([string]$Token, [string[]]$Places, [string]$Temp, [st
 # sign-in is fixed to _synclone-test.
 #   $T.Web    { param($Path) }              one plain request; Status, Type, Body, Ms
 #   $T.Rclone { param($Arguments, $Sec) }   Code, Out, Err, Ms
+#   $T.Wait   { param($Sec) }               before the first request is made again
 #   $T.FixTop { param($Id) }                the sign-in fixed to that folder
 #   $T.Runs   { }                           GitHub's runs: number to status
 #   $T.Know   { param($Secrets) }           told what is private, once known
 # Returns Stop (why the trial ends here, or $null), Lines, Base (the first
 # probe) and Secrets.
+$script:TrialFirstTries = 3
 function Invoke-TrialLook($T, [switch]$CleanUp) {
     $L = [pscustomobject]@{ Stop = $null; Lines = New-Object System.Collections.ArrayList; Base = $null; Secrets = $null; Wrote = $false }
-    $a = & $T.Web 'users/me'
-    $kind = Get-DrimeAnswer $a
-    [void]$L.Lines.Add("A plain request: Drime $(Get-AnswerWords $kind)")
+    # Only this first request, and only when nothing answered at all, is
+    # made again: a minute later, and once more. Whatever Drime does say, a
+    # refusal, a bad token or a 429, counts at once.
+    $tries = 0
+    do {
+        if ($tries) { & $T.Wait 60 }
+        $tries++
+        $a = & $T.Web 'users/me'
+        $kind = Get-DrimeAnswer $a
+    } while ($kind -eq 'no answer' -and $tries -lt $script:TrialFirstTries)
+    [void]$L.Lines.Add("A plain request: Drime $(Get-AnswerWords $kind) (tries: $tries of up to $($script:TrialFirstTries))")
     if ($kind -ne 'answers') { $L.Stop = Get-StartStop $kind; return $L }
     # Who this is, for the privacy check. Not known: nothing is written and
     # nothing is uploaded.

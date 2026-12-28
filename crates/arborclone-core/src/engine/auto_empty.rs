@@ -2,7 +2,8 @@
 //! entries deleted here more than 7, 30 or 90 days ago, once an hour, by
 //! the same steps and rules as Empty Trash: an entry that changed in the
 //! cloud since is put back, not deleted. A drive that is paused, waiting
-//! for its service or not connected is skipped. Nothing else deletes.
+//! for its service or not connected is skipped, and so are the files of a
+//! mass delete nobody has answered yet (D-118). Nothing else deletes.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -79,10 +80,33 @@ impl Engine {
                 .any(|d| d.id == id && d.state == DriveState::Connected && !d.paused)
                 && self.waiting_for_service(id).is_none()
         };
+        // Many files deleted at once wait for the person's answer; their
+        // time starts with it (D-118).
+        // The same for a folder in the Trash that such files were in:
+        // emptying it would take them along.
+        let mut answered = std::collections::HashMap::new();
+        let mut note = |drive, path: crate::RelPath, at: i64| {
+            let mut p = Some(path);
+            while let Some(x) = p.filter(|x| !x.is_root()) {
+                p = x.parent();
+                let seen = answered.entry((drive, x)).or_insert(at);
+                *seen = at.max(*seen);
+            }
+        };
+        for (drive, path, at) in self.db.mass_answers()? {
+            note(drive, path, at);
+        }
+        for e in self.db.unanswered_entries()? {
+            note(e.drive_id, e.path, i64::MAX);
+        }
+        let since = |t: &crate::db::TrashEntry| {
+            t.deleted_at
+                .max(answered.get(&(t.drive_id, t.path.clone())).copied().unwrap_or(0))
+        };
         let due: Vec<i64> = self
             .trash_list()?
             .into_iter()
-            .filter(|t| t.deleted_at <= before && ready(t.drive_id))
+            .filter(|t| since(t) <= before && ready(t.drive_id))
             .map(|t| t.id)
             .collect();
         if due.is_empty() {

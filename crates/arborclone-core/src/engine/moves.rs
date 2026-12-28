@@ -112,11 +112,12 @@ impl Engine {
             // The copy that left took "Always keep on this device" with it.
             r.pinned = false;
             self.db.upsert_item(&r)?;
-            let parent = r.path.parent().unwrap_or_default();
-            if disk_step(|| self.provider.is_populated(d, &parent))
-                && self.status_here(d, &r.path)? == LocalStatus::Absent
-            {
-                self.provider.upsert_placeholders(d, &parent, &[r.meta()])?;
+            if self.status_here(d, &r.path)? == LocalStatus::Absent {
+                self.not_seen_yet(d, &r.path)?;
+                let parent = r.path.parent().unwrap_or_default();
+                if disk_step(|| self.provider.is_populated(d, &parent)) {
+                    self.show_here(d, &parent, &[r.meta()])?;
+                }
             }
         }
         if kept > 0 || self.db.item(d.id, p)?.is_some() {
@@ -213,7 +214,7 @@ impl Engine {
             let it = Item::new_remote(d.id, dest.clone(), m);
             self.db.upsert_item(&it)?;
             if local == LocalStatus::Placeholder || parent_populated {
-                self.provider.upsert_placeholders(d, &parent, &[it.meta()])?;
+                self.show_here(d, &parent, &[it.meta()])?;
                 disk_step(|| self.provider.refresh_in_sync(d, &dest))?;
             }
             copied += 1;

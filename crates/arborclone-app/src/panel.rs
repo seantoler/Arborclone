@@ -135,6 +135,8 @@ pub struct Notice {
     /// The step to try again, the conflict to mark done, or the drive.
     pub op_id: Option<i64>,
     pub conflict_id: Option<i64>,
+    /// The mass delete its buttons answer.
+    pub mass_id: Option<i64>,
     pub drive_id: Option<i64>,
     /// What Show in folder selects.
     pub path: Option<String>,
@@ -180,6 +182,8 @@ pub struct TrashRow {
     pub size: String,
     pub drive: String,
     pub place: String,
+    /// Asked about even with "Ask before emptying the Trash" off (D-118).
+    pub always_ask: bool,
 }
 
 /// How many files an open drive shows.
@@ -358,6 +362,7 @@ pub fn model(i: &Inputs, clock: &Clock, filter: &Filter) -> Model {
                 },
                 drive: t["drive"].as_str().unwrap_or("").to_string(),
                 place: place_in(&i.drives, t["drive_id"].as_i64(), t["path"].as_str().unwrap_or("")),
+                always_ask: t["always_ask"].as_bool().unwrap_or(false),
             }
         })
         .collect();
@@ -937,12 +942,26 @@ fn notices(i: &Inputs, clock: &Clock) -> Vec<Notice> {
                     },
                 ],
             ),
+            // Many files deleted at once (D-118).
+            "deleted" => (
+                "action",
+                vec![
+                    Action {
+                        id: "put_back",
+                        label: "Put them back",
+                    },
+                    Action {
+                        id: "leave",
+                        label: "Leave in Trash",
+                    },
+                ],
+            ),
             _ => ("info", vec![]),
         };
         out.push(Notice {
             key: a["key"]
                 .as_str()
-                .filter(|_| !matches!(kind, "folder" | "move_open"))
+                .filter(|_| !matches!(kind, "folder" | "move_open" | "deleted"))
                 .map(str::to_string),
             tone,
             title: a["title"].as_str().unwrap_or("").to_string(),
@@ -952,6 +971,7 @@ fn notices(i: &Inputs, clock: &Clock) -> Vec<Notice> {
             actions,
             op_id: (kind == "failed").then(|| a["id"].as_i64()).flatten(),
             conflict_id: a["conflict_id"].as_i64(),
+            mass_id: a["mass_id"].as_i64(),
             drive_id: a["drive_id"].as_i64(),
             path: a["local_path"].as_str().map(str::to_string),
         });

@@ -88,6 +88,7 @@ async function downloadNow(at, name) {
       title: `There isn't enough space on ${r.disk}`,
       lines: [
         { parts: [`Downloading ${name} needs `, { strong: size(r.needed) }, `, and ${r.disk} has `, { strong: size(r.free) }, ' free.'] },
+        { text: ROOM_TO_SPARE },
         { text: `Free up at least ${size(r.needed - r.free)} there first. Nothing has been downloaded.` },
       ],
       buttons: [{ label: 'Close', kind: 'primary' }],
@@ -186,6 +187,8 @@ async function noticeAction(n, action, id) {
       case 'move_cancel': await rpc('location.move_cancel'); break;
       case 'emptied': await rpc('drive.emptied_ok', { drive_id: n.drive_id }); break;
       case 'remove': await invoke('panel_drive', { driveId: n.drive_id, action: 'remove' }); return;
+      case 'put_back': await rpc('trash.put_back', { id: n.mass_id }).catch(refused("Can't put them back now")); break;
+      case 'leave': await rpc('trash.leave', { id: n.mass_id }); break;
       default: return;
     }
   } catch (e) { fail(e); }
@@ -399,7 +402,7 @@ function renderActivity(m) {
 function renderTrash(m) {
   $('trash-summary').textContent = m.trash_summary;
   // No question to come: no "…" (DESIGN.md section 3).
-  $('empty-trash').textContent = asksBeforeEmptying() ? 'Empty Trash\u2026' : 'Empty Trash';
+  $('empty-trash').textContent = asksBeforeEmptying() || m.trash.some((t) => t.always_ask) ? 'Empty Trash\u2026' : 'Empty Trash';
   if (!m.trash.length) {
     const leaf = icon('leaf');
     redraw($('list'), [el('div', { class: 'empty-state' }, leaf,
@@ -429,7 +432,7 @@ function trashRow(t) {
       ...(web && web.url ? [{ label: 'Open on the web', run: () => openPage(web.url).catch(fail) }] : []),
       '-',
       // No question to come: no "…" (DESIGN.md section 3).
-      { label: asksBeforeEmptying() ? 'Delete from the cloud\u2026' : 'Delete from the cloud', danger: true, run: () => deleteOne(t) },
+      { label: asksBeforeEmptying() || t.always_ask ? 'Delete from the cloud\u2026' : 'Delete from the cloud', danger: true, run: () => deleteOne(t) },
     ];
   };
   return row;
@@ -442,10 +445,21 @@ let trashBusy = false;
 let trashRestUntil = 0;
 const trashRests = () => trashBusy || performance.now() < trashRestUntil;
 
+// What the service says right before `ids` are emptied: files of a mass
+// delete that nobody has answered yet are asked about each time, also with
+// "Ask before emptying the Trash" off. The rows may be a second old, so the
+// service is asked. No answer: nothing is deleted.
+async function trashQuestion(ids) {
+  trashBusy = true;
+  try { return (await rpc('trash.question', { ids })) || {}; } finally { trashBusy = false; }
+}
+
 // "Delete from the cloud", for this one item: the one clicked, by its
 // number, whatever the list shows by the time it is answered.
-function deleteOne(t) {
+async function deleteOne(t) {
   if (trashRests()) return;
+  let q;
+  try { q = await trashQuestion([t.id]); } catch (e) { return refused("Can't delete it now")(e); }
   const run = async () => {
     if (trashBusy) return;
     trashBusy = true;
@@ -467,7 +481,7 @@ function deleteOne(t) {
       }), 0);
     }
   };
-  if (!asksBeforeEmptying()) return run().catch(refused("Can't delete it now"));
+  if (!asksBeforeEmptying() && !q.always_ask) return run().catch(refused("Can't delete it now"));
   openDialog({
     title: 'Delete from the cloud?',
     lines: [
@@ -479,25 +493,30 @@ function deleteOne(t) {
 }
 
 // Empty the Trash: the items shown, never one that came in since.
-function emptyTrash() {
+async function emptyTrash() {
   const m = model;
-  if (!m || !m.trash.length) return;
+  if (!m || !m.trash.length || trashBusy) return;
   const ids = m.trash.map((t) => t.id);
+  let q;
+  try { q = await trashQuestion(ids); } catch (e) { return fail(e); }
   const run = async ({ checked }) => {
     if (checked) await rpc('settings.set', { ui: { ask_before_empty: false } }).then((s) => { ui = s.ui || {}; });
     await rpc('trash.empty', { confirm: true, ids });
     refresh();
   };
-  if (!asksBeforeEmptying()) return run({ checked: false }).catch(fail);
+  if (!asksBeforeEmptying() && !q.always_ask) return run({ checked: false }).catch(fail);
   const n = m.trash.length;
   const size = m.trash_summary.split(' \u00b7 ').pop();
   openDialog({
     title: 'Empty the Trash?',
     lines: [
       { text: `${n} item${n === 1 ? '' : 's'} (${size}) will be removed from ${n === 1 ? 'its cloud' : 'their clouds'}.` },
+      ...(q.includes || []).map((text) => ({ text })),
       { text: `Where a cloud has a trash of its own, ${n === 1 ? 'it goes' : 'they go'} there, and you can restore ${n === 1 ? 'it' : 'them'} on its website for a while.`, small: true },
     ],
-    checkbox: "Don't ask again",
+    // These files are asked about whatever the setting is, so there is
+    // nothing to switch off here.
+    checkbox: q.always_ask ? undefined : "Don't ask again",
     buttons: [{ label: 'Empty Trash', kind: 'primary', run }, { label: 'Cancel' }],
   });
 }

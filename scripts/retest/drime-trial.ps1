@@ -41,8 +41,9 @@ param(
     # Test machine only: the kit's own report stays there, as in a round.
     [string]$KitOutRoot,
     # The kit is stopped after this long, so that there is time for a report
-    # and for cleaning up before GitHub ends the job.
-    [int]$KitMinutes = 40
+    # and for cleaning up before GitHub ends the job. Drime can be slow: 40
+    # were not enough in the test machine on 27 Dec 2026.
+    [int]$KitMinutes = 60
 )
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -336,6 +337,7 @@ try {
     $T = @{
         Token = $token; Run = $RunName; Over = @(); Probes = 0; Dir = $dir; Ordinary = $words
         Web = { param([string]$Path) Invoke-Plain $Path }
+        Wait = { param([int]$Sec) Start-Sleep -Seconds $Sec }
         Rclone = { param([string[]]$Arguments, [int]$Sec) Start-TrialTool $Rclone (@('--config', $conf) + $Arguments + @('--retries', '2', '--low-level-retries', '3', '--contimeout', '20s', '--timeout', '60s')) $Sec }
         FixTop = { param([string]$Id) Write-Sign $Id }
         Runs = { Get-GitHubRuns }

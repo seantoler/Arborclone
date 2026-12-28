@@ -4,7 +4,7 @@
 //! section 7); "Something needs attention" on by default; each item
 //! once.
 
-use arborclone_app::notify::{sound_for, AttentionWatch};
+use arborclone_app::notify::{kept_notice, sound_for, AttentionWatch};
 use serde_json::json;
 
 #[test]
@@ -49,4 +49,22 @@ fn a_new_attention_item_is_told_once_and_not_at_start() {
         w.new_items(&third, &json!({})),
         vec!["1 file changed in two places".to_string()]
     );
+}
+
+/// A drive's main folder that was kept (D-117): told once each, and what
+/// happened before the app started isn't.
+#[test]
+fn a_kept_main_folder_is_told_once() {
+    let kept = |at: i64| json!({"at": at, "text": "To take Books off this computer, choose Remove."});
+    let mut seen = None;
+    assert_eq!(kept_notice(&kept(5), &mut seen), None, "from before the start");
+    assert_eq!(kept_notice(&kept(5), &mut seen), None);
+    assert!(kept_notice(&kept(9), &mut seen).unwrap().contains("Books"));
+    assert_eq!(kept_notice(&kept(9), &mut seen), None);
+    // The service started again and has nothing to say, then has.
+    assert_eq!(kept_notice(&serde_json::Value::Null, &mut seen), None);
+    assert!(kept_notice(&kept(20), &mut seen).is_some());
+    let mut seen = None;
+    assert_eq!(kept_notice(&serde_json::Value::Null, &mut seen), None);
+    assert!(kept_notice(&kept(1), &mut seen).is_some());
 }

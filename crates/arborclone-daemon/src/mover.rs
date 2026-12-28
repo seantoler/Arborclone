@@ -42,6 +42,7 @@ pub const NOT_DURING_A_MOVE: &[&str] = &[
     "drive.remove_for_good",
     "drive.rename",
     "trash.restore",
+    "trash.put_back",
     "trash.empty",
     "folder.start_new",
     "location.set",
@@ -402,7 +403,10 @@ pub struct AtStart {
 }
 
 /// Held as long as the answer is kept, by one service at a time; Windows
-/// and Unix let go of it when the process ends, however it ends.
+/// and Unix let go of it when the process ends, however it ends. A virus
+/// scanner or the search index that looks at the file is no other service:
+/// one that only reads is no hindrance, and any other is waited for. Without
+/// that, a service started again after a crash could end at once.
 fn take_lock(state: &Path) -> Result<std::fs::File> {
     let p = state.join("move.lock");
     let mut o = std::fs::OpenOptions::new();
@@ -410,10 +414,12 @@ fn take_lock(state: &Path) -> Result<std::fs::File> {
     #[cfg(windows)]
     {
         use std::os::windows::fs::OpenOptionsExt;
-        o.share_mode(0);
+        // Others may read it, and none may write: a second service writes.
+        const FILE_SHARE_READ: u32 = 1;
+        o.share_mode(FILE_SHARE_READ);
     }
     let busy = || anyhow!("{APP_NAME} is running already, and is moving its folder.");
-    let f = match o.open(&p) {
+    let f = match arborclone_core::folder::patiently(|| o.open(&p)) {
         Err(e) if in_use(&e) => return Err(busy()),
         f => f.with_context(|| format!("writing {}", p.display()))?,
     };

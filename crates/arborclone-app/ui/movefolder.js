@@ -88,6 +88,7 @@ function tooLittleSpace(r) {
     title: `There isn't enough space on ${r.disk}`,
     lines: [
       { parts: ['The move needs ', { strong: storageSize(r.needed) }, `, and ${r.disk} has `, { strong: storageSize(r.free) }, ' free.'] },
+      { text: ROOM_TO_SPARE },
       { text: `Free up at least ${storageSize(r.needed - r.free)} there, or choose another folder. Nothing has been moved.` },
     ],
     buttons: [another, { label: 'Cancel' }],

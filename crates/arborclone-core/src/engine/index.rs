@@ -500,7 +500,7 @@ impl Engine {
         }
 
         if !placeholders.is_empty() && self.provider.is_populated(drive, &task.path) {
-            if let Err(e) = self.provider.upsert_placeholders(drive, &task.path, &placeholders) {
+            if let Err(e) = self.show_here(drive, &task.path, &placeholders) {
                 tracing::warn!("placeholders in {}: {e}", task.path);
             }
         }
@@ -553,7 +553,7 @@ impl Db {
     pub fn item_by_remote_id_on(c: &rusqlite::Connection, drive: DriveId, id: &str) -> rusqlite::Result<Option<Item>> {
         use rusqlite::OptionalExtension;
         let mut st = c.prepare_cached(
-            "SELECT drive_id, path, is_dir, remote_id, remote_size, remote_mtime, remote_hash, local_state, pinned, synced_size, synced_mtime, synced_hash, local_size, local_mtime, dirty, unsyncable, synced_id, synced_sum, synced_tag FROM items INDEXED BY items_remote_id WHERE drive_id = ?1 AND remote_id = ?2 AND remote_size IS NOT NULL LIMIT 1",
+            &format!("SELECT {} FROM items INDEXED BY items_remote_id WHERE drive_id = ?1 AND remote_id = ?2 AND remote_size IS NOT NULL LIMIT 1", crate::db::ITEM_COLS),
         )?;
         st.query_row(rusqlite::params![drive, id], crate::db::item_row)
             .optional()

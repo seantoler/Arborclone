@@ -54,6 +54,47 @@ impl AttentionWatch {
     }
 }
 
+/// "Moved to Arborclone's Trash": told once for one delete. Many files reach
+/// the Trash one by one, and every look finds some more. Windows shows
+/// notifications one after the other, so one for each look kept "251 files
+/// were deleted", which matters more, waiting behind them for half a minute
+/// (the test machine's run of 27 December).
+#[derive(Debug, Default)]
+pub struct TrashWatch {
+    /// The newest entry seen, and when a new one was found last.
+    seen: Option<i64>,
+    last_new: Option<i64>,
+}
+
+/// Entries that come with less than this between them are one delete.
+const ONE_DELETE_MS: i64 = 10_000;
+
+impl TrashWatch {
+    /// `latest`: the Trash's newest entry at a look at `now` (ms). Whether to
+    /// tell. What was there at the first look isn't told.
+    pub fn new_delete(&mut self, latest: i64, now: i64) -> bool {
+        let Some(before) = self.seen.replace(latest.max(self.seen.unwrap_or(0))) else {
+            return false;
+        };
+        if latest <= before {
+            return false;
+        }
+        let going_on = self.last_new.replace(now).is_some_and(|t| now - t < ONE_DELETE_MS);
+        !going_on
+    }
+}
+
+/// A drive's main folder that somebody tried to delete or move away was
+/// kept (D-117): the service's `kept`, told once each. One from before the
+/// first look isn't told: the app has only just started.
+pub fn kept_notice(kept: &Value, seen: &mut Option<i64>) -> Option<String> {
+    let at = kept["at"].as_i64().unwrap_or(0);
+    let before = seen.replace(at.max(seen.unwrap_or(0)))?;
+    (at > before)
+        .then(|| kept["text"].as_str().map(str::to_string))
+        .flatten()
+}
+
 /// "A large upload or download finishes" (on, bigger than 1 GB by
 /// default) and "Every upload or download finishes" (off): what to tell of
 /// the service's `transfers.finished` items (SERVICE-BATCH 1.2). Only
@@ -91,6 +132,26 @@ pub fn transfer_notices(items: &Value, ui: &Value) -> Vec<String> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn one_delete_is_told_once_however_long_it_takes() {
+        let mut w = TrashWatch::default();
+        assert!(!w.new_delete(7, 0), "there before the app started");
+        assert!(!w.new_delete(7, 3_000));
+        // 251 files, a look every 3 seconds: 16 seconds, and a slow cloud's
+        // two minutes.
+        let told: Vec<bool> = (0..40).map(|i| w.new_delete(8 + i, 6_000 + 3_000 * i)).collect();
+        assert_eq!(told.iter().filter(|t| **t).count(), 1);
+        assert!(told[0]);
+        // Another file, a moment later.
+        let end = 6_000 + 3_000 * 39;
+        assert!(!w.new_delete(47, end + 3_000));
+        assert!(w.new_delete(48, end + 13_000));
+        // Restored or emptied: the newest entry is an older one.
+        assert!(!w.new_delete(3, end + 60_000));
+        assert!(!w.new_delete(48, end + 63_000));
+        assert!(w.new_delete(49, end + 66_000));
+    }
 
     fn item(name: &str, dir: &str, size: u64, ok: bool) -> Value {
         json!({"name": name, "drive": "Drime", "direction": dir, "size": size, "ok": ok})

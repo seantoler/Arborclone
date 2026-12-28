@@ -45,9 +45,15 @@ impl Engine {
             self.enqueue_reconcile(d.id, &it.path, self.settings.debounce_ms)?;
             return Ok(());
         }
+        if self.renamed_not_deleted(d, it)? {
+            return Ok(());
+        }
         let mut items = Vec::new();
         let mut downloaded = Vec::new();
         let mut size = 0;
+        // Those that go with this delete: what is in the Trash already went
+        // with its own.
+        let mut files = 0;
         let subtree = if it.is_dir {
             self.db.subtree(d.id, &it.path)?
         } else {
@@ -61,6 +67,7 @@ impl Engine {
             if let Some(m) = r.remote.clone().or_else(|| r.synced.clone()) {
                 if !m.is_dir {
                     size += m.size.max(0);
+                    files += i64::from(r.local_state != LocalState::Trashed);
                 }
                 items.push((r.path.clone(), m));
             }
@@ -73,17 +80,26 @@ impl Engine {
             self.db.upsert_item(&r)?;
         }
         // Any queued work for the deleted paths is moot.
-        self.db.insert_trash(&TrashEntry {
+        let now = self.now();
+        let entry = TrashEntry {
             id: 0,
             drive_id: d.id,
             path: it.path.clone(),
             is_dir: it.is_dir,
             size,
-            deleted_at: self.now(),
+            deleted_at: now,
             snapshot: TrashSnapshot { items, downloaded },
             status: "pending".into(),
             note: None,
-        })?;
+        };
+        let gone_at = self.db.gone_at(d.id, &it.path)?.unwrap_or(now);
+        self.db.insert_deleted(
+            &entry,
+            gone_at,
+            files,
+            now,
+            (super::mass_delete::MANY_FILES, super::mass_delete::WITHIN_MS),
+        )?;
         self.db.log_activity(
             Some(d.id),
             Some(&it.path),
@@ -95,6 +111,63 @@ impl Engine {
             ),
             false,
         );
+        Ok(())
+    }
+
+    /// Whether `it` is missing because of a rename made here: of itself, of
+    /// a folder above it, or, for a folder, of something in it. Then it is
+    /// no delete (D-127). While the rename waits or runs, the look at it is
+    /// put off. One that failed for good left the item in the cloud under
+    /// the old name: it is shown there again, once; deleted after that, it
+    /// is deleted.
+    fn renamed_not_deleted(&self, d: &Drive, it: &crate::db::Item) -> Result<bool> {
+        let from = |o: &crate::db::Op| {
+            let f = o.payload.get("from").and_then(|f| f.as_str()).and_then(RelPath::new)?;
+            (it.path.starts_with(&f) || (it.is_dir && f.starts_with(&it.path))).then_some(f)
+        };
+        if self
+            .db
+            .ops_for(d.id)?
+            .iter()
+            .any(|o| o.kind == "move" && from(o).is_some())
+        {
+            self.requeue_delete(d, &it.path)?;
+            return Ok(true);
+        }
+        let mut shown = false;
+        for o in self.db.ops(Some("failed"))? {
+            if o.kind != "move" || o.drive_id != d.id || o.payload.get("shown_again").is_some() {
+                continue;
+            }
+            let Some(f) = from(&o) else { continue };
+            tracing::info!(
+                "{f} could not be renamed to {} in the cloud; showing it as cloud-only",
+                o.path
+            );
+            self.show_what_was_hidden(d, &f)?;
+            let mut payload = o.payload.clone();
+            payload["shown_again"] = true.into();
+            self.db.redirect_op(o.id, &o.path, &payload)?;
+            shown = true;
+        }
+        if shown {
+            // The folder is here again with that in it. What else was in it
+            // is looked at on its own.
+            for r in self.db.subtree(d.id, &it.path)? {
+                if r.local_state != LocalState::Trashed && self.status_here(d, &r.path)? == LocalStatus::Absent {
+                    self.requeue_delete(d, &r.path)?;
+                }
+            }
+        }
+        Ok(shown)
+    }
+
+    fn requeue_delete(&self, d: &Drive, p: &RelPath) -> Result<()> {
+        let gone_at = self.db.gone_at(d.id, p)?;
+        self.enqueue_reconcile(d.id, p, self.settings.debounce_ms)?;
+        if let Some(at) = gone_at {
+            self.db.note_gone(d.id, p, at, false)?;
+        }
         Ok(())
     }
 
@@ -195,6 +268,10 @@ impl Engine {
         }
         self.require_folder()?;
         let d = self.drive(t.drive_id)?;
+        if note.is_none() {
+            self.trash_folder_just_deleted_above(&d, &t.path)?;
+        }
+        self.open_folders_above(&d, &t.path)?;
         let rows = self.db.subtree(d.id, &t.path)?;
         let mut rows: Vec<_> = rows;
         if let Some(it) = self.db.item(d.id, &t.path)? {
@@ -204,13 +281,11 @@ impl Engine {
         }
         // What was deleted on its own before the folder was has a row of its
         // own in the Trash, and stays there.
-        let own: Vec<RelPath> = self
-            .db
-            .trash(Some("pending"))?
-            .into_iter()
-            .filter(|o| o.id != id && o.drive_id == d.id && o.path != t.path && o.path.starts_with(&t.path))
-            .map(|o| o.path)
-            .collect();
+        let own = if t.is_dir {
+            self.db.pending_trash_beneath(d.id, &t.path)?
+        } else {
+            Vec::new()
+        };
         rows.retain(|r| !own.iter().any(|o| r.path.starts_with(o)));
         rows.sort_by_key(|r| r.path.depth());
         for mut r in rows {
@@ -219,7 +294,7 @@ impl Engine {
             self.db.upsert_item(&r)?;
             let parent = r.path.parent().unwrap_or_default();
             if self.provider.is_populated(&d, &parent) {
-                self.provider.upsert_placeholders(&d, &parent, &[r.meta()])?;
+                self.show_here(&d, &parent, &[r.meta()])?;
             }
             if !r.is_dir && (r.pinned || self.pinned(d.id, &r.path)?) {
                 self.db
@@ -241,8 +316,117 @@ impl Engine {
         Ok(())
     }
 
+    /// The user takes `path` out of the Trash right after deleting a folder
+    /// it is in, whose own step has not run yet. The folder goes to the Trash
+    /// first, so that `path` comes back out of it; its step would otherwise
+    /// take `path` along to the Trash again (found by the property test,
+    /// D-121).
+    fn trash_folder_just_deleted_above(&self, d: &Drive, path: &RelPath) -> Result<()> {
+        let Some(f) = self.deleted_folder_above(d, path)? else {
+            return Ok(());
+        };
+        // Not deleted, but on its way to another name or place.
+        if self.pending_move_involving(d.id, &f)? || self.pending_move_out_covering(d.id, &f)? {
+            return Ok(());
+        }
+        match self.db.item(d.id, &f)? {
+            Some(it) if it.is_dir && it.remote.is_some() => self.trash_local_delete(d, &it),
+            _ => Ok(()),
+        }
+    }
+
+    /// `path` comes back out of folders that were deleted after it and are
+    /// in the Trash themselves. Emptying such a folder would delete `path`
+    /// from the cloud after all, so the folder comes back too, and what
+    /// else went with it stays in the Trash as entries of its own.
+    pub(crate) fn open_folders_above(&self, d: &Drive, path: &RelPath) -> Result<()> {
+        for f in self.db.pending_trash_above(d.id, path)? {
+            let own = self.db.pending_trash_beneath(d.id, &f.path)?;
+            // The folders from this one down to `path`, or to the next one
+            // with an entry of its own.
+            let mut open = Vec::new();
+            let mut above = path.parent();
+            while let Some(a) = above.filter(|a| a.starts_with(&f.path)) {
+                above = a.parent();
+                open.push(a);
+            }
+            open.reverse();
+            if let Some(n) = open.iter().position(|a| own.contains(a)) {
+                open.truncate(n);
+            }
+            let mut parts = Vec::new();
+            // By what the entry lists, not by the records: a folder between
+            // can have none yet, and what is in it would be nowhere (found
+            // by the property test, D-121).
+            let within = |p: &RelPath| own.iter().any(|o| p.starts_with(o));
+            let mut tops: Vec<_> = f.snapshot.items.iter().collect();
+            tops.sort_by_key(|(p, _)| p.depth());
+            let mut dirs: Vec<&RelPath> = Vec::new();
+            for one in tops {
+                let (top, is_dir) = (&one.0, one.1.is_dir);
+                let covered = dirs.iter().any(|t| top.starts_with(t));
+                if covered || within(top) || open.contains(top) || top.starts_with(path) {
+                    continue;
+                }
+                if self.db.item(d.id, top)?.is_none() {
+                    continue;
+                }
+                let items: Vec<_> = if is_dir {
+                    dirs.push(top);
+                    let all = f.snapshot.items.iter();
+                    all.filter(|(p, _)| p.starts_with(top)).cloned().collect()
+                } else {
+                    vec![one.clone()]
+                };
+                let files = items.iter().filter(|(p, m)| !m.is_dir && !within(p)).count() as i64;
+                parts.push((
+                    TrashEntry {
+                        id: 0,
+                        drive_id: d.id,
+                        path: top.clone(),
+                        is_dir,
+                        size: items
+                            .iter()
+                            .filter(|(_, m)| !m.is_dir)
+                            .map(|(_, m)| m.size.max(0))
+                            .sum(),
+                        deleted_at: f.deleted_at,
+                        snapshot: TrashSnapshot {
+                            items,
+                            downloaded: f
+                                .snapshot
+                                .downloaded
+                                .iter()
+                                .filter(|(p, _)| p.starts_with(top))
+                                .cloned()
+                                .collect(),
+                        },
+                        status: "pending".into(),
+                        note: None,
+                    },
+                    files,
+                ));
+            }
+            for folder in &open {
+                let Some(mut it) = self.db.item(d.id, folder)? else {
+                    continue;
+                };
+                it.local_state = LocalState::Placeholder;
+                self.db.upsert_item(&it)?;
+                let parent = folder.parent().unwrap_or_default();
+                if self.provider.is_populated(d, &parent) {
+                    self.show_here(d, &parent, &[it.meta()])?;
+                }
+            }
+            self.db.split_trash(f.id, &parts)?;
+        }
+        Ok(())
+    }
+
     pub fn restore_all(&self) -> Result<usize> {
-        let all = self.trash_list()?;
+        // Folders before what is in them, so none has to be split.
+        let mut all = self.trash_list()?;
+        all.sort_by_key(|t| t.path.depth());
         for t in &all {
             self.restore_trash(t.id, None)?;
         }

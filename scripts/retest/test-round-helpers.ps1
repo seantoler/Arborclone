@@ -598,12 +598,13 @@ try {
     # ending in "/". rclone's two sign-ins see it from the top and from
     # _synclone-test. Writes counts what changed it.
     function New-StandInTrial([string[]]$Paths = @('synclone-throwaway-account.txt', '_synclone-test/', 'holiday plans.docx'), [string]$Run = 'github-7-1') {
-        $c = @{ Files = [ordered]@{}; Next = 1300000100; Writes = 0; Log = New-Object System.Collections.ArrayList; Web = @{}; Fail = $null; Fixed = $null; BadFix = $false; Runs = @{}; Known = 0 }
+        $c = @{ Files = [ordered]@{}; Next = 1300000100; Writes = 0; Log = New-Object System.Collections.ArrayList; Web = @{}; Fail = $null; Fixed = $null; BadFix = $false; Runs = @{}; Known = 0; First = New-Object System.Collections.ArrayList; Waits = New-Object System.Collections.ArrayList }
         foreach ($p in $Paths) { $c.Files[$p] = @{ Id = "$($c.Next)"; Body = '' }; $c.Next++ }
         $c.Web['users/me'] = @{ Status = 200; Type = 'application/json'; Body = $trialUser; Ms = 80 }
         $c.Asked = New-Object System.Collections.ArrayList
         $t = @{ Token = $trialToken; Run = $Run; Over = @(); Probes = 0; Dir = $base; Ordinary = $trialWords; Cloud = $c }
-        $t.Web = { param([string]$Path) [void]$c.Asked.Add($Path); if ($Path -like 'file-entries/*') { $Path = 'model' }; if ($c.Web[$Path]) { $c.Web[$Path] } else { @{ Status = 200; Type = 'application/json'; Body = '{}'; Ms = 50 } } }.GetNewClosure()
+        $t.Wait = { param([int]$Sec) [void]$c.Waits.Add($Sec) }.GetNewClosure()
+        $t.Web = { param([string]$Path) [void]$c.Asked.Add($Path); if ($c.First.Count) { $a = $c.First[0]; $c.First.RemoveAt(0); return $a }; if ($Path -like 'file-entries/*') { $Path = 'model' }; if ($c.Web[$Path]) { $c.Web[$Path] } else { @{ Status = 200; Type = 'application/json'; Body = '{}'; Ms = 50 } } }.GetNewClosure()
         $t.FixTop = { param([string]$Id) $c.Fixed = $Id }.GetNewClosure()
         $t.Runs = { $c.Runs }.GetNewClosure()
         $t.Know = { param($S) $c.Known++ }.GetNewClosure()
@@ -684,6 +685,45 @@ try {
         # Without the details nothing is known to look for, so there is no report.
         $t = New-StandInTrial; $t.Cloud.Web['users/me'] = @{ Status = 200; Type = 'application/json'; Body = '{}'; Ms = 9 }
         Need ($null -eq (Invoke-TrialLook $t).Secrets -and $t.Cloud.Known -eq 0 -and $t.Cloud.Log.Count -eq 0) 'without the account''s details it went on'
+    }
+
+    Check 'Drime trial: no answer at all to the first request: up to three tries, a minute apart; anything Drime says ends it at once' {
+        $none = @{ Status = 0; Type = ''; Body = ''; Ms = 30000 }
+        $json = { param($s, $b) @{ Status = $s; Type = 'application/json'; Body = $b; Ms = 9 } }
+        $said = @(
+            @('a refusal', (& $json 403 '{"message":"no"}'), 'Drime turned this machine away*'),
+            @('a web page', @{ Status = 503; Type = 'text/html'; Body = '<html>'; Ms = 9 }, 'Drime turned this machine away*'),
+            @('a bad token', (& $json 401 '{"message":"Unauthenticated."}'), 'Drime doesn''t accept the token*'),
+            @('a 429', (& $json 429 '{}'), 'Drime told this machine to slow down*'),
+            @('an error of its own', (& $json 500 '{}'), 'Drime answered with an error*'))
+        # $n times no answer, then what comes: how many requests, the waits
+        # between them, and what the report says.
+        foreach ($n in 0, 1, 2) {
+            $t = New-StandInTrial; for ($i = 0; $i -lt $n; $i++) { [void]$t.Cloud.First.Add($none) }
+            $l = Invoke-TrialLook $t
+            Need (-not $l.Stop) "answered on try $($n + 1): it stopped: $($l.Stop)"
+            Need ((@($t.Cloud.Waits) -join ' ') -eq ((@(60) * $n) -join ' ')) "answered on try $($n + 1): it waited: $(@($t.Cloud.Waits) -join ' ')"
+            Need (@($l.Lines)[0] -ceq "A plain request: Drime answers (tries: $($n + 1) of up to 3)") "it says: $(@($l.Lines)[0])"
+            foreach ($x in $said) {
+                $t = New-StandInTrial; for ($i = 0; $i -lt $n; $i++) { [void]$t.Cloud.First.Add($none) }; [void]$t.Cloud.First.Add($x[1])
+                $l = Invoke-TrialLook $t
+                Need ("$($l.Stop)" -like $x[2] -and $t.Cloud.Asked.Count -eq $n + 1 -and $t.Cloud.Waits.Count -eq $n) "$($x[0]) on try $($n + 1): $($t.Cloud.Asked.Count) requests, $($t.Cloud.Waits.Count) waits, '$($l.Stop)'"
+                Need (@($l.Lines)[0] -like "*(tries: $($n + 1) of up to 3)") "$($x[0]): it says: $(@($l.Lines)[0])"
+                Need ($t.Cloud.Writes -eq 0) "$($x[0]): written"
+            }
+        }
+        $t = New-StandInTrial; $t.Cloud.Web['users/me'] = $none
+        $l = Invoke-TrialLook $t
+        Need ("$($l.Stop)" -like 'Drime could not be reached*' -and $t.Cloud.Asked.Count -eq 3 -and (@($t.Cloud.Waits) -join ' ') -eq '60 60') "never an answer: $($t.Cloud.Asked.Count) requests, waits: $(@($t.Cloud.Waits) -join ' '), '$($l.Stop)'"
+        Need (@($l.Lines)[0] -ceq 'A plain request: Drime could not be reached (tries: 3 of up to 3)') "it says: $(@($l.Lines)[0])"
+        # Only the first request: one without an answer later on is what it was.
+        $t = New-StandInTrial; $web = $t.Web; $seen = @{ N = 0 }
+        $t.Web = { param([string]$Path) $seen.N++; if ($seen.N -eq 2) { return $none }; & $web $Path }.GetNewClosure()
+        $l = Invoke-TrialLook $t
+        Need ($l.Base.Plain -eq 'no answer' -and $t.Cloud.Waits.Count -eq 0) "the second request: $($l.Base.Plain), $($t.Cloud.Waits.Count) waits"
+        # The script itself really waits, and gives the clean-up's job time.
+        $s = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'drime-trial.ps1'))
+        Need ($s -match 'Wait = \{ param\(\[int\]\$Sec\) Start-Sleep -Seconds \$Sec \}') 'drime-trial.ps1 does not wait'
     }
 
     Check 'Drime trial: rclone may write in this run''s folder only, and remove only whole run folders that are its own or over' {
@@ -923,6 +963,11 @@ try {
         }
         Need ($jobs['clean-up'] -notmatch 'upload-artifact' -and $jobs['clean-up'] -match 'always\(\)') 'the clean-up uploads something, or does not always run'
         Need ([regex]::Matches($jobs['trial'], 'upload-artifact').Count -eq 1 -and $jobs['trial'] -match "steps\.trial\.outputs\.report == 'yes'") 'the upload does not wait for the privacy check'
+        # Time for the look, the installer, the report and the clean-up
+        # beside the kit's own.
+        $kit = [int][regex]::Match([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'drime-trial.ps1')), '\[int\]\$KitMinutes = (\d+)').Groups[1].Value
+        $job = [int][regex]::Match($jobs['trial'], '(?m)^    timeout-minutes: (\d+)$').Groups[1].Value
+        Need ($kit -ge 60 -and $job -ge $kit + 30) "the kit has $kit minutes and its job $job"
         Need ($code -match '(?ms)^permissions:\n  contents: read\n  actions: read\n\n' -and $code -match 'cancel-in-progress: false') 'its rights or its one-at-a-time rule'
     }
 

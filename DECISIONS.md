@@ -1546,3 +1546,12 @@ Windows shows one notification of a program after another, and in the test machi
 - When both come in the same look (every 3 seconds), the more important one goes first.
 - A second "Moved to Arborclone's Trash" replaces the first in Windows' list, because of the tag.
 - A build run from the source folder borrows PowerShell's ID and takes nothing back.
+
+## D-123 A database that another program holds for a moment is waited for
+
+In the workspace run of 27 Dec a service that was started again right after a crash ended with "opening the state database: disk I/O error" (SQLite's 1546). When a database is opened for the first time after a crash, SQLite shortens its `-shm` file. Windows refuses that while the file is mapped, by a virus scanner or by the crashed process, which Windows may not have cleared away yet; SQLite passes over this refusal for its other files, but not here. The same happens when a scanner has one of the three files open for itself.
+
+- `Db::open` tries again for up to 10 seconds, on Windows only, and only for "can't open" and I/O errors of a database that is there. Any other error, and a database that isn't there, is said at once. The wait is written to the log.
+- Opening is safe to repeat: it is what the next start would do.
+- The test holds each of the three files, and maps the `-shm` file, for 1.5 s; it failed with this error before.
+- This may also be what kept the service in `cut_off_anywhere_on_the_same_disk…` ("timed out: the move is over") that same morning. Not proven: that run's logs are gone. It is a second fault beside `move.lock` (D-101) with the same look.

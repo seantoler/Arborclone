@@ -208,11 +208,17 @@ async fn moves(other: bool, crash: Option<&str>) {
         s.crash_at(step, false);
         s.child = start(&s.base, &s.account, other);
     }
-    let end = s.until("the move is over", |s| !s["move_result"].is_null()).await;
+    // The result is kept before the move's record goes, so that a crash
+    // between the two loses neither: for a moment there are both.
+    let end = s
+        .until("the move is over", |s| {
+            !s["move_result"].is_null() && s["move"].is_null()
+        })
+        .await;
     let o = &end["move_result"];
     assert_eq!(o["ok"], true, "{o}\n{}", s.log());
     assert_eq!(o["left"], json!([]), "{o}");
-    assert!(end["move"].is_null() && end["folder_missing"].is_null(), "{end}");
+    assert!(end["folder_missing"].is_null(), "{end}");
     let new = s.to().join("cloud");
     assert!(!s.from().exists(), "the old folder is gone\n{}", s.log());
     assert_eq!(chosen_location(&s.base.join("state")), Some(s.to()));

@@ -11,6 +11,17 @@ use crate::types::*;
 
 pub type DbResult<T> = rusqlite::Result<T>;
 
+/// How long a database that another program holds is waited for.
+const PATIENCE: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// What SQLite says on Windows when another program has one of the database's
+/// files open, or mapped: SQLite shortens the `-shm` file at the first start
+/// after a crash, which Windows refuses as long as it is mapped.
+fn held_by_another(e: &rusqlite::Error) -> bool {
+    use rusqlite::ErrorCode::{CannotOpen, SystemIoFailure};
+    cfg!(windows) && matches!(e.sqlite_error_code(), Some(CannotOpen | SystemIoFailure))
+}
+
 /// Migrations, applied in order; `PRAGMA user_version` records how many ran.
 const MIGRATIONS: &[&str] = &[
     // 1: initial schema
@@ -625,9 +636,24 @@ fn subtree_sql(col: &str, n: usize) -> String {
 }
 
 impl Db {
+    /// Another program may have one of its files open for a moment: a virus
+    /// scanner, or a service that crashed and is not all gone yet. It is
+    /// waited for, up to [`PATIENCE`].
     pub fn open(path: &Path) -> DbResult<Self> {
-        let conn = Connection::open(path)?;
-        Self::init(conn)
+        let t = std::time::Instant::now();
+        let mut waited = false;
+        loop {
+            match Connection::open(path).and_then(Self::init) {
+                Err(e) if held_by_another(&e) && path.exists() && t.elapsed() < PATIENCE => {
+                    if !waited {
+                        tracing::warn!("the state database can't be opened yet: {e}; trying again");
+                        waited = true;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                }
+                r => return r,
+            }
+        }
     }
 
     /// A copy of the whole database as it is now, at `to` (one that is
@@ -2368,6 +2394,66 @@ mod tests {
                 id: Some(format!("id-{p}")),
             },
         )
+    }
+
+    /// The files of a database whose service crashed, held for a moment by
+    /// another program (a virus scanner, or the crashed service that Windows
+    /// has not cleared away yet): the next start waits, it doesn't give up.
+    #[cfg(windows)]
+    #[test]
+    fn a_database_that_another_program_holds_for_a_moment_is_waited_for() {
+        use std::os::windows::fs::OpenOptionsExt;
+        use std::os::windows::io::AsRawHandle;
+        use windows::Win32::Foundation::{CloseHandle, HANDLE};
+        use windows::Win32::System::Memory::{
+            CreateFileMappingW, MapViewOfFile, UnmapViewOfFile, FILE_MAP_READ, PAGE_READONLY,
+        };
+        for (held, mapped) in [
+            ("s.db", false),
+            ("s.db-wal", false),
+            ("s.db-shm", false),
+            ("s.db-shm", true),
+        ] {
+            let (dir, after) = (
+                arborclone_testdir::tempdir().unwrap(),
+                arborclone_testdir::tempdir().unwrap(),
+            );
+            let db = Db::open(&dir.path().join("s.db")).unwrap();
+            db.set_setting("kept", "yes").unwrap();
+            // As a crash leaves them: all three files, nothing put in order.
+            for n in ["s.db", "s.db-wal", "s.db-shm"] {
+                std::fs::copy(dir.path().join(n), after.path().join(n)).unwrap();
+            }
+            drop(db);
+            let p = after.path().join(held);
+            let (tx, rx) = std::sync::mpsc::channel();
+            let other = std::thread::spawn(move || {
+                let mut o = std::fs::OpenOptions::new();
+                o.read(true).share_mode(if mapped { 7 } else { 0 });
+                let f = o.open(&p).unwrap();
+                let map = mapped.then(|| unsafe {
+                    let m = CreateFileMappingW(HANDLE(f.as_raw_handle()), None, PAGE_READONLY, 0, 0, None).unwrap();
+                    (m, MapViewOfFile(m, FILE_MAP_READ, 0, 0, 0))
+                });
+                tx.send(()).unwrap();
+                std::thread::sleep(std::time::Duration::from_millis(1500));
+                if let Some((m, view)) = map {
+                    unsafe {
+                        UnmapViewOfFile(view).unwrap();
+                        CloseHandle(m).unwrap();
+                    }
+                }
+            });
+            rx.recv().unwrap();
+            let db = Db::open(&after.path().join("s.db"));
+            let db = db.unwrap_or_else(|e| panic!("{held}, mapped: {mapped}: {e}"));
+            assert_eq!(db.setting("kept").unwrap().as_deref(), Some("yes"), "{held}");
+            other.join().unwrap();
+        }
+        // One that can't be opened at all is said at once.
+        let t = std::time::Instant::now();
+        assert!(Db::open(Path::new(r"C:\no such folder\s.db")).is_err());
+        assert!(t.elapsed() < std::time::Duration::from_secs(1));
     }
 
     #[test]

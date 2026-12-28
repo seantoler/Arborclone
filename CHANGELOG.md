@@ -22,6 +22,7 @@ What changed for people who use Arborclone. The release notes on the [Releases p
 - A file you rename to a name that is deleted in the cloud at the same moment stays where it is. Before, it could be moved to the Recycle Bin.
 - A folder with the same name as one in Arborclone's Trash now syncs at once. Before, new files in it were not uploaded until the Trash was emptied.
 - A file you restore right after deleting the folder it was in comes back, instead of going to the Trash with the folder.
+- After a crash, Arborclone could fail to start again if a virus scanner was looking at its database at that moment. It waits now.
 - When you delete many files, "Moved to Arborclone's Trash" is shown once, not again and again, and it makes way when something more important comes.
 - One drive that couldn't sync and had many files waiting, for example a paused one, could stop all other drives from syncing.
 - **Save a report** hides more: your user name and the names of files and folders in every form they are written in the logs, also of files that are long gone, and this computer's name. In 0.1.0-alpha.4 a report can still show some of them, so look through one before you share it.

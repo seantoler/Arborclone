@@ -246,3 +246,40 @@ async fn a_new_file_under_the_same_name_is_kept() {
     );
     all_back(&h, &FILES[..4]);
 }
+
+/// The same found at a start (D-134): no call to the cloud but reads, in
+/// fact none at all, and an edit that waited goes nowhere.
+#[tokio::test]
+async fn a_main_folder_deleted_while_closed_disconnects_the_drive() {
+    let h = drive().await;
+    h.open("A/1.txt").await;
+    h.write_local("A/1.txt", b"edited, not uploaded");
+    h.eng.scan_drive(h.d.id).unwrap();
+    std::fs::remove_dir_all(h.stub.drive_dir(&h.d)).unwrap();
+    let calls = h.mock.calls().len();
+    h.eng.come_in_at_start(&h.d).unwrap();
+    assert!(!h.stub.drive_dir(&h.d).exists(), "made again");
+    for _ in 0..12 {
+        h.clock.advance(2_000);
+        h.eng.run_due().await.unwrap();
+    }
+    assert_eq!(h.eng.drive(h.d.id).unwrap().state, DriveState::Disconnected);
+    assert!(h.eng.db.ops_for(h.d.id).unwrap().is_empty());
+    assert!(h.eng.db.trash(Some("pending")).unwrap().is_empty());
+    assert_eq!(h.mock.calls().len(), calls, "the cloud was asked");
+    for f in FILES {
+        assert_eq!(h.remote(f).as_deref(), Some(f.as_bytes()), "{f} in the cloud");
+    }
+}
+
+/// Closed while it was being connected for the first time: its folder was
+/// never there, and nobody deleted it.
+#[tokio::test]
+async fn a_drive_whose_connecting_was_cut_off_gets_its_folder() {
+    let h = harness().await;
+    std::fs::remove_dir_all(h.stub.drive_dir(&h.d)).unwrap();
+    assert!(h.eng.db.last_poll(h.d.id).unwrap().is_none());
+    h.eng.come_in_at_start(&h.d).unwrap();
+    assert!(h.stub.drive_dir(&h.d).is_dir());
+    assert_eq!(h.eng.drive(h.d.id).unwrap().state, DriveState::Connected);
+}

@@ -420,3 +420,56 @@ async fn nothing_is_given_up_while_the_folder_is_there() {
     assert_eq!(r.drive().state, DriveState::Connected);
     r.stop().await;
 }
+
+/// A drive's folder deleted while Arborclone is closed (D-134): treated as
+/// one deleted while it runs. Not made again, the drive disconnected, and
+/// nothing in the cloud touched. The other drives go on.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_drives_folder_deleted_while_closed_is_not_made_again() {
+    let t = T::new("closed");
+    std::fs::create_dir_all(t.base.join("cloud2")).unwrap();
+    std::fs::write(t.base.join("cloud2/c.txt"), "c.txt").unwrap();
+    let conf = t.base.join("rclone.conf");
+    let mut text = std::fs::read_to_string(&conf).unwrap();
+    text += &format!("[cloud2]\ntype = alias\nremote = {}\n", t.base.join("cloud2").display());
+    std::fs::write(&conf, text).unwrap();
+    std::fs::write(location_file(&t.state()), t.root().display().to_string()).unwrap();
+    let r = t.start().await;
+    let drives = || r.d.engine.drives().unwrap();
+    until("both looked through", || {
+        drives().len() == 2 && drives().iter().all(|d| r.d.engine.db.last_poll(d.id).unwrap().is_some())
+    })
+    .await;
+    let of = |name: &str| drives().into_iter().find(|d| d.remote_name == name).unwrap();
+    let (gone, other) = (of("cloud"), of("cloud2"));
+    r.call("download", json!({ "drive_id": gone.id, "path": "docs/a.txt" }))
+        .await
+        .unwrap();
+    let dir = t.root().join(&gone.display_name);
+    until("downloaded", || dir.join("docs/a.txt").exists()).await;
+    until("nothing left to do", || r.d.engine.db.ops(None).unwrap().is_empty()).await;
+    r.stop().await;
+    let cloud = t.cloud();
+
+    std::fs::remove_dir_all(&dir).unwrap();
+    let r = t.start().await;
+    // As long as a look at the drives and a check of the cloud take.
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    let now = |id| r.d.engine.drive(id).unwrap().state;
+    assert!(!dir.exists(), "the folder was made again");
+    assert_eq!(now(gone.id), DriveState::Disconnected);
+    assert!(r.d.engine.trash_list().unwrap().is_empty());
+    assert!(r.d.engine.db.ops_for(gone.id).unwrap().is_empty());
+    assert_eq!(t.cloud(), cloud, "nothing changed in the cloud");
+    assert_eq!(now(other.id), DriveState::Connected);
+    assert!(t.root().join(&other.display_name).is_dir());
+
+    // Connected again, it starts afresh, with all its files.
+    r.call("drive.connect", json!({ "drive_id": gone.id })).await.unwrap();
+    until("its files are here again", || {
+        r.d.engine.db.item(gone.id, &rp("docs/b.txt")).unwrap().is_some() && dir.join("docs").is_dir()
+    })
+    .await;
+    assert_eq!(t.cloud(), cloud);
+    r.stop().await;
+}

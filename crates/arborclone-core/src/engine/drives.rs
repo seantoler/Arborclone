@@ -1083,6 +1083,29 @@ impl Engine {
         Ok(())
     }
 
+    /// A connected drive comes in at a start. Its folder deleted while
+    /// Arborclone was closed counts as one deleted while it runs: it isn't made
+    /// again, which would bring back what the user removed (D-134). Only
+    /// for a drive that was never looked through is it made still: its
+    /// connecting was cut off.
+    pub fn come_in_at_start(&self, d: &Drive) -> Result<()> {
+        if self.db.last_poll(d.id)?.is_some() {
+            match disk_step(|| self.provider.local_status(d, &RelPath::root())) {
+                Ok(LocalStatus::Absent) => return self.drive_root_removed(d.id),
+                Ok(_) => {}
+                Err(e) => {
+                    // Not known: asked again in a moment, and nothing made.
+                    tracing::warn!("{}: could not look at its folder: {e:#}", d.display_name);
+                    return self.drive_folder_missing(d.id);
+                }
+            }
+        }
+        self.provider.register_drive(d)?;
+        // Changes made while Arborclone was not running.
+        self.scan_drive(d.id)?;
+        Ok(())
+    }
+
     /// Rename a drive's folder (display name only).
     pub fn rename_drive(&self, id: DriveId, new_name: &str) -> Result<Drive> {
         self.require_folder()?;

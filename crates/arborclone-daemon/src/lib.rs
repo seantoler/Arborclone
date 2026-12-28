@@ -938,9 +938,9 @@ impl Daemon {
         }
         for d in self.engine.drives()? {
             if d.state == DriveState::Connected {
-                let _ = self.engine.provider.register_drive(&d);
-                // Changes made while Arborclone was not running.
-                let _ = self.engine.scan_drive(d.id);
+                if let Err(e) = self.engine.come_in_at_start(&d) {
+                    tracing::warn!("{} at the start: {e:#}", d.display_name);
+                }
             }
         }
         // Drives an uninstall released, keeping Arborclone's data: connect

@@ -973,8 +973,7 @@ impl Daemon {
         // background, so nothing waits on the services.
         let e = self.engine.clone();
         tasks.push(tokio::spawn(async move { e.refresh_accounts().await }));
-        let me = self.clone();
-        tasks.push(tokio::spawn(async move { me.ops_loop().await }));
+        tasks.push(tokio::spawn(loops::steps_loop(self.engine.clone(), self.wake.clone())));
         let polling = loops::Polling::default();
         tasks.push(tokio::spawn(loops::poll_loop(
             self.engine.clone(),
@@ -1195,26 +1194,6 @@ impl Daemon {
             tracing::info!("the {APP_NAME} folder is back; carrying on");
             self.restart_on_folder();
             return;
-        }
-    }
-
-    async fn ops_loop(&self) {
-        loop {
-            match self.engine.run_due().await {
-                Ok(r) if r.executed > 0 => continue,
-                Ok(_) => {}
-                Err(e) => tracing::warn!("running operations: {e:#}"),
-            }
-            let wait = match self.engine.db.next_op_time() {
-                // Steps wait for the missing folder; no need to ask often.
-                _ if !self.engine.folder_there() => 2_000,
-                Ok(Some(t)) => (t - self.engine.now()).clamp(50, 5_000) as u64,
-                _ => 5_000,
-            };
-            tokio::select! {
-                _ = tokio::time::sleep(Duration::from_millis(wait)) => {}
-                _ = self.wake.notified() => {}
-            }
         }
     }
 

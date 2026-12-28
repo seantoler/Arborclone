@@ -580,6 +580,11 @@ fn drive_from_row(r: &Row) -> DbResult<Drive> {
     })
 }
 
+/// The sign-in a waiting copy between two drives comes from ("" when that
+/// drive is gone); NULL for every other step.
+const COPIED_FROM: &str = "CASE WHEN ops.kind = 'copyin' THEN coalesce((SELECT s.remote_name FROM drives s \
+     WHERE s.id = json_extract(ops.payload_json, '$.from_drive')), '') END";
+
 const OP_COLS: &str = "id, kind, drive_id, path, payload_json, state, attempts, last_error, created_at, not_before";
 
 fn op_from_row(r: &Row) -> DbResult<Op> {
@@ -1683,22 +1688,27 @@ impl Db {
     /// that couldn't run them filled every batch and nothing synced any more
     /// (D-112). The check of a drive's missing folder comes before the steps
     /// that wait for it.
-    pub fn due_ops(&self, now: i64, limit: usize) -> DbResult<Vec<Op>> {
+    ///
+    /// Only those of the sign-in `to`: what is copied into its drives from
+    /// the sign-in `from`, or, without one, everything else.
+    pub fn due_ops(&self, to: &str, from: Option<&str>, now: i64, limit: usize) -> DbResult<Vec<Op>> {
         let c = self.lock();
         let drives: Vec<DriveId> = c
             .prepare_cached(
-                "SELECT id FROM drives WHERE state = 'connected' AND paused = 0 AND attention IS NULL ORDER BY id",
+                "SELECT id FROM drives WHERE state = 'connected' AND paused = 0 AND attention IS NULL
+                 AND remote_name = ?1 ORDER BY id",
             )?
-            .query_map([], |r| r.get(0))?
+            .query_map([to], |r| r.get(0))?
             .collect::<DbResult<_>>()?;
         let mut st = c.prepare_cached(&format!(
             "SELECT {OP_COLS} FROM ops WHERE drive_id = ?1 AND state = 'pending' AND not_before <= ?2
+             AND {COPIED_FROM} IS ?4
              ORDER BY kind = 'rootcheck' DESC, id LIMIT ?3"
         ))?;
         let mut waiting = Vec::new();
         for d in drives {
             let ops: Vec<Op> = st
-                .query_map(params![d, now, limit as i64], op_from_row)?
+                .query_map(params![d, now, limit as i64, from], op_from_row)?
                 .collect::<DbResult<_>>()?;
             waiting.push(ops.into_iter());
         }
@@ -1754,13 +1764,29 @@ impl Db {
 
     /// The earliest `not_before` of any pending op that can run: a paused
     /// or held drive's steps wait for the drive, not for a time.
-    pub fn next_op_time(&self) -> DbResult<Option<i64>> {
-        self.lock().query_row(
-            "SELECT min(not_before) FROM ops WHERE state = 'pending' AND drive_id IN
-                 (SELECT id FROM drives WHERE state = 'connected' AND paused = 0 AND attention IS NULL)",
-            [],
-            |r| r.get(0),
-        )
+    /// The sign-ins with waiting steps that can run, apart from each other
+    /// what is copied in from another one: (the sign-in, the one copied
+    /// from, when the first step is due).
+    pub fn lanes(&self) -> DbResult<Vec<(String, Option<String>, i64)>> {
+        let c = self.lock();
+        let mut st = c.prepare_cached(&format!(
+            "SELECT d.remote_name, {COPIED_FROM}, min(ops.not_before)
+             FROM ops JOIN drives d ON d.id = ops.drive_id
+             WHERE ops.state = 'pending' AND d.state = 'connected' AND d.paused = 0 AND d.attention IS NULL
+             GROUP BY 1, 2"
+        ))?;
+        let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+        rows.collect()
+    }
+
+    /// Copies from one drive into another that are not done yet.
+    pub fn unfinished_copies(&self) -> DbResult<Vec<Op>> {
+        let c = self.lock();
+        let mut st = c.prepare_cached(&format!(
+            "SELECT {OP_COLS} FROM ops WHERE kind = 'copyin' AND state IN ('pending','running') ORDER BY id"
+        ))?;
+        let rows = st.query_map([], op_from_row)?;
+        rows.collect()
     }
 
     pub fn mark_op_running(&self, id: i64) -> DbResult<bool> {
@@ -2543,18 +2569,18 @@ mod tests {
         let a = db.enqueue_op("reconcile", d, &p, &serde_json::json!({}), 10).unwrap();
         let b = db.enqueue_op("reconcile", d, &p, &serde_json::json!({}), 20).unwrap();
         assert_eq!(a, b);
-        assert!(db.due_ops(15, 10).unwrap().is_empty(), "debounced to 20");
-        assert_eq!(db.due_ops(20, 10).unwrap().len(), 1);
-        assert_eq!(db.next_op_time().unwrap(), Some(20));
+        assert!(db.due_ops("r", None, 15, 10).unwrap().is_empty(), "debounced to 20");
+        assert_eq!(db.due_ops("r", None, 20, 10).unwrap().len(), 1);
+        assert_eq!(db.lanes().unwrap(), [("r".to_string(), None, 20)]);
         // A paused drive's steps are neither due nor waited for.
         db.set_paused(d, true).unwrap();
-        assert!(db.due_ops(20, 10).unwrap().is_empty());
-        assert_eq!(db.next_op_time().unwrap(), None);
+        assert!(db.due_ops("r", None, 20, 10).unwrap().is_empty());
+        assert_eq!(db.lanes().unwrap(), []);
         db.set_paused(d, false).unwrap();
         assert!(db.mark_op_running(a).unwrap());
         assert!(!db.mark_op_running(a).unwrap());
         assert_eq!(db.reset_running_ops().unwrap(), 1);
-        assert_eq!(db.due_ops(20, 10).unwrap()[0].attempts, 1);
+        assert_eq!(db.due_ops("r", None, 20, 10).unwrap()[0].attempts, 1);
         db.finish_op(a).unwrap();
         assert!(db.ops(None).unwrap().is_empty());
     }

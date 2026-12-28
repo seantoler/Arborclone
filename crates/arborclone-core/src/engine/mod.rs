@@ -17,6 +17,7 @@ pub mod hold;
 pub mod hot;
 pub mod index;
 pub mod interval;
+pub mod lanes;
 pub mod logging;
 pub mod mass_delete;
 pub mod move_hold;
@@ -168,6 +169,8 @@ pub struct Engine {
     pub device: String,
     /// Paths with an op in flight (no two ops on one path at once).
     pub(crate) busy: std::sync::Mutex<std::collections::HashSet<(crate::types::DriveId, String)>>,
+    /// The steps taken up now, by lane (D-131).
+    pub(crate) batches: std::sync::Mutex<lanes::Batches>,
     /// Hot folders per drive (D-031).
     pub(crate) hot: std::sync::Mutex<std::collections::HashMap<crate::types::DriveId, hot::HotState>>,
     /// Per drive, how asking the service about content went last (D-048):
@@ -247,6 +250,7 @@ impl Engine {
             recovered_dir: state_dir.join("Recovered"),
             device: crate::conflict::device_name(),
             busy: Default::default(),
+            batches: Default::default(),
             hot: Default::default(),
             tags: Default::default(),
             account_retry: Default::default(),

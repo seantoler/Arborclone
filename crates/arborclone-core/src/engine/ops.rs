@@ -9,6 +9,7 @@ use futures::stream::{self, StreamExt};
 use serde::{Deserialize, Serialize};
 
 use super::apart::disk_step;
+use super::lanes::Lane;
 use super::sync::{is_retryable, Outcome, Want};
 use super::Engine;
 use crate::db::Op;
@@ -61,6 +62,29 @@ impl Engine {
     /// without waiting for it.
     pub async fn refresh(&self, drives: &[DriveId], budget: std::time::Duration) -> Result<RefreshReport> {
         self.require_folder()?;
+        // Each cloud on its own: one that says nothing keeps the answer
+        // waiting, and not the look at the others (D-131).
+        let mut clouds: std::collections::BTreeMap<String, Vec<DriveId>> = Default::default();
+        for id in drives {
+            clouds.entry(self.drive(*id)?.remote_name).or_default().push(*id);
+        }
+        let each = clouds.iter().map(|(name, ids)| self.refresh_cloud(name, ids, budget));
+        let mut report = RefreshReport::default();
+        for r in futures::future::join_all(each).await {
+            let r = r?;
+            report.executed += r.executed;
+            report.failed += r.failed;
+            report.waiting += r.waiting;
+        }
+        Ok(report)
+    }
+
+    async fn refresh_cloud(
+        &self,
+        name: &str,
+        drives: &[DriveId],
+        budget: std::time::Duration,
+    ) -> Result<RefreshReport> {
         let started = std::time::Instant::now();
         for id in drives {
             self.scan_drive(*id)?;
@@ -86,7 +110,7 @@ impl Engine {
                     [],
                 )?;
             }
-            let r = self.run_due().await?;
+            let r = self.run_lanes(|l| l.to == name).await?;
             report.executed += r.executed;
             report.failed += r.failed;
             if started.elapsed() >= budget {
@@ -108,7 +132,7 @@ impl Engine {
                     .collect();
                 if !self
                     .db
-                    .due_ops(self.now(), 256)?
+                    .due_ops(name, None, self.now(), 256)?
                     .iter()
                     .any(|o| !stopped.contains(&o.drive_id))
                 {
@@ -180,9 +204,35 @@ impl Engine {
         Ok(self.db.reset_running_ops()?)
     }
 
-    /// Run every op that is due now (up to `concurrency` at a time, never
-    /// two on the same path). Returns what happened.
+    /// Run every op that is due now, each cloud's beside the others', and
+    /// wait for all of them. Returns what happened.
     pub async fn run_due(&self) -> Result<RunReport> {
+        self.run_lanes(|_| true).await
+    }
+
+    async fn run_lanes(&self, which: impl Fn(&Lane) -> bool) -> Result<RunReport> {
+        let now = self.now();
+        let mut lanes: Vec<Lane> = self
+            .lanes()?
+            .into_iter()
+            .filter(|(l, at)| *at <= now && which(l))
+            .map(|(l, _)| l)
+            .collect();
+        // Always in the same order.
+        lanes.sort_by(|a, b| (&a.to, &a.from).cmp(&(&b.to, &b.from)));
+        let mut report = RunReport::default();
+        for r in futures::future::join_all(lanes.iter().map(|l| self.run_lane(l))).await {
+            let r = r?;
+            report.executed += r.executed;
+            report.failed += r.failed;
+            report.deferred += r.deferred;
+        }
+        Ok(report)
+    }
+
+    /// Run every op of one lane that is due now (up to `concurrency` at a
+    /// time, never two on the same path), and wait for all of them.
+    pub async fn run_lane(&self, lane: &Lane) -> Result<RunReport> {
         if !self.folder_there() {
             // Every step waits for the Arborclone folder (D-092).
             return Ok(RunReport::default());
@@ -192,7 +242,7 @@ impl Engine {
             return Ok(RunReport::default());
         }
         let now = self.now();
-        let mut due = self.db.due_ops(now, 256)?;
+        let mut due = self.db.due_ops(&lane.to, lane.from.as_deref(), now, 256)?;
         // Skip paused drives and duplicate paths in this batch.
         let mut seen = std::collections::HashSet::new();
         let paused: std::collections::HashSet<DriveId> = self
@@ -227,6 +277,21 @@ impl Engine {
             .into_iter()
             .filter(|o| o.kind == "move")
             .collect();
+        // What is due for the same drives in another lane counts as if it
+        // were due in this one: the renames, and which of two steps on one
+        // name was first.
+        let mut beside: Vec<Op> = self.db.unfinished_copies()?;
+        beside.retain(|o| o.state == "pending" && o.not_before <= now);
+        if lane.from.is_some() {
+            beside.extend(self.db.due_ops(&lane.to, None, now, usize::MAX >> 1)?);
+            moves.extend(beside.iter().filter(|o| o.kind == "move").cloned());
+        }
+        due.retain(|op| {
+            op.kind == "move"
+                || !beside
+                    .iter()
+                    .any(|o| o.id < op.id && o.drive_id == op.drive_id && o.path == op.path)
+        });
         moves.extend(due.iter().filter(|o| o.kind == "move").cloned());
         due.retain(|op| {
             op.kind == "move"
@@ -275,6 +340,7 @@ impl Engine {
             .map(|op| op.id)
             .collect();
         due.retain(|op| !held.contains(&op.id));
+        let _batch = self.take_up(&mut due)?;
         let mut report = RunReport::default();
         let results: Vec<Result<OpResult>> = stream::iter(due.into_iter().map(|op| self.run_op(op)))
             .buffer_unordered(self.settings.concurrency.max(1))
@@ -592,7 +658,7 @@ fn move_involves(m: &Op, p: &RelPath) -> bool {
     p.starts_with(&m.path) || move_from(m).map(|f| p.starts_with(&f)).unwrap_or(false)
 }
 
-fn move_from(m: &Op) -> Option<RelPath> {
+pub(crate) fn move_from(m: &Op) -> Option<RelPath> {
     m.payload.get("from").and_then(|f| f.as_str()).and_then(RelPath::new)
 }
 

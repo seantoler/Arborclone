@@ -45,6 +45,9 @@ impl Engine {
             self.enqueue_reconcile(d.id, &it.path, self.settings.debounce_ms)?;
             return Ok(());
         }
+        if self.renamed_not_deleted(d, it)? {
+            return Ok(());
+        }
         let mut items = Vec::new();
         let mut downloaded = Vec::new();
         let mut size = 0;
@@ -108,6 +111,63 @@ impl Engine {
             ),
             false,
         );
+        Ok(())
+    }
+
+    /// Whether `it` is missing because of a rename made here: of itself, of
+    /// a folder above it, or, for a folder, of something in it. Then it is
+    /// no delete (D-127). While the rename waits or runs, the look at it is
+    /// put off. One that failed for good left the item in the cloud under
+    /// the old name: it is shown there again, once; deleted after that, it
+    /// is deleted.
+    fn renamed_not_deleted(&self, d: &Drive, it: &crate::db::Item) -> Result<bool> {
+        let from = |o: &crate::db::Op| {
+            let f = o.payload.get("from").and_then(|f| f.as_str()).and_then(RelPath::new)?;
+            (it.path.starts_with(&f) || (it.is_dir && f.starts_with(&it.path))).then_some(f)
+        };
+        if self
+            .db
+            .ops_for(d.id)?
+            .iter()
+            .any(|o| o.kind == "move" && from(o).is_some())
+        {
+            self.requeue_delete(d, &it.path)?;
+            return Ok(true);
+        }
+        let mut shown = false;
+        for o in self.db.ops(Some("failed"))? {
+            if o.kind != "move" || o.drive_id != d.id || o.payload.get("shown_again").is_some() {
+                continue;
+            }
+            let Some(f) = from(&o) else { continue };
+            tracing::info!(
+                "{f} could not be renamed to {} in the cloud; showing it as cloud-only",
+                o.path
+            );
+            self.show_what_was_hidden(d, &f)?;
+            let mut payload = o.payload.clone();
+            payload["shown_again"] = true.into();
+            self.db.redirect_op(o.id, &o.path, &payload)?;
+            shown = true;
+        }
+        if shown {
+            // The folder is here again with that in it. What else was in it
+            // is looked at on its own.
+            for r in self.db.subtree(d.id, &it.path)? {
+                if r.local_state != LocalState::Trashed && self.status_here(d, &r.path)? == LocalStatus::Absent {
+                    self.requeue_delete(d, &r.path)?;
+                }
+            }
+        }
+        Ok(shown)
+    }
+
+    fn requeue_delete(&self, d: &Drive, p: &RelPath) -> Result<()> {
+        let gone_at = self.db.gone_at(d.id, p)?;
+        self.enqueue_reconcile(d.id, p, self.settings.debounce_ms)?;
+        if let Some(at) = gone_at {
+            self.db.note_gone(d.id, p, at, false)?;
+        }
         Ok(())
     }
 

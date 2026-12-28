@@ -81,6 +81,9 @@ async fn run(mock: MockRclone, c: &Case) -> Vec<String> {
             bad.push(format!("not in the cloud any more: what was {f}"));
         }
     }
+    if cloud.len() > c.files.len() {
+        bad.push(format!("{EXTRA_FILE}: {} more", cloud.len() - c.files.len()));
+    }
     for k in cloud.keys() {
         match h.status(k) {
             LocalStatus::Placeholder => {}
@@ -106,6 +109,9 @@ async fn run(mock: MockRclone, c: &Case) -> Vec<String> {
 /// another one.
 const EMPTY_ENTRY: &str = "an entry with nothing behind it";
 
+/// No fault: when it can't be told which file is which, both are kept.
+const EXTRA_FILE: &str = "there twice in the cloud";
+
 /// The smallest case the property test found (27 December).
 #[tokio::test]
 async fn a_cloud_file_that_takes_the_name_a_renamed_file_has_here() {
@@ -114,7 +120,9 @@ async fn a_cloud_file_that_takes_the_name_a_renamed_file_has_here() {
         here: vec![("b.txt", "a.txt")],
         cloud: vec![("b.txt", "d/c.txt"), ("d/e/f.txt", "a.txt")],
     };
-    assert_eq!(run(MockRclone::new(), &c).await, Vec::<String>::new());
+    let mut bad = run(MockRclone::new(), &c).await;
+    bad.retain(|b| !b.starts_with(EXTRA_FILE));
+    assert_eq!(bad, Vec::<String>::new());
 }
 
 /// Names to rename between: files, or folders with the same names in them.
@@ -216,8 +224,10 @@ fn all_well(cases: Vec<Case>, entries: Entries) {
 fn all_well_on(cloud: fn() -> MockRclone, cases: Vec<Case>, entries: Entries) {
     use std::sync::{atomic::*, Mutex};
     let (next, found) = (AtomicUsize::new(0), Mutex::new(Vec::new()));
+    let (empty, twice) = (AtomicUsize::new(0), AtomicUsize::new(0));
+    let threads = std::thread::available_parallelism().map_or(4, |n| (n.get() / 2).clamp(4, 12));
     std::thread::scope(|s| {
-        for _ in 0..4 {
+        for _ in 0..threads {
             s.spawn(|| {
                 let rt = tokio::runtime::Builder::new_current_thread()
                     .enable_all()
@@ -225,6 +235,10 @@ fn all_well_on(cloud: fn() -> MockRclone, cases: Vec<Case>, entries: Entries) {
                     .unwrap();
                 while let Some(c) = cases.get(next.fetch_add(1, Ordering::Relaxed)) {
                     let mut bad = rt.block_on(run(cloud(), c));
+                    for (what, n) in [(EMPTY_ENTRY, &empty), (EXTRA_FILE, &twice)] {
+                        n.fetch_add(bad.iter().any(|b| b.starts_with(what)) as usize, Ordering::Relaxed);
+                    }
+                    bad.retain(|b| !b.starts_with(EXTRA_FILE));
                     if entries == Entries::SomeEmpty {
                         bad.retain(|b| !b.starts_with(EMPTY_ENTRY));
                     }
@@ -241,6 +255,14 @@ fn all_well_on(cloud: fn() -> MockRclone, cases: Vec<Case>, entries: Entries) {
     });
     let mut found = found.into_inner().unwrap();
     found.sort_by_key(|f| f.len());
+    let test = std::thread::current().name().unwrap_or_default().to_string();
+    println!(
+        "{test}: {} cases, {} wrong, {} with a file too many, {} with an entry that can't be opened",
+        cases.len(),
+        found.len(),
+        twice.into_inner(),
+        empty.into_inner()
+    );
     let all = std::env::var_os("ALL_CASES").is_some();
     let some: Vec<_> = found.iter().take(if all { usize::MAX } else { 10 }).collect();
     assert!(found.is_empty(), "{} of {} cases:\n{some:#?}", found.len(), cases.len());
@@ -260,6 +282,22 @@ fn files_one_rename_on_each_side_on_other_clouds() {
     all_well_on(|| MockRclone::new().like_drime(), all(), Entries::SomeEmpty);
 }
 
+/// A folder is renamed on one side, a file goes into, out of or about in it
+/// on the other.
+#[test]
+fn a_folder_on_one_side_and_a_file_in_it_on_the_other() {
+    let folder: Vec<Renames> = vec![vec![("A", "X")], vec![("A", "D/Y")], vec![("A", "X"), ("B", "A")]];
+    let file: Vec<Renames> = vec![
+        vec![("A/1.txt", "A/new.txt")],
+        vec![("A/1.txt", "B/new.txt")],
+        vec![("B/1.txt", "A/new.txt")],
+        vec![("A/1.txt", "A/new.txt"), ("B/1.txt", "A/1.txt")],
+    ];
+    let mut v = cases(&FOLDERS, &folder, &file);
+    v.extend(cases(&FOLDERS, &file, &folder));
+    all_well(v, Entries::SomeEmpty);
+}
+
 /// The plain case: a folder is renamed here to a name that is new in the
 /// cloud. All of it was taken for deleted (D-125).
 #[tokio::test]
@@ -272,6 +310,7 @@ async fn a_folder_renamed_to_the_name_of_a_new_one_in_the_cloud() {
         };
         let mut bad = run(MockRclone::new(), &c).await;
         bad.retain(|b| !b.starts_with(EMPTY_ENTRY));
+        bad.retain(|b| !b.starts_with(EXTRA_FILE));
         assert_eq!(bad, Vec::<String>::new(), "downloaded: {here}");
     }
 }

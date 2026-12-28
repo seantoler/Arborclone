@@ -464,7 +464,23 @@ impl Engine {
         self.require_folder()?;
         let d = self.drive(op.drive_id)?;
         match op.kind.as_str() {
-            "reconcile" => self.reconcile(&d, &op.path, Want::Sync).await,
+            // Deleted here right after a rename that still waits, under its
+            // new name: once the rename is done there is a record to go by.
+            // Not known any more by then, the delete was not counted (D-127).
+            "reconcile"
+                if self.said_deleted(d.id, &op.path)
+                    && self.db.item(d.id, &op.path)?.is_none()
+                    && self.pending_move_involving(d.id, &op.path)? =>
+            {
+                Ok(self.defer("renamed, then deleted"))
+            }
+            "reconcile" => {
+                let done = self.reconcile(&d, &op.path, Want::Sync).await?;
+                if matches!(done, Outcome::Done) {
+                    self.forget_said_deleted(d.id, &op.path);
+                }
+                Ok(done)
+            }
             "download_now" => self.download_now_step(&d, &op.path).await,
             // Of "Download now": a file freed inside a kept folder stays
             // marked so, as no mark changes.

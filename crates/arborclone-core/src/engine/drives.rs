@@ -671,6 +671,9 @@ impl Engine {
             .filter(|r| r.local_state == LocalState::Placeholder && r.remote.is_some() && r.unsyncable.is_none())
             .map(|r| &r.path);
         self.db.note_seen_here(d.id, away, false)?;
+        // Nor does a delete that was reported before it was disconnected
+        // count any more: everything is looked at anew.
+        self.forget_all_said_deleted(d.id);
         Ok(())
     }
 
@@ -1017,6 +1020,7 @@ impl Engine {
             }
             // Queued work is re-derived on reconnect (a scan and a full poll).
             self.db.clear_ops(id)?;
+            self.forget_all_said_deleted(id);
         }
         self.db.log_activity(
             Some(id),

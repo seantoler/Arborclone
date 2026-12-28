@@ -190,6 +190,8 @@ pub struct Engine {
     /// Files and folders that came into a drive from another drive and
     /// are still at that name: never the new name of a rename (D-056).
     pub(crate) came_in: std::sync::Mutex<std::collections::HashSet<(crate::types::DriveId, String)>>,
+    /// Deletes the system reported whose step still waits (D-127).
+    pub(crate) said_deleted: std::sync::Mutex<std::collections::HashSet<(crate::types::DriveId, String)>>,
     /// Renames made here whose call to the cloud is under way now, by
     /// their old path: the cloud may show the item at neither name, or,
     /// on Drime, at a temporary one (D-080).
@@ -253,6 +255,7 @@ impl Engine {
             behind_busy: Default::default(),
             refused: Default::default(),
             came_in: Default::default(),
+            said_deleted: Default::default(),
             renaming: Default::default(),
             about: Default::default(),
             log_hook: Default::default(),

@@ -1727,6 +1727,15 @@ impl Db {
         rows.collect()
     }
 
+    /// The waiting op `id` is about `path` now, with this payload.
+    pub fn redirect_op(&self, id: i64, path: &RelPath, payload: &serde_json::Value) -> DbResult<()> {
+        self.lock().execute(
+            "UPDATE ops SET path = ?2, payload_json = ?3, updated_at = ?4 WHERE id = ?1",
+            params![id, path.as_str(), payload.to_string(), now_ms()],
+        )?;
+        Ok(())
+    }
+
     /// Whether another unfinished op of this kind than `not_this` waits.
     pub fn other_op_of_kind(&self, drive: DriveId, kind: &str, not_this: i64) -> DbResult<bool> {
         self.lock()

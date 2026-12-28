@@ -1615,3 +1615,39 @@ GitHub's Windows check of 28 December failed the retest kit's check 8d: a drive'
 ## D-130 A folder's listing reads that folder only
 
 GitHub's Mac check of 28 December failed `index_scale`: listing a folder of 10 items out of 100,000 took 68 ms, and 50 are allowed. That machine was slow, but the time was the same for a folder of 10 items and one of 100, in every earlier run too (17 to 38 ms on the Intel Macs). SQLite chose to read all of the drive's items in the order of their paths, to save itself the sorting, although there is an index of each folder's items, which is in that order as well. The query names the index now. On this PC, the folder of 10 items takes 0.14 ms instead of 28.7, and looking at 100,000 unchanged cloud files 3.5 s instead of 36. A test reads SQLite's plan for the query. The limit of 50 ms stays.
+
+## D-131 Clouds don't wait for each other
+
+In the round of 28 December Drime didn't answer, and Google Drive's rename ran 120 seconds late (10a, 10b). The service took up to four due steps of all clouds, and looked for the next ones only when all four were done. So one step at a silent cloud, or a long upload, held up every other cloud. The looks at the clouds waited for each other in the same way: open folders one drive after the other, and "sync now" too.
+
+- Steps are now taken by sign-in: each has a row of its own, with up to four steps at a time, and rests and waits by itself. Two drives on one sign-in share a row, because the service counts their requests together.
+- Within one sign-in nothing changed: the same code picks and runs the steps, so renames, deletes and uploads there keep their order.
+- Between two sign-ins only one kind of step depends on another: a file or folder copied from one drive into another. Those copies have a row of their own, for each pair of clouds. A copy waits for older renames and copies of what it copies. A rename or an Empty Trash that would take the original away waits until an older copy is done. While a copy runs, no other step touches the place it goes to. Of two steps on one name the older goes first. Taking up steps happens under one lock, so two rows can't both decide that they are first.
+- `clouds_apart.rs` has eight tests; five failed before. With the order rules switched off three fail, one of them with a file deleted from the cloud before it was copied. The property test and the pairs of renames have cases with a second cloud that is silent meanwhile.
+- `arborclonectl open` and `download --wait` still wait until every cloud is done.
+
+## D-132 A download without a first byte is asked for again after 15 seconds
+
+Check D3 of the same round: a file of 25 bytes on OneDrive got nothing for 70 seconds, and Windows gave up on it. rclone waits five minutes.
+
+- **The limit.** The logs of 96 runs of the kit since 20 December have 227 downloads of up to 64 KB. Half were done within 0.5 to 0.8 seconds, the slowest took 1.76 (OneDrive), 1.68 (Drime) and 1.22 (Google Drive, the slowest but one in a hundred). Windows gives up after about 60 seconds without anything. 15 seconds is more than eight times the slowest, and three tries end after 45, before Windows does.
+- **A file that Windows opens** is read through rclone's web address, where every byte is counted as it comes. Nothing for 15 seconds: the request is dropped and made again, three times at most; then Windows gets an error at once. Before it is dropped, rclone is asked whether it has any bytes of the file, because it passes the first few thousand on together. Windows gets nothing before the first byte is there, so never a part of a file. After the first byte there is no limit.
+- **Arborclone's own downloads** go through rclone's copying, and that says nothing of the first 32 KB until all of them are there (`ReOpen.Read` in v1.76.0). Stopping one after 15 seconds could stop a slow one that is receiving; a test showed it. So a second one, and later a third, is started beside it under a name of its own. The first that is whole becomes the file, and only then are the others stopped. One that stays silent ends by rclone's own limit.
+- `first_byte.rs` uses the real rclone and a small web server that says nothing, says only the head of the answer, sends a byte at a time, or pauses.
+
+## D-133 What comes into a deleted folder afterwards is kept
+
+The owner's decision of 28 December on what D-127 left open: a file that is new in the cloud, in a folder deleted here seconds before, went to the Trash with the folder, although nobody saw it. PLAN.md's rule 8 is for this ("new files appeared in the cloud after you deleted it"), but it only knew files that came when the folder was in the Trash already.
+
+- A new item is marked when its folder is already gone here (schema 15, `came_late`). That a folder is missing counts only where the folder above it is one whose content is shown here; one nobody has opened isn't gone. The delete leaves marked items out, and rule 8 then brings the folder back with everything in it, as it always did. For files moved there in the cloud, only they come back.
+- What came before the delete goes to the Trash with its folder, also when nobody opened the folder. Deleted again, the folder goes to the Trash with the new file.
+- A check of the whole drive skipped folders in the Trash, so a file that came a little later was kept in the cloud but not shown until the Trash was emptied. A folder is now looked into for an hour after its delete. That costs no request more than before the delete.
+
+## D-134 A drive's folder deleted while Arborclone was closed
+
+At a start, every connected drive's folder was made if it was missing, so a folder deleted while Arborclone was closed came back with all its entries. The owner's decision (28 December): the same as one deleted while it runs. The drive is disconnected, nothing goes to the Trash, and the cloud isn't asked anything.
+
+- The Arborclone folder itself missing or replaced is a different case and still waits (D-092); it is looked at first.
+- When Windows can't say whether the folder is there, nothing is made, and it is looked at again two seconds later, as while running.
+- A drive that was never looked through still gets its folder: Arborclone was closed while the drive was being connected, and there was never a folder to delete.
+- A drive's folder renamed while Arborclone was closed counts as deleted under its old name. Its files stay on the disk under the new one.

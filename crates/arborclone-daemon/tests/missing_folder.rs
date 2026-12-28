@@ -437,7 +437,10 @@ async fn a_drives_folder_deleted_while_closed_is_not_made_again() {
     let r = t.start().await;
     let drives = || r.d.engine.drives().unwrap();
     until("both looked through", || {
-        drives().len() == 2 && drives().iter().all(|d| r.d.engine.db.last_poll(d.id).unwrap().is_some())
+        drives().len() == 2
+            && drives()
+                .iter()
+                .all(|d| r.d.engine.db.last_poll(d.id).unwrap().is_some())
     })
     .await;
     let of = |name: &str| drives().into_iter().find(|d| d.remote_name == name).unwrap();

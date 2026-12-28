@@ -62,7 +62,11 @@ fn all_here(h: &H, files: &[&str]) {
 async fn a_new_file_in_a_folder_deleted_here_is_kept_and_shown() {
     for told_first in [true, false] {
         for only_open_folders in [true, false] {
-            for (folder, new) in [("Books", "Books/new.txt"), ("Books", "Books/in/new.txt"), ("Books/in", "Books/in/new.txt")] {
+            for (folder, new) in [
+                ("Books", "Books/new.txt"),
+                ("Books", "Books/in/new.txt"),
+                ("Books/in", "Books/in/new.txt"),
+            ] {
                 println!("told {told_first}, open {only_open_folders}, {folder}, {new}");
                 let h = drive().await;
                 gone(&h, folder);

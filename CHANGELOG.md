@@ -30,6 +30,10 @@ What changed for people who use Arborclone. The release notes on the [Releases p
 - A drive whose folder was deleted by another program could get an empty folder back and stay connected. It is disconnected now, as it should be; nothing in the cloud changes.
 - Renaming a folder in File Explorer could be refused with "Access is denied" when Arborclone was looking at what is in it, which it does once a minute. It lets go of the folder now.
 - One drive that couldn't sync and had many files waiting, for example a paused one, could stop all other drives from syncing.
+- A cloud that doesn't answer, or a long upload to it, no longer holds up your other clouds.
+- A file that got nothing from its cloud when you opened it is asked for again after 15 seconds. Before, Windows could give up on it with an error after a minute.
+- A file that is new in the cloud, in a folder you deleted here just before, stays and is shown, with its folder. Before, it could go to Arborclone's Trash with the folder, and emptying the Trash then deleted it from the cloud.
+- A drive's folder that you delete while Arborclone is closed isn't made again when Arborclone starts. The drive is disconnected, as when Arborclone is running; nothing in the cloud changes.
 - **Save a report** hides more: your user name and the names of files and folders in every form they are written in the logs, also of files that are long gone, and this computer's name. In 0.1.0-alpha.4 a report can still show some of them, so look through one before you share it.
 - The panel no longer calls a file "Downloaded" when a program, such as File Explorer making a preview, asked for it in the background and Arborclone did not download it.
 - Arborclone never tells Windows that a folder of another sync program is empty. Windows could ask it by mistake, and would then have shown that folder as empty.

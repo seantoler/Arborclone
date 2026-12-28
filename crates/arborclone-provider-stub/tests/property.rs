@@ -296,7 +296,11 @@ impl World {
         // shows the rename (then the cloud's version at that path counts).
         let moves = std::mem::take(&mut self.placeholder_moves);
         for (to, c) in moves {
-            if self.seen_remote.contains_key(&to) || !self.is_placeholder(&to) {
+            // Another file still has that name in the cloud when its own
+            // rename waits too; the renamed one is under its old name then.
+            let shown = self.seen_remote.get(&to);
+            let waits = shown.is_none() || (shown != Some(&c) && self.seen_remote.values().any(|v| *v == c));
+            if !waits || !self.is_placeholder(&to) {
                 continue;
             }
             self.seen_remote.insert(to.clone(), c.clone());
@@ -305,9 +309,16 @@ impl World {
     }
 
     /// The content a placeholder at `p` stands for, if the cloud still has
-    /// it: the version the engine last recorded there (by hash), else the
-    /// one the model last saw there.
+    /// it: its own when it was renamed to `p` and the cloud doesn't show that
+    /// yet (the engine's record there may be of the file that had the name
+    /// before), else the version the engine last recorded there (by hash),
+    /// else the one the model last saw there.
     fn placeholder_content(&self, p: &str) -> Option<Vec<u8>> {
+        if let Some(c) = self.placeholder_moves.get(p) {
+            if self.remote_contents().contains(c) {
+                return Some(c.clone());
+            }
+        }
         if let Some(it) = self.eng.db.item(self.d.id, &rp(p)).unwrap() {
             let h = it.remote.as_ref().or(it.synced.as_ref()).and_then(|m| m.hash.clone());
             if let Some(c) = h.and_then(|h| self.by_hash.get(&h).cloned()) {
@@ -906,6 +917,28 @@ fn issue_31_a_new_file_renamed_onto_a_deleted_name_then_away_is_uploaded() {
         LocalRename(3, 2),
         LocalRename(2, 0),
     ]);
+}
+
+/// A cloud-only file renamed here onto the name of one that was renamed
+/// away, then saved over: the user replaced that file, not the one that had
+/// the name before. (A fault of this test's own bookkeeping, 27 Dec.)
+#[test]
+fn a_renamed_cloud_only_file_that_is_saved_over_is_replaced_by_the_user() {
+    use Act::*;
+    let renamed = [
+        RemoteWrite(1),
+        LocalWrite(0),
+        Sync,
+        LocalRename(1, 2),
+        Free(0),
+        LocalRename(0, 1),
+    ];
+    run_case(&renamed);
+    for last in [LocalWrite(1), LocalDelete(1), Open(1)] {
+        let mut acts = renamed.to_vec();
+        acts.push(last);
+        run_case(&acts);
+    }
 }
 
 /// A folder deleted here and made again by saving a file in it (D-121):

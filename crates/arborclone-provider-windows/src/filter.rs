@@ -826,6 +826,10 @@ impl SyncFilter for Filter {
             return Err(CloudErrorKind::InvalidRequest);
         }
         self.was_here(&src);
+        if info.is_directory() {
+            // Nothing of ours is open in it while Windows renames it (D-129).
+            inner.hands.renaming(&src);
+        }
         ticket.pass().map_err(|_| CloudErrorKind::Unsuccessful)?;
         // Out of its drive, but not into another drive (the "renamed"
         // notification reports those) and not into the Recycle Bin (that is
@@ -845,6 +849,7 @@ impl SyncFilter for Filter {
         let inner = &self.inner;
         let to = req.path();
         let from = info.source_path();
+        inner.hands.renamed(&from);
         match (paths::place(&inner.root, &from), paths::place(&inner.root, &to)) {
             (Place::TopLevel(f), Place::TopLevel(g)) => {
                 if let Some(d) = inner.drive_by_folder(&f) {

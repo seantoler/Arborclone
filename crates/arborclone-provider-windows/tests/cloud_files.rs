@@ -662,3 +662,61 @@ async fn uninstalling_keeps_files_with_content_and_removes_the_registration() {
     assert!(!arborclone_provider_windows::WindowsProvider::is_registered(&h.account).unwrap());
     assert_eq!(h.cloud_snapshot(), cloud_before, "the cloud is untouched");
 }
+
+/// A folder can be renamed while the service looks at what is in it, as it
+/// does once a minute. It kept folders open while it went through them, and
+/// Windows refused the rename ("Access is denied"): 24 of 60 here, and once
+/// in the retest kit on GitHub (28 Dec, D-129).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_folder_is_renamed_while_the_service_looks_at_what_is_in_it() {
+    require_cloud_files!();
+    let h = harness_with(|c| {
+        for d in 0..10 {
+            std::fs::create_dir_all(c.join(format!("all/d{d}/e"))).unwrap();
+            for f in 0..5 {
+                std::fs::write(c.join(format!("all/d{d}/e/f{f}.txt")), b"x").unwrap();
+            }
+        }
+    })
+    .await;
+    for d in 0..10 {
+        names(&h.local(&format!("all/d{d}/e")));
+    }
+    let before = h.cloud_snapshot();
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let looks = {
+        let (eng, id, stop) = (h.eng.clone(), h.d.id, stop.clone());
+        std::thread::spawn(move || {
+            let mut n = 0;
+            while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                let _ = eng.scan_drive(id);
+                n += 1;
+            }
+            n
+        })
+    };
+    // The drive's folder there and back, by another program.
+    let (a, b) = (h.local(""), h.root.join("Other name"));
+    let script = format!(
+        "$a = {}; $b = {}; $no = @()
+         foreach ($i in 1..60) {{
+           try {{ [IO.Directory]::Move($a, $b); $a, $b = $b, $a }} catch {{ $no += $_.Exception.InnerException.Message }}
+           Start-Sleep -Milliseconds 150
+         }}
+         $no -join ' / '",
+        q(&a),
+        q(&b)
+    );
+    let refused = tokio::task::spawn_blocking(move || ps(&script)).await.unwrap();
+    stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    let looks = looks.join().unwrap();
+    assert_eq!(refused, "", "refused while it looked {looks} times");
+    assert!(looks > 20, "it looked only {looks} times");
+    wait_for("the drive has its own name again", 20, || {
+        h.eng.drive(h.d.id).unwrap().display_name == "Cloud"
+    })
+    .await;
+    assert_eq!(h.eng.drive(h.d.id).unwrap().state, DriveState::Connected);
+    assert!(h.eng.trash_list().unwrap().is_empty());
+    assert_eq!(h.cloud_snapshot(), before, "the cloud is untouched");
+}

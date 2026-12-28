@@ -187,6 +187,8 @@ pub(crate) struct Inner {
     pub check_passed_us: std::sync::atomic::AtomicU64,
     /// What each program is deleting in each drive (D-113).
     pub deletes: Mutex<HashMap<(u32, DriveId), DeleteRun>>,
+    /// Lets go of what is in a folder while it is renamed (D-129).
+    pub hands: crate::hands::Hands,
     /// [`WindowsProviderConfig::on_listing`].
     pub on_listing: Option<ListingHook>,
     /// [`WindowsProviderConfig::second_look`].
@@ -876,6 +878,7 @@ impl WindowsProvider {
             progress_reports: Default::default(),
             check_passed_us: Default::default(),
             deletes: Default::default(),
+            hands: Default::default(),
             on_listing: cfg.on_listing.clone(),
             second_look: cfg.second_look,
         });
@@ -1327,6 +1330,7 @@ impl Provider for WindowsProvider {
     }
 
     fn local_status(&self, drive: &Drive, path: &RelPath) -> Result<LocalStatus> {
+        let _step = self.inner.hands.step();
         let full = self.path_of(drive, path);
         let there = |m: std::fs::Metadata| {
             if m.is_dir() {
@@ -1517,8 +1521,13 @@ impl Provider for WindowsProvider {
         // Enumerating from this process never makes Windows fill a folder
         // (spike, D-021): only what is on disk is listed.
         fn walk(p: &WindowsProvider, d: &Drive, dir: &Path, rel: &RelPath, out: &mut LocalScan) {
-            let rd = match std::fs::read_dir(dir) {
-                Ok(rd) => rd,
+            // Read to its end first: an open listing keeps Windows from
+            // renaming the folder or one above it (D-129).
+            let step = p.inner.hands.step();
+            let listed = std::fs::read_dir(dir).map(|rd| rd.collect::<Vec<_>>());
+            drop(step);
+            let listed = match listed {
+                Ok(l) => l,
                 // Removed since it was listed.
                 Err(e) if arborclone_core::folder::clearly_absent(&e) => return,
                 Err(_) => {
@@ -1526,7 +1535,7 @@ impl Provider for WindowsProvider {
                     return;
                 }
             };
-            for e in rd {
+            for e in listed {
                 let Ok(e) = e else {
                     out.unread.push(rel.clone());
                     return;
@@ -1554,6 +1563,7 @@ impl Provider for WindowsProvider {
     }
 
     fn is_populated(&self, drive: &Drive, dir: &RelPath) -> bool {
+        let _step = self.inner.hands.step();
         self.inner.is_populated_path(&self.path_of(drive, dir))
     }
 
@@ -1566,6 +1576,7 @@ impl Provider for WindowsProvider {
     }
 
     fn refresh_in_sync(&self, drive: &Drive, path: &RelPath) -> Result<()> {
+        let _step = self.inner.hands.step();
         let full = self.path_of(drive, path);
         let Ok(meta) = std::fs::symlink_metadata(&full) else {
             return Ok(());
@@ -1614,11 +1625,13 @@ impl Provider for WindowsProvider {
     }
 
     fn mark_excluded(&self, drive: &Drive, path: &RelPath) -> Result<()> {
+        let _step = self.inner.hands.step();
         self.inner.exclude_tree(&self.path_of(drive, path));
         Ok(())
     }
 
     fn mark_dir_synced(&self, drive: &Drive, path: &RelPath) -> Result<()> {
+        let _step = self.inner.hands.step();
         let full = self.path_of(drive, path);
         if !full.is_dir() {
             return Ok(());

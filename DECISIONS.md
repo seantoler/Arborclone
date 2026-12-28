@@ -1603,3 +1603,15 @@ Run A of 28 December failed one test: a program that Arborclone isn't asked abou
 - The answer to that look is now "nothing more". Each connected drive gets its folder when it is registered: on connecting, at each start and after the Arborclone folder was moved.
 - Found on the way: putting an entry into a folder also made every missing folder above it, the drive's own included, so a listing that came late did the same. A step that finds the drive's folder missing says so now, and waits for the check, which disconnects the drive or finds the folder back.
 - Both have a test that failed every time before.
+
+## D-129 The service lets go of a folder that is being renamed
+
+GitHub's Windows check of 28 December failed the retest kit's check 8d: a drive's folder could not be renamed back, "Access is denied". The eight failures after it had the same cause, because the kit went on under the drive's old name. The refusal came on the minute, when the service looks at what is in each drive. That look kept each folder open while it went through what is in it, and Windows refuses to rename a folder while anything below it is open. With the look running all the time, 24 of 60 renames were refused; without it, none. No file is at risk, but a person renaming a folder in File Explorer is refused now and then, more often in a drive with many files. The code is older than this pull request, so 0.1.0-alpha.4 has it.
+
+- The look reads a folder's listing to its end before it goes on, and each of its short steps waits while a folder is renamed. Windows asks Arborclone before a rename, so the rename waits for the step under way, at most 2 seconds, and the look waits until Windows says that the rename is done, at most 1 second. After that all goes on as before.
+- Not in the kit: trying a refused rename again there would have hidden this.
+- With the fix, 0 of 180 renames were refused. The test does 60 while the look runs all the time.
+
+## D-130 A folder's listing reads that folder only
+
+GitHub's Mac check of 28 December failed `index_scale`: listing a folder of 10 items out of 100,000 took 68 ms, and 50 are allowed. That machine was slow, but the time was the same for a folder of 10 items and one of 100, in every earlier run too (17 to 38 ms on the Intel Macs). SQLite chose to read all of the drive's items in the order of their paths, to save itself the sorting, although there is an index of each folder's items, which is in that order as well. The query names the index now. On this PC, the folder of 10 items takes 0.14 ms instead of 28.7, and looking at 100,000 unchanged cloud files 3.5 s instead of 36. A test reads SQLite's plan for the query. The limit of 50 ms stays.

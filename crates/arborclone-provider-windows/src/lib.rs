@@ -14,6 +14,8 @@ mod explorer;
 #[cfg(windows)]
 mod filter;
 #[cfg(windows)]
+mod hands;
+#[cfg(windows)]
 pub mod location;
 #[cfg(windows)]
 pub mod moving;

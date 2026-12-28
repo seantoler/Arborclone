@@ -1243,10 +1243,17 @@ impl Db {
         Self::children_on(&c, drive, parent)
     }
 
+    /// The index is named: left to choose, SQLite reads the whole drive in
+    /// the order of its paths (D-130).
+    fn children_sql() -> String {
+        format!(
+            "SELECT {ITEM_COLS} FROM items INDEXED BY items_parent
+             WHERE drive_id = ?1 AND parent_path = ?2 AND path != '' ORDER BY path"
+        )
+    }
+
     pub fn children_on(c: &Connection, drive: DriveId, parent: &RelPath) -> DbResult<Vec<Item>> {
-        let mut st = c.prepare_cached(&format!(
-            "SELECT {ITEM_COLS} FROM items WHERE drive_id = ?1 AND parent_path = ?2 AND path != '' ORDER BY path"
-        ))?;
+        let mut st = c.prepare_cached(&Self::children_sql())?;
         let rows = st.query_map(params![drive, parent.as_str()], item_from_row)?;
         rows.collect()
     }
@@ -2251,6 +2258,27 @@ mod tests {
         let mut st = c.prepare("SELECT path FROM items ORDER BY path").unwrap();
         let items: Vec<String> = st.query_map([], |r| r.get(0)).unwrap().map(Result::unwrap).collect();
         assert_eq!(items, vec!["a/b\u{FF1F}.txt", "a/plain-new.txt", "a/plain.txt"]);
+    }
+
+    /// A folder's listing reads that folder's items, not the whole drive's,
+    /// and needs no sorting (D-130).
+    #[test]
+    fn a_listing_reads_only_its_folder() {
+        let dir = arborclone_testdir::tempdir().unwrap();
+        let db = Db::open(&dir.path().join("s.db")).unwrap();
+        let c = db.lock();
+        let mut st = c
+            .prepare(&format!("EXPLAIN QUERY PLAN {}", Db::children_sql()))
+            .unwrap();
+        let plan: Vec<String> = st
+            .query_map(params![1, "a"], |r| r.get(3))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        assert_eq!(
+            plan,
+            ["SEARCH items USING INDEX items_parent (drive_id=? AND parent_path=?)"]
+        );
     }
 
     /// Schema 7 (D-047): rows from before have no digest of what was

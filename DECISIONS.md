@@ -1573,3 +1573,11 @@ The property test found one case in 180,000 (27 December): a file is renamed her
 - When a renamed folder can't take its new name in the cloud, and the cloud's folder comes back under the old name, everything in it comes back too.
 - The entry of a cloud-only item that the cloud renamed is taken away from its old name when nothing is on record there; it stood for nothing and couldn't be opened.
 - `both_renamed.rs` tries every single rename on each side, for files and for folders, swaps and three-way swaps on one side and on both, on clouds with and without IDs. After some swaps an entry with nothing behind it stays. It can't be opened, and no file is at risk; that is left as it is.
+
+## D-126 Connecting a drive again never takes its cloud-only files for deleted
+
+Pull request #77's second Windows job failed one test: a file freed in a kept folder wasn't shown again after Disconnect and Connect. It was in Arborclone's Trash. Disconnecting takes the cloud-only files out of the folder and connecting puts them back, but the drive counts as connected before the last one is back. On that slow machine a late word from Windows about the file's going was handled in between, and the file was taken for deleted. The look at every folder that the service does each minute has the same effect in that gap, and then for every cloud-only file that isn't back yet, which on a large drive can be many. Emptying the Trash would have deleted them from the cloud. D-124 is not the cause: the commit before it and 0.1.0-alpha.4 have the fault too.
+
+- Before the drive counts as connected again, its cloud-only files and folders are on record as not seen in the folder yet (D-120). Whatever finds one missing puts it there.
+- A file with content that the user deleted while the drive was disconnected still goes to the Trash, and so does anything deleted once it is back.
+- `connected_again.rs` runs both, the late word and the look, in that gap; both failed every time before. The Windows test failed the same way with a pause put there for the trial, and passes with the fix and the same pause. It now says what is on record and in the Trash when it fails.

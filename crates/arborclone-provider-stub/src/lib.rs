@@ -36,6 +36,8 @@ pub struct StubProvider {
     on_open_check: Mutex<HashMap<(DriveId, String), OpenCheckHook>>,
     /// What happens on disk right before a path is looked at, once.
     on_look: Mutex<HashMap<(DriveId, String), OpenCheckHook>>,
+    /// What happens right after a drive's folder was registered, once.
+    on_registered: Mutex<Option<OpenCheckHook>>,
     /// Every step on disk takes this long (tests: a busy disk), and which
     /// steps were taken meanwhile, in order.
     slow_disk: Mutex<Option<(std::time::Duration, Vec<String>)>>,
@@ -88,6 +90,7 @@ impl StubProvider {
             open: Mutex::new(HashSet::new()),
             on_open_check: Mutex::new(HashMap::new()),
             on_look: Mutex::new(HashMap::new()),
+            on_registered: Mutex::new(None),
             slow_disk: Mutex::new(None),
             free: Mutex::new(None),
             tx,
@@ -282,7 +285,12 @@ impl StubProvider {
             .insert((d, p.as_str().to_string()), Box::new(f));
     }
 
-    /// Send an OS event, as Explorer / Finder would.
+    /// Run `f` when a drive's folder was registered: what Windows still had
+    /// to say, or a look at the folder that was due, at that moment.
+    pub fn when_registered(&self, f: impl FnOnce() + Send + 'static) {
+        *self.on_registered.lock().unwrap() = Some(Box::new(f));
+    }
+
     /// Run `f` the next time the engine looks at `p`, right before it does:
     /// a folder or a disk that goes away, or comes back, at that instant.
     pub fn when_looked_at(&self, d: DriveId, p: &RelPath, f: impl FnOnce() + Send + 'static) {
@@ -292,6 +300,7 @@ impl StubProvider {
             .insert((d, p.as_str().to_string()), Box::new(f));
     }
 
+    /// Send an OS event, as Explorer / Finder would.
     pub fn emit(&self, ev: ProviderEvent) {
         let _ = self.tx.send(ev);
     }
@@ -438,6 +447,10 @@ impl Provider for StubProvider {
     fn register_drive(&self, drive: &Drive) -> Result<()> {
         self.require_root()?;
         std::fs::create_dir_all(self.drive_dir(drive))?;
+        let hook = self.on_registered.lock().unwrap().take();
+        if let Some(f) = hook {
+            f();
+        }
         Ok(())
     }
 

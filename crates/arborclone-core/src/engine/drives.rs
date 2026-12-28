@@ -633,6 +633,10 @@ impl Engine {
             // scan below finds the same work, and until it has put the
             // cloud-only files back, a step would take them for deleted.
             self.db.clear_ops(d.id)?;
+            // From here on the drive counts as connected, and its cloud-only
+            // files are not back yet: nothing that finds one of them missing
+            // may take it for deleted (D-126).
+            self.expect_cloud_only_back(&d)?;
         }
         d.state = DriveState::Connected;
         d.attention = None;
@@ -653,6 +657,21 @@ impl Engine {
             false,
         );
         Ok(d)
+    }
+
+    /// Disconnecting took the cloud-only files and folders of `d` out of its
+    /// folder. Each is on record as not seen there yet, until it is put back
+    /// (or found there: one that disconnecting could not take away). Before,
+    /// a late word from Windows about their going, or a look at the folder
+    /// that was due before all of them were back, put them into the Trash.
+    fn expect_cloud_only_back(&self, d: &Drive) -> Result<()> {
+        let rows = self.db.subtree(d.id, &RelPath::root())?;
+        let away = rows
+            .iter()
+            .filter(|r| r.local_state == LocalState::Placeholder && r.remote.is_some() && r.unsyncable.is_none())
+            .map(|r| &r.path);
+        self.db.note_seen_here(d.id, away, false)?;
+        Ok(())
     }
 
     /// After a reconnect: bring the folder back in line with the records

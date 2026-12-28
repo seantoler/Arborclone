@@ -1564,3 +1564,12 @@ Pull request #77's Linux job failed: 120 files deleted at once, and no question 
 - On a drive from an older version a file whose delete was reported was there, so it is left to its step.
 - Files deleted on such an old drive while the service was stopped, before its first look, still come back once. The record can't tell them from the old fault, and a file too many is better than one in the Trash that nobody deleted.
 - `first_look.rs` has the three cases; all failed before. The service's test failed on Windows as it did on Linux when the first look came after 4 seconds, and passes now.
+
+## D-125 A name that stands for one thing here and for another in the cloud
+
+The property test found one case in 180,000 (27 December): a file is renamed here to a name that the cloud, before the next look, gives to another file, while it renames the first one as well. The other file was then on record as downloaded, because the user's renamed file stood at its name. When that file moved on, the name was empty and the other one was taken for deleted here: it went to Arborclone's Trash, and emptying the Trash would have deleted it from the cloud. With folders it was worse and likelier: rename `Books` to `Archive` here while the cloud gets another `Archive`, and only the folder came back; its files went to the Trash. 0.1.0-alpha.4 has the first fault too.
+
+- When a renamed file or folder follows the cloud's name for it, whatever is on record under the name it had stood behind it and was never here. All of it is shown as cloud-only, never taken for deleted.
+- When a renamed folder can't take its new name in the cloud, and the cloud's folder comes back under the old name, everything in it comes back too.
+- The entry of a cloud-only item that the cloud renamed is taken away from its old name when nothing is on record there; it stood for nothing and couldn't be opened.
+- `both_renamed.rs` tries every single rename on each side, for files and for folders, swaps and three-way swaps on one side and on both, on clouds with and without IDs. After some swaps an entry with nothing behind it stays. It can't be opened, and no file is at risk; that is left as it is.

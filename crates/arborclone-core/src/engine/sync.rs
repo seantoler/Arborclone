@@ -2699,18 +2699,14 @@ impl Engine {
         };
         if src != LocalStatus::Absent && dst == LocalStatus::Absent && !other {
             self.provider.rename_local(d, from, to)?;
-            // The cloud has another item under the old name, which that file
-            // stood in front of: nobody has seen it here. It is put there,
-            // and is not taken for deleted (found by the property test,
-            // D-121).
-            let hidden = self.db.item(d.id, from)?;
-            if hidden.is_some_and(|i| i.local_state == LocalState::Placeholder && i.remote.is_some()) {
-                self.not_seen_yet(d, from)?;
-                self.enqueue_reconcile(d.id, from, 0)?;
-            }
-            return Ok(());
+            return self.show_what_was_hidden(d, from);
         }
-        if src != LocalStatus::Absent {
+        if src == LocalStatus::Placeholder && self.db.item(d.id, from)?.is_none() {
+            // Only the entry of the renamed item, which has no content here
+            // and is recorded at `to` now: left there, it stood for nothing
+            // and couldn't be opened (D-125).
+            self.provider.remove_local(d, from)?;
+        } else if src != LocalStatus::Absent {
             // The local item stays at `from`. Nothing else may queue it: when
             // a pending local move is dropped (rule 11), its event is spent
             // (found by the property test on macOS CI).
@@ -2752,9 +2748,57 @@ impl Engine {
         Ok(())
     }
 
+    /// What was here at `at` has just moved to the name the cloud gave it.
+    /// Whatever is on record at `at` now is something else, which the cloud
+    /// has under that name and which that file or folder stood in front of:
+    /// none of it was ever here, whatever the record says. It is put there,
+    /// and is never taken for deleted (found by the property test, D-121 and
+    /// D-125).
+    fn show_what_was_hidden(&self, d: &Drive, at: &RelPath) -> Result<()> {
+        self.cloud_only_below(d, at, true)
+    }
+
+    /// What is on record at `at` and in it (`itself`: `at` too), and isn't
+    /// here: shown as cloud-only again, as something nobody has seen here.
+    fn cloud_only_below(&self, d: &Drive, at: &RelPath, itself: bool) -> Result<()> {
+        // Renamed away here: that rename's step takes the record along.
+        let moved_away: Vec<RelPath> = self
+            .db
+            .ops_for(d.id)?
+            .iter()
+            .filter(|o| o.kind == "move" && o.state != "failed")
+            .filter_map(|o| o.payload.get("from").and_then(|f| f.as_str()).and_then(RelPath::new))
+            // The rename of `at` itself is the step that asks.
+            .filter(|m| itself || m != at)
+            .collect();
+        let mut rows = self.db.subtree(d.id, at)?;
+        rows.sort_by_key(|r| r.path.depth());
+        for r in rows {
+            if (itself || r.path != *at)
+                && r.local_state != LocalState::Trashed
+                && r.unsyncable.is_none()
+                && !moved_away.iter().any(|m| r.path.starts_with(m))
+                && self.status_here(d, &r.path)? == LocalStatus::Absent
+            {
+                self.show_again(d, &r)?;
+            }
+        }
+        Ok(())
+    }
+
     /// The cloud item at `it.path` is still there but the local one moved
     /// away (or never was it): show it as a placeholder again.
     fn restore_placeholder_at(&self, d: &Drive, it: &Item) -> Result<()> {
+        self.show_again(d, it)?;
+        if it.is_dir {
+            // What was in the folder went with it, and is still in the cloud
+            // as well: without this it was taken for deleted (D-125).
+            self.cloud_only_below(d, &it.path, false)?;
+        }
+        Ok(())
+    }
+
+    fn show_again(&self, d: &Drive, it: &Item) -> Result<()> {
         if it.remote.is_none() {
             self.db.delete_subtree(d.id, &it.path)?;
             return Ok(());

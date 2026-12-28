@@ -829,6 +829,17 @@ const REGRESSIONS: &[(&str, &[Act])] = {
                 RemoteDelete(3),
             ],
         ),
+        (
+            "a renamed file whose new name the cloud gives to another file, and renames too (27 Dec, D-125)",
+            &[
+                LocalWrite(1),
+                RemoteWrite(3),
+                Sync,
+                LocalRename(1, 0),
+                RemoteRename(1, 2),
+                RemoteRename(3, 0),
+            ],
+        ),
     ]
 };
 

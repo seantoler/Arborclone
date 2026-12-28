@@ -19,3 +19,4 @@ cc 2eba1f3798f0420f08701919a4e88ff76453ed9c290c499a47e35bba64824524 # shrinks to
 cc 610c90b9c307b819722574e6e3f87cf37e4a001b82e1da0160592fcf0903e7b2 # shrinks to [LocalWrite(1), Open(0), LocalRename(1, 3), RemoteWrite(3), PollOnly, RemoteDelete(3)]
 cc bf7399c024d8205642cfc138480665c3a264f61f44b326a7fe382a0f0c0b589a # shrinks to [LocalWrite(3), RemoteWrite(2), Sync, LocalDelete(2), Open(0), RemoteRename(3, 0), LocalRename(3, 2), LocalWrite(2), Free(0)]
 cc 4249e41b6dc615bfcb1d75486ee46a77ec93ae6c2dce2636d4abf7e30c6b9143 # shrinks to [RemoteWrite(1), LocalWrite(0), Sync, LocalRename(1, 2), Free(0), LocalRename(0, 1), LocalWrite(1)]
+cc fff0bac08234d516486366c59b35e3046247c88ac9453430ea8efb06f3ce6cf7 # shrinks to [LocalWrite(1), RemoteWrite(3), Sync, LocalRename(1, 0), RemoteRename(1, 2), RemoteRename(3, 0)]

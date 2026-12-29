@@ -1626,13 +1626,13 @@ In the round of 28 December Drime didn't answer, and Google Drive's rename ran 1
 - `clouds_apart.rs` has eight tests; five failed before. With the order rules switched off three fail, one of them with a file deleted from the cloud before it was copied. The property test and the pairs of renames have cases with a second cloud that is silent meanwhile.
 - `arborclonectl open` and `download --wait` still wait until every cloud is done.
 
-## D-132 A download without a first byte is asked for again after 15 seconds
+## D-132 A file that Windows opens is asked for again after 15 seconds without a first byte
 
 Check D3 of the same round: a file of 25 bytes on OneDrive got nothing for 70 seconds, and Windows gave up on it. rclone waits five minutes.
 
 - **The limit.** The logs of 96 runs of the kit since 20 December have 227 downloads of up to 64 KB. Half were done within 0.5 to 0.8 seconds, the slowest took 1.76 (OneDrive), 1.68 (Drime) and 1.22 (Google Drive, the slowest but one in a hundred). Windows gives up after about 60 seconds without anything. 15 seconds is more than eight times the slowest, and three tries end after 45, before Windows does.
 - **A file that Windows opens** is read through rclone's web address, where every byte is counted as it comes. Nothing for 15 seconds: the request is dropped and made again, three times at most; then Windows gets an error at once. Before it is dropped, rclone is asked whether it has any bytes of the file, because it passes the first few thousand on together. Windows gets nothing before the first byte is there, so never a part of a file. After the first byte there is no limit.
-- **Arborclone's own downloads** go through rclone's copying, and that says nothing of the first 32 KB until all of them are there (`ReOpen.Read` in v1.76.0). Stopping one after 15 seconds could stop a slow one that is receiving; a test showed it. So a second one, and later a third, is started beside it under a name of its own. The first that is whole becomes the file, and only then are the others stopped. One that stays silent ends by rclone's own limit.
+- **Arborclone's own downloads** are asked for once, as in alpha.4. They go through rclone's copying, and that says nothing of the first 32 KB until all of them are there (`ReOpen.Read` in v1.76.0), so stopping one after 15 seconds could stop a slow one that is receiving; a test showed it. For a day this pull request started a second and a third download beside a silent one. The owner had that taken out (29 December): when the first bytes only come late, the file would be fetched two or three times in full. One that stays silent ends by rclone's own limit of five minutes and is tried again like any failed step.
 - `first_byte.rs` uses the real rclone and a small web server that says nothing, says only the head of the answer, sends a byte at a time, or pauses.
 
 ## D-133 What comes into a deleted folder afterwards is kept

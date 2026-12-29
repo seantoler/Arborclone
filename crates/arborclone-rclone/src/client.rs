@@ -1,6 +1,5 @@
 //! HTTP client for a running `rclone rcd`.
 
-use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
@@ -41,12 +40,12 @@ pub struct RcClient {
     counts: std::sync::Mutex<std::collections::BTreeMap<String, CallCount>>,
     /// Upper bound on how long one synchronous rc request may take.
     pub request_timeout: Duration,
-    /// How long a download may get nothing at all before it is stopped and
-    /// asked for again ([`FIRST_BYTE`]).
+    /// How long the read of a file that Windows opens may get nothing at
+    /// all before it is stopped and asked for again ([`FIRST_BYTE`]).
     pub first_byte: Duration,
 }
 
-/// A download that got no byte for this long gets none any more (D-132):
+/// A read that got no byte for this long gets none any more (D-132):
 /// the longest of 227 small downloads in the test machine's rounds took 1.8
 /// seconds. Windows gives up on a file after 60 seconds without anything,
 /// so all tries together have to end before that.
@@ -173,161 +172,53 @@ impl RcClient {
     pub async fn call_async_watched(
         &self,
         path: &str,
-        params: Value,
+        mut params: Value,
         watch: Option<&(dyn Fn(u64, u64) + Send + Sync)>,
     ) -> Result<Value> {
-        let mut looked = std::time::Instant::now();
-        let job = self.start_job(path, params).await?;
-        let mut delay = Duration::from_millis(20);
-        loop {
-            if let Some(ended) = self.ended(&job).await? {
-                return ended;
-            }
-            if let Some(w) = watch {
-                if looked.elapsed() >= LOOK {
-                    looked = std::time::Instant::now();
-                    if let Some((done, total)) = self.job_bytes(&job).await {
-                        if done > 0 || total > 0 {
-                            w(done, total);
-                        }
-                    }
-                }
-            }
-            tokio::time::sleep(delay).await;
-            delay = (delay * 2).min(LOOK);
-        }
-    }
-
-    async fn start_job(&self, path: &str, mut params: Value) -> Result<Job> {
         let group = format!("arborclone/{}", self.group_seq.fetch_add(1, Ordering::Relaxed));
         let remotes = Self::remotes_of(&params);
         if let Value::Object(m) = &mut params {
             m.insert("_async".into(), Value::Bool(true));
             m.insert("_group".into(), Value::String(group.clone()));
         }
+        let mut looked = std::time::Instant::now();
         let started = self.call(path, params).await?;
-        let id = started
+        let jobid = started
             .get("jobid")
             .and_then(|j| j.as_i64())
             .ok_or_else(|| RcloneError::new(ErrorKind::Other, path, "no jobid in async response"))?;
-        Ok(Job {
-            id,
-            group,
-            remotes,
-            path: path.to_string(),
-        })
-    }
-
-    /// How the job ended, once it has. The outer error: rclone didn't say.
-    async fn ended(&self, job: &Job) -> Result<Option<Result<Value>>> {
-        let st = self.job_status(job.id).await?;
-        Ok(match (st.finished, st.success) {
-            (false, _) => None,
-            (true, true) => Some(Ok(st.output)),
-            (true, false) => {
-                // job/status carries no HTTP status; classify by message.
-                let mut err = RcloneError::from_response(&job.path, 500, &st.error);
-                err.status = None;
-                self.count_answer(&job.remotes, &err);
-                Some(Err(err))
-            }
-        })
-    }
-
-    /// The bytes a job has passed on and will in all, if rclone says.
-    async fn job_bytes(&self, job: &Job) -> Option<(u64, u64)> {
-        let v = self.call("core/stats", json!({ "group": job.group })).await.ok()?;
-        let s = serde_json::from_value::<Stats>(v).ok()?;
-        let (done, total) = s
-            .transferring
-            .iter()
-            .fold((0i64, 0i64), |(b, t), x| (b + x.bytes.max(0), t + x.size.max(0)));
-        Some((done as u64, total as u64))
-    }
-
-    /// Download a cloud's file to `dst_remote` in the folder `dst_fs` here.
-    ///
-    /// When nothing is seen of it for [`first_byte`](Self::first_byte), it is
-    /// asked for once more, beside the first and under a name of its own,
-    /// up to [`FIRST_BYTE_TRIES`] in all; the first that is whole becomes
-    /// the file, and only then are the others stopped. They are not stopped
-    /// before, because rclone says nothing of the first 32 KB until all of
-    /// them are here (`ReOpen.Read` in v1.76.0): one of which nothing is
-    /// seen may be a slow one. A silent one ends by rclone's own limit of 5
-    /// minutes.
-    async fn download(
-        &self,
-        src_fs: &str,
-        src_remote: &str,
-        dst_fs: &str,
-        dst_remote: &str,
-        progress: &(dyn Fn(u64, u64) + Send + Sync),
-    ) -> Result<()> {
-        let path = "operations/copyfile";
-        let name = |n: usize| match n {
-            0 => dst_remote.to_string(),
-            n => format!("{dst_remote}.{}", n + 1),
-        };
-        let file = |n: usize| Path::new(dst_fs).join(name(n));
-        let ask = |n: usize| copy_params(src_fs, src_remote, dst_fs, &name(n));
-        let mut tries = vec![(0, self.start_job(path, ask(0)).await?)];
-        let mut asked = 1;
-        let mut since = std::time::Instant::now();
-        let mut looked = since;
-        let mut seen = 0;
         let mut delay = Duration::from_millis(20);
-        let whole = 'all: loop {
-            let mut i = 0;
-            while i < tries.len() {
-                match self.ended(&tries[i].1).await? {
-                    None => i += 1,
-                    Some(Ok(_)) => break 'all tries.remove(i).0,
-                    Some(Err(e)) => {
-                        tries.remove(i);
-                        if tries.is_empty() {
-                            return Err(e);
+        loop {
+            let st = self.job_status(jobid).await?;
+            if st.finished {
+                if st.success {
+                    return Ok(st.output);
+                }
+                // job/status carries no HTTP status; classify by message.
+                let mut err = RcloneError::from_response(path, 500, &st.error);
+                err.status = None;
+                self.count_answer(&remotes, &err);
+                return Err(err);
+            }
+            if let Some(w) = watch {
+                if looked.elapsed() >= Duration::from_millis(500) {
+                    looked = std::time::Instant::now();
+                    if let Ok(v) = self.call("core/stats", json!({ "group": group })).await {
+                        if let Ok(s) = serde_json::from_value::<crate::types::Stats>(v) {
+                            let (done, total) = s
+                                .transferring
+                                .iter()
+                                .fold((0i64, 0i64), |(b, t), x| (b + x.bytes.max(0), t + x.size.max(0)));
+                            if done > 0 || total > 0 {
+                                w(done as u64, total as u64);
+                            }
                         }
                     }
                 }
-            }
-            if looked.elapsed() >= LOOK {
-                looked = std::time::Instant::now();
-                for (_, job) in &tries {
-                    if let Some((done, total)) = self.job_bytes(job).await {
-                        if done > seen || (done == 0 && seen == 0 && total > 0) {
-                            seen = done;
-                            progress(done, total);
-                        }
-                    }
-                }
-            }
-            if seen == 0 && asked < FIRST_BYTE_TRIES && since.elapsed() >= self.first_byte {
-                tracing::info!("nothing of a download after {:?}: asked for once more", self.first_byte);
-                // One that can't be started takes nothing from the others.
-                if let Ok(job) = self.start_job(path, ask(asked)).await {
-                    tries.push((asked, job));
-                }
-                asked += 1;
-                since = std::time::Instant::now();
             }
             tokio::time::sleep(delay).await;
-            delay = (delay * 2).min(LOOK);
-        };
-        for (n, job) in tries {
-            let _ = self.job_stop(job.id).await;
-            // It may have ended well in the meantime, or be slow to end: its
-            // file has a name nobody else uses.
-            let t = std::time::Instant::now();
-            while t.elapsed() < Duration::from_secs(5) && matches!(self.ended(&job).await, Ok(None)) {
-                tokio::time::sleep(Duration::from_millis(20)).await;
-            }
-            let _ = std::fs::remove_file(file(n));
+            delay = (delay * 2).min(Duration::from_millis(500));
         }
-        if whole != 0 {
-            std::fs::rename(file(whole), file(0))
-                .map_err(|e| RcloneError::new(ErrorKind::Other, path, e.to_string()))?;
-        }
-        Ok(())
     }
 
     pub async fn job_status(&self, jobid: i64) -> Result<JobStatus> {
@@ -490,24 +381,6 @@ impl ObjectReader {
         }
         Ok(c)
     }
-}
-
-/// An async job of rclone's, with a stats group of its own.
-struct Job {
-    id: i64,
-    group: String,
-    remotes: Vec<String>,
-    path: String,
-}
-
-/// How often a job is looked at, at most.
-const LOOK: Duration = Duration::from_millis(500);
-
-fn copy_params(src_fs: &str, src_remote: &str, dst_fs: &str, dst_remote: &str) -> Value {
-    json!({
-        "srcFs": src_fs, "srcRemote": src_remote, "dstFs": dst_fs, "dstRemote": dst_remote,
-        "_config": { "IgnoreTimes": true },
-    })
 }
 
 /// `bytes 10-19/100000` → (10, 100000).
@@ -714,7 +587,10 @@ impl RcloneApi for RcClient {
         // (and by size alone where the service keeps no times, as Drime),
         // so an edit that kept the size would be reported as uploaded
         // without being sent. `IgnoreTimes` is rclone's --ignore-times.
-        let p = copy_params(src_fs, src_remote, dst_fs, dst_remote);
+        let p = json!({
+            "srcFs": src_fs, "srcRemote": src_remote, "dstFs": dst_fs, "dstRemote": dst_remote,
+            "_config": { "IgnoreTimes": true },
+        });
         self.call_async("operations/copyfile", p).await.map(|_| ())
     }
 
@@ -726,10 +602,11 @@ impl RcloneApi for RcClient {
         dst_remote: &str,
         progress: &(dyn Fn(u64, u64) + Send + Sync),
     ) -> Result<()> {
-        if Path::new(dst_fs).is_absolute() && !Path::new(src_fs).is_absolute() {
-            return self.download(src_fs, src_remote, dst_fs, dst_remote, progress).await;
-        }
-        let p = copy_params(src_fs, src_remote, dst_fs, dst_remote);
+        // As `copyfile`, watched.
+        let p = json!({
+            "srcFs": src_fs, "srcRemote": src_remote, "dstFs": dst_fs, "dstRemote": dst_remote,
+            "_config": { "IgnoreTimes": true },
+        });
         self.call_async_watched("operations/copyfile", p, Some(progress))
             .await
             .map(|_| ())

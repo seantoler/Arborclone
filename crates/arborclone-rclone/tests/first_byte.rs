@@ -1,7 +1,8 @@
-//! A download that gets no first byte is stopped and asked for again
-//! (D-132), against a real rclone and a small web server that says nothing,
-//! or little, when it is asked. In the round of 28 December a file of 25
-//! bytes got nothing for 70 seconds, and Windows gave up on it (check D3).
+//! A file that Windows opens and that gets no first byte is asked for again
+//! (D-132); Arborclone's own downloads are asked for once. Against a real
+//! rclone and a small web server that says nothing, or little, when it is
+//! asked. In the round of 28 December a file of 25 bytes got nothing for 70
+//! seconds, and Windows gave up on it (check D3).
 
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -242,27 +243,6 @@ async fn a_silent_download_is_asked_for_again_for_windows() {
     }
 }
 
-/// rclone doesn't say whether the first one gets anything, so the second is
-/// asked for beside it. The one that is whole becomes the file.
-#[tokio::test]
-async fn a_silent_download_is_asked_for_again_by_arborclone() {
-    let drops = Get::Trickle(Duration::from_millis(100));
-    for answers in [
-        vec![Get::Silent, Get::Whole],
-        vec![Get::HeadOnly, Get::Whole],
-        vec![Get::Silent, Get::Silent, Get::Whole],
-        vec![Get::Silent, drops, Get::Silent],
-    ] {
-        let t = T::new(25, answers).await;
-        let since = Instant::now();
-        assert_eq!(get(&t, false).await.unwrap(), t.body);
-        assert!(since.elapsed() >= LIMIT, "{:?}", since.elapsed());
-        t.all_given_up(t.gets() - 1).await;
-        assert_eq!(t.left(), ["x.partial"]);
-        t.rclone.shutdown().await;
-    }
-}
-
 /// It says nothing each time: an error, in good time.
 #[tokio::test]
 async fn after_the_last_try_windows_gets_an_error() {
@@ -277,8 +257,8 @@ async fn after_the_last_try_windows_gets_an_error() {
     t.rclone.shutdown().await;
 }
 
-/// The cloud refuses the file while another try is under way, or at once:
-/// an error, and nothing is left.
+/// The cloud refuses the file at once, or after a silence: an error, and
+/// nothing is left.
 #[tokio::test]
 async fn a_refused_download_fails_and_leaves_nothing() {
     for answers in [vec![Get::Gone], vec![Get::StopsAndHangsUp(LIMIT * 2), Get::Gone]] {
@@ -304,23 +284,22 @@ async fn one_that_gets_something_is_never_stopped_for_windows() {
     }
 }
 
-/// The later ones get nothing: only the slow first one can bring the file.
+/// Asked for once, and waited for.
 #[tokio::test]
 async fn one_that_gets_something_is_never_stopped_by_arborclone() {
     let long = LIMIT * 2;
     let drops = Get::Trickle(Duration::from_millis(400));
-    for (size, how, gets) in [
-        (12, drops, 2..=3),
-        (300_000, Get::StopsAfter(100_000, long), 1..=1),
+    for (size, how) in [
+        (12, drops),
+        (300_000, Get::StopsAfter(100_000, long)),
         // Less than rclone's first block of 32 KB.
-        (40_000, Get::StopsAfter(20_000, long), 2..=3),
+        (40_000, Get::StopsAfter(20_000, long)),
     ] {
         let t = T::new(size, vec![how, Get::Silent]).await;
         let since = Instant::now();
         assert_eq!(get(&t, false).await.unwrap(), t.body);
         assert!(since.elapsed() >= long, "{:?}", since.elapsed());
-        assert!(gets.contains(&t.gets()), "{}", t.gets());
-        t.all_given_up(t.gets() - 1).await;
+        assert_eq!(t.gets(), 1);
         assert_eq!(t.left(), ["x.partial"]);
         t.rclone.shutdown().await;
     }

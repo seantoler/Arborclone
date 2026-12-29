@@ -1822,6 +1822,26 @@ impl Db {
         rows.collect()
     }
 
+    /// Whether, on one of `drives`, a step waits that was not tried yet, and
+    /// whether one is running. Without copies from another drive, and without
+    /// drives that cannot sync now.
+    pub fn at_work(&self, drives: &[DriveId]) -> DbResult<(bool, bool)> {
+        let c = self.lock();
+        let mut st = c.prepare_cached(
+            "SELECT coalesce(max(ops.state = 'pending' AND ops.attempts = 0 AND ops.last_error IS NULL), 0),
+                    coalesce(max(ops.state = 'running'), 0)
+             FROM ops JOIN drives d ON d.id = ops.drive_id
+             WHERE d.id = ?1 AND ops.kind != 'copyin'
+               AND d.state = 'connected' AND d.paused = 0 AND d.attention IS NULL",
+        )?;
+        let mut all = (false, false);
+        for id in drives {
+            let (waits, runs): (bool, bool) = st.query_row([id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            all = (all.0 || waits, all.1 || runs);
+        }
+        Ok(all)
+    }
+
     /// Copies from one drive into another that are not done yet.
     pub fn unfinished_copies(&self) -> DbResult<Vec<Op>> {
         let c = self.lock();

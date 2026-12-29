@@ -177,14 +177,19 @@ impl Env {
             }
             std::thread::sleep(Duration::from_millis(200));
         }
-        panic!(
-            "timed out waiting for {what}\nops: {:?}\nactivity: {:?}\nlocal: {:?}\ndata: {:?}\nlog:\n{}",
+        panic!("timed out waiting for {what}\n{}", self.now_there());
+    }
+
+    /// What a failed check says besides itself.
+    fn now_there(&self) -> String {
+        format!(
+            "ops: {:?}\nactivity: {:?}\nlocal: {:?}\ndata: {:?}\nlog:\n{}",
             self.try_ctl(&["ops"]),
             self.try_ctl(&["activity", "--limit", "30"]),
             list_dir(&self.root()),
             list_dir(&self.data()),
             std::fs::read_to_string(self.path("daemon.log")).unwrap_or_default()
-        );
+        )
     }
 }
 
@@ -392,8 +397,12 @@ fn every_user_action_through_the_cli() {
     e.ctl(&["sync"]);
     assert!(e.try_ctl(&["trash", "empty"]).is_err(), "needs --yes");
     assert!(d.join("new/notes.txt").exists());
-    e.ctl(&["trash", "empty", "--yes"]);
-    assert!(!d.join("new/notes.txt").exists(), "deleted from the cloud only now");
+    let emptied = e.ctl(&["trash", "empty", "--yes"]);
+    assert!(
+        !d.join("new/notes.txt").exists(),
+        "deleted from the cloud only now: {emptied}\n{}",
+        e.now_there()
+    );
 
     // Pause / resume.
     e.ctl(&["pause"]);

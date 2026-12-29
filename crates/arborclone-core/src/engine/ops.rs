@@ -44,6 +44,11 @@ impl Drop for Claim<'_> {
     }
 }
 
+/// How long Refresh, with nothing left to do itself, waits for what the
+/// service's loop is doing. Enough for anything small; a long transfer goes
+/// on after the answer, which says so (D-135).
+const UNDER_WAY: std::time::Duration = std::time::Duration::from_secs(3);
+
 impl Engine {
     /// Refresh: look at the drives' folders and at the cloud now, then run
     /// what is waiting, for at most about `budget`.
@@ -99,6 +104,8 @@ impl Engine {
             )?;
         }
         let mut report = RefreshReport::default();
+        // Since when nothing was left to do here.
+        let mut idle: Option<std::time::Instant> = None;
         loop {
             if !drives.is_empty() {
                 let c = self.db.lock();
@@ -116,7 +123,9 @@ impl Engine {
             if started.elapsed() >= budget {
                 break;
             }
-            if r.executed == 0 {
+            if r.executed > 0 {
+                idle = None;
+            } else {
                 if self.moving() || !self.folder_there() {
                     break;
                 }
@@ -130,12 +139,19 @@ impl Engine {
                     .filter(|d| d.paused || d.state != DriveState::Connected || d.attention.is_some())
                     .map(|d| d.id)
                     .collect();
-                if !self
+                let due = self
                     .db
                     .due_ops(name, None, self.now(), 256)?
                     .iter()
-                    .any(|o| !stopped.contains(&o.drive_id))
-                {
+                    .any(|o| !stopped.contains(&o.drive_id));
+                // Nor is this over while a step was only put off by another
+                // report of the same change, or is being done by the
+                // service's loop: a file deleted here was on its way to the
+                // Trash, and not in it, when Refresh answered (D-135).
+                let (put_off, running) = self.db.at_work(drives)?;
+                if due || put_off {
+                    idle = None;
+                } else if !running || idle.get_or_insert_with(std::time::Instant::now).elapsed() >= UNDER_WAY {
                     break;
                 }
                 tokio::time::sleep(std::time::Duration::from_millis(50)).await;

@@ -1651,3 +1651,13 @@ At a start, every connected drive's folder was made if it was missing, so a fold
 - When Windows can't say whether the folder is there, nothing is made, and it is looked at again two seconds later, as while running.
 - A drive that was never looked through still gets its folder: Arborclone was closed while the drive was being connected, and there was never a folder to delete.
 - A drive's folder renamed while Arborclone was closed counts as deleted under its old name. Its files stay on the disk under the new one.
+
+## D-135 Refresh answers when what it found is done, whoever does it
+
+In pull request #78 `every_user_action_through_the_cli` failed once on GitHub's Windows machine: a file was deleted, `sync` answered, "empty the Trash" answered, and the file was still in the cloud. Refresh makes the waiting steps due, runs them and answers when none is due. That missed two moments. The folder watcher's own report of the same delete can put the step off by the usual short wait just after Refresh made it due. And the service's loop can have taken the step up, so that it isn't waiting any more but isn't done either. The Trash was then still without the file, and emptying it had nothing to delete. Nothing was lost or deleted wrongly. The fault is older than D-131: main's code (075e89e) answers too early in the same way, for 2 of 150 deletes in the new test and for every download the loop had begun.
+
+- Refresh now goes on while a step that was not tried yet waits, also one that was just put off.
+- What the service's loop has under way is waited for too, for at most three seconds after Refresh itself has nothing left to do. Three seconds are enough for anything small. A long transfer goes on after the answer, which says so (`still_working`), and the limit of 30 seconds in all (D-051) stays.
+- The order of the steps is untouched: only the moment of the answer changes.
+
+Found on the way, with 80 runs of the CLI's tests on four processors, ten at a time, and not changed here: both are on main too, and no file's content is touched. A look at the cloud that is under way when a drive is disconnected can put a placeholder into its folder afterward. And a look that began before a cloud was emptied and ends after a later one takes "Nothing shows in the cloud" away until the next look.

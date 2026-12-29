@@ -41,6 +41,7 @@ What changed for people who use Arborclone. The release notes on the [Releases p
 - Installing and uninstalling never close another program any more. Up to 0.1.0-alpha.4 they could close one that had `Arborclone.exe` open.
 - Installing into a folder that already has another program's `rclone.exe` or `uninstall.exe` is refused; before, that file was replaced.
 - Disconnecting a drive changes nothing on record if the Arborclone folder's disk goes away at that moment.
+- **Refresh** could say it was done a moment before a file you had just deleted was in Arborclone's Trash, so that emptying the Trash right after left that file in the cloud. It waits for that now.
 
 ### Changed
 

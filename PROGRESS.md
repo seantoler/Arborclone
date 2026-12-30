@@ -1,6 +1,6 @@
 # Progress
 
-_Last updated: 2026-12-29 (pull request #78, the last one before alpha.5, has passed its checks and the last full round; it waits for the owner's word to merge)._
+_Last updated: 2026-12-29 (#78 is merged as 47e42e9; the version pull request for 0.1.0-alpha.5, then the tag and the signed draft; the owner tries the uninstaller before it is published)._
 
 ## The owner's own Arborclone on this PC (24 Dec): never stop, change, remove or connect to it
 
@@ -161,7 +161,7 @@ The retest kit against the real Drime on GitHub's Windows machine, started by ha
   - [x] The owner's decisions (28 Dec): both faults, the new cloud file and the drive folder deleted while closed are fixed in one small pull request before alpha.5; Drime's missing one-folder checks run in the last full round.
 - [x] Merged 28 Dec as #77 (075e89e), on the owner's word; the branch is deleted. **CI on the merge commit** (run 52391004688): Linux and Windows passed. The Mac job was canceled: GitHub had no machine for it, no test ran; not started again (the owner's rule).
 - [x] **The Drime checks on main (28 Dec, run 52391042475): PASSED**, 39 of 39 expected checks; 11 ended "not applicable", as it should there.
-- [ ] **The last small pull request before alpha.5 (the owner, 28 Dec), branch `quiet-cloud`.** Each fix has a test that failed first.
+- [ ] **The last small pull request before alpha.5 (the owner, 28 Dec), branch `quiet-cloud`, merged 29 Dec as #78 (47e42e9).** One failure in it is still open, below. Each fix has a test that failed first.
   - [x] Clouds don't wait for each other (D-131); a download without a first byte is asked for again (D-132); a new cloud file in a folder just deleted here is kept (D-133, schema 15); a drive's folder deleted while Arborclone is closed isn't made again (D-134).
   - [x] The kit: 19b's preparation frees check 12's large file only when it is on this computer. D3 knows the window in which File Explorer says that a copy failed (its class is `OperationStatusWindow`; tried on a real one made on this PC). D9a and D9b press "Later" on Drime's "Invite friends" pop-up. No check is loosened.
   - [x] **Longer runs, because the order of steps changed (28 Dec):** the property test with random seeds, 128,000 cases, every case with an odd number of steps beside a second cloud that is silent: 0 failed. The pairs of two renames on each side, 14,792, every second one beside a silent cloud: 0 wrong; 4,736 end with a file too many, 1,328 with an entry that can't be opened (known, D-127).
@@ -178,7 +178,10 @@ The retest kit against the real Drime on GitHub's Windows machine, started by ha
     - Desktop checks: whole clouds 18 passed, **6 failed**, 1 inconclusive; one folder 19 passed, **6 failed**.
     - **D2 and D3 ("Send to > Compressed (zipped) folder"), all 12: the kit.** It said that the menu has no "Send to"; the picture of D2 on Google Drive shows the menu open, with "Send to" in it, as on 28 Dec. Since b38f7de the kit looks for error boxes in another way. When that is the first thing it asks Windows' automation library, the library loads none of its 29 readers for classic windows and menus, for the rest of the run. D1's clean-up asks first. Shown on this PC with the kit's own functions, three times each: the new error look first, 0 readers; the menu look first, or the kit before b38f7de, 29. So these two checks tested nothing in this round. They were not run again (not a hold-up, by the owner's rule). D4, Windows 11's own "Compress to ZIP file" on a cloud-only file, passed on every drive, and D2 and D3 worked on 28 Dec, except D3 on OneDrive in whole clouds (above).
     - **D9a, Drime, whole clouds, inconclusive: the kit and Edge.** By the pictures, the double click that opens the file also selected the word "Save" of the editor that had just opened, Edge put its small menu over it, and the keys went there: Edge searched for "Save". Nothing was saved on the website, so there was nothing for Arborclone to bring in. It passed on the one-folder drive, D9b on both.
-- [ ] **Before the tag of alpha.5:** #78 merged (the owner's word), the version number in `Cargo.toml`, `Cargo.lock`, `tauri.conf.json` and the CHANGELOG's heading, the release notes (a draft on the local branch `alpha-5-notes`), and the owner's own try of the uninstaller from the draft's signed installer.
+- [ ] **0.1.0-alpha.5 (the owner, 29 Dec):**
+  - [x] #78 is merged. The version pull request changes only the version number, the CHANGELOG's heading, the release notes, this file and HUMAN_TODO; the program's code is that of 440536b, the commit of the last full round.
+  - [ ] The tag `v0.1.0-alpha.5` on the version pull request's merge commit, and the signed draft that GitHub makes of it.
+  - [ ] The owner installs the draft over alpha.4, tries the uninstaller, and publishes (HUMAN_TODO 7). Nobody publishes it before.
 - [ ] **For after alpha.5** (nothing here loses a file or keeps Arborclone from working):
   - A placeholder can stay behind in the folder of a drive that is disconnected during a look at its cloud (D-135).
   - "Nothing shows in the cloud" can go away until the next look when an older look ends late (D-135).

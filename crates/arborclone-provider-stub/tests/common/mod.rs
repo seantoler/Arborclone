@@ -221,3 +221,60 @@ pub async fn busy_drive() -> H {
     h.eng.request_empty_trash().unwrap();
     h
 }
+
+/// A second cloud that says nothing, with a rename under way there, while a
+/// test works with the first one (D-131). Nothing it is asked is answered
+/// until [`Neighbour::end`].
+pub struct Neighbour {
+    eng: Arc<Engine>,
+    mock: MockRclone,
+    drive: Drive,
+    run: tokio::task::JoinHandle<()>,
+}
+
+pub const NEIGHBOUR: &str = "neighbour:";
+
+impl Neighbour {
+    pub async fn new(eng: &Arc<Engine>, mock: &MockRclone, stub: &StubProvider) -> Neighbour {
+        mock.add_remote("neighbour");
+        mock.put(NEIGHBOUR, "old.txt", b"next door");
+        let drive = eng.connect_remote("neighbour", Some("Next door")).await.unwrap();
+        eng.sync_drive_now(drive.id).await.unwrap();
+        let at = |p: &str| {
+            let mut s = stub.path_of(&drive, &rp(p)).into_os_string();
+            s.push(arborclone_provider_stub::STUB_EXT);
+            PathBuf::from(s)
+        };
+        std::fs::rename(at("old.txt"), at("new.txt")).unwrap();
+        eng.handle_event(ProviderEvent::LocalRenamed {
+            drive: drive.id,
+            from: rp("old.txt"),
+            to: rp("new.txt"),
+        })
+        .unwrap();
+        mock.go_silent(NEIGHBOUR, None);
+        let e = eng.clone();
+        let run = tokio::spawn(async move {
+            e.run_until_idle(true, 1).await.unwrap();
+        });
+        while mock.unanswered() == 0 {
+            tokio::task::yield_now().await;
+        }
+        Neighbour {
+            eng: eng.clone(),
+            mock: mock.clone(),
+            drive,
+            run,
+        }
+    }
+
+    /// It was silent all along; now it answers, and its rename is done.
+    pub async fn end(self) {
+        assert_eq!(self.mock.unanswered(), 1, "the other cloud's step was still under way");
+        self.mock.answer_again(NEIGHBOUR);
+        self.run.await.unwrap();
+        self.eng.sync_drive_now(self.drive.id).await.unwrap();
+        assert_eq!(self.mock.get(NEIGHBOUR, "new.txt").as_deref(), Some(&b"next door"[..]));
+        assert_eq!(self.mock.store(NEIGHBOUR).files.len(), 1);
+    }
+}

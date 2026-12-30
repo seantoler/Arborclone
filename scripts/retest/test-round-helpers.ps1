@@ -228,6 +228,31 @@ try {
         Need ($none -eq '') "nothing listed: it read '$none'"
     }
 
+    # Check D3: File Explorer said "Error 0x80070184" and the kit said there
+    # was no error either (round 20261228-094012).
+    Check 'kit: File Explorer''s failed copy is an error box, a copy that runs is none' {
+        . (Join-Path $PSScriptRoot 'kit-helpers.ps1')
+        $why = 'An unexpected error is keeping you from copying the file. If you continue to receive this error, you can use the error code to search for help with this problem.'
+        $said = "$why Error 0x80070184: The cloud sync provider failed to perform the operation due to network being unavailable. zip two"
+        foreach ($c in '#32770', 'OperationStatusWindow') {
+            foreach ($t in 'Copy File', '1 Interrupted Action') { foreach ($bar in $true, $false) { Need (Test-ErrorBox $c $t $said $bar) "not taken for an error: $c '$t' (bar: $bar)" } }
+        }
+        Need (Test-ErrorBox '#32770' 'Compressed (zipped) Folders Error' 'File not found or no read permission.' $false) 'the zip folder''s own box is not taken for an error'
+        Need (-not (Test-ErrorBox 'OperationStatusWindow' '45% complete' 'Copying 1 item from a to b' $true)) 'a running copy is taken for an error'
+        Need (-not (Test-ErrorBox 'OperationStatusWindow' '' '' $false)) 'a copy window that just opens is taken for an error'
+        Need (-not (Test-ErrorBox '#32770' 'Compressing...' '' $false)) 'Compressing... is taken for an error'
+        Need (-not (Test-ErrorBox '#32770' '' 'Compressing' $true)) 'a box with a progress bar is taken for an error'
+        Need (-not (Test-ErrorBox 'CabinetWClass' 'Error 0x80070184' $said $false)) 'a folder window is taken for an error'
+    }
+
+    # Check 19b's preparation (round 20261228-094012).
+    Check 'kit: check 19 frees the large file only when it is on this computer' {
+        $text = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'retest.ps1'))
+        $asks = @([regex]::Matches($text, "(?m)^.*Set-FreeUpSpace \`$d 'c12/large\.bin'.*`$") | ForEach-Object { $_.Value })
+        Need ($asks.Count -eq 1) "asked in $($asks.Count) places"
+        Need ($asks[0] -like "*-not (Test-CloudOnly `$d 'c12/large.bin'))*") "asked whatever it is: $($asks[0].Trim())"
+    }
+
     Check 'kit: a folder without an ID is not applicable only for the kit''s local drives' {
         . (Join-Path $PSScriptRoot 'kit-helpers.ps1')
         $noId = @('[', '{"Path":"_synclone-test","Name":"_synclone-test","IsDir":true},', '{"Path":"b","Name":"b","IsDir":true}', ']')

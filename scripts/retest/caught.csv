@@ -59,3 +59,8 @@ desktop-checks,20261209-192312,kit,the files it starts from could not be made (D
 16,20261226-102120,kit,"a Windows driver kept the machine awake, which the check's one look beforehand had not seen"
 install,20261227-061643,kit,the installer had been built as a developer build (without ARBORCLONE_DISTRIBUTION)
 drime-trial,20261227-075141,cloud,Drime answered three to five times slower than the day before and the 40 minutes ran out
+0,20261228-094012,cloud,Drime had an outage and answered with a server error
+10a,20261228-094012,program,a cloud that did not answer held back the steps of the others
+10b,20261228-094012,program,a cloud that did not answer held back the steps of the others
+19b,20261228-094012,kit,it asked to free a file that was only in the cloud already and compared the mark that left
+D3,20261228-094012,cloud,"a download from OneDrive got no answer for 70 s, and Windows gave up"

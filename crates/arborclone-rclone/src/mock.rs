@@ -71,6 +71,9 @@ struct Inner {
     fail_after: HashMap<String, VecDeque<RcloneError>>,
     /// Extra latency for listings of one remote (`fs` → ms).
     list_latency: HashMap<String, u64>,
+    /// Clouds that say nothing, and after how many ms a call gives up.
+    silent: HashMap<String, Option<u64>>,
+    unanswered: usize,
     /// Folders (`fs`, path) whose listing always fails, like OneDrive's
     /// locked Personal Vault.
     unlistable: HashSet<(String, String)>,
@@ -854,6 +857,52 @@ impl MockRclone {
         self.inner.lock().unwrap().list_latency.insert(fs.to_string(), ms);
     }
 
+    /// From now on `fs` ("name:") says nothing at all: every call to it
+    /// waits, and those that began before it went silent too, until
+    /// [`Self::answer_again`]. With `gives_up_after` ms, a call ends then as
+    /// rclone's own time limit ends it.
+    pub fn go_silent(&self, fs: &str, gives_up_after: Option<u64>) {
+        let mut g = self.inner.lock().unwrap();
+        g.silent.insert(fs.to_string(), gives_up_after);
+    }
+
+    /// `fs` answers again, also what has been waiting.
+    pub fn answer_again(&self, fs: &str) {
+        self.inner.lock().unwrap().silent.remove(fs);
+    }
+
+    /// How many calls wait for a silent cloud now.
+    pub fn unanswered(&self) -> usize {
+        self.inner.lock().unwrap().unanswered
+    }
+
+    async fn answered(&self, of: &[&str], method: &str) -> Result<()> {
+        struct Waiting<'a>(&'a MockRclone);
+        impl Drop for Waiting<'_> {
+            fn drop(&mut self) {
+                self.0.inner.lock().unwrap().unanswered -= 1;
+            }
+        }
+        let since = std::time::Instant::now();
+        let mut waiting = None;
+        loop {
+            {
+                let mut g = self.inner.lock().unwrap();
+                let Some(limit) = of.iter().find_map(|fs| g.silent.get(*fs).copied()) else {
+                    return Ok(());
+                };
+                if limit.is_some_and(|ms| since.elapsed().as_millis() as u64 >= ms) {
+                    return Err(RcloneError::new(ErrorKind::Network, method, "operation timed out"));
+                }
+                if waiting.is_none() {
+                    g.unanswered += 1;
+                    waiting = Some(Waiting(self));
+                }
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(2)).await;
+        }
+    }
+
     async fn pause(&self) {
         let ms = self.inner.lock().unwrap().latency_ms;
         if ms > 0 {
@@ -1384,6 +1433,7 @@ impl RcloneApi for MockRclone {
     async fn list(&self, fs: &str, remote: &str, opts: &ListOpts) -> Result<Vec<RemoteEntry>> {
         self.note("operations/list", fs, remote);
         self.enter("operations/list")?;
+        self.answered(&[fs], "operations/list").await?;
         let slow = self.inner.lock().unwrap().list_latency.get(fs).copied().unwrap_or(0);
         if slow > 0 {
             tokio::time::sleep(std::time::Duration::from_millis(slow)).await;
@@ -1471,6 +1521,7 @@ impl RcloneApi for MockRclone {
     async fn stat(&self, fs: &str, remote: &str, opts: &ListOpts) -> Result<Option<RemoteEntry>> {
         self.note("operations/stat", fs, remote);
         self.enter("operations/stat")?;
+        self.answered(&[fs], "operations/stat").await?;
         self.pause().await;
         if is_local(fs) {
             let p = local_file(fs, remote);
@@ -1518,6 +1569,7 @@ impl RcloneApi for MockRclone {
     async fn fsinfo(&self, fs: &str) -> Result<FsInfo> {
         self.note("operations/fsinfo", fs, "");
         self.enter("operations/fsinfo")?;
+        self.answered(&[fs], "operations/fsinfo").await?;
         let mut features = BTreeMap::new();
         features.insert("CanHaveEmptyDirectories".to_string(), true);
         features.insert("Move".to_string(), true);
@@ -1538,6 +1590,7 @@ impl RcloneApi for MockRclone {
     async fn about(&self, fs: &str) -> Result<About> {
         self.note("operations/about", fs, "");
         self.enter("operations/about")?;
+        self.answered(&[fs], "operations/about").await?;
         let used: i64 = self.store(fs).files.values().map(|o| o.data.len() as i64).sum();
         if self.no_total {
             return Ok(About {
@@ -1598,6 +1651,7 @@ impl RcloneApi for MockRclone {
     async fn hashsum_file(&self, fs: &str, remote: &str, hash_type: &str) -> Result<Option<String>> {
         self.note("operations/hashsumfile", fs, remote);
         self.enter("operations/hashsumfile")?;
+        self.answered(&[fs], "operations/hashsumfile").await?;
         if hash_type != "md5" {
             return Ok(None);
         }
@@ -1641,6 +1695,7 @@ impl RcloneApi for MockRclone {
         self.note("operations/copyfile", src_fs, src_remote);
         self.note("operations/copyfile", dst_fs, dst_remote);
         self.enter("operations/copyfile")?;
+        self.answered(&[src_fs, dst_fs], "operations/copyfile").await?;
         if !is_local(dst_fs) {
             let slow = {
                 let mut g = self.inner.lock().unwrap();
@@ -1675,6 +1730,7 @@ impl RcloneApi for MockRclone {
         self.note("operations/movefile", src_fs, src_remote);
         self.note("operations/movefile", dst_fs, dst_remote);
         self.enter("operations/movefile")?;
+        self.answered(&[src_fs, dst_fs], "operations/movefile").await?;
         self.pause().await;
         if src_fs == dst_fs && !is_local(src_fs) {
             if !self.exists(src_fs, src_remote) {
@@ -1720,6 +1776,7 @@ impl RcloneApi for MockRclone {
     async fn deletefile(&self, fs: &str, remote: &str) -> Result<()> {
         self.note("operations/deletefile", fs, remote);
         self.enter("operations/deletefile")?;
+        self.answered(&[fs], "operations/deletefile").await?;
         self.pause().await;
         self.store_for(fs)?;
         let mut g = self.inner.lock().unwrap();
@@ -1736,6 +1793,7 @@ impl RcloneApi for MockRclone {
     async fn mkdir(&self, fs: &str, remote: &str) -> Result<()> {
         self.note("operations/mkdir", fs, remote);
         self.enter("operations/mkdir")?;
+        self.answered(&[fs], "operations/mkdir").await?;
         self.store_for(fs)?;
         let mut g = self.inner.lock().unwrap();
         let mut d = remote.trim_matches('/').to_string();
@@ -1752,6 +1810,7 @@ impl RcloneApi for MockRclone {
     async fn rmdir(&self, fs: &str, remote: &str) -> Result<()> {
         self.note("operations/rmdir", fs, remote);
         self.enter("operations/rmdir")?;
+        self.answered(&[fs], "operations/rmdir").await?;
         let p = remote.trim_matches('/').to_string();
         let mut g = self.inner.lock().unwrap();
         let Some(s) = g.stores.get_mut(fs) else {
@@ -1774,6 +1833,7 @@ impl RcloneApi for MockRclone {
     async fn purge(&self, fs: &str, remote: &str) -> Result<()> {
         self.note("operations/purge", fs, remote);
         self.enter("operations/purge")?;
+        self.answered(&[fs], "operations/purge").await?;
         if !self.exists(fs, remote)
             && !self
                 .store(fs)
@@ -1791,6 +1851,7 @@ impl RcloneApi for MockRclone {
         self.note("sync/move", fs, src);
         self.note("sync/move", fs, dst);
         self.enter("sync/move")?;
+        self.answered(&[fs], "sync/move").await?;
         let s = self.store(fs);
         let prefix = format!("{}/", src.trim_matches('/'));
         if !s.dirs.contains_key(src.trim_matches('/')) && !s.files.keys().any(|k| k.starts_with(&prefix)) {

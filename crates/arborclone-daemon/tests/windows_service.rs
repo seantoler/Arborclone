@@ -713,3 +713,58 @@ async fn a_missing_or_replaced_folder_at_a_start_is_waited_for() {
     assert_eq!(s.cloud_file("a.txt").unwrap(), b"downloaded");
     assert_eq!(s.cloud_file("b.txt").unwrap(), b"only in the cloud");
 }
+
+/// The same as `a_drives_folder_deleted_while_closed_is_not_made_again` of
+/// `missing_folder.rs` with Windows' own cloud folders (D-134): the drive's
+/// folder is deleted while nothing runs, with one file downloaded and one
+/// only in the cloud.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_drive_folder_deleted_while_closed_is_not_made_again() {
+    if !supported() {
+        return;
+    }
+    let _one = ONE_AT_A_TIME.lock().await;
+    let mut s = service(|c| {
+        std::fs::write(c.join("a.txt"), b"downloaded").unwrap();
+        std::fs::write(c.join("b.txt"), b"only in the cloud").unwrap();
+    })
+    .await;
+    let list = format!(
+        "Get-ChildItem -LiteralPath '{}' -Force | Out-Null",
+        s.local("").display()
+    );
+    let t = Instant::now();
+    while !s.local("b.txt").exists() {
+        assert!(t.elapsed() < Duration::from_secs(30), "the files never showed");
+        ps(&list);
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    ps(&format!("Get-Content -LiteralPath '{}'", s.local("a.txt").display()));
+    let id = s.drive().id;
+    let a = RelPath::new("a.txt").unwrap();
+    let t = Instant::now();
+    while s.d.engine.db.item(id, &a).unwrap().unwrap().local_state != LocalState::Downloaded
+        || s.d.engine.db.last_poll(id).unwrap().is_none()
+    {
+        assert!(t.elapsed() < Duration::from_secs(20), "never recorded as downloaded");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let root = s.base.join("Arborclone");
+    let dir = s.local("");
+    let account = s.d.config.sync_root_account.clone();
+    s.d.shutdown();
+    let _ = tokio::time::timeout(Duration::from_secs(30), s.run.take().unwrap()).await;
+    std::fs::remove_dir_all(&dir).unwrap();
+
+    let d = Daemon::start(config(&s.base, &root, &account)).await.unwrap();
+    s.d = d.clone();
+    s.run = Some(tokio::spawn(d.clone().run()));
+    tokio::time::sleep(Duration::from_secs(4)).await;
+    assert!(!dir.exists(), "the folder was made again");
+    assert_eq!(d.engine.drive(id).unwrap().state, DriveState::Disconnected);
+    assert!(d.engine.trash_list().unwrap().is_empty());
+    for (n, text) in [("a.txt", "downloaded"), ("b.txt", "only in the cloud")] {
+        let kept = std::fs::read_to_string(s.base.join("cloud").join(n)).unwrap();
+        assert_eq!(kept, text, "{n} in the cloud");
+    }
+}

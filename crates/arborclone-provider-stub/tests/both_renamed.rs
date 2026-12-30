@@ -2,7 +2,8 @@
 //! (D-125). A name can then stand for one file here and for another in the
 //! cloud. Whatever the order: nobody deleted anything, so nothing goes to
 //! Arborclone's Trash and nothing is deleted from the cloud, every file is
-//! still in the cloud, and the folder here shows what the cloud has.
+//! still in the cloud, and the folder here shows what the cloud has. In every
+//! second case another cloud says nothing all the while (D-131).
 
 mod common;
 use common::*;
@@ -17,6 +18,8 @@ struct Case {
     files: Vec<(&'static str, bool)>,
     here: Renames,
     cloud: Renames,
+    /// Another cloud is silent meanwhile, with a step under way there.
+    silent_neighbour: bool,
 }
 
 fn stub_of(h: &H, p: &str) -> std::path::PathBuf {
@@ -54,6 +57,10 @@ async fn run(mock: MockRclone, c: &Case) -> Vec<String> {
         h.open(f).await;
     }
     h.sync().await;
+    let neighbour = match c.silent_neighbour {
+        true => Some(Neighbour::new(&h.eng, &h.mock, &h.stub).await),
+        false => None,
+    };
     for (from, to) in &c.here {
         rename_here(&h, from, to);
     }
@@ -100,6 +107,9 @@ async fn run(mock: MockRclone, c: &Case) -> Vec<String> {
             });
         }
     }
+    if let Some(n) = neighbour {
+        n.end().await;
+    }
     bad
 }
 
@@ -119,6 +129,7 @@ async fn a_cloud_file_that_takes_the_name_a_renamed_file_has_here() {
         files: vec![("b.txt", true), ("d/e/f.txt", false)],
         here: vec![("b.txt", "a.txt")],
         cloud: vec![("b.txt", "d/c.txt"), ("d/e/f.txt", "a.txt")],
+        silent_neighbour: false,
     };
     let mut bad = run(MockRclone::new(), &c).await;
     bad.retain(|b| !b.starts_with(EXTRA_FILE));
@@ -203,6 +214,7 @@ fn cases(names: &Names, here: &[Renames], cloud: &[Renames]) -> Vec<Case> {
                         .collect(),
                     here: h.clone(),
                     cloud: c.clone(),
+                    silent_neighbour: false,
                 });
             }
         }
@@ -221,7 +233,12 @@ fn all_well(cases: Vec<Case>, entries: Entries) {
     all_well_on(MockRclone::new, cases, entries)
 }
 
-fn all_well_on(cloud: fn() -> MockRclone, cases: Vec<Case>, entries: Entries) {
+fn all_well_on(cloud: fn() -> MockRclone, mut cases: Vec<Case>, entries: Entries) {
+    for (i, c) in cases.iter_mut().enumerate() {
+        // Not by the number alone: the eight states of the files of a case
+        // go by it too.
+        c.silent_neighbour = (i ^ (i >> 3)) % 2 == 1;
+    }
     use std::sync::{atomic::*, Mutex};
     let (next, found) = (AtomicUsize::new(0), Mutex::new(Vec::new()));
     let (empty, twice) = (AtomicUsize::new(0), AtomicUsize::new(0));
@@ -307,6 +324,7 @@ async fn a_folder_renamed_to_the_name_of_a_new_one_in_the_cloud() {
             files: vec![("Books/1.txt", here), ("Books/in/2.txt", here), ("Other/3.txt", false)],
             here: vec![("Books", "Archive")],
             cloud: vec![("Other", "Archive")],
+            silent_neighbour: here,
         };
         let mut bad = run(MockRclone::new(), &c).await;
         bad.retain(|b| !b.starts_with(EMPTY_ENTRY));

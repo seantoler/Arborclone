@@ -14,6 +14,9 @@
 //! and something coming back or new at the very moment that happens. There,
 //! nothing may ever be in the Trash that the user did not delete.
 //!
+//! In every second case another cloud says nothing all the while, with a step
+//! under way there (D-131).
+//!
 //! Seeds (D-028): by default the cases come from [`FIXED_SEEDS`], so a pull
 //! request runs the same 10 000 cases every time (`PROPTEST_CASES`, split
 //! across the seeds), after the saved cases: [`REGRESSIONS`] and the seeds
@@ -1122,6 +1125,10 @@ fn run_case_in(acts: &[Act], folders: bool) {
         {
             w.deleted_contents = Some(HashSet::new());
         }
+        let neighbour = match acts.len() % 2 {
+            1 => Some(common::Neighbour::new(&w.eng, &w.mock, &w.stub).await),
+            _ => None,
+        };
         for a in acts {
             w.apply(a).await;
             w.trace(&format!("{a:?}"));
@@ -1129,6 +1136,10 @@ fn run_case_in(acts: &[Act], folders: bool) {
         w.quiesce().await;
         w.trace("the end");
         w.check(acts);
+        if let Some(n) = neighbour {
+            n.end().await;
+            w.check(acts);
+        }
     });
 }
 

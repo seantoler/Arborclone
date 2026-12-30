@@ -40,7 +40,17 @@ pub struct RcClient {
     counts: std::sync::Mutex<std::collections::BTreeMap<String, CallCount>>,
     /// Upper bound on how long one synchronous rc request may take.
     pub request_timeout: Duration,
+    /// How long the read of a file that Windows opens may get nothing at
+    /// all before it is stopped and asked for again ([`FIRST_BYTE`]).
+    pub first_byte: Duration,
 }
+
+/// A read that got no byte for this long gets none any more (D-132):
+/// the longest of 227 small downloads in the test machine's rounds took 1.8
+/// seconds. Windows gives up on a file after 60 seconds without anything,
+/// so all tries together have to end before that.
+pub const FIRST_BYTE: Duration = Duration::from_secs(15);
+pub const FIRST_BYTE_TRIES: usize = 3;
 
 impl RcClient {
     pub fn new(endpoint: Endpoint) -> Self {
@@ -62,6 +72,7 @@ impl RcClient {
             group_seq: AtomicU64::new(0),
             counts: Default::default(),
             request_timeout: Duration::from_secs(120),
+            first_byte: FIRST_BYTE,
         }
     }
 
@@ -242,7 +253,55 @@ impl RcClient {
     /// Open an object for streaming from byte `offset` (an HTTP Range read
     /// through `--rc-serve`, verified in D-003). There is no overall
     /// timeout: callers read the body in chunks for as long as it takes.
+    /// But one that gets no byte at all within [`first_byte`](Self::first_byte)
+    /// is given up and asked for again, [`FIRST_BYTE_TRIES`] times in all.
+    /// Nothing was passed on by then, so no part of a file can be.
     pub async fn open_read(&self, fs: &str, remote: &str, offset: u64) -> Result<ObjectReader> {
+        for _ in 0..FIRST_BYTE_TRIES {
+            let opening = self.open_once(fs, remote, offset);
+            tokio::pin!(opening);
+            loop {
+                match tokio::time::timeout(self.first_byte, &mut opening).await {
+                    Ok(r) => return r,
+                    // rclone keeps the first few thousand bytes to itself
+                    // until there are more.
+                    Err(_) if self.gets_bytes(remote).await => continue,
+                    Err(_) => break,
+                }
+            }
+            tracing::info!("no first byte after {:?}: the read is given up", self.first_byte);
+        }
+        Err(self.no_first_byte("rc-serve"))
+    }
+
+    fn no_first_byte(&self, what: &str) -> RcloneError {
+        RcloneError::new(
+            ErrorKind::Network,
+            what,
+            format!(
+                "the cloud sent nothing for {} seconds, {FIRST_BYTE_TRIES} times",
+                self.first_byte.as_secs()
+            ),
+        )
+    }
+
+    /// Whether rclone has got anything of this file, which is being read.
+    /// Also `true` when rclone doesn't say: a read is stopped only on a
+    /// clear "nothing yet".
+    async fn gets_bytes(&self, remote: &str) -> bool {
+        let Ok(v) = self.call("core/stats", json!({})).await else {
+            return true;
+        };
+        let Ok(s) = serde_json::from_value::<crate::types::Stats>(v) else {
+            return true;
+        };
+        // A file of the same name that is read from another cloud counts too:
+        // it only makes this wait one more turn.
+        s.transferring.iter().any(|t| t.name == remote && t.bytes > 0)
+    }
+
+    /// The read itself, up to and with its first bytes.
+    async fn open_once(&self, fs: &str, remote: &str, offset: u64) -> Result<ObjectReader> {
         let what = "rc-serve";
         let url = self.serve_url(fs, remote);
         let mut req = self
@@ -252,7 +311,7 @@ impl RcClient {
         if offset > 0 {
             req = req.header(reqwest::header::RANGE, format!("bytes={offset}-"));
         }
-        let resp = req
+        let mut resp = req
             .send()
             .await
             .map_err(|e| RcloneError::new(ErrorKind::Network, what, e.to_string()))?;
@@ -279,8 +338,13 @@ impl RcClient {
             ));
         }
         let last_modified = header(reqwest::header::LAST_MODIFIED).map(str::to_string);
+        let first = resp
+            .chunk()
+            .await
+            .map_err(|e| RcloneError::new(ErrorKind::Network, what, e.to_string()))?;
         Ok(ObjectReader {
             resp,
+            first,
             total,
             offset,
             last_modified,
@@ -291,6 +355,8 @@ impl RcClient {
 /// An object being read through `--rc-serve`.
 pub struct ObjectReader {
     resp: reqwest::Response,
+    /// The first piece, already here.
+    first: Option<bytes::Bytes>,
     /// Size of the whole object.
     pub total: u64,
     /// Where the next chunk starts.
@@ -302,11 +368,14 @@ pub struct ObjectReader {
 impl ObjectReader {
     /// The next piece of the body, or `None` at the end.
     pub async fn chunk(&mut self) -> Result<Option<bytes::Bytes>> {
-        let c = self
-            .resp
-            .chunk()
-            .await
-            .map_err(|e| RcloneError::new(ErrorKind::Network, "rc-serve", e.to_string()))?;
+        let c = match self.first.take() {
+            Some(b) => Some(b),
+            None => self
+                .resp
+                .chunk()
+                .await
+                .map_err(|e| RcloneError::new(ErrorKind::Network, "rc-serve", e.to_string()))?,
+        };
         if let Some(b) = &c {
             self.offset += b.len() as u64;
         }

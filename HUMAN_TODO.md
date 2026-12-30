@@ -61,9 +61,10 @@ For the one uninstall case never run: one account has its own copy, a copy for e
 
 Asked by the owner on 25 Dec. **The release stays a draft until the owner says that this went well; nobody publishes it before.**
 
-1. When the release is a draft, download the signed installer from it (`Arborclone-0.1.0-alpha.5-windows-x64-setup.exe`) and install it on your own PC.
+1. When the release is a draft, download the signed installer from it (`Arborclone-0.1.0-alpha.5-windows-x64-setup.exe`) and install it over 0.1.0-alpha.4 on your own PC.
 2. Uninstall Arborclone yourself, from Windows' list of installed apps. "Also delete settings and sync history" deletes your own settings if you tick it; leave it unticked to keep them.
-3. Tell the agent how it went. If it went well, publish the draft (`docs/MAINTAINING.md`); if not, it stays a draft until the fault is fixed.
+3. Install it again from the same file.
+4. Tell the agent how it went. If it went well, publish the draft (`docs/MAINTAINING.md`); if not, it stays a draft until the fault is fixed.
 
 ## 8. The token for the Drime trial
 

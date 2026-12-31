@@ -1301,6 +1301,8 @@ The owner asked on 23 Dec for a report that hides the user name and every file's
 
 **One new direct dependency, `aho-corasick`** (already in the tree through `regex`): it looks for thousands of names in one pass.
 
+**Checked again on 31 Dec 2026.** Every message in the code was compared with `OWN`, and all 15,276 lines of the test machine's logs since 24 Dec were run through the redactor: no name left in those. But eleven messages without a pattern, most of them added since, would have left a name that has no slash or ending ("upload … waits for …", "… is not in …, renamed a moment ago", "disconnecting …: …"). None of them was in the real logs. They have patterns now, and a test of their own (`lines_added_since_keep_no_name`), which gives each line alone and failed before. One message was only a name and an error (`filter.rs`); it says now what it is about, so that it can have a pattern.
+
 ## D-097 The owner's installed Arborclone, and what runs beside it on the same PC
 
 Since 23 Dec 2026 the owner uses the published alpha.4 in the account where tests and developer builds run. PROGRESS.md lists what is theirs. Looking for every name the two could share showed more than the service's pipe: a developer build of the app also shared the lock that allows one running copy (a test's window would have opened in the installed app, or kept it from starting), the windows' data folder `%LOCALAPPDATA%\app.arborclone.desktop` (the clean-up after a test run had removed it 30 times by 23 Dec, before there was an install), the startup entry (with one there, a developer build rewrote it to point at itself), and, with `--uninstall`, which a test runs, the notification entries, which it removed. All of these are read from the code; none was tried on the owner's install.
@@ -1675,3 +1677,18 @@ The owner's rules of 30 Dec ("Feel batch - rules.md") say how the panel's rows, 
 - **Restore on a file whose folder is in the Trash** restores that whole entry, as the Trash tab does: the Trash has no smaller piece.
 - **Animation effects off:** everything is at its end at once, and the lit border on an item that "Needs attention" led to is there without fading in.
 - **"Read me - Arborclone was removed.txt"** is taken away at each start with that folder, only when it is a plain file whose bytes are the uninstaller's to the last one, and nobody can write to it between the look and the removal. The uninstaller never writes over a file of that name. Its words now stand in one place in the code (`uninstall_note.rs`), because a changed text would make older notes stay.
+
+## D-137 "Update now": what is trusted, and how an update can't break the copy that works
+
+The owner asked for an updater on 30 December: nothing without a click, only our own published installer, and a stopped or failed update must leave the old version working. The plan with every step is `docs/plans/updater.md`. The choices:
+
+- **The Windows signature is enough; there is no signing key of our own.** The updater doesn't look for a name, which anybody can have in a certificate, but for the number that Microsoft gives each verified publisher and for Microsoft's own root. Both are constants. A second key would only help against a stolen GitHub account, and only if it were kept off GitHub and used by hand for every release; HUMAN_TODO has two cheaper locks for that.
+- **The version is compared inside the signed file**, not only in its name: an old installer of ours is signed too, and must not pass as a new one.
+- **No switch.** A build for the test machine has other constants compiled in, by a Cargo feature that puts a mark into the program; the release workflow stops when it finds the mark, and checks the installer it has just signed with the updater's own code.
+- **The installer writes every new file beside the old one, while Arborclone still runs, and then swaps them one by one**, the program itself last, so its version tells whether all were swapped. The old file is kept as a second name of the same file (no copying) until the end. A refused swap takes back the ones before it; after a stopped installer the helper does that. This is so for every install over an older copy, not only for an update.
+- **A helper, a copy of the program in the data folder, says how it ended**, from the checksums of the program files before and after. "Nothing was changed." is said only when every one is the same. Otherwise the card says "Version … is still in use."; the design had no words for that.
+- **Uploads and downloads finish first**, with the hold that moving the folder uses (D-101). While the installer is downloaded, syncing goes on. The waiting line counts downloads too, because those are waited for as well.
+- **About** has the same words for the steps as the card, since a click there would otherwise show nothing.
+- **The second click of a double click on Update now** doesn't press the Cancel that has taken its place.
+- **A copy that didn't come from the installer** (no uninstall entry for its folder) is told of a new version, but has no Update now.
+- **The installer's window names the files as the person knows them** ("Extract: Arborclone.exe", as before), and says nothing of the ones beside them, whose names only the installer and the helper need. `scripts/test-program-files.ps1` reads the list of a stand-in's window.

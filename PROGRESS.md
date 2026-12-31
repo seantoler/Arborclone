@@ -1,6 +1,6 @@
 # Progress
 
-_Last updated: 2026-12-31 (the feel batch)._
+_Last updated: 2026-12-31 (the updater's pull request)._
 
 ## The owner's own Arborclone on this PC (24 Dec): never stop, change, remove or connect to it
 
@@ -15,7 +15,7 @@ The owner installed the published 0.1.0-alpha.4 in their own Windows account, si
 
 Tests, developer builds and scripts have names of their own for each of these. How that is made sure: D-097.
 
-## Now: the feel batch (asked 30 Dec), branch `feel-batch`
+## Done: the feel batch (asked 30 Dec), merged 31 Dec as #80 (f8d4a29)
 
 The owner's design folder "feel batch": `Feel batch - rules.md` wins over DESIGN.md and FRAMES.md.
 
@@ -30,11 +30,29 @@ The owner's design folder "feel batch": `Feel batch - rules.md` wins over DESIGN
 - [x] Tests on this PC (31 Dec), those of what changed: the windows with the real service, dark and light, 12 each; the panel 8; `ui_text` 11, `panel_model` 37, `panel_assets` 10, `move_view` 11, `reinstall` 4, `uninstall` 5, `now_at` 4. Clippy with Rust 1.100.1 and 1.101.0. Nothing of ours is left in the account, and the owner's own Arborclone is untouched.
 - [x] The sheet `feel-batch`: 77 pictures in each theme and a PDF.
 - [x] Pull request #80 (31 Dec). First push: `windows-installer` passed; Ubuntu, Windows and macOS each failed on one test, the same one, which still quoted the old sentence of a drive that needs a sign-in. It has the new sentence now; every other test that ran passed.
-- [ ] The checks of the second and last push, on the pull request itself.
+- [x] The checks of the second and last push (fab2aa4, 31 Dec): Linux 787 passed; Windows 985 passed, 0 failed, 36 skipped; `windows-installer` passed; Intel Mac 791 passed, 2 failed, then GitHub ended the job at its time limit. The two: the sign-in test with exactly `IncompleteMessage` (known gap), and `index_100k_items_with_bounded_memory_and_fast_listing`, where the search for "dir005" took 62 ms (limit 50 ms). The branch doesn't change the search, and the first run, whose only difference is one sentence in a test, passed both there. The owner accepted the second one for #80 and for the updater's pull request (31 Dec), and it was merged on their word.
 - [ ] **On the list, small:**
-  - "Syncing is paused until then." on a drive that needs a sign-in: Arborclone also keeps asking by itself and goes on when the cloud lets it in.
-  - "Files take up space only once you open them." A file set to Always keep on this computer is downloaded without being opened.
-  - The uninstaller's note has a stray line break in the middle of a sentence. A changed text would have to be known beside the old one, or older notes stay.
+  - The uninstaller's note has a stray line break in the middle of a sentence. It stays, by the owner's word, so that older notes are still recognized.
+
+## Now: the updater (asked 30 Dec), branch `updater`, a pull request against main (asked 31 Dec)
+
+The plan is `docs/plans/updater.md`, the choices are D-137.
+
+- [x] The service: Update now, Cancel, Later; what is under way finishes first; the download only from our own release, with every check; how it ended is kept across restarts.
+- [x] The helper, a copy of the program that starts the installer, looks at the program files afterward and puts old ones back when the installer was stopped halfway.
+- [x] The installer writes the new files beside the old ones first, then swaps them one by one, for every install over an older copy.
+- [x] The card on the panel in all its states, and Update now in About.
+- [x] The release workflow stops at a test build of the updater, and checks the signed installer with the updater's own code. The first of the two runs for every installer GitHub builds, a pull request's too; the second only for a signed one (a tag, or the workflow started by hand), so it runs for the first time with the next release.
+- [x] Tests on this PC (31 Dec): `update_install` 11, with a stand-in for GitHub and one for the installer; `update_signature` 3, and by hand one more on the published installers of alpha.3 and alpha.4; `update_check` 8; `scripts/test-program-files.ps1`; the card's window test in both themes; the Settings window test.
+- [x] In the test machine (31 Dec), two test builds, alpha.5 to alpha.6, a stand-in for GitHub inside the machine and throwaway certificates trusted only there. Just for me (`update-20261231-052747`): an unsigned installer, one from another publisher and a cut-off download were each refused and nothing changed; the installer ended by force while it wrote the new files and again while it swapped them: every file as before, alpha.5 running with its three drives; then the real update: alpha.6 in the same place, one entry in Installed apps, the same drives, and the file that wasn't uploaded yet still there and still waiting. For everyone (`update-20261231-054419`): No to Windows' question changed nothing and never closed Arborclone; Yes updated it. Every FAIL of the runs before was a mistake of the trial's own script, none of the updater's; it isn't in the repository.
+- [x] A fault from before, found by the Settings window test and fixed here, test first: the answer to "Check for updates" went away at the next redraw of the page (every five seconds), or never showed when it came during one. It stays while About is open now. Passed in both themes; clippy with Rust 1.100.1 and 1.101.0, with the trial's feature too.
+- [x] The owner's small things of 31 Dec: two sentences that said more than the app does; the privacy page tells of the weekly question to GitHub and the download; the thin scrollbar in the lists of folders and of the person's own rclone drives (the list of services had it); the installer's window without the working names (test first); and that a saved report holds no names, which wasn't quite so: eleven rare messages had no pattern, and have one now (D-096).
+- [x] Tests on this PC for these (31 Dec): `report_lines` 11, `report` 1, `dec10_round2` 16, `ui_text` 11, `panel_assets` 10, `ui_layer` 22, `one_name` 3; the setup and Settings window tests in both themes and the panel in every state; `scripts/test-program-files.ps1`; the installer built, not run; clippy with Rust 1.100.1 and 1.101.0. Nothing of ours is left in the account.
+- [x] Pull request #82 (31 Dec). First push (a7b664f): Linux 798 passed, Windows 1000, Intel Mac 804, none failed; the kit's `-Local` 79 passed. `windows-installer` installed, upgraded and uninstalled as it should, and the kit's `uninstall-check.ps1`, `installer-test.ps1` and `installer-check.ps1` passed on the changed installer; the job failed at "Check the installer's contents", which looked for `Arborclone.exe` where the installer now holds `Arborclone.exe.update-new`. The check of a release's signatures reads the same files, so the next release would have stopped there. Fixed in the workflow and in `uninstaller-window-check.ps1`, tried here on a real installer, and pushed as the second and last push.
+- [ ] Waits for the owner: "yes, merge" for the pull request, and HUMAN_TODO 6 (two-factor sign-in, a required approval on `release`).
+- [ ] **On the list, small:**
+  - `docs/privacy.html` is online as soon as this is merged. Its sentence about Update now is true for the first version that has it, so not yet for alpha.5.
+  - The sign-in to Drime's website in the test machine's snapshot has run out; the next full round needs a new one.
 
 ## Done: the Drime trial (asked 26 Dec), merged 26 Dec as #75 (899b090)
 

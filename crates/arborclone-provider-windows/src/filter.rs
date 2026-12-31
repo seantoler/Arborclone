@@ -396,7 +396,7 @@ impl Filter {
     fn was_here(&self, path: &Path) {
         if let Some((d, rel)) = self.inner.locate(path).filter(|(_, rel)| !rel.is_root()) {
             if let Err(e) = self.inner.db.note_seen_here(d.id, [&rel], true) {
-                tracing::warn!("{rel}: {e}");
+                tracing::warn!("noting that {rel} was here: {e}");
             }
         }
     }

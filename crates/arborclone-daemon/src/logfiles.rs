@@ -15,7 +15,7 @@ use chrono::NaiveDate;
 /// Days of files kept: today's and the 13 before it.
 pub const KEEP_DAYS: i64 = 14;
 /// The files the service writes, by the start of their names.
-pub const STEMS: [&str; 2] = ["daemon", "rclone"];
+pub const STEMS: [&str; 3] = ["daemon", "rclone", "update"];
 
 type Today = Box<dyn Fn() -> NaiveDate + Send + Sync>;
 
@@ -189,7 +189,9 @@ mod tests {
                 "daemon-2025-01-01.log",
                 "daemon-2026-12-07.log",
                 "rclone-2025-01-01.log",
-                "rclone-2026-12-07.log"
+                "rclone-2026-12-07.log",
+                "update-2025-01-01.log",
+                "update-2026-12-07.log"
             ],
             "the 14 days are 8 to 21 December"
         );

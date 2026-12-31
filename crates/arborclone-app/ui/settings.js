@@ -648,7 +648,7 @@ function detailedHint() {
 async function chooseOwnRclone() {
   const c = await rpc('drive.bring_in_candidates', {});
   const boxes = [];
-  const list = el('div', { class: 'choose-list', id: 'bring-in-list' });
+  const list = el('div', { class: 'choose-list thin-bar', id: 'bring-in-list' });
   for (const it of c.items || []) {
     if (it.one_copy) {
       list.append(el('div', { class: 'choose-row muted' },
@@ -694,14 +694,28 @@ function versionLine() {
   return `Version ${v}`;
 }
 // Check for updates (SERVICE-BATCH 3.4): asks GitHub at once; what it
-// says shows under the version, as a version found earlier does.
-function updateLine(line, r) {
-  if (r && r.version) {
+// says shows under the version, as a version found earlier does. It is kept
+// while About is open: the page draws itself again every few seconds.
+let asked = null; // { busy }, { latest } or { error }
+function updateLine(line) {
+  const u = status && status.update;
+  const r = status && status.update_found;
+  if (updateBusy(u) || (u && u.state === 'failed')) {
+    const [title, more] = updateWords(u);
+    line.className = `update-line tone-${u.state === 'failed' ? 'danger' : 'info'}`;
+    line.replaceChildren(el('span', { class: 'what' }, el('span', { class: 'dot' }), el('span', { text: u.state === 'failed' ? `${title}. ${more}` : `${title} \u00b7 ${more}` })));
+  } else if (asked && asked.busy) {
+    line.className = 'update-line';
+    line.replaceChildren(el('span', { text: 'Checking\u2026' }));
+  } else if (r && r.version) {
     const open = button('ghost', "What's new", () => invoke('open_url', { url: r.url }).catch(fail));
     open.id = 'update-open';
     line.className = 'update-line tone-info';
     line.replaceChildren(el('span', { class: 'what' }, el('span', { class: 'dot' }), el('span', { text: `${r.version} is available` })), open);
-  } else if (r && r.latest) {
+  } else if (asked && asked.error) {
+    line.className = 'update-line tone-danger';
+    line.replaceChildren(el('span', { text: `Could not check: ${asked.error}` }));
+  } else if (asked && asked.latest) {
     line.className = 'update-line tone-ok';
     line.replaceChildren(el('span', { class: 'what' }, el('span', { class: 'dot' }), el('span', { text: 'You have the latest version' })));
   } else {
@@ -712,20 +726,29 @@ function updateLine(line, r) {
 function about() {
   const site = helpUrl.replace(/\/issues\/?$/, '');
   const line = el('div', { class: 'update-line', id: 'update-line', 'aria-live': 'polite' });
-  updateLine(line, status && status.update_found);
+  updateLine(line);
   const check = button('secondary', 'Check for updates', async () => {
+    asked = { busy: true };
     check.disabled = true;
-    line.className = 'update-line';
-    line.replaceChildren(el('span', { text: 'Checking\u2026' }));
-    try {
-      updateLine(line, await rpc('update.check'));
-    } catch (e) {
-      line.className = 'update-line tone-danger';
-      line.replaceChildren(el('span', { text: `Could not check: ${errorText(e)}` }));
-    }
-    check.disabled = false;
+    updateLine(line);
+    let said;
+    try { said = { latest: !!(await rpc('update.check')).latest }; } catch (e) { said = { error: errorText(e) }; }
+    asked = place === 'about' ? said : null;
+    // With a newer version the button is Update now from here on.
+    await refresh();
   });
+  check.disabled = !!(asked && asked.busy);
   check.id = 'check-updates';
+  // A newer version is known: the button installs it.
+  if (status && status.update_can && (status.update_found || updateBusy(status.update))) {
+    check.textContent = 'Update now';
+    check.classList.replace('secondary', 'primary');
+    check.disabled = updateBusy(status.update);
+    check.onclick = () => {
+      check.disabled = true;
+      rpc('update.install', { version: status.update_found.version }).then(refresh, (e) => { check.disabled = false; fail(e); });
+    };
+  }
   const web = button('secondary', 'Open website', () => invoke('open_url', { url: site }).catch(fail));
   const gh = button('secondary', 'Open GitHub', () => invoke('open_url', { url: helpUrl }).catch(fail));
   const view = button('secondary', 'View', () => navigate('licenses'));
@@ -802,6 +825,7 @@ const NAV_OF = { libraries: 'about', licenses: 'about', add: 'cloud' };
 // newest one's answers are kept, so an older one that is answered last
 // cannot put back what it read before the change.
 let refreshes = 0;
+let updateTimer = null;
 async function refresh() {
   const mine = ++refreshes;
   const n = ++moveAsked;
@@ -820,6 +844,9 @@ async function refresh() {
     tookMove(model.moving, n);
     helpUrl = p.help_url;
     $('version').textContent = `${APP} ${st.version}`;
+    // The steps of an update are followed each second.
+    clearTimeout(updateTimer);
+    if (updateBusy(st.update) && place === 'about') updateTimer = setTimeout(() => { if (!dialogOpen()) refresh(); }, 1000);
     if (ui().appearance && ui().appearance !== localStorage.getItem(THEME_KEY)) setAppearance(ui().appearance);
   } catch (e) {
     fail(e);
@@ -915,6 +942,7 @@ function navigate(to, force) {
   }
   const fromAdd = place === 'add';
   place = to;
+  if (to !== 'about') asked = null;
   history.replaceState(null, '', `#${to}`);
   if (to === 'add') {
     for (const b of document.querySelectorAll('.nav-item')) b.setAttribute('aria-current', b.dataset.section === 'cloud' ? 'page' : 'false');

@@ -52,6 +52,8 @@ Set up and in use; kept here in case it has to be set up again. The release work
    - `ARTIFACT_SIGNING_ACCOUNT`: the account name from step 1. Add it **last**: it switches signing on.
 9. **Check:** **Actions**, then **Windows release**, then **Run workflow** on `main`. The run's summary says "Signed with Artifact Signing." Download the installer, then in PowerShell: `Get-AuthenticodeSignature .\Arborclone-<version>-windows-x64-setup.exe | Format-List Status, SignerCertificate, TimeStamperCertificate`. Status must be `Valid`, with your name and a timestamp. If the signing step fails with 403, the role in step 5 is missing, or the endpoint in step 8 is for another region.
 
+**The publisher's number (D-137).** "Update now" accepts an installer only with the number that Microsoft gave the verified publisher, `1.3.6.1.4.1.311.97.852484196.749645911.453060017.867961599` (`IDENTITY` in `crates/arborclone-daemon/src/update.rs`), and Microsoft's root for such certificates. A new certificate profile or a renewed certificate keeps the number. A new identity validation, or a company in place of the person, may get another one. The release workflow then stops at "The copies out there will take this installer as an update". In that case, first publish a version signed with the old identity that accepts both numbers, and only then sign with the new one. Copies older than that version say that the update didn't work, and have to be updated by hand.
+
 Pull requests never sign: they run in a separate environment, `pull-request`, which GitHub creates by itself the first time; leave it without settings.
 
 ## A test registration that stays in the registry

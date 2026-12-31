@@ -365,7 +365,11 @@ FunctionEnd
       !insertmacro WriteErrorToConsole "${name} is still open and could not be closed.$\n"
       Abort
     ${EndIf}
-    Abort "${name} is still open and could not be closed. Choose Quit from its icon next to the clock, then try again."
+    !ifdef __UNINSTALL__
+      Abort "${name} is still open and could not be closed. Choose Quit from its icon next to the clock, then try again."
+    !else
+      !insertmacro APP_STOP_INSTALL "${name} is still open and could not be closed. Choose Quit from its icon next to the clock, then try again."
+    !endif
   ${EndIf}
 !macroend
 
@@ -433,6 +437,142 @@ Function AppCheckReplaceable
   Pop $1
   Pop $0
 FunctionEnd
+
+; The new files are written beside the old ones first, while Arborclone
+; still runs, and then take their places one by one, each in a single step
+; of Windows (D-137). Until the last has its place, the old ones are kept
+; beside them, so that a swap that is refused takes back those before it.
+; Stopped at any moment, every program file is a whole one, and the helper
+; of an update (update\job.rs) puts the old ones back. The endings are
+; also in job.rs.
+!define APP_NEW ".update-new"
+!define APP_OLD ".update-old"
+; Files that had no old one: a bit for each, in the order they are swapped.
+Var AppAddedBits
+; 1 when an old file could not be put back.
+Var AppNotPutBack
+
+; Writes the new file `name` beside the old one. The window names it as the
+; person knows it, not by the ending it has until it takes its place.
+; `flags`: /a, or nothing.
+!macro APP_WRITE_BESIDE flags name source
+  DetailPrint "$(^Extract)${name}"
+  SetDetailsPrint none
+  File ${flags} "/oname=${name}${APP_NEW}" "${source}"
+  SetDetailsPrint both
+!macroend
+
+; The new file of the program file on the stack takes its place.
+; $AppBlockedFile is the first that can't; none is touched after it.
+Function AppSwapIn
+  Exch $0
+  Push $1
+  Push $2
+  Push $3
+  ${If} $AppBlockedFile == ""
+    SetDetailsPrint none
+    Delete "$0${APP_OLD}"
+    SetDetailsPrint both
+    StrCpy $1 1
+    ${If} ${FileExists} "$0"
+      ; A second name of the same file costs no time and no room; where the
+      ; disk has no such names, a copy.
+      System::Call 'kernel32::CreateHardLinkW(w "$0${APP_OLD}", w r0, p 0) i .r1'
+      ${If} $1 = 0
+        System::Call 'kernel32::CopyFileW(w r0, w "$0${APP_OLD}", i 0) i .r1'
+      ${EndIf}
+    ${Else}
+      IntOp $AppAddedBits $AppAddedBits | $AppFileBit
+    ${EndIf}
+    ${If} $1 <> 0
+      StrCpy $2 0
+      ${Do}
+        ; Replaces what is there, and is done only when it is on the disk.
+        System::Call 'kernel32::MoveFileExW(w "$0${APP_NEW}", w r0, i 9) i .r1'
+        ${If} $1 <> 0
+        ${OrIf} $2 > 20
+          ${ExitDo}
+        ${EndIf}
+        IntOp $2 $2 + 1
+        Sleep 250
+      ${Loop}
+    ${EndIf}
+    ${If} $1 = 0
+      Push "$0"
+      Call AppLookAtFile
+      StrCpy $AppBlockedFile "$0"
+    ${EndIf}
+  ${EndIf}
+  ClearErrors
+  Pop $3
+  Pop $2
+  Pop $1
+  Pop $0
+FunctionEnd
+
+; The old file of the program file on the stack has its place again. Only
+; for one that was swapped: a new file that still waits was not.
+Function AppSwapBack
+  Exch $0
+  Push $1
+  Push $2
+  ${IfNot} ${FileExists} "$0${APP_NEW}"
+    StrCpy $2 0
+    ${Do}
+      StrCpy $1 1
+      ${If} ${FileExists} "$0${APP_OLD}"
+        System::Call 'kernel32::MoveFileExW(w "$0${APP_OLD}", w r0, i 9) i .r1'
+      ${Else}
+        IntOp $1 $AppAddedBits & $AppFileBit
+        ${If} $1 <> 0
+          Delete "$0"
+        ${EndIf}
+        StrCpy $1 1
+        ${If} ${FileExists} "$0"
+          IntOp $1 $AppAddedBits & $AppFileBit
+          IntOp $1 $1 !
+        ${EndIf}
+      ${EndIf}
+      ${If} $1 <> 0
+        ${ExitDo}
+      ${EndIf}
+      ${If} $2 > 20
+        StrCpy $AppNotPutBack 1
+        ${ExitDo}
+      ${EndIf}
+      IntOp $2 $2 + 1
+      Sleep 250
+    ${Loop}
+  ${EndIf}
+  ClearErrors
+  Pop $2
+  Pop $1
+  Pop $0
+FunctionEnd
+
+!macro APP_DROP_FUNCTION un
+; What lies beside the program file on the stack goes: a new one that was
+; not used, and the old one.
+Function ${un}AppDropBeside
+  Exch $0
+  ; Nobody knows these files, so the window doesn't name them.
+  SetDetailsPrint none
+  ; An old file that could not be put back stays, for the helper.
+  !if "${un}" == ""
+    ${If} $AppNotPutBack <> 1
+      Delete "$0${APP_OLD}"
+    ${EndIf}
+  !else
+    Delete "$0${APP_OLD}"
+  !endif
+  Delete "$0${APP_NEW}"
+  SetDetailsPrint both
+  ClearErrors
+  Pop $0
+FunctionEnd
+!macroend
+!insertmacro APP_DROP_FUNCTION ""
+!insertmacro APP_DROP_FUNCTION "un."
 
 ; Before a new install: a file in the chosen folder that would be
 ; overwritten now and deleted by an uninstall later. Only for a folder

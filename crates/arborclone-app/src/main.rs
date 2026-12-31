@@ -45,6 +45,29 @@ fn keep_to_own_names(config: &arborclone_daemon::Config) {
     }
 }
 
+/// Run the installer that the service has checked, look at what is there
+/// afterward and start the app again.
+#[cfg(windows)]
+fn finish_update(folder: &std::path::Path) -> i32 {
+    use arborclone_daemon::update::{job, windows};
+    if !arborclone_core::DISTRIBUTION {
+        eprintln!("Only an installed copy updates itself.");
+        return 2;
+    }
+    arborclone_daemon::init_logging();
+    arborclone_daemon::log_update_to_files(&arborclone_daemon::Config::from_env().state_dir.join("logs"));
+    let machine = windows::Windows {
+        publisher: windows::Publisher::ours(),
+    };
+    match job::help(folder, &machine, env!("CARGO_PKG_VERSION")) {
+        Ok(_) => 0,
+        Err(e) => {
+            tracing::error!("the update's helper: {e:#}");
+            1
+        }
+    }
+}
+
 fn main() {
     // The installer runs `Arborclone --take-over` once the program files
     // are in place (D-078).
@@ -67,6 +90,15 @@ fn main() {
                 1
             }
         });
+    }
+    // The update's helper, a copy of this program (docs/plans/updater.md).
+    // Only an installed copy updates itself, so no other build has it.
+    #[cfg(windows)]
+    if let Some(folder) = std::env::args_os()
+        .skip_while(|a| a != arborclone_daemon::update::HELPER_ARG)
+        .nth(1)
+    {
+        std::process::exit(finish_update(std::path::Path::new(&folder)));
     }
     // The app starts its background service as `Arborclone --service`.
     if std::env::args().any(|a| a == "--service") {

@@ -183,6 +183,8 @@ pub struct Model {
     pub uploads: usize,
     /// A move of the Arborclone folder, under way or over (D-101).
     pub moving: MoveView,
+    /// The update card as the service gives it, or null.
+    pub update: Value,
     /// The Trash tab (UI batch 2), newest first.
     pub trash: Vec<TrashRow>,
     /// The tab's name: "Trash · 4", or "Trash" when it is empty.
@@ -498,6 +500,7 @@ pub fn model(i: &Inputs, clock: &Clock, filter: &Filter) -> Model {
         notices,
         uploads: transfers.iter().filter(|t| t["direction"] == "upload").count(),
         moving,
+        update: st["update"].clone(),
         trash,
         trash_tab,
         trash_summary,

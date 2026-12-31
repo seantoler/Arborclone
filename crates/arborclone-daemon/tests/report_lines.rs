@@ -438,3 +438,43 @@ fn lines_of_a_move_keep_no_name() {
         assert!(out.contains(kept), "{kept}: {out}");
     }
 }
+
+/// The messages added since D-096, with names that no slash, ending or
+/// other line gives away.
+#[test]
+fn lines_added_since_keep_no_name() {
+    let i = "INFO arborclone_core::engine::sync: ";
+    let w = "WARN arborclone_daemon: ";
+    let lines = [
+        "DEBUG arborclone_core::engine::lanes: upload Orchard plans waits for mkdir Quince photos (step 41)".to_string(),
+        "DEBUG arborclone_core::engine::lanes: rename Orchard waits for upload waits for Quince (step 41)".to_string(),
+        format!("{i}Orchard plans in Medlar shed was not in its folder yet; putting it there"),
+        format!("{i}not freeing Orchard plans: the database is busy"),
+        format!("{i}the rename to Orchard plans follows Quince photos, renamed to Medlar in the cloud: now to Walnut shed"),
+        format!("{i}Orchard plans is not in Quince photos, renamed a moment ago; showing it as cloud-only"),
+        format!("{i}Orchard plans could not be renamed to Quince photos in the cloud; showing it as cloud-only"),
+        format!("{w}Medlar shed: could not look at its folder: Access is denied. (os error 5)"),
+        format!("{w}Medlar shed at the start: the database is busy"),
+        format!("{w}disconnecting Medlar shed: the database is busy; its records stay as they are"),
+        format!("{w}disconnecting Medlar shed: the database is busy"),
+        format!(r"{w}uninstall: no note in E:\Orchard plans\Walnut shed: Access is denied. (os error 5)"),
+        format!(r"{w}update: E:\Orchard plans\Arborclone\rclone.exe can't be put back: Access is denied. (os error 5)"),
+        format!(r"{w}E:\Orchard plans\Walnut shed stays for now: Access is denied. (os error 5)"),
+        r"INFO arborclone_provider_windows::filter: refused deleting E:\Arborclone\Orchard plans\Quince".to_string(),
+        r"WARN arborclone_provider_windows::filter: noting that Orchard plans\Quince photos was here: the database is busy".to_string(),
+        "WARN arborclone_provider_windows::filter: noting that Quince photos was here: the database is busy".to_string(),
+    ];
+    // Each alone, so that no line gives away the names of another.
+    let named: Vec<String> = lines
+        .iter()
+        .map(|l| through(redactor(&[]), &format!("2026-12-31T09:00:00.000001Z  {l}")))
+        .filter(|out| {
+            !left(
+                out,
+                &["Orchard", "plans", "Quince", "photos", "Medlar", "Walnut", "shed"],
+            )
+            .is_empty()
+        })
+        .collect();
+    assert!(named.is_empty(), "names still in the report:\n{}", named.concat());
+}

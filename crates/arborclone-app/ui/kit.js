@@ -447,6 +447,22 @@ function progressBar(percent, label) {
   return el('div', label ? { class: 'bar', role: 'progressbar', 'aria-label': label, 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(Math.round(p)) } : { class: 'bar', role: 'presentation' }, fill);
 }
 
+// A new version's two lines, on the panel's card and in Settings > About.
+// `u` is the service's `update`.
+const updateBusy = (u) => !!u && ['waiting', 'downloading', 'installing'].includes(u.state);
+function updateWords(u) {
+  const n = (count, what) => (count ? [`${count} ${what}${count === 1 ? '' : 's'}`] : []);
+  const under = [...n(u.uploads, 'upload'), ...n(u.downloads, 'download')].join(' and ');
+  return {
+    ready: ['Update ready', `Version ${u.version}`],
+    waiting: [`Updating to ${u.version}`, under ? `Finishing ${under} first` : 'Finishing the last changes first'],
+    downloading: [`Updating to ${u.version}`, `Downloading ${u.percent || 0}%`],
+    installing: [`Updating to ${u.version}`, `${APP} closes and opens again.`],
+    done: [`Updated to ${u.version}`, ''],
+    failed: ["The update didn't work", u.unchanged ? 'Nothing was changed.' : `Version ${u.current} is still in use.`],
+  }[u.state] || ['', ''];
+}
+
 // The drive's logo tile: the bundled logo, or its first letter.
 function logoTile(d) {
   if (d.logo) return el('img', { class: 'logo-tile', src: `logos/${d.logo}`, alt: '' });

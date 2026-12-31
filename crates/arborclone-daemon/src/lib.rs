@@ -86,6 +86,16 @@ pub struct Config {
     /// of releases in a distribution build; in any other build none (no
     /// test ever asks GitHub) unless `ARBORCLONE_UPDATE_URL` names one.
     pub update_url: Option<String>,
+    /// The computer an update is installed on (docs/plans/updater.md). None:
+    /// updates are only told of, as in every build that isn't for users.
+    pub update_on: Option<Arc<dyn update::job::Machine>>,
+    /// Tests: how long GitHub's stand-in may be silent (default a minute).
+    pub update_silence: Option<Duration>,
+}
+
+/// A call's text argument; `ask` is the error without it.
+fn text_arg<'a>(p: &'a Value, name: &str, ask: &str) -> Result<&'a str> {
+    p.get(name).and_then(Value::as_str).ok_or_else(|| anyhow!("{ask}"))
 }
 
 /// Where the person's own rclone settings file is (D-090).
@@ -175,6 +185,15 @@ impl Config {
             } else {
                 arborclone_core::dev_env("ARBORCLONE_UPDATE_URL")
             },
+            #[cfg(windows)]
+            update_on: arborclone_core::DISTRIBUTION.then(|| {
+                Arc::new(update::windows::Windows {
+                    publisher: update::windows::Publisher::ours(),
+                }) as Arc<dyn update::job::Machine>
+            }),
+            #[cfg(not(windows))]
+            update_on: None,
+            update_silence: None,
         }
     }
 }
@@ -420,6 +439,11 @@ pub struct Daemon {
 }
 
 impl Daemon {
+    /// The new-version check and the updater, for tests.
+    pub fn updates(&self) -> Option<&update::Updates> {
+        self.updates.as_ref()
+    }
+
     /// Start rclone and the engine (no background loops yet).
     pub async fn start(config: Config) -> Result<Arc<Self>> {
         installed::check_service(&config)?;
@@ -678,10 +702,17 @@ impl Daemon {
             tracing::info!("resuming {n} operation(s) interrupted by a restart");
         }
         let (stop, _) = tokio::sync::watch::channel(false);
-        let updates = config
-            .update_url
-            .clone()
-            .map(|u| update::Updates::new(u, env!("CARGO_PKG_VERSION")));
+        let updates = config.update_url.clone().map(|u| {
+            let u = update::Updates::new(u, env!("CARGO_PKG_VERSION"))
+                .on(config.update_on.clone(), config.state_dir.clone());
+            match config.update_silence {
+                Some(d) => u.silence(d),
+                None => u,
+            }
+        });
+        if let Some(u) = &updates {
+            u.settle_at_start(&engine.db);
+        }
         Ok(Arc::new(Self {
             updates,
             engine,
@@ -859,6 +890,7 @@ impl Daemon {
                 _ = stop.changed() => return,
             }
             wait = Duration::from_secs(60 * 60);
+            u.clean_up();
             match u.tick(&self.engine.db, self.engine.now()).await {
                 None => {}
                 Some(Ok(o)) => match o.found {
@@ -1000,6 +1032,7 @@ impl Daemon {
         tasks.push(tokio::spawn(async move { me.awake_loop().await }));
         let me = self.clone();
         tasks.push(tokio::spawn(async move { me.update_loop().await }));
+        tasks.push(tokio::spawn(self.clone().update_goes_on()));
         if !self.config.first_run {
             let me = self.clone();
             tasks.push(tokio::spawn(async move { me.folder_loop().await }));
@@ -1696,6 +1729,9 @@ impl Daemon {
             // With the folder gone for good in the middle of a move, a new
             // one is the only way on: the move is given up with it.
             if work.is_none() && !(method == "folder.start_new" && self.folder_missing()) {
+                if self.updating() {
+                    bail!("{APP_NAME} is being updated. Try again in a moment.");
+                }
                 bail!(mover::being_moved());
             }
             work
@@ -1801,6 +1837,16 @@ impl Daemon {
                         Some(u) => json!(u.found(&e.db)?),
                         None => Value::Null,
                     },
+                    // The panel's card, and whether About can offer
+                    // "Update now" (docs/plans/updater.md).
+                    "update": match &self.updates {
+                        Some(u) => {
+                            let (up, down) = self.running_transfers();
+                            u.card(&e.db, e.now(), up, down)?
+                        }
+                        None => Value::Null,
+                    },
+                    "update_can": self.updates.as_ref().is_some_and(|u| u.can_install()),
                     "sync_root": self.config.sync_root,
                     // The Arborclone folder is missing (D-092): where it
                     // should be and what may not be uploaded yet, or null.
@@ -1966,6 +2012,19 @@ impl Daemon {
                     "version": o.found.as_ref().map(|f| f.version.clone()),
                     "url": o.found.as_ref().map(|f| f.url.clone()),
                 })
+            }
+            // Update now, Cancel while uploads finish, and x on the card.
+            "update.install" => {
+                self.begin_update(text_arg(&p, "version", "which version?")?)?;
+                json!({})
+            }
+            "update.cancel" => json!({ "cancelled": self.updates.as_ref().is_some_and(|u| u.cancel()) }),
+            "update.later" => {
+                let v = text_arg(&p, "version", "which version?")?;
+                if let Some(u) = &self.updates {
+                    u.later(&e.db, v, e.now())?;
+                }
+                json!({})
             }
             // The notice for a new version was given.
             "update.noted" => {
@@ -2740,6 +2799,9 @@ impl Daemon {
                     .map(str::trim)
                     .filter(|s| !s.is_empty())
                     .ok_or_else(|| anyhow!("which folder?"))?;
+                if self.updating() {
+                    bail!("{APP_NAME} is being updated. Move the folder when that is done.");
+                }
                 if self.mid_move() {
                     bail!(mover::being_moved());
                 }
@@ -2908,6 +2970,12 @@ pub fn init_logging() {
 /// `logs`, kept for 14 days (SERVICE-BATCH 1.6).
 pub fn log_to_files(logs: &Path) {
     let _ = LOG_FILE.set(Arc::new(logfiles::DailyLog::new(logs, "daemon")));
+}
+
+/// The update's helper has a log of its own beside it, since the service
+/// writes to its log at the same time.
+pub fn log_update_to_files(logs: &Path) {
+    let _ = LOG_FILE.set(Arc::new(logfiles::DailyLog::new(logs, "update")));
 }
 
 /// Entry point used by both `arborclone-daemon` and `arborclonectl daemon`.

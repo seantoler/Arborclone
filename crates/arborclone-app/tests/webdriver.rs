@@ -170,6 +170,42 @@ async fn github_standin(body: std::sync::Arc<std::sync::Mutex<String>>) -> Strin
     url
 }
 
+/// An installed copy that can update itself (D-137). No test here gets as
+/// far as its installer.
+#[derive(Debug)]
+struct InstalledCopy(std::path::PathBuf);
+impl arborclone_daemon::update::job::Machine for InstalledCopy {
+    fn installed(&self) -> Option<arborclone_daemon::update::job::Installed> {
+        Some(arborclone_daemon::update::job::Installed {
+            dir: self.0.clone(),
+            everyone: false,
+        })
+    }
+    fn checked(
+        &self,
+        _: &std::path::Path,
+        _: &str,
+        _: &mut dyn FnMut() -> anyhow::Result<arborclone_daemon::update::job::Ran>,
+    ) -> anyhow::Result<arborclone_daemon::update::job::Ran> {
+        unreachable!("no installer is downloaded")
+    }
+    fn start_helper(&self, _: &std::path::Path) -> anyhow::Result<arborclone_daemon::update::job::StillAtWork> {
+        unreachable!("no installer is downloaded")
+    }
+    fn run_installer(&self, _: &std::path::Path, _: bool) -> anyhow::Result<arborclone_daemon::update::job::Ran> {
+        unreachable!("no installer is downloaded")
+    }
+    fn version_of(&self, _: &std::path::Path) -> Option<String> {
+        None
+    }
+    fn open_again(&self, _: &std::path::Path) -> anyhow::Result<()> {
+        unreachable!("nothing was closed")
+    }
+    fn free_bytes(&self, _: &std::path::Path) -> Option<u64> {
+        None
+    }
+}
+
 fn releases_json(tags: &[&str]) -> String {
     serde_json::to_string(
         &tags
@@ -306,6 +342,20 @@ async fn search_and_pick(c: &Wd, query: &str, kind: &str) {
 const LOCAL: &str = "folder on this computer";
 
 /// The visible text of the page (the window's own words, not its source).
+/// Its scrollbar is the app's thin one, not the browser's (white in the
+/// dark theme).
+async fn assert_thin_bar(c: &Wd, css: &str) {
+    let bar = js(
+        c,
+        &format!(
+            "const e = document.querySelector({css:?}); \
+             return [getComputedStyle(e, '::-webkit-scrollbar').width, getComputedStyle(e, '::-webkit-scrollbar-track').backgroundColor];"
+        ),
+    )
+    .await;
+    assert_eq!(bar, json!(["6px", "rgba(0, 0, 0, 0)"]), "the scrollbar of {css}");
+}
+
 async fn page_text(c: &Wd) -> String {
     js(c, "return document.body.innerText;")
         .await
@@ -425,6 +475,7 @@ async fn first_run_window_then_adding_inside_settings() {
         "Next waits for a choice"
     );
     shot(&c, "wizard-2-cloud").await;
+    assert_thin_bar(&c, "#service-list").await;
     assert!(
         visible(&c, "#popular-title").await,
         "the Popular heading over the tiles"
@@ -592,6 +643,7 @@ async fn first_run_window_then_adding_inside_settings() {
     assert!(!visible(&c, "#folder-box").await);
     click(&c, "#what-folder").await;
     click(&c, "#folders .folder-row[data-folder='Work'] .go").await;
+    assert_thin_bar(&c, "#folders").await;
     click(&c, "#folders .folder-row[data-folder='Projects']").await;
     let connecting = text(&c, "#connecting").await;
     assert!(connecting.ends_with("/ Work / Projects"), "{connecting}");
@@ -905,6 +957,7 @@ async fn settings_window_through_webdriver() {
     let d = common::daemon_with(|c| {
         c.person_rclone_config = PersonConfig::Path(c.state_dir.parent().unwrap().join("person.conf"));
         c.update_url = Some(gh.clone());
+        c.update_on = Some(std::sync::Arc::new(InstalledCopy(c.state_dir.clone())));
     })
     .await;
     std::fs::write(d.cloud().join("a.txt"), b"a").unwrap();
@@ -1199,6 +1252,7 @@ async fn settings_window_through_webdriver() {
     std::fs::write(&person, &person_text).unwrap();
     click(&c, "#bring-in").await;
     wait_visible(&c, "#bring-in-list", 10).await;
+    assert_thin_bar(&c, "#bring-in-list").await;
     let rows = js(
         &c,
         "return [...document.querySelectorAll('#bring-in-list .choose-row')].map((r) => [r.querySelector('.name').textContent, !!r.querySelector('input[type=checkbox]'), r.textContent]);",
@@ -1287,6 +1341,21 @@ async fn settings_window_through_webdriver() {
     )
     .await;
     shot(&c, "settings-about").await;
+    // The page draws itself again every few seconds: the answer stays, and
+    // one that comes while it is drawn again is shown as well.
+    for script in [
+        "refresh().then(() => arguments[0](1));",
+        "document.getElementById('check-updates').click(); refresh().then(refresh).then(() => arguments[0](1));",
+    ] {
+        c.execute_async(script, vec![]).await.unwrap();
+        wait_js(
+            &c,
+            "the answer on the page drawn again",
+            "return document.getElementById('update-line').textContent === 'You have the latest version' && !document.getElementById('check-updates').disabled;",
+            5,
+        )
+        .await;
+    }
     *releases.lock().unwrap() = releases_json(&["v99.0.0-alpha.1"]);
     click(&c, "#check-updates").await;
     wait_js(
@@ -1297,7 +1366,37 @@ async fn settings_window_through_webdriver() {
     )
     .await;
     assert_eq!(text(&c, "#update-open").await, "What's new");
+    // From here the button installs it (D-137).
+    wait_js(
+        &c,
+        "Update now",
+        "return document.getElementById('check-updates').textContent === 'Update now';",
+        10,
+    )
+    .await;
     shot(&c, "settings-about-new-version").await;
+    // This release has no installer: said as it is, and nothing changed.
+    click(&c, "#check-updates").await;
+    wait_js(
+        &c,
+        "the update failed",
+        "return document.getElementById('update-line').textContent === \"The update didn't work. Nothing was changed.\" && !document.getElementById('check-updates').disabled;",
+        15,
+    )
+    .await;
+    shot(&c, "settings-about-update-failed").await;
+    d.client
+        .ui_call("update.later", json!({ "version": "99.0.0-alpha.1" }))
+        .await
+        .unwrap();
+    // Put off on the panel, About keeps Update now.
+    wait_js(
+        &c,
+        "the new version again",
+        "return document.getElementById('update-line').textContent.startsWith('99.0.0-alpha.1 is available') && document.getElementById('check-updates').textContent === 'Update now';",
+        15,
+    )
+    .await;
     // Shown again when About opens anew, from what the service found.
     click(&c, ".nav-item[data-section='general']").await;
     click(&c, ".nav-item[data-section='about']").await;

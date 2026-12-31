@@ -6,6 +6,7 @@ What changed for people who use Arborclone. The release notes on the [Releases p
 
 ### New
 
+- **Update now.** When a newer version is out, the panel says so and installs it after a click. Uploads that are running finish first, the installer is checked before it runs, and if anything goes wrong, the version you have keeps working. Settings, About has the button too. Nothing is downloaded or installed by itself.
 - **A calmer panel.** A drive's folder, its page on the web and its menu are icons that show when you point at it, also with the drive folded. The files in a drive, in All activity and in search have **Show in folder** and a menu the same way.
 - **Needs attention**, **Could not upload** and **Changed in two places** are links: a click shows what it is about.
 - A file you deleted can be restored from its line in the activity, and a file that is gone says so.
@@ -14,8 +15,12 @@ What changed for people who use Arborclone. The release notes on the [Releases p
 
 ### Fixed
 
+- An installation that is stopped halfway, or can't replace a file, leaves the version you had. Before, it could leave a half-written program.
 - "Read me - Arborclone was removed.txt" goes away by itself when Arborclone is installed again and uses that folder. If you changed what it says, it stays.
-- The scrollbar of a license was white in the dark theme.
+- The scrollbar of a license, and of the lists of folders and of your own rclone drives, was white in the dark theme.
+- A saved report could hold a file's or a drive's name in a few rare messages. Those are hidden too now.
+- Two sentences said more than was true: about a drive that needs a new sign-in, and about when files take up space.
+- What "Check for updates" says stays on the page. It went away after a few seconds, or didn't show at all.
 
 ## 0.1.0-alpha.5 (29 December 2026)
 

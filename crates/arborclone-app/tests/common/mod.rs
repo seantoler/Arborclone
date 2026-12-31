@@ -68,6 +68,9 @@ pub async fn daemon_with(change: impl FnOnce(&mut Config)) -> D {
         first_run: false,
         // No new-version check unless a test names a stand-in.
         update_url: None,
+        // No updating unless a test gives a stand-in for the computer.
+        update_on: None,
+        update_silence: None,
         settings: EngineSettings {
             debounce_ms: 200,
             ..Default::default()

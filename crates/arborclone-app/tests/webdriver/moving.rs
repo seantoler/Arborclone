@@ -188,7 +188,13 @@ async fn watch_cancel(c: &Wd) {
 }
 
 async fn cancel_taken(c: &Wd) {
-    wait_js(c, "the move takes the cancel", "return window.cancelTaken === true;", 20).await;
+    wait_js(
+        c,
+        "the move takes the cancel",
+        "return window.cancelTaken === true;",
+        20,
+    )
+    .await;
 }
 
 async fn press(c: &Wd, label: &str) {

@@ -1,6 +1,6 @@
 # Progress
 
-_Last updated: 2026-12-29 (0.1.0-alpha.5 is published)._
+_Last updated: 2026-12-31 (the feel batch)._
 
 ## The owner's own Arborclone on this PC (24 Dec): never stop, change, remove or connect to it
 
@@ -15,7 +15,27 @@ The owner installed the published 0.1.0-alpha.4 in their own Windows account, si
 
 Tests, developer builds and scripts have names of their own for each of these. How that is made sure: D-097.
 
-## Now: the Drime trial (asked 26 Dec), merged 26 Dec as #75 (899b090)
+## Now: the feel batch (asked 30 Dec), branch `feel-batch`
+
+The owner's design folder "feel batch": `Feel batch - rules.md` wins over DESIGN.md and FRAMES.md.
+
+- [x] Their patch 1, wording and layout. Tests that quote an old sentence have the new one; nothing else in them changed.
+- [x] Their patch 2, slides and leaves, with tests for a page that redraws itself in the middle of a slide, quick clicks, a question that closes while another opens, the keyboard focus and Animation effects off.
+- [x] The drive rows, file rows, links and menus, and the rest of the motion (D-136).
+- [x] The license dialog has the app's thin scrollbar.
+- [x] "Read me - Arborclone was removed.txt" goes away by itself, only with the uninstaller's own bytes. The test failed first.
+- [x] MAINTAINING, the kit's README and the help of `vm-run.ps1` name alpha.5.
+- [x] Faults of the new pages that the tests found, all fixed: two rows without a number were drawn as one; the mark in Settings slid with Animation effects off; a late answer drew over the next setup step; the dialog of a folder move showed "[object Object]" in place of a file's details.
+- [x] Two tests changed for how they press, not for what they check: the sheet's test clears the search with the field's own x (the popular services are hidden while the list is open now), and the move test waits until its Cancel has arrived before it lets the move go on.
+- [x] Tests on this PC (31 Dec), those of what changed: the windows with the real service, dark and light, 12 each; the panel 8; `ui_text` 11, `panel_model` 37, `panel_assets` 10, `move_view` 11, `reinstall` 4, `uninstall` 5, `now_at` 4. Clippy with Rust 1.100.1 and 1.101.0. Nothing of ours is left in the account, and the owner's own Arborclone is untouched.
+- [x] The sheet `feel-batch`: 77 pictures in each theme and a PDF.
+- [ ] The pull request and its checks.
+- [ ] **On the list, small:**
+  - "Syncing is paused until then." on a drive that needs a sign-in: Arborclone also keeps asking by itself and goes on when the cloud lets it in.
+  - "Files take up space only once you open them." A file set to Always keep on this computer is downloaded without being opened.
+  - The uninstaller's note has a stray line break in the middle of a sentence. A changed text would have to be known beside the old one, or older notes stay.
+
+## Done: the Drime trial (asked 26 Dec), merged 26 Dec as #75 (899b090)
 
 The retest kit against the real Drime on GitHub's Windows machine, started by hand.
 
@@ -185,7 +205,7 @@ The retest kit against the real Drime on GitHub's Windows machine, started by ha
   - [x] The owner installed the draft over alpha.4 on their own PC, uninstalled it and installed it again: all three went well (29 Dec). Then the owner published it: https://github.com/seantoler/Arborclone/releases/tag/v0.1.0-alpha.5, a pre-release.
   - [x] The public installer, downloaded from the release page without signing in, is the draft's file: `Arborclone-0.1.0-alpha.5-windows-x64-setup.exe`, 31,004,296 bytes, SHA-256 8a8a718aba68fd56fdbb13816e46247ba83a0f5d8aaee7b925de9365b45a3821 (the same in its `.sha256` file and in GitHub's own record).
   - [x] **The new start point for rounds: "Agent - Arborclone alpha.5 installed, Drime website signed in (29 Dec)"** (run `20261229-231825`): the public installer over "Agent - Arborclone alpha.4 installed, Drime website signed in (25 Dec)", which stays. Started once (run `20261229-233510`): 0.1.0-alpha.5, commit 16b9061116e9, "Up to date", the three one-folder drives connected. Recorded for the trash guard. No checks were run in either. Edge's sign-in to Drime's website comes from the older snapshot and was not looked at again. The machine is off.
-  - [ ] Still naming alpha.4's snapshot as the start point, for the next change there: `scripts/retest/README.md` ("Where rounds start") and the help of `vm-run.ps1`. `docs/MAINTAINING.md`, step 3, still has the sentence about waiting for the owner's try of alpha.5's uninstaller.
+  - [x] Done in the feel batch (31 Dec): alpha.4's snapshot was still named as the start point in `scripts/retest/README.md` ("Where rounds start") and the help of `vm-run.ps1`. `docs/MAINTAINING.md`, step 3, still has the sentence about waiting for the owner's try of alpha.5's uninstaller.
 - [ ] **For after alpha.5** (nothing here loses a file or keeps Arborclone from working):
   - A placeholder can stay behind in the folder of a drive that is disconnected during a look at its cloud (D-135).
   - "Nothing shows in the cloud" can go away until the next look when an older look ends late (D-135).

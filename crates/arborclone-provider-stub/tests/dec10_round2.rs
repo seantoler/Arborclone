@@ -276,7 +276,10 @@ async fn a_hold_longer_than_a_day_asks_the_user_to_sign_in_again() {
         .eng
         .sign_in_needed(d.id)
         .expect("after a day the user is asked to sign in again");
-    assert!(text.contains("OneDrive has not let ") && text.contains("in for more than a day."), "{text}");
+    assert!(
+        text.contains("OneDrive has not let ") && text.contains("in for more than a day."),
+        "{text}"
+    );
     assert!(
         h.eng.failed_steps().unwrap().is_empty(),
         "still nothing failed for good"

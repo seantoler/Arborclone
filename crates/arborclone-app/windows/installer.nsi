@@ -668,24 +668,26 @@ Section Install
   StrCpy $AppNotPutBack 0
   SetOutPath $INSTDIR
   !insertmacro APP_EACH_SWAPPED_FILE AppDropBeside
-  File "/oname=${MAINBINARYNAME}.exe${APP_NEW}" "${MAINBINARYSRCPATH}"
+  !insertmacro APP_WRITE_BESIDE "" "${MAINBINARYNAME}.exe" "${MAINBINARYSRCPATH}"
 
   ; Resources
   {{#each resources_dirs}}
     CreateDirectory "$INSTDIR\\{{this}}"
   {{/each}}
   {{#each resources}}
-    File /a "/oname={{this.[1]}}${APP_NEW}" "{{no-escape @key}}"
+    !insertmacro APP_WRITE_BESIDE "/a" "{{this.[1]}}" "{{no-escape @key}}"
   {{/each}}
 
   ; External binaries
   {{#each binaries}}
-    File /a "/oname={{this}}${APP_NEW}" "{{no-escape @key}}"
+    !insertmacro APP_WRITE_BESIDE "/a" "{{this}}" "{{no-escape @key}}"
   {{/each}}
 
   ; The uninstaller
   ClearErrors
+  SetDetailsPrint none
   WriteUninstaller "$INSTDIR\uninstall.exe${APP_NEW}"
+  SetDetailsPrint both
   ${If} ${Errors}
     !insertmacro APP_STOP_INSTALL "The new files could not be written. Nothing was changed."
   ${EndIf}

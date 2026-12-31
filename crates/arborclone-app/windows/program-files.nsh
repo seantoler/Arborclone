@@ -452,6 +452,16 @@ Var AppAddedBits
 ; 1 when an old file could not be put back.
 Var AppNotPutBack
 
+; Writes the new file `name` beside the old one. The window names it as the
+; person knows it, not by the ending it has until it takes its place.
+; `flags`: /a, or nothing.
+!macro APP_WRITE_BESIDE flags name source
+  DetailPrint "$(^Extract)${name}"
+  SetDetailsPrint none
+  File ${flags} "/oname=${name}${APP_NEW}" "${source}"
+  SetDetailsPrint both
+!macroend
+
 ; The new file of the program file on the stack takes its place.
 ; $AppBlockedFile is the first that can't; none is touched after it.
 Function AppSwapIn
@@ -460,7 +470,9 @@ Function AppSwapIn
   Push $2
   Push $3
   ${If} $AppBlockedFile == ""
+    SetDetailsPrint none
     Delete "$0${APP_OLD}"
+    SetDetailsPrint both
     StrCpy $1 1
     ${If} ${FileExists} "$0"
       ; A second name of the same file costs no time and no room; where the
@@ -543,6 +555,8 @@ FunctionEnd
 ; not used, and the old one.
 Function ${un}AppDropBeside
   Exch $0
+  ; Nobody knows these files, so the window doesn't name them.
+  SetDetailsPrint none
   ; An old file that could not be put back stays, for the helper.
   !if "${un}" == ""
     ${If} $AppNotPutBack <> 1
@@ -552,6 +566,7 @@ Function ${un}AppDropBeside
     Delete "$0${APP_OLD}"
   !endif
   Delete "$0${APP_NEW}"
+  SetDetailsPrint both
   ClearErrors
   Pop $0
 FunctionEnd

@@ -99,6 +99,35 @@ Section
       !insertmacro TEST_EACH AppSwapBack
     ${EndIf}
     !insertmacro TEST_EACH AppDropBeside
+  ${ElseIf} $3 == window
+    ; As the installer does it, with leftovers of a stopped one. What its
+    ; window lists comes back (control 1016 of the page).
+    StrCpy $AppAddedBits 0
+    StrCpy $AppNotPutBack 0
+    SetOutPath $1
+    !insertmacro TEST_EACH AppDropBeside
+    !insertmacro APP_WRITE_BESIDE "" "a.txt" "@DIR@\source.txt"
+    !insertmacro APP_WRITE_BESIDE "/a" "b.txt" "@DIR@\source.txt"
+    !insertmacro APP_WRITE_BESIDE "/a" "c.txt" "@DIR@\source.txt"
+    !insertmacro TEST_EACH AppSwapIn
+    !insertmacro TEST_EACH AppDropBeside
+    SetOutPath $EXEDIR
+    FileOpen $5 $2 w
+    FileWriteUTF16LE /BOM $5 ""
+    FindWindow $R0 "#32770" "" $HWNDPARENT
+    GetDlgItem $R0 $R0 1016
+    SendMessage $R0 0x1004 0 0 $R1
+    System::Call '*(&w1024) p .R2'
+    System::Call '*(i 0, i 0, i 0, i 0, i 0, p R2, i 1024, i 0, i 0) p .R3'
+    StrCpy $R5 0
+    ${DoWhile} $R5 < $R1
+      System::Call 'user32::SendMessageW(p R0, i 0x1073, p R5, p R3)'
+      System::Call '*$R2(&w1024 .R6)'
+      FileWriteUTF16LE $5 "line$R5=$R6$\r$\n"
+      IntOp $R5 $R5 + 1
+    ${Loop}
+    FileClose $5
+    Quit
   ${ElseIf} $3 == uninstaller
     WriteUninstaller $1
   ${EndIf}
@@ -124,12 +153,25 @@ Section
 SectionEnd
 '@
     [IO.File]::WriteAllText("$dir\tool.nsi", ($nsi.Replace('@DIR@', $dir).Replace('@REPO@', $repo).Replace('!define PRODUCTNAME "Stand-in"', "!define PRODUCTNAME `"Stand-in`"`r`n!define MAINBINARYNAME `"Arborclone`"")), (New-Object Text.UTF8Encoding $true))
-    $o = & $MakeNsis /V2 "$dir\tool.nsi" 2>&1 | Out-String
-    if ($LASTEXITCODE -ne 0) { throw "makensis: $o" }
-    if ($o.Trim()) { Write-Host $o.Trim() }
-    function Run([string]$Do, [string]$File) {
+    # The same with its window, which stays outside the screen.
+    $tool = [IO.File]::ReadAllText("$dir\tool.nsi")
+    $window = @'
+Function .onGUIInit
+  System::Call 'user32::SetWindowPos(p $HWNDPARENT, p 0, i -20000, i -20000, i 0, i 0, i 0x15)'
+FunctionEnd
+AutoCloseWindow true
+Page instfiles
+'@
+    [IO.File]::WriteAllText("$dir\window.nsi", $tool.Replace('SilentInstall silent', $window).Replace("$dir\tool.exe", "$dir\window.exe"), (New-Object Text.UTF8Encoding $true))
+    [IO.File]::WriteAllText("$dir\source.txt", 'new')
+    foreach ($n in 'tool', 'window') {
+        $o = & $MakeNsis /V2 "$dir\$n.nsi" 2>&1 | Out-String
+        if ($LASTEXITCODE -ne 0) { throw "makensis: $o" }
+        if ($o.Trim()) { Write-Host $o.Trim() }
+    }
+    function Run([string]$Do, [string]$File, [string]$With = 'tool') {
         $out = "$dir\out.txt"; Remove-Item $out -Force -ErrorAction SilentlyContinue
-        $p = Start-Process "$dir\tool.exe" -ArgumentList "/DO=$Do /FILE=`"$File`" /OUT=`"$out`"" -PassThru
+        $p = Start-Process "$dir\$With.exe" -ArgumentList "/DO=$Do /FILE=`"$File`" /OUT=`"$out`"" -PassThru
         [void]$p.Handle
         if (-not $p.WaitForExit(90000)) { $p | Stop-Process -Force; throw "$Do did not end" }
         $h = @{ exit = $p.ExitCode }
@@ -187,6 +229,15 @@ SectionEnd
     Remove-Item "$swap\c.txt.update-new"
     $r = Run swap $swap
     Check ($r.blocked -eq "$swap\c.txt" -and (Get-Swap) -eq 'a.txt=old a; b.txt=old b; c.txt=old c') "one that is missing takes the others back ($(Get-Swap))"
+
+    # The window names the files as the person knows them.
+    Reset-Swap 'a', 'b'
+    [IO.File]::WriteAllText("$swap\b.txt.update-old", 'of an earlier, stopped install')
+    $r = Run window $swap window
+    $said = @($r.Keys | Where-Object { $_ -like 'line*' } | Sort-Object { [int]($_ -replace 'line') } | ForEach-Object { $r[$_] })
+    Check ((Get-Swap) -eq 'a.txt=new; b.txt=new; c.txt=new') "written and swapped with the window open ($(Get-Swap))"
+    Check (-not @($said -like '*.update-*').Count) "the window shows no working name ($($said -join '; '))"
+    Check (@('a.txt', 'b.txt', 'c.txt' | Where-Object { $said -contains "Extract: $_" }).Count -eq 3) 'and names each file it writes'
 
     $a = Start-It $exe; $b = Start-It $exe
     $other = Start-It "$else\Backup Helper.exe" $exe

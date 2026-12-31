@@ -3,18 +3,63 @@
 //! HTTPS GET to GitHub's list of releases, with three headers and nothing
 //! else (no cookie, no account, no ID, no version of this install). The
 //! answer is compared with this build's version; a newer one becomes one
-//! notice. Nothing is ever downloaded or installed. With the switch off
-//! there is no request at all.
+//! notice. With the switch off there is no request at all. Nothing is
+//! downloaded or installed without a click on Update now; what happens
+//! then is in `flow` (docs/plans/updater.md).
+
+mod flow;
+pub mod job;
+#[cfg(windows)]
+pub mod windows;
 
 use std::cmp::Ordering;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
 
 use anyhow::{bail, Context, Result};
 use arborclone_core::db::Db;
 use serde::{Deserialize, Serialize};
 
-/// The list of releases, pre-releases included (`/releases/latest` leaves
-/// them out).
-pub const RELEASES_URL: &str = "https://api.github.com/repos/seantoler/Arborclone/releases?per_page=10";
+/// Where updates come from and whose signature they must have. Constants:
+/// no setting, switch or environment variable of a finished build changes
+/// them, and there is none that leaves a check out.
+#[cfg(not(feature = "update-stand-in"))]
+pub(crate) mod expected {
+    /// The list of releases, pre-releases included (`/releases/latest`
+    /// leaves them out).
+    pub const LIST: &str = "https://api.github.com/repos/seantoler/Arborclone/releases?per_page=10";
+    /// Every file of a release is below this, by the release's tag.
+    pub const FILES: &str = "https://github.com/seantoler/Arborclone/releases/download/";
+    /// Microsoft Artifact Signing's number for our verified publisher. The
+    /// certificates last days; the number is in each of them.
+    #[cfg(windows)]
+    pub const IDENTITY: &str = "1.3.6.1.4.1.311.97.852484196.749645911.453060017.867961599";
+    /// SHA-256 of "Microsoft Identity Verification Root Certificate
+    /// Authority 2020".
+    #[cfg(windows)]
+    pub const ROOT: &str = "5367f20c7ade0e2bca790915056d086b720c33c1fa2a2661acf787e3292e1270";
+}
+
+/// A build for the test machine (docs/plans/updater.md): the same checks,
+/// against a stand-in for GitHub on that computer and a throwaway
+/// publisher, all three fixed when it is built. No release is built with
+/// this feature; the release workflow looks for `MARK` in the program.
+#[cfg(feature = "update-stand-in")]
+pub(crate) mod expected {
+    pub const LIST: &str = env!("ARBORCLONE_STAND_IN_LIST");
+    pub const FILES: &str = env!("ARBORCLONE_STAND_IN_FILES");
+    #[cfg(windows)]
+    pub const IDENTITY: &str = env!("ARBORCLONE_STAND_IN_IDENTITY");
+    #[cfg(windows)]
+    pub const ROOT: &str = env!("ARBORCLONE_STAND_IN_ROOT");
+    pub const MARK: &str = "arborclone-update-stand-in: not a build for users";
+}
+
+/// GitHub's list of releases.
+pub const RELEASES_URL: &str = expected::LIST;
+/// The program's own argument for the update's helper.
+pub const HELPER_ARG: &str = "--finish-update";
 /// GitHub's API version the request names.
 pub const API_VERSION: &str = "2022-11-28";
 /// A week between automatic checks.
@@ -97,6 +142,20 @@ pub struct Release {
     pub prerelease: bool,
     #[serde(default)]
     pub draft: bool,
+    #[serde(default)]
+    pub assets: Vec<Asset>,
+}
+
+/// A file of a release.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Asset {
+    pub name: String,
+    pub browser_download_url: String,
+    #[serde(default)]
+    pub size: u64,
+    /// GitHub's own checksum, "sha256:…".
+    #[serde(default)]
+    pub digest: Option<String>,
 }
 
 /// A newer version found.
@@ -135,17 +194,67 @@ pub struct Outcome {
 /// The weekly check, and Check for updates.
 pub struct Updates {
     url: String,
+    /// Where the files of the releases are.
+    files: String,
     current: String,
+    /// The service's data folder; an update's own folder is in it.
+    state: PathBuf,
+    /// The computer it would install on; none: it only tells.
+    machine: Option<Arc<dyn job::Machine>>,
+    /// How long GitHub may be silent in the middle of a download.
+    silence: Duration,
+    flow: flow::Flow,
+}
+
+/// Never an older version, nor the same one again.
+pub(crate) fn must_be_newer(version: &str, current: &str) -> Result<()> {
+    match (Version::parse(version), Version::parse(current)) {
+        (Some(v), Some(c)) if v > c => Ok(()),
+        _ => bail!("{version} is not newer than {current}"),
+    }
 }
 
 impl Updates {
     /// `url`: GitHub's list ([`RELEASES_URL`]), or a test's stand-in;
     /// `current`: this build's version.
     pub fn new(url: impl Into<String>, current: impl Into<String>) -> Self {
+        let url = url.into();
+        let files = if url == RELEASES_URL {
+            expected::FILES.to_string()
+        } else {
+            // A test's stand-in has its files beside its list.
+            url.split_once("/repos/")
+                .map(|(at, _)| format!("{at}/files/"))
+                .unwrap_or_default()
+        };
         Updates {
-            url: url.into(),
+            url,
+            files,
             current: current.into(),
+            state: PathBuf::new(),
+            machine: None,
+            silence: Duration::from_secs(60),
+            flow: Default::default(),
         }
+    }
+
+    /// It can install as well: `state` is the service's data folder.
+    pub fn on(mut self, machine: Option<Arc<dyn job::Machine>>, state: PathBuf) -> Self {
+        self.machine = machine;
+        self.state = state;
+        self
+    }
+
+    /// Tests: a silent server is given up after `d`.
+    pub fn silence(mut self, d: Duration) -> Self {
+        self.silence = d;
+        self
+    }
+
+    /// Asks a stand-in on this same computer instead of GitHub: plain HTTP
+    /// is accepted from there only.
+    fn stand_in(&self) -> bool {
+        self.files.starts_with("http://127.0.0.1:")
     }
 
     /// The switch in Settings > Notifications, on by default.
@@ -294,6 +403,7 @@ mod tests {
             html_url: format!("https://github.com/seantoler/Arborclone/releases/tag/{tag}"),
             prerelease: pre,
             draft: false,
+            assets: Vec::new(),
         }
     }
 

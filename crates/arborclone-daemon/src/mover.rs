@@ -943,7 +943,7 @@ impl Daemon {
     }
 
     /// After a move everything is looked at again: here and in the clouds.
-    fn look_at_everything(&self) {
+    pub(crate) fn look_at_everything(&self) {
         for d in self.engine.drives().unwrap_or_default() {
             if d.state == DriveState::Connected {
                 if let Err(e) = self.engine.scan_drive(d.id) {

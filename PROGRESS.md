@@ -36,6 +36,25 @@ The owner's design folder "feel batch": `Feel batch - rules.md` wins over DESIGN
   - "Files take up space only once you open them." A file set to Always keep on this computer is downloaded without being opened.
   - The uninstaller's note has a stray line break in the middle of a sentence. A changed text would have to be known beside the old one, or older notes stay.
 
+## Now: the updater (asked 30 Dec), branch `updater`, on this PC only, on top of `feel-batch`; not pushed
+
+The plan is `docs/plans/updater.md`, the choices are D-137.
+
+- [x] The service: Update now, Cancel, Later; what is under way finishes first; the download only from our own release, with every check; how it ended is kept across restarts.
+- [x] The helper, a copy of the program that starts the installer, looks at the program files afterward and puts old ones back when the installer was stopped halfway.
+- [x] The installer writes the new files beside the old ones first, then swaps them one by one, for every install over an older copy.
+- [x] The card on the panel in all its states, and Update now in About.
+- [x] The release workflow stops at a test build of the updater, and checks the signed installer with the updater's own code. **Neither step has run on GitHub yet:** the branch isn't pushed.
+- [x] Tests on this PC (31 Dec): `update_install` 11, with a stand-in for GitHub and one for the installer; `update_signature` 3, and by hand one more on the published installers of alpha.3 and alpha.4; `update_check` 8; `scripts/test-program-files.ps1`; the card's window test in both themes; the Settings window test.
+- [x] In the test machine (31 Dec), two test builds, alpha.5 to alpha.6, a stand-in for GitHub inside the machine and throwaway certificates trusted only there. Just for me (`update-20261231-052747`): an unsigned installer, one from another publisher and a cut-off download were each refused and nothing changed; the installer ended by force while it wrote the new files and again while it swapped them: every file as before, alpha.5 running with its three drives; then the real update: alpha.6 in the same place, one entry in Installed apps, the same drives, and the file that wasn't uploaded yet still there and still waiting. For everyone (`update-20261231-054419`): No to Windows' question changed nothing and never closed Arborclone; Yes updated it. Every FAIL of the runs before was a mistake of the trial's own script, none of the updater's; it isn't in the repository.
+- [ ] Waits for the owner: a pull request for this branch, and HUMAN_TODO 6 (two-factor sign-in, a required approval on `release`).
+- [ ] **On the list, small:**
+  - The installer's progress window shows the working name "Arborclone.exe.update-new" for a moment.
+  - `docs/privacy.html` doesn't mention the weekly question to GitHub for a new version, nor the download after Update now. The owner's legal text, so not changed.
+  - The kit's `uninstall-check.ps1` and `installer-test.ps1` haven't run against the changed installer. They run on GitHub once the branch has a pull request.
+  - `.choose-list`, `.service-list` and `.folder-list` may still have Windows' own scrollbar, like the license dialog had.
+  - The sign-in to Drime's website in the test machine's snapshot has run out; the next full round needs a new one.
+
 ## Done: the Drime trial (asked 26 Dec), merged 26 Dec as #75 (899b090)
 
 The retest kit against the real Drime on GitHub's Windows machine, started by hand.

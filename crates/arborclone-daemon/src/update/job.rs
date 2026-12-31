@@ -211,7 +211,9 @@ fn try_lock(folder: &Path) -> Result<Option<std::fs::File>> {
 /// where this person may do that.
 pub(super) fn look(job: &Job, version_now: Option<&str>) -> How {
     let parsed = |v: &str| Version::parse(v);
-    let done = version_now.and_then(parsed).is_some_and(|v| Some(v) == parsed(&job.version));
+    let done = version_now
+        .and_then(parsed)
+        .is_some_and(|v| Some(v) == parsed(&job.version));
     for (name, sum) in &job.before {
         let beside = |e: &str| job.dir.join(format!("{name}{e}"));
         let old = beside(OLD);
@@ -259,10 +261,7 @@ pub fn help(folder: &Path, m: &dyn Machine, own_version: &str) -> Result<Ended> 
     })();
     let how = match &ran {
         Ok(Ran::Refused) => How::Refused,
-        _ => look(
-            &job,
-            m.version_of(&job.dir.join(program_name())).as_deref(),
-        ),
+        _ => look(&job, m.version_of(&job.dir.join(program_name())).as_deref()),
     };
     match &ran {
         Ok(r) => tracing::info!("update to {}: {r:?}, {how:?}", job.version),

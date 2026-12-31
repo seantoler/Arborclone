@@ -2352,7 +2352,13 @@ async fn the_update_card_says_what_is_true_and_acts_only_when_clicked() {
         let badge = text(&c, "#badge").await;
 
         // ---- Ready: above the search, never on the bell.
-        show_state(&c, &state, with(json!({"state": "ready", "version": V, "url": "u"})), HOME).await;
+        show_state(
+            &c,
+            &state,
+            with(json!({"state": "ready", "version": V, "url": "u"})),
+            HOME,
+        )
+        .await;
         assert_eq!(
             words().await,
             (
@@ -2367,7 +2373,11 @@ async fn the_update_card_says_what_is_true_and_acts_only_when_clicked() {
             json!(true)
         );
         assert_eq!(
-            js(&c, "return document.querySelector('#update .icon-button').getAttribute('aria-label');").await,
+            js(
+                &c,
+                "return document.querySelector('#update .icon-button').getAttribute('aria-label');"
+            )
+            .await,
             "Later"
         );
         shot(&c, &format!("{theme}-update-ready")).await;
@@ -2380,7 +2390,8 @@ async fn the_update_card_says_what_is_true_and_acts_only_when_clicked() {
         // ---- Waiting, with Cancel, which the second click of a double
         // click on Update now doesn't press.
         js(&c, "updateAsked = performance.now() + 60000; return true;").await;
-        let waiting = |u: usize, d: usize| with(json!({"state": "waiting", "version": V, "uploads": u, "downloads": d}));
+        let waiting =
+            |u: usize, d: usize| with(json!({"state": "waiting", "version": V, "uploads": u, "downloads": d}));
         show_state(&c, &state, waiting(2, 0), HOME).await;
         assert_eq!(
             words().await,
@@ -2424,7 +2435,11 @@ async fn the_update_card_says_what_is_true_and_acts_only_when_clicked() {
             (format!("Updating to {V}"), "Downloading 41%".into(), vec![])
         );
         assert_eq!(
-            js(&c, "return document.querySelector('#update > .bar').getAttribute('aria-valuenow');").await,
+            js(
+                &c,
+                "return document.querySelector('#update > .bar').getAttribute('aria-valuenow');"
+            )
+            .await,
             "41"
         );
         shot(&c, &format!("{theme}-update-downloading")).await;
@@ -2444,7 +2459,10 @@ async fn the_update_card_says_what_is_true_and_acts_only_when_clicked() {
                 vec![]
             )
         );
-        assert_eq!(js(&c, "return !!document.querySelector('#update > .bar');").await, json!(false));
+        assert_eq!(
+            js(&c, "return !!document.querySelector('#update > .bar');").await,
+            json!(false)
+        );
         shot(&c, &format!("{theme}-update-installing")).await;
 
         // ---- Failed: "Nothing was changed" only when that is so.
@@ -2471,7 +2489,13 @@ async fn the_update_card_says_what_is_true_and_acts_only_when_clicked() {
 
         // ---- Done: said once. Seen, it is gone when the panel closes.
         let done = with(json!({"state": "done", "version": V, "url": "https://example.com/new"}));
-        show_state(&c, &state, done.clone(), "window.opened = []; onPanelShown(); setPage('attention')").await;
+        show_state(
+            &c,
+            &state,
+            done.clone(),
+            "window.opened = []; onPanelShown(); setPage('attention')",
+        )
+        .await;
         js(&c, "onPanelHidden(); return true;").await;
         tokio::time::sleep(Duration::from_millis(300)).await;
         assert_eq!(made(&calls), [], "not seen yet, on the other page");

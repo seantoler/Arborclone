@@ -702,17 +702,14 @@ impl Daemon {
             tracing::info!("resuming {n} operation(s) interrupted by a restart");
         }
         let (stop, _) = tokio::sync::watch::channel(false);
-        let updates = config
-            .update_url
-            .clone()
-            .map(|u| {
-                let u = update::Updates::new(u, env!("CARGO_PKG_VERSION"))
-                    .on(config.update_on.clone(), config.state_dir.clone());
-                match config.update_silence {
-                    Some(d) => u.silence(d),
-                    None => u,
-                }
-            });
+        let updates = config.update_url.clone().map(|u| {
+            let u = update::Updates::new(u, env!("CARGO_PKG_VERSION"))
+                .on(config.update_on.clone(), config.state_dir.clone());
+            match config.update_silence {
+                Some(d) => u.silence(d),
+                None => u,
+            }
+        });
         if let Some(u) = &updates {
             u.settle_at_start(&engine.db);
         }

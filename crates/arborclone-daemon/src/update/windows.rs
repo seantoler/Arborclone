@@ -126,7 +126,11 @@ unsafe fn read_signer(state: HANDLE) -> Result<Signer> {
     let mut uses = Vec::new();
     for i in 0..(*usage).cUsageIdentifier as usize {
         let id = *(*usage).rgpszUsageIdentifier.add(i);
-        uses.push(std::ffi::CStr::from_ptr(id.0 as *const _).to_string_lossy().into_owned());
+        uses.push(
+            std::ffi::CStr::from_ptr(id.0 as *const _)
+                .to_string_lossy()
+                .into_owned(),
+        );
     }
     let raw = std::slice::from_raw_parts((*root).pbCertEncoded, (*root).cbCertEncoded as usize);
     Ok(Signer {

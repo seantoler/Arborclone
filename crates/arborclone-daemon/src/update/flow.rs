@@ -128,9 +128,8 @@ impl Updates {
         let Some(f) = self.found(db)?.filter(|_| Self::is_on(db).unwrap_or(false)) else {
             return Ok(Value::Null);
         };
-        let put_off = read::<Later>(db, KEY_LATER)?.is_some_and(|l| {
-            now_ms - l.at < WEEK_MS && Version::parse(&f.version) <= Version::parse(&l.version)
-        });
+        let put_off = read::<Later>(db, KEY_LATER)?
+            .is_some_and(|l| now_ms - l.at < WEEK_MS && Version::parse(&f.version) <= Version::parse(&l.version));
         if put_off || !self.can_install() {
             return Ok(Value::Null);
         }

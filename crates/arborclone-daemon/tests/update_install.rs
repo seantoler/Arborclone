@@ -141,7 +141,12 @@ impl GitHub {
         );
     }
     fn asked_for_files(&self) -> usize {
-        self.seen.lock().unwrap().iter().filter(|p| p.starts_with("/files/")).count()
+        self.seen
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|p| p.starts_with("/files/"))
+            .count()
     }
 }
 
@@ -340,7 +345,8 @@ impl Test {
     /// A drive with a cloud in a folder here, a newer version published,
     /// and the check for it made.
     async fn new(name: &str) -> Test {
-        let base = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("up-{name}-{}", std::process::id()));
+        let base =
+            std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("up-{name}-{}", std::process::id()));
         arborclone_testdir::removed_at_the_end(base.clone());
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(base.join("cloud")).unwrap();
@@ -357,12 +363,7 @@ impl Test {
             .await
             .unwrap();
         call(&d, "update.check", json!({})).await.unwrap();
-        Test {
-            base,
-            git,
-            pc,
-            d,
-        }
+        Test { base, git, pc, d }
     }
     async fn status(&self) -> Value {
         call(&self.d, "status", json!({})).await.unwrap()
@@ -371,7 +372,9 @@ impl Test {
         self.status().await["update"].clone()
     }
     async fn click(&self) {
-        call(&self.d, "update.install", json!({ "version": NEW })).await.unwrap();
+        call(&self.d, "update.install", json!({ "version": NEW }))
+            .await
+            .unwrap();
     }
     async fn until(&self, state: &str) -> Value {
         let t = Instant::now();
@@ -441,10 +444,7 @@ async fn running_uploads_finish_first_and_cancel_works_until_then() {
             .transfers
             .start(id, "Drime", &RelPath::new(name).unwrap(), d, 1000, None)
     };
-    let (one, two) = (
-        start("a.m4b", Direction::Upload),
-        start("b.m4b", Direction::Upload),
-    );
+    let (one, two) = (start("a.m4b", Direction::Upload), start("b.m4b", Direction::Upload));
     let down = start("c.m4b", Direction::Download);
     t.click().await;
     let c = t.until("waiting").await;
@@ -531,7 +531,10 @@ async fn what_is_not_exactly_our_published_installer_is_never_started() {
     let cases: Vec<(&str, Change)> = vec![
         ("a draft", edit(|r, _| r["draft"] = json!(true))),
         ("another release", edit(|r, _| r["tag_name"] = json!("v98.0.0"))),
-        ("no installer in it", edit(|r, _| r["assets"][0]["name"] = json!("Other.exe"))),
+        (
+            "no installer in it",
+            edit(|r, _| r["assets"][0]["name"] = json!("Other.exe")),
+        ),
         (
             "an installer that is somewhere else",
             edit(|r, _| r["assets"][0]["browser_download_url"] = json!("http://127.0.0.1:9/files/x.exe")),
@@ -542,12 +545,18 @@ async fn what_is_not_exactly_our_published_installer_is_never_started() {
                 r["assets"][0]["browser_download_url"] = json!(g.file(SETUP).replace(NEW, "0.0.1"));
             }),
         ),
-        ("no checksum file", edit(|r, _| r["assets"][1]["name"] = json!("x.sha256"))),
+        (
+            "no checksum file",
+            edit(|r, _| r["assets"][1]["name"] = json!("x.sha256")),
+        ),
         (
             "GitHub's own checksum is another",
             edit(|r, _| r["assets"][0]["digest"] = json!(format!("sha256:{}", "0".repeat(64)))),
         ),
-        ("a far too large one", edit(|r, _| r["assets"][0]["size"] = json!(5u64 << 30))),
+        (
+            "a far too large one",
+            edit(|r, _| r["assets"][0]["size"] = json!(5u64 << 30)),
+        ),
         (
             "the published checksum is another",
             Box::new(|g| g.sum(&format!("{}  {SETUP}\n", "0".repeat(64)))),
@@ -753,7 +762,9 @@ async fn later_hides_the_card_for_a_week_or_until_a_newer_version() {
         .await
         .unwrap();
     assert_eq!(state(now), Value::Null);
-    call(&t.d, "settings.set", json!({ "update_check": true })).await.unwrap();
+    call(&t.d, "settings.set", json!({ "update_check": true }))
+        .await
+        .unwrap();
     // x on "didn't work" is Later as well.
     t.git.publish(INSTALLER);
     t.git.setup(Answer::Status(500));

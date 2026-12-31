@@ -1301,6 +1301,8 @@ The owner asked on 23 Dec for a report that hides the user name and every file's
 
 **One new direct dependency, `aho-corasick`** (already in the tree through `regex`): it looks for thousands of names in one pass.
 
+**Checked again on 31 Dec 2026.** Every message in the code was compared with `OWN`, and all 15,276 lines of the test machine's logs since 24 Dec were run through the redactor: no name left in those. But eleven messages without a pattern, most of them added since, would have left a name that has no slash or ending ("upload … waits for …", "… is not in …, renamed a moment ago", "disconnecting …: …"). None of them was in the real logs. They have patterns now, and a test of their own (`lines_added_since_keep_no_name`), which gives each line alone and failed before. One message was only a name and an error (`filter.rs`); it says now what it is about, so that it can have a pattern.
+
 ## D-097 The owner's installed Arborclone, and what runs beside it on the same PC
 
 Since 23 Dec 2026 the owner uses the published alpha.4 in the account where tests and developer builds run. PROGRESS.md lists what is theirs. Looking for every name the two could share showed more than the service's pipe: a developer build of the app also shared the lock that allows one running copy (a test's window would have opened in the installed app, or kept it from starting), the windows' data folder `%LOCALAPPDATA%\app.arborclone.desktop` (the clean-up after a test run had removed it 30 times by 23 Dec, before there was an install), the startup entry (with one there, a developer build rewrote it to point at itself), and, with `--uninstall`, which a test runs, the notification entries, which it removed. All of these are read from the code; none was tried on the owner's install.
@@ -1689,3 +1691,4 @@ The owner asked for an updater on 30 December: nothing without a click, only our
 - **About** has the same words for the steps as the card, since a click there would otherwise show nothing.
 - **The second click of a double click on Update now** doesn't press the Cancel that has taken its place.
 - **A copy that didn't come from the installer** (no uninstall entry for its folder) is told of a new version, but has no Update now.
+- **The installer's window names the files as the person knows them** ("Extract: Arborclone.exe", as before), and says nothing of the ones beside them, whose names only the installer and the helper need. `scripts/test-program-files.ps1` reads the list of a stand-in's window.

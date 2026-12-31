@@ -23,8 +23,11 @@ $dir = Join-Path ([IO.Path]::GetTempPath()) ("arborclone-uninstaller-check-" + [
 New-Item -ItemType Directory -Force $dir | Out-Null
 try {
     if ($Setup) {
-        7z x -y "-o$dir" (Resolve-Path $Setup).Path uninstall.exe | Out-Null
+        # Its name in an installer since D-137, and before.
+        7z x -y "-o$dir" (Resolve-Path $Setup).Path uninstall.exe.update-new uninstall.exe | Out-Null
         if ($LASTEXITCODE -ne 0) { throw "7z could not take uninstall.exe out of $Setup" }
+        if (Test-Path "$dir\uninstall.exe.update-new") { Move-Item "$dir\uninstall.exe.update-new" "$dir\uninstall.exe" }
+        if (-not (Test-Path "$dir\uninstall.exe")) { throw "no uninstall.exe in $Setup" }
     } elseif ($Uninstaller) {
         Copy-Item (Resolve-Path $Uninstaller).Path (Join-Path $dir 'uninstall.exe')
     } else {

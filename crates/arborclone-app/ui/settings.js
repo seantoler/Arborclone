@@ -792,7 +792,7 @@ async function showLicense(name, files) {
   licenseDialog(name, texts);
 }
 function licenseDialog(name, texts) {
-  openDialog({ title: `${name} license`, wide: true, body: [el('pre', { class: 'license-text', text: texts.join('\n\n\u2014\u2014\u2014\n\n') })], buttons: [{ label: 'Close', kind: 'primary' }] });
+  openDialog({ title: `${name} license`, wide: true, body: [el('pre', { class: 'license-text thin-bar', text: texts.join('\n\n\u2014\u2014\u2014\n\n') })], buttons: [{ label: 'Close', kind: 'primary' }] });
 }
 
 // ------------------------------------------------------------- navigation
@@ -828,10 +828,52 @@ async function refresh() {
 }
 // Draw the place again, keeping where the page was scrolled.
 let scroller = null;
+// Sections lie one below the other, so they slide up and down, as the mark
+// in the sidebar does; a page inside a section comes from the right.
+const ORDER = ['general', 'cloud', 'network', 'notifications', 'advanced', 'about'];
+const DEPTH = { licenses: 1, libraries: 2, add: 1 };
+let shownPlace = null;
+function wayTo(to) {
+  const from = shownPlace;
+  shownPlace = to;
+  if (from === null || from === to) return null;
+  const nav = (n) => (n.startsWith('drive=') ? 'cloud' : NAV_OF[n] || n);
+  const deep = (n) => (n.startsWith('drive=') ? 1 : DEPTH[n] || 0);
+  const d = ORDER.indexOf(nav(to)) - ORDER.indexOf(nav(from));
+  if (d) return [Math.sign(d), 'Y'];
+  return [Math.sign(deep(to) - deep(from)) || 1, 'X'];
+}
+// The page shown until now slides out as the new one comes in.
+function leave(old, coming, way) {
+  if (!old || !way) return;
+  const at = old.scrollTop;
+  old.classList.add('leaving');
+  for (const n of [old, ...old.querySelectorAll('[id]')]) n.removeAttribute('id');
+  content.append(old);
+  old.scrollTop = at;
+  slide([old], [coming], ...way);
+}
+// The page shown now, never one that is on its way out.
+const pageShown = () => content.querySelector(':scope > :not(.leaving)');
+// The keyboard's focus on a page drawn again: on the same control.
+const CONTROLS = 'button, input, select, a, [tabindex]';
+function focusedOn(page) {
+  const at = document.activeElement;
+  if (!page || !page.contains(at)) return null;
+  return { id: at.id, nth: [...page.querySelectorAll(CONTROLS)].indexOf(at), text: at.textContent };
+}
+function focusAgain(page, was) {
+  if (!was || dialogOpen()) return;
+  const all = [...page.querySelectorAll(CONTROLS)];
+  const same = all[was.nth];
+  const to = (was.id && $(was.id)) || (same && same.textContent === was.text ? same : null);
+  if (to) to.focus({ preventScroll: true });
+}
 async function render() {
   const [name, ask] = place.split('&ask=');
   const nav = name.startsWith('drive=') ? 'cloud' : NAV_OF[name] || name;
   for (const b of document.querySelectorAll('.nav-item')) b.setAttribute('aria-current', b.dataset.section === nav ? 'page' : 'false');
+  glide($('nav'), document.querySelector(".nav-item[aria-current='page']"), 'nav-mark');
   if (!settings) return;
   const nodes = name.startsWith('drive=') ? drivePage(Number(name.slice(6)), ask) : await (SECTIONS[name] || cloudStorage)();
   // Another page was opened while this one was loading: that one stays.
@@ -842,7 +884,17 @@ async function render() {
   if (ask === 'move_again') setTimeout(moveAgain);
   const top = scroller && scroller.dataset.place === name ? scroller.scrollTop : 0;
   scroller = el('div', { class: 'scroll', id: 'page', 'data-place': name }, ...folderMissing(), ...nodes);
-  content.replaceChildren(scroller);
+  const way = wayTo(name);
+  const was = pageShown();
+  const old = way && !calm() ? was : null;
+  // Drawn again while it is still sliding in: the slide goes on, and the
+  // page that is on its way out stays until it is.
+  const motion = !way && was ? motionOf(was) : [];
+  const focus = way ? null : focusedOn(was);
+  content.replaceChildren(scroller, ...(way ? [] : content.querySelectorAll(':scope > .leaving')));
+  leave(old, scroller, way);
+  carryOn(scroller, motion);
+  focusAgain(scroller, focus);
   scroller.scrollTop = top;
   watchFades(scroller);
 }
@@ -867,7 +919,11 @@ function navigate(to, force) {
   if (to === 'add') {
     for (const b of document.querySelectorAll('.nav-item')) b.setAttribute('aria-current', b.dataset.section === 'cloud' ? 'page' : 'false');
     scroller = null;
+    glide($('nav'), document.querySelector(".nav-item[aria-current='page']"), 'nav-mark');
+    const way = wayTo('add');
+    const old = way && !calm() ? pageShown() : null;
     startAdd();
+    leave(old, pageShown(), way);
     return;
   }
   flow = null;
@@ -907,7 +963,9 @@ window.addEventListener('resize', () => {
   }, 600);
 });
 
+// Whether a choice's list is open: drawing the page again would close it.
+const listOpen = () => CSS.supports('selector(select:open)') && !!document.querySelector('select:open');
 // Statuses change while the window is open.
-setInterval(() => { if (!dialogOpen() && !menuOpen() && place !== 'add') refresh(); }, 5000);
+setInterval(() => { if (!dialogOpen() && !menuOpen() && !listOpen() && place !== 'add') refresh(); }, 5000);
 place = decodeURIComponent(location.hash.slice(1)) || 'cloud';
 refresh().then(() => { if (place === 'add') navigate('add', true); });

@@ -43,20 +43,84 @@
 /* Filters. */
 .filters { display: flex; gap: var(--spacing-2); padding: var(--spacing-1) var(--spacing-4) var(--spacing-2); flex: none; }
 
+/* Motion of the rows (the feel batch, D-136); --k is 0 with Windows'
+   Animation effects off. */
+:root { --k: 1; --out: cubic-bezier(.2, .7, .2, 1); }
+
 /* DriveLine. */
-.drive { border: 1px solid transparent; border-radius: var(--radius-lg); margin: 0 calc(-1 * var(--spacing-1)); }
+.drive { border: 1px solid transparent; border-radius: var(--radius-lg); margin: 0 calc(-1 * var(--spacing-1)); transition: background calc(200ms * var(--k)) ease-out, border-color calc(200ms * var(--k)) ease-out, margin calc(220ms * var(--k)) var(--out); }
 .drive.open { border-color: var(--color-line); background: var(--color-surface); margin-block: var(--spacing-1); }
-.drive-head { display: flex; align-items: center; gap: var(--spacing-3); width: 100%; height: 44px; padding: 0 var(--spacing-3); border-radius: var(--radius-lg); text-align: left; }
-.drive-head:hover { background: var(--color-surface-raised); }
-.drive.open .drive-head:hover { background: transparent; }
-.chevron { color: var(--color-ink-muted); }
-.drive.disconnected .logo-tile, .drive.disconnected .drive-name { opacity: .45; }
-.drive-name { flex: 1 1 auto; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.drive-actions { display: flex; align-items: center; gap: var(--spacing-2); padding: 0 var(--spacing-3) var(--spacing-1) 40px; }
-.drive-actions .spacer { flex: 1; }
+.drive-head { position: relative; display: flex; align-items: center; gap: var(--spacing-2); height: 44px; padding: 0 var(--spacing-3) 0 var(--spacing-2); border-radius: var(--radius-lg); transition: height calc(220ms * var(--k)) var(--out), background calc(120ms * var(--k)) ease-out; }
+.drive.open .drive-head { height: 56px; }
+.drive:not(.open) .drive-head:hover, .drive-head.marked { background: var(--color-surface-raised); }
+.open-it { position: absolute; inset: 0; width: 100%; border-radius: inherit; }
+.open-it:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; }
+.drive-head > :not(.open-it):not(.slot):not(.edge) { pointer-events: none; }
+.chevron { color: var(--color-ink-muted); transition: transform calc(220ms * var(--k)) var(--out); }
+.drive.open .chevron { transform: rotate(90deg); }
+.who { flex: 1 1 auto; min-width: 0; margin-left: 4px; line-height: 1.25; }
+.drive.open .who { padding-top: 3px; }
+.drive-name { display: block; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* The status under the name of an open drive. */
+.sub { display: grid; grid-template-rows: 0fr; opacity: 0; font-size: var(--text-sm); color: var(--color-ink-muted); transition: grid-template-rows calc(220ms * var(--k)) var(--out), opacity calc(120ms * var(--k)) ease-out, margin calc(220ms * var(--k)) var(--out); }
+.sub > span { overflow: hidden; min-height: 0; white-space: nowrap; text-overflow: ellipsis; }
+.drive.open .sub { grid-template-rows: 1fr; opacity: 1; margin-top: 2px; transition-delay: 0ms, calc(70ms * var(--k)), 0ms; }
+.drive.open .sub > span { padding-bottom: 4px; }
+/* The words, or the icons in their place. Room for three icons is always
+   kept, so a name is cut at the same place at rest, pointed at and open. */
+.slot { position: relative; display: grid; align-items: center; justify-items: end; flex: none; }
+.slot > * { grid-area: 1 / 1; }
+.drive-head .slot { min-width: 100px; }
+.words { font-size: var(--text-sm); color: var(--color-ink-muted); white-space: nowrap; pointer-events: none; transition: opacity calc(120ms * var(--k)) ease-out; }
+.words.tone-warn, .sub.tone-warn { color: var(--color-warn); }
+.words.tone-danger, .sub.tone-danger { color: var(--color-danger); }
+.acts { display: flex; gap: 2px; opacity: 0; transform: translateX(4px); pointer-events: none; transition: opacity calc(120ms * var(--k)) ease-out, transform calc(160ms * var(--k)) var(--out); }
+.acts .icon-button:hover, .acts .icon-button.pressed, .edge:hover, .edge.pressed { background: color-mix(in srgb, var(--color-ink) 10%, transparent); }
+.drive-head:hover .words, .drive-head:has(:focus-visible) .words, .drive-head.marked .words, .drive.open .words { opacity: 0; }
+.drive-head:hover .acts, .drive-head:has(:focus-visible) .acts, .drive-head.marked .acts, .drive.open .drive-head .acts { opacity: 1; transform: none; pointer-events: auto; }
+.pt { width: 8px; height: 8px; border-radius: var(--radius-full); flex: none; background: var(--color-ink-muted); transition: opacity calc(120ms * var(--k)) ease-out; }
+.pt.tone-ok { background: var(--color-ok); }
+.pt.tone-info { background: var(--color-info); }
+.pt.tone-warn { background: var(--color-warn); }
+.pt.tone-danger { background: var(--color-danger); }
+.pt.tone-hollow { background: none; border: 1.5px solid var(--color-ink-muted); }
+/* Whether the drive has a page on the web isn't known yet. */
+.acts .unknown { visibility: hidden; }
+/* A folded drive that needs the person keeps its words. */
+.drive.needs:not(.open) .drive-head .words { opacity: 1; }
+.drive.needs:not(.open) .drive-head .acts { opacity: 0; pointer-events: none; transform: translateX(4px); }
+/* There, and on a disconnected drive, ••• takes the place of the dot. */
+.edge { position: absolute; right: 2px; top: 50%; margin-top: -16px; width: 28px; opacity: 0; pointer-events: none; transition: opacity calc(120ms * var(--k)) ease-out; }
+.drive-head:hover .edge, .drive-head:has(:focus-visible) .edge, .drive-head.marked .edge { opacity: 1; pointer-events: auto; }
+.drive.keep:not(.open) .drive-head:hover .pt, .drive.keep:not(.open) .drive-head:has(:focus-visible) .pt, .drive.keep:not(.open) .drive-head.marked .pt { opacity: 0; }
+.drive.disconnected .logo-tile { filter: grayscale(1); opacity: .6; }
+.drive.disconnected .drive-name { color: var(--color-ink-muted); }
+.drive.disconnected .acts { align-items: center; gap: 6px; }
+.again { height: 32px; color: var(--color-accent); font-size: var(--text-sm); font-weight: 600; }
+.again:hover { text-decoration: underline; text-underline-offset: 3px; }
+/* Words that lead to their item on Needs attention. */
+.see { position: relative; color: inherit; font-size: inherit; font-weight: inherit; text-align: left; text-decoration: underline 1px; text-decoration-color: color-mix(in srgb, currentColor 38%, transparent); text-underline-offset: 3px; border-radius: 3px; pointer-events: auto; cursor: pointer; transition: text-decoration-color calc(120ms * var(--k)) ease-out; }
+.see:hover, .see:focus-visible { text-decoration-color: currentColor; }
+[inert] .see, [inert].acts * { pointer-events: none; }
+.meta.bad { padding-bottom: 4px; margin-bottom: -4px; }
+.meta.bad .see { color: var(--color-danger); }
+.status .see { overflow: hidden; text-overflow: ellipsis; padding-bottom: 2px; }
+/* What folds out: the latest files, one after the other. */
+.fold { display: grid; grid-template-rows: 0fr; visibility: hidden; transition: grid-template-rows calc(180ms * var(--k)) ease-in-out, visibility 0s calc(180ms * var(--k)); }
+.fold > div { overflow: hidden; min-height: 0; }
+.drive.open .fold { grid-template-rows: 1fr; visibility: visible; transition: grid-template-rows calc(240ms * var(--k)) var(--out), visibility 0s; }
+.fold .file-row, .fold .link { opacity: 0; transform: translateY(-6px); transition: opacity calc(100ms * var(--k)) ease-out, transform calc(100ms * var(--k)) ease-out; }
+.drive.open .fold .file-row, .drive.open .fold .link { opacity: 1; transform: none; transition: opacity calc(180ms * var(--k)) ease-out calc((40ms + 30ms * var(--i)) * var(--k)), transform calc(220ms * var(--k)) var(--out) calc((40ms + 30ms * var(--i)) * var(--k)); }
+
+/* File rows: the icons in the place of the mark. */
+.file-row .slot { min-width: 66px; }
+.file-row:hover::before, .file-row.lit::before { background: var(--color-surface-raised); }
+.file-row .mark { transition: opacity calc(120ms * var(--k)) ease-out; pointer-events: none; }
+.file-row:hover .acts, .file-row:focus-visible .acts, .file-row:has(:focus-visible) .acts, .file-row.marked .acts { opacity: 1; transform: none; pointer-events: auto; }
+.file-row:hover .mark:has(+ .acts), .file-row:focus-visible .mark:has(+ .acts), .file-row:has(:focus-visible) .mark:has(+ .acts), .file-row.marked .mark:has(+ .acts) { opacity: 0; }
+.file-row.gone > .chip, .file-row.gone > .file-text { opacity: .62; }
 .drive .file-row { padding-inline: var(--spacing-3); }
 .drive .file-row[data-key]::before { inset-inline: 4px; }
-.drive-head.marked, .drive.open .drive-head.marked { background: var(--color-surface-raised); }
 .drive .empty { margin: var(--spacing-1) var(--spacing-3) var(--spacing-2) 40px; }
 .link { display: block; width: 100%; padding: var(--spacing-2) 0 var(--spacing-3); color: var(--color-accent); font-size: var(--text-sm); font-weight: 600; text-align: center; }
 .link:hover { text-decoration: underline; }
@@ -70,7 +134,7 @@
 .row-buttons .icon-button { color: var(--color-ink-muted); }
 .row-buttons .icon-button:hover { color: var(--color-ink); }
 .row-buttons .icon-button.danger-hover:hover { color: var(--color-danger); }
-#list { outline: none; }
+#list, #notices { outline: none; }
 
 /* The first-run card, centred in the space between the bars. */
 #first-run:not(.hidden) { display: flex; flex-direction: column; padding-top: var(--spacing-3); padding-bottom: var(--spacing-3); }
@@ -85,8 +149,12 @@
 .page-head { display: flex; align-items: center; gap: var(--spacing-2); padding: var(--spacing-4) var(--spacing-3) 0; flex: none; }
 .page-head h1 { font-size: var(--text-lg); flex: 1; }
 .reassure { margin: var(--spacing-1) var(--spacing-4) var(--spacing-2); color: var(--color-ink-muted); font-size: var(--text-sm); flex: none; }
-#notices { display: flex; flex-direction: column; gap: var(--spacing-2); }
+#notices, .notices { display: flex; flex-direction: column; gap: var(--spacing-2); }
 .notice { display: flex; gap: var(--spacing-3); padding: var(--spacing-3); position: relative; }
+/* The items a link led to, for a moment. */
+.notice.lit { border-color: var(--color-warn); animation: lit calc(1400ms * var(--k)) ease-out; }
+@keyframes lit { 0%, 45% { border-color: var(--color-warn); } 100% { border-color: var(--color-line); } }
+.notice.folding { overflow: hidden; }
 .notice-icon { width: 32px; height: 32px; flex: none; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--radius-leaf); background: color-mix(in srgb, currentColor 16%, var(--color-surface)); }
 .notice-body { flex: 1; min-width: 0; padding-right: var(--spacing-5); }
 .notice-title { font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
@@ -109,8 +177,17 @@
 .status .percent { color: var(--color-ink-muted); font-weight: 400; }
 
 @media (prefers-reduced-motion: reduce) {
-  .panel.enter { animation: none; }
+  :root { --k: 0; }
+  .panel.enter, .notice.lit { animation: none; }
 }
 @media (forced-colors: active) {
   .panel { background: Canvas; border-color: CanvasText; }
 }
+
+/* Changing tabs: the old page as it slides out. */
+#home { position: relative; }
+.page-leaving { top: 0; }
+.panel > div.page-leaving, .tab-leaving { position: absolute; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; pointer-events: none; }
+/* The canopy at the foot of the panel, behind the lists. */
+.panel > :not(.canopy) { position: relative; }
+.canopy.foot { top: auto; bottom: 52px; transform: scaleY(-1); }

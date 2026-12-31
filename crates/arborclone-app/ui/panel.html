@@ -9,6 +9,7 @@
 </head>
 <body>
 <div id="panel" class="panel">
+  <div class="canopy foot" aria-hidden="true"><span class="c1"></span><span class="c2"></span><span class="c3"></span></div>
 
   <!-- Top bar: Wordmark, then the five IconButtons (DESIGN.md section 12;
        the Trash is the third tab, UI batch 2). -->
@@ -78,7 +79,7 @@
       <button class="button ghost" id="dismiss-all">Dismiss all</button>
     </div>
     <p class="reassure">Nothing has been deleted from the cloud.</p>
-    <div class="scroll" id="notices"></div>
+    <div class="scroll" id="notices" tabindex="-1"></div>
   </section>
 
   <footer class="footer" id="footer">

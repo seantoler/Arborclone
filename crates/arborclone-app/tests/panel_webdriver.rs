@@ -163,7 +163,7 @@ fn busy(now: i64) -> Value {
         ),
     ]);
     let up = json!({
-        "drive_id": 2, "drive": "OneDrive", "path": "Audiobooks/Project Hail Mary.m4b",
+        "id": 1, "drive_id": 2, "drive": "OneDrive", "path": "Audiobooks/Project Hail Mary.m4b",
         "name": "Project Hail Mary.m4b", "direction": "upload",
         "done": 263_108_690u64, "total": 641_728_512u64, "percent": 41, "state": "running",
     });
@@ -176,8 +176,16 @@ fn busy(now: i64) -> Value {
             8 => json!(4_404_019),
             _ => Value::Null,
         };
+        // Where it is now (D-136): in the Trash, gone under its old name,
+        // or still there.
+        let now_at = match id {
+            5 => json!({ "is": "trash", "trash_id": 21, "deleted_at": now - 26 * 60 * min }),
+            4 => json!({ "is": "gone", "deleted_at": null }),
+            _ => json!({ "is": "here" }),
+        };
         json!({ "id": id, "at": now - ago, "drive_id": drive, "path": path, "kind": kind,
-                "message": message, "is_error": err, "details": null, "size": size, "is_dir": false })
+                "message": message, "is_error": err, "details": null, "size": size, "is_dir": false,
+                "now_at": now_at })
     };
     json!({
         "status": {
@@ -188,7 +196,7 @@ fn busy(now: i64) -> Value {
         "drive.list": drives,
         "attention": { "items": [
             { "kind": "failed", "id": 12, "key": "failed:12", "drive_id": 6, "drive": "OneDrive · Studio", "service": "OneDrive",
-              "at": now - 10 * min,
+              "at": now - 10 * min, "path": "Winter recital order.docx",
               "title": "Could not upload \u{201c}Winter recital order.docx\u{201d}",
               "text": "Arborclone tried several times. The file is safe on this computer.",
               "details": "HTTP 503 Service Unavailable" },
@@ -265,7 +273,7 @@ fn empty_trash(now: i64) -> Value {
 fn busy_two(now: i64) -> Value {
     let mut s = busy(now);
     s["status"]["transfers"].as_array_mut().unwrap().push(json!({
-        "drive_id": 1, "drive": "Drime", "path": "Scores/Bach, Cello Suite No. 1.pdf",
+        "id": 2, "drive_id": 1, "drive": "Drime", "path": "Scores/Bach, Cello Suite No. 1.pdf",
         "name": "Bach, Cello Suite No. 1.pdf", "direction": "download",
         "done": 2_923_429u64, "total": 4_299_162u64, "percent": 68, "state": "running",
     }));
@@ -330,7 +338,7 @@ fn odd_ones(now: i64) -> Value {
 fn more_states(now: i64) -> Value {
     let mut s = busy(now);
     let mut nas = said(drive(7, "Home NAS", "webdav", "nas"), "waiting", "Waiting for Home NAS");
-    nas["waiting"] = json!("The NAS does not answer; trying again in a minute.");
+    nas["waiting"] = json!("Home NAS is not letting Arborclone in right now. Nothing is wrong with your files.");
     let mut boxd = said(drive(8, "Box", "box", "box"), "disconnected", "Disconnected");
     boxd["state"] = json!("disconnected");
     s["drive.list"].as_array_mut().unwrap().extend([nas, boxd]);
@@ -517,6 +525,18 @@ async fn fixed_size(c: &Wd) {
 
 async fn shot(c: &Wd, name: &str) {
     if let Some(dir) = std::env::var_os("ARBORCLONE_WEBDRIVER_SHOTS") {
+        // What opens or slides has arrived (a move held still stays so).
+        let t = Instant::now();
+        while js(
+            c,
+            "return document.getAnimations().some((a) => a.playState === 'running');",
+        )
+        .await
+            == json!(true)
+            && t.elapsed() < Duration::from_secs(2)
+        {
+            tokio::time::sleep(Duration::from_millis(40)).await;
+        }
         let png = c.screenshot().await.unwrap();
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(Path::new(&dir).join(format!("{name}.png")), png).unwrap();
@@ -585,7 +605,7 @@ async fn the_tray_panel_in_every_state_and_both_themes() {
         // ---- Cloud drives, one drive open (frame "Cloud drives").
         show_state(&c, &state, busy(now), &format!("{HOME}; openDrives.add(2)")).await;
         assert_eq!(
-            texts(&c, ".drive-head .status-badge").await,
+            texts(&c, ".drive-head .words").await,
             [
                 "Up to date",
                 "Uploading 1 file",
@@ -620,7 +640,15 @@ async fn the_tray_panel_in_every_state_and_both_themes() {
                 "Downloaded · 1 hr ago · 1.1 MB"
             ]
         );
-        assert_eq!(text(&c, ".drive.open .link").await, "Show all OneDrive activity");
+        assert_eq!(text(&c, ".drive.open .link").await, "Show all activity");
+        assert_eq!(
+            js(
+                &c,
+                "return document.querySelector('.drive.open .link').getAttribute('aria-label');"
+            )
+            .await,
+            json!("Show all activity of OneDrive")
+        );
         let logos = js(&c, "return [...document.querySelectorAll('.drive-head .logo-tile')].map(i => i.complete && i.naturalWidth > 0);").await;
         assert_eq!(logos, json!([true, true, true, true, true, true]), "every logo loads");
         shot(&c, &format!("cloud-drives-{theme}")).await;
@@ -642,7 +670,7 @@ async fn the_tray_panel_in_every_state_and_both_themes() {
             "{rows:?}"
         );
         assert!(
-            rows.iter().any(|r| r.starts_with("Moved to Arborclone's Trash · ")),
+            rows.iter().any(|r| r.starts_with("In Arborclone's Trash · ")),
             "{rows:?}"
         );
         assert_eq!(texts(&c, "#list .group").await[0], "In progress");
@@ -1023,16 +1051,16 @@ async fn the_tray_panel_in_every_state_and_both_themes() {
         // ---- More drive states (frame "More drive states").
         show_state(&c, &state, more_states(now), HOME).await;
         assert_eq!(
-            texts(&c, ".drive-head .status-badge").await[6..],
+            texts(&c, ".drive-head .words").await[6..],
             ["Waiting for Home NAS", "Disconnected"]
         );
         assert_eq!(
             js(
                 &c,
-                "return [...document.querySelectorAll('.drive-head .status-badge')].slice(6).map(b => b.className);"
+                "return [...document.querySelectorAll('.drive-head .pt')].slice(6).map(b => b.className);"
             )
             .await,
-            json!(["status-badge tone-muted", "status-badge tone-hollow"])
+            json!(["pt tone-muted", "pt tone-hollow"])
         );
         assert_eq!(texts(&c, ".logo-tile.letter").await, ["W"]);
         assert_eq!(
@@ -1074,7 +1102,7 @@ async fn the_tray_panel_in_every_state_and_both_themes() {
 
         show_state(&c, &state, odd_ones(now), &format!("{HOME}; openDrives.add(9)")).await;
         assert_eq!(
-            texts(&c, ".drive-head .status-badge").await,
+            texts(&c, ".drive-head .words").await,
             [
                 "Up to date",
                 "Up to date",
@@ -1164,11 +1192,11 @@ async fn the_tray_panel_in_every_state_and_both_themes() {
     show_state(&c, &state, busy(now), &format!("{HOME}; openDrives.add(2)")).await;
     js(
         &c,
-        "document.querySelector('.drive.open .drive-actions .icon-button').click(); return true;",
+        "document.querySelector('.drive.open .drive-head [data-part=more]').click(); return true;",
     )
     .await;
     assert_eq!(
-        texts(&c, "#menu .menu-item").await,
+        menu_shown(&c).await,
         [
             "Open folder",
             "Refresh",
@@ -1447,7 +1475,8 @@ async fn the_right_click_menus_and_the_trash_rows_act_on_what_was_clicked() {
         // ---- A drive (frame "Right click a drive").
         show_state(&c, &state, with_menus(busy(now)), &format!("{HOME}; openDrives.add(2)")).await;
         wait_until("the open drive's button", 10, async || {
-            texts(&c, ".drive.open .drive-actions .button").await == ["Open folder", "Open on the web"]
+            js(&c, "return [...document.querySelectorAll('.drive.open .drive-head .acts .icon-button:not(.unknown)')].map(b => b.getAttribute('aria-label'));").await
+                == json!(["Open folder", "Open on the web", "More for OneDrive"])
         })
         .await;
         shot(&c, &format!("open-on-the-web-{theme}")).await;
@@ -2234,3 +2263,6 @@ async fn many_files_deleted_at_once_are_answered_with_one_of_two_buttons() {
     assert_eq!(js(&c, "return window.__errors || [];").await, json!([]));
     let _ = c.close().await;
 }
+
+#[path = "webdriver/feel.rs"]
+mod feel;

@@ -24,8 +24,7 @@ const SWITCHING = 'Switching to the new folder. This can take a minute.';
 const moveDialogOpen = () => moveShows !== null && dialogOpen() && $('dialog').classList.contains('move');
 
 function moveDialog(shows, spec) {
-  openDialog(spec);
-  $('dialog').classList.add('move');
+  openDialog({ ...spec, look: 'move' });
   moveShows = shows;
 }
 function closeMoveDialog() {
@@ -117,7 +116,7 @@ const retryMove = async () => {
 // What changes while the rest of the dialog, or of the card, stays.
 function moveProgress(m) {
   if (m.rows.length) {
-    return [...m.rows.map(fileRow), ...(m.more ? [el('p', { class: 'move-more', text: `and ${m.more} more` })] : [])];
+    return [...m.rows.map((r) => fileRow(r)), ...(m.more ? [el('p', { class: 'move-more', text: `and ${m.more} more` })] : [])];
   }
   if (m.stage === 'open') return [];
   if (m.percent === null) return [el('div', { class: 'bar-line', role: 'status' }, el('span', { class: 'move-line', text: m.line }))];
@@ -197,7 +196,7 @@ function showEnded(e) {
   const body = [];
   if (e.count) {
     lines.push({ text: e.left_line });
-    body.push(el('div', { class: 'move-live' }, ...e.left.map(fileRow), ...(e.more ? [el('p', { class: 'move-more', text: `and ${e.more} more` })] : [])));
+    body.push(el('div', { class: 'move-live' }, ...e.left.map((r) => fileRow(r)), ...(e.more ? [el('p', { class: 'move-more', text: `and ${e.more} more` })] : [])));
     body.push(el('p', { class: 'small', text: `Look through ${e.count === 1 ? 'it' : 'them'} before you delete the old folder.` }));
   } else {
     if (e.not_cleared) lines.push({ parts: ['The old folder at ', { strong: e.from }, ' could not be reached. The old copies may still be there.'] });

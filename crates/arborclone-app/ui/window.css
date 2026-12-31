@@ -16,18 +16,25 @@ h1, h2, h3 { margin: 0; }
   border-right: 1px solid var(--color-line);
 }
 .sidebar h1 { font-size: var(--text-2xl); padding: 0 var(--spacing-3) var(--spacing-4); }
-.nav { display: flex; flex-direction: column; gap: 2px; }
+.nav { display: flex; flex-direction: column; gap: 2px; position: relative; }
+/* The chosen section's mark, gliding from one to the next. */
+.nav-mark { position: absolute; left: 0; top: 0; height: 36px; border-radius: var(--radius-lg); background: var(--color-accent-soft); transition: transform 280ms cubic-bezier(.35, 0, .25, 1); }
 /* NavItem. */
 .nav-item {
+  position: relative;
   display: flex; align-items: center; gap: var(--spacing-3); height: 36px; padding: 0 var(--spacing-3);
   border-radius: var(--radius-lg); color: var(--color-ink-muted); font-weight: 500; text-align: left; width: 100%;
 }
 .nav-item .icon { flex: none; }
 .nav-item:hover { background: var(--color-surface-raised); color: var(--color-ink); }
-.nav-item[aria-current="page"] { background: var(--color-accent-soft); color: var(--color-ink); font-weight: 600; }
+.nav-item[aria-current="page"], .nav-item[aria-current="page"]:hover { background: none; color: var(--color-ink); font-weight: 600; }
 .sidebar .version { margin-top: auto; padding: 0 var(--spacing-3); font-size: var(--text-sm); color: var(--color-ink-muted); }
 
-.content { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; position: relative; }
+.content { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; position: relative; overflow: hidden; }
+.content > .leaving { position: absolute; inset: 0; pointer-events: none; }
+/* The canopy stays still while the sections change; the add steps show
+   this one instead of their own. */
+.settings .flow .canopy { display: none; }
 .content > .scroll { padding: var(--spacing-6) var(--spacing-5) var(--spacing-6); }
 .section-head { display: flex; align-items: flex-start; gap: var(--spacing-4); margin-bottom: var(--spacing-4); }
 .section-head > div { flex: 1; min-width: 0; }
@@ -256,14 +263,14 @@ details.more-settings summary { color: var(--color-ink-muted); font-size: var(--
 /* The canopy: leaf shapes in the ink colour, barely there (the frames). */
 .flow { position: relative; overflow: hidden; }
 .flow > :not(.canopy) { position: relative; }
-.canopy { position: absolute; top: 0; right: 0; width: 140px; height: 160px; pointer-events: none; }
-.canopy span { position: absolute; background: var(--color-ink); opacity: .05; -webkit-mask: url(img/leaves/arborclone-leaf-A.svg) center / contain no-repeat; mask: url(img/leaves/arborclone-leaf-A.svg) center / contain no-repeat; }
-.canopy .c1 { width: 58px; height: 58px; right: 52px; top: -24px; transform: rotate(-150deg); }
-.canopy .c2 { width: 86px; height: 86px; right: -26px; top: -14px; transform: rotate(-110deg); }
-.canopy .c3 { width: 70px; height: 70px; right: -30px; top: 72px; transform: rotate(-60deg); }
+.flow > .step-leaving { position: absolute; left: 0; right: 0; }
 
+@media (forced-colors: active) {
+  .nav-mark { forced-color-adjust: none; background: Highlight; }
+  .nav-item[aria-current="page"], .nav-item[aria-current="page"]:hover { forced-color-adjust: none; color: HighlightText; }
+}
 @media (prefers-reduced-motion: reduce) {
-  .service-tile { transition: none; }
+  .service-tile, .service-tile .sprout, .nav-mark { transition: none; }
   .service-tile:hover { transform: none; }
 }
 .flow-root { position: relative; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }

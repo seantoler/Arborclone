@@ -2598,12 +2598,20 @@ impl Daemon {
                 // a "Deck Photos" folder (N7 of the 6 Dec retest).
                 let names = self.drive_names()?;
                 let mut list = Vec::new();
-                for a in e.db.activity_query(&q)? {
+                let rows = e.db.activity_query(&q)?;
+                // Where each one's file or folder is now, for the panel.
+                let now = if p.get("now_at").and_then(Value::as_bool).unwrap_or(false) {
+                    e.now_at(&rows)?
+                } else {
+                    vec![None; rows.len()]
+                };
+                for (a, now) in rows.into_iter().zip(now) {
                     let drive = a.drive_id.and_then(|id| names.get(&id).cloned());
                     let line = arborclone_core::activity_line(drive.as_deref(), &a.message);
                     let mut v = serde_json::to_value(&a)?;
                     v["drive"] = json!(drive);
                     v["line"] = json!(line);
+                    v["now_at"] = json!(now);
                     list.push(v);
                 }
                 Value::Array(list)

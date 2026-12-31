@@ -157,7 +157,37 @@ function addFlow(root, opts) {
     return opts.inSettings ? [cancelButton()] : [];
   }
 
+  // A step's content: after Next it comes in from the right, after Back from
+  // the left. The step bar and the buttons stay where they are.
+  let turn = 0;
+  let turnAt = 0;
+  // Counts the steps gone to: what was asked for one step never draws over
+  // the next one.
+  let visit = 0;
+  function put(...nodes) {
+    const dir = turn;
+    turn = 0;
+    if (!dir || calm()) { body.replaceChildren(...nodes); return; }
+    const old = el('div', { class: 'flow-body scroll step-leaving' });
+    old.style.top = `${body.offsetTop}px`;
+    old.style.height = `${body.offsetHeight}px`;
+    old.append(...body.childNodes);
+    for (const n of old.querySelectorAll('[id]')) n.removeAttribute('id');
+    body.replaceChildren(...nodes);
+    flow.append(old);
+    old.scrollTop = turnAt;
+    slide([old], [body], dir);
+  }
+
   function go(step) {
+    visit++;
+    // Once more to the step that is still being asked for (a double click on
+    // Next): its slide is still to come.
+    if (step !== st.step) turn = step === 'done' ? 0 : Math.sign(steps().indexOf(step) - steps().indexOf(st.step));
+    if (!st.step) turn = 0;
+    turnAt = body.scrollTop;
+    // Quick clicks: only the last step's own slide is left.
+    for (const g of flow.querySelectorAll('.step-leaving')) g.remove();
     if (st.step === 'signin' && step !== 'what' && st.signingIn) rpc('drive.cancel_signin').catch(() => {});
     st.step = step;
     head.replaceChildren(...(opts.crumbs ? [opts.crumbs()] : []), ...(step === 'done' ? [] : [leafSteps()]));
@@ -192,7 +222,7 @@ function addFlow(root, opts) {
     const inside = el('p', { class: 'step-note hidden', id: 'folder-inside' });
     const err = errorLine('folder-error');
     const busy = el('p', { class: 'step-note hidden', id: 'folder-busy', text: `Setting up the ${APP} folder\u2026` });
-    body.replaceChildren(
+    put(
       ...titled('Where should your cloud files live?', 'Every cloud drive you add becomes a folder in here.'),
       el('div', { class: 'path-card' }, icon('folder'), el('div', { class: 'text' }, pathText, free), change),
       el('p', { class: 'step-note', text: 'Files take up space only once you open them.' }),
@@ -327,7 +357,7 @@ function addFlow(root, opts) {
     }
     search.oninput = render;
     search.onkeydown = (e) => { if (e.key === 'Escape' && search.value) { search.value = ''; render(); e.stopPropagation(); } };
-    body.replaceChildren(
+    put(
       ...titled('Which cloud do you want to add?', 'Pick one, or search for yours.'),
       searchBox, results, popular, tiles, err,
     );
@@ -345,9 +375,13 @@ function addFlow(root, opts) {
   // ---- 3. Sign in: the browser, a token (Drime), or a form.
   async function startSignIn() {
     const err = errorLine('signin-error');
+    const mine = visit;
     try {
-      st.service = await rpc('drive.service_options', st.pick.provider ? { type: st.pick.type, provider: st.pick.provider } : { type: st.pick.type });
+      const s = await rpc('drive.service_options', st.pick.provider ? { type: st.pick.type, provider: st.pick.provider } : { type: st.pick.type });
+      if (mine !== visit) return;
+      st.service = s;
     } catch (e) {
+      if (mine !== visit) return;
       body.append(err);
       failText(err, e);
       return;
@@ -364,7 +398,9 @@ function addFlow(root, opts) {
     const name = signInName();
     const err = errorLine('signin-error');
     let accounts = [];
+    const mine = visit;
     try { accounts = await rpc('drive.accounts', { type: s.type }); } catch (e) { accounts = []; }
+    if (mine !== visit) return;
     const next = button('primary', 'Next', () => {});
     next.id = 'flow-next';
     setButtons([back('cloud')], [next]);
@@ -390,7 +426,7 @@ function addFlow(root, opts) {
         el('span', { class: 'big-tile' }, serviceTile(s.type, name, st.pick.provider)),
         el('div', { class: 'text' }, el('div', { class: 'title', text: 'Finish in your browser' }), el('div', { class: 'desc', text: 'This window then moves on by itself.' }), waiting),
         again);
-      body.replaceChildren(
+      put(
         ...titled(`Sign in to ${name}`, `Your browser opens ${owner}'s own sign-in page. ${APP} never sees your password.`),
         accountBox, card,
         el('p', { class: 'step-note', text: `This lets ${APP} see and change your files. You can take it back at any time in your ${owner} account.` }),
@@ -443,7 +479,7 @@ function addFlow(root, opts) {
       const numbered = el('div', { class: 'numbered' }, ...rows.map(([t, d, extra], i) => el('div', { class: 'num-row' },
         el('span', { class: 'num', text: String(i + 1) }),
         el('div', { class: 'text' }, el('div', { class: 'title', text: t }), ...(d ? [el('div', { class: 'desc', text: d })] : [el('div', { class: 'desc' })]), ...(extra ? [extra] : []), ...(i === 2 ? [ok] : [])))));
-      body.replaceChildren(
+      put(
         ...titled(`Connect ${name}`, `${name} uses an access token instead of a sign-in page. It takes about a minute.`),
         accountBox, numbered,
         el('p', { class: 'step-note', id: 'token-note', text: guide ? guide.note : `The token stays on this computer and is only sent to ${name}. You can revoke it there at any time.` }),
@@ -477,7 +513,7 @@ function addFlow(root, opts) {
       accountBox.append(another);
       next.disabled = true;
     }
-    body.replaceChildren(
+    put(
       ...titled(`Sign in to ${name}`, `These stay on this computer and are only sent to ${name}.`),
       accountBox, form, err,
     );
@@ -555,7 +591,7 @@ function addFlow(root, opts) {
     const list = el('div', { class: 'folder-list', id: 'folders', role: 'listbox' });
     const browser = el('div', { class: `folders${st.whole ? ' hidden' : ''}`, id: 'folder-box' }, crumbs, list);
     const connecting = el('p', { class: `connecting${st.whole ? ' hidden' : ''}`, id: 'connecting' });
-    body.replaceChildren(
+    put(
       ...titled(`What should ${APP} sync?`, `Connect all of ${name}, or just one folder of it.`),
       el('div', { class: 'choices', role: 'radiogroup' }, card(true, 'The whole cloud', 'Every file and folder.'), card(false, 'Just one folder', `${APP} leaves everything else alone. A good way to start.`)),
       browser, connecting, err,
@@ -637,7 +673,7 @@ function addFlow(root, opts) {
     const update = () => { st.nameValue = field.value; appear.textContent = `${st.syncRoot.replace(/[\\/]+$/, '')}${sep}${field.value.trim() || st.chosen.suggested_name}`; };
     field.oninput = update;
     update();
-    body.replaceChildren(
+    put(
       ...titled('Name this cloud drive', 'Its folder gets this name.'),
       el('label', { class: 'field' }, field),
       el('div', { class: 'path-card', style: 'margin-top: 12px' }, icon('folder'), el('div', { class: 'text' }, el('div', { class: 'small', text: 'It will appear as' }), appear)),

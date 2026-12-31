@@ -22,6 +22,7 @@ pub mod logging;
 pub mod mass_delete;
 pub mod move_hold;
 pub mod moves;
+pub mod now_at;
 pub mod on_demand;
 pub mod ops;
 pub mod progress;

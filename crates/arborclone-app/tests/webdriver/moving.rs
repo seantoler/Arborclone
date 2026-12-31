@@ -176,6 +176,21 @@ async fn buttons(c: &Wd) -> Value {
     .await
 }
 
+/// From now on `cancel_taken` knows when the service has answered a click on
+/// Cancel move. The move is held at a step meanwhile: let go before the
+/// click has arrived, it would be done instead of cancelled.
+async fn watch_cancel(c: &Wd) {
+    js(
+        c,
+        "window.cancelTaken = null; const was = rpc; rpc = async (m, p) => { const v = await was(m, p); if (m === 'location.move_cancel') window.cancelTaken = v.cancelled; return v; };",
+    )
+    .await;
+}
+
+async fn cancel_taken(c: &Wd) {
+    wait_js(c, "the move takes the cancel", "return window.cancelTaken === true;", 20).await;
+}
+
 async fn press(c: &Wd, label: &str) {
     let done = c
         .execute(
@@ -239,7 +254,9 @@ async fn a_move_is_hidden_cancelled_and_told_of_once() {
     let c = general(&driver).await;
     wait_visible(&c, "#move-card .bar", 20).await;
     assert_eq!(js(&c, "return dialogOpen();").await, json!(false));
+    watch_cancel(&c).await;
     click(&c, "#move-cancel").await;
+    cancel_taken(&c).await;
     s.step("wait-copying", false);
     s.over().await;
     wait_visible(&c, "#move-root", 20).await;
@@ -257,7 +274,9 @@ async fn a_move_is_hidden_cancelled_and_told_of_once() {
     press(&c, "Move folder").await;
     dialog(&c, "Moving the Arborclone folder").await;
     wait_visible(&c, "#dialog .bar", 20).await;
+    watch_cancel(&c).await;
     press(&c, "Cancel move").await;
+    cancel_taken(&c).await;
     s.step("wait-copying", false);
     s.over().await;
     no_dialog(&c).await;
@@ -1068,7 +1087,7 @@ async fn panel_screens(s: &Screens, c: &Wd) {
     assert_eq!(
         js(
             c,
-            "return [...document.querySelectorAll('.status-badge')].map((b) => b.textContent.trim());"
+            "return [...document.querySelectorAll('.drive-head .words')].map((b) => b.textContent.trim());"
         )
         .await,
         json!(vec!["Paused"; 6])

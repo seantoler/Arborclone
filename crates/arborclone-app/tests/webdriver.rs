@@ -10,6 +10,8 @@
 #![cfg(windows)]
 
 mod common;
+#[path = "webdriver/motion.rs"]
+mod motion;
 #[path = "webdriver/moving.rs"]
 mod moving;
 #[path = "webdriver/panel_order.rs"]
@@ -209,6 +211,18 @@ async fn wait_visible(c: &Wd, css: &str, secs: u64) {
 /// For a person to look at (ARBORCLONE_WEBDRIVER_SHOTS=<dir>); not asserted.
 async fn shot(c: &Wd, name: &str) {
     if let Some(dir) = std::env::var_os("ARBORCLONE_WEBDRIVER_SHOTS") {
+        // What opens or slides has arrived (a move held still stays so).
+        let t = Instant::now();
+        while js(
+            c,
+            "return document.getAnimations().some((a) => a.playState === 'running');",
+        )
+        .await
+            == json!(true)
+            && t.elapsed() < Duration::from_secs(2)
+        {
+            tokio::time::sleep(Duration::from_millis(40)).await;
+        }
         if let Ok(png) = c.screenshot().await {
             let _ = std::fs::create_dir_all(&dir);
             let _ = std::fs::write(Path::new(&dir).join(format!("{name}.png")), png);
@@ -597,12 +611,7 @@ async fn first_run_window_then_adding_inside_settings() {
         "return document.querySelector('#flow-body .step-note').textContent;",
     )
     .await;
-    assert!(
-        note.as_str()
-            .unwrap()
-            .starts_with("You can change it later."),
-        "{note}"
-    );
+    assert!(note.as_str().unwrap().starts_with("You can change it later."), "{note}");
     assert!(visible(&c, "#canopy").await, "the faint leaves on the steps");
     shot(&c, "wizard-5-name").await;
     click(&c, "#finish").await;
@@ -698,12 +707,7 @@ async fn first_run_window_then_adding_inside_settings() {
         "return [...document.querySelectorAll('#dialog p')].map((p) => p.textContent);",
     )
     .await;
-    assert_eq!(
-        lines,
-        json!([
-            "This cloud drive won\u{2019}t be added."
-        ])
-    );
+    assert_eq!(lines, json!(["This cloud drive won\u{2019}t be added."]));
     let order = js(
         &c,
         "return [...document.querySelectorAll('#dialog .dialog-buttons .button')].map((b) => b.textContent);",
@@ -1132,12 +1136,7 @@ async fn settings_window_through_webdriver() {
     // ---- Advanced, About, Licenses and credits.
     click(&c, ".nav-item[data-section='advanced']").await;
     let page = text(&c, "#page").await;
-    assert!(
-        page.contains(
-            "One you installed yourself is left alone."
-        ),
-        "{page}"
-    );
+    assert!(page.contains("One you installed yourself is left alone."), "{page}");
     assert!(!page.contains("shares rclone's settings file"), "{page}");
     // The rclone version, the 14 days, and Detailed logging, off by itself
     // after 24 hours (SERVICE-BATCH 1.6).
@@ -1151,7 +1150,7 @@ async fn settings_window_through_webdriver() {
     shot(&c, "settings-advanced").await;
     // Save a report: a zip where the dialog said, nothing private in it
     // (the service's test reads it through).
-    assert!(page.contains("No passwords, sign-ins or file contents"), "{page}");
+    assert!(page.contains("No passwords, file names or file contents."), "{page}");
     click(&c, "#save-report").await;
     wait_for("the report", 30, || async { report.exists() }).await;
     let zip = std::fs::read(&report).unwrap();
@@ -1358,6 +1357,20 @@ async fn settings_window_through_webdriver() {
         10,
     )
     .await;
+    // Its scrollbar is the app's thin one, not the browser's (white in the
+    // dark theme).
+    let bar = js(
+        &c,
+        "const p = document.querySelector('#dialog pre'); \
+         return [p.offsetWidth - p.clientWidth <= 8, p.scrollHeight > p.clientHeight, getComputedStyle(p, '::-webkit-scrollbar').width, \
+                 getComputedStyle(p, '::-webkit-scrollbar-track').backgroundColor];",
+    )
+    .await;
+    assert_eq!(
+        bar,
+        json!([true, true, "6px", "rgba(0, 0, 0, 0)"]),
+        "the license's scrollbar"
+    );
     shot(&c, "settings-library-license").await;
     click(&c, "#dialog .dialog-buttons .button.primary").await;
     // Kept where it was scrolled while the page refreshes by itself.
@@ -1522,10 +1535,7 @@ async fn settings_window_through_webdriver() {
         "{said}"
     );
     assert!(said.contains("Nothing is deleted from"), "{said}");
-    assert!(
-        said.contains("To add it again, you sign in again."),
-        "{said}"
-    );
+    assert!(said.contains("To add it again, you sign in again."), "{said}");
     assert_no_type_names(&said);
     let order = js(
         &c,
@@ -1645,8 +1655,34 @@ async fn panel_trash_and_quit_against_the_service() {
     // As the tray's click does (the panel hides when it loses focus, and
     // reads the service only while shown).
     js(&c, "window.onPanelShown(); return true;").await;
+    // Its row in the activity says where the file is now, and gives it back
+    // from there (D-136).
+    click(&c, "#tab-activity").await;
+    wait_js(
+        &c,
+        "the row of the deleted file",
+        "return [...document.querySelectorAll('#list .file-row')].some((r) => r.querySelector('.file-name').textContent === 'old.txt' \
+            && r.querySelector('.meta').textContent.startsWith(\"In Arborclone's Trash\") && r.querySelector('[data-part=restore]'));",
+        15,
+    )
+    .await;
+    js(
+        &c,
+        "document.querySelector('#list .file-row [data-part=restore]').click(); return true;",
+    )
+    .await;
+    wait_for("restored from the activity", 20, || async { stub.exists() }).await;
+    wait_js(
+        &c,
+        "the row of the file that is there again",
+        "refresh(); return !document.querySelector('#list .file-row [data-part=restore]') && !!document.querySelector('#list .file-row [data-part=folder]');",
+        15,
+    )
+    .await;
+    std::fs::remove_file(&stub).unwrap();
+    wait_for("trash entry once more", 20, in_trash(1)).await;
     click(&c, "#tab-trash").await;
-    wait_visible(&c, "#list .file-row", 15).await;
+    wait_visible(&c, "#list .file-row[data-key^='trash:']", 15).await;
     assert_eq!(text(&c, "#tab-trash").await, "Trash \u{b7} 1");
     click(&c, "#list .file-row [data-part=restore]").await;
     wait_for("restored", 20, || async { stub.exists() }).await;
@@ -1819,7 +1855,15 @@ async fn screens_for_the_sheet() {
     type_into(&c, "#service-search", "dr").await;
     wait_visible(&c, "#service-list", 10).await;
     shot(&c, "wizard-2-cloud-search-list-open").await;
-    type_into(&c, "#service-search", "").await;
+    // The field's own x: the popular ones are back.
+    click(&c, "#service-search-clear").await;
+    wait_js(
+        &c,
+        "the search is empty and its list closed",
+        "return document.getElementById('service-search').value === '' && document.getElementById('service-list').classList.contains('hidden');",
+        5,
+    )
+    .await;
     click(&c, "#tiles .service-tile[data-type='onedrive']").await;
     click(&c, "#flow-next").await;
     wait_visible(&c, "#signin-waiting", 15).await;

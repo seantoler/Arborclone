@@ -278,6 +278,9 @@ fn row(path: &str, root: &str, drives: &Value, mark: &'static str, why: Option<&
         name,
         meta,
         mark,
+        now: "",
+        trash_id: None,
+        link: None,
     }
 }
 
@@ -314,6 +317,9 @@ fn transfer(t: &Value, drives: &Value) -> FileRow {
         path: String::new(),
         key: format!("moving:{}", t["id"]),
         place: place_in(drives, t["drive_id"].as_i64(), t["path"].as_str().unwrap_or("")),
+        now: "",
+        trash_id: None,
+        link: None,
     }
 }
 

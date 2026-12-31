@@ -234,6 +234,55 @@ function Test-ErrorBox([string]$Class, [string]$Title, [string]$Text, [bool]$Bar
     return -not $Bar -and $Title -notlike '*...'
 }
 
+# Loads what Windows' automation library needs to read classic windows and
+# menus ("Send to" among them), and returns how many such readers it has. The
+# library loads them once, at a program's first question, and finds them only
+# when that question comes from compiled code that names the library: asked by
+# PowerShell itself it can end with none, for good, without a word. Checks D2
+# and D3 then saw no menu at all (round 20261229-135412). So the first
+# question is asked here, and a program that has none stops.
+function Enable-MenuReaders {
+    Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+    if (-not ('ArborcloneDesk.FirstQuestion' -as [type])) {
+        Add-Type -ReferencedAssemblies UIAutomationClient, UIAutomationTypes -TypeDefinition @'
+namespace ArborcloneDesk {
+    using System.Windows.Automation;
+    public static class FirstQuestion {
+        public static void Ask() {
+            AutomationElement.RootElement.FindFirst(TreeScope.Children, new PropertyCondition(AutomationElement.ClassNameProperty, "#32768"));
+        }
+    }
+}
+'@
+    }
+    [ArborcloneDesk.FirstQuestion]::Ask()
+    $n = Get-MenuReaders
+    if ($n -lt 1) { throw 'Windows'' automation library has no readers for classic menus here: no check could see them' }
+    return $n
+}
+
+# How many of those readers the library has now (it tells nobody but itself).
+function Get-MenuReaders {
+    $all = [System.Windows.Automation.AutomationElement].Assembly.GetType('MS.Internal.Automation.ProxyManager')
+    if (-not $all) { return 0 }
+    $field = $all.GetField('_classHandlers', [Reflection.BindingFlags]'NonPublic, Static')
+    if (-not $field) { return 0 }
+    return [int]$field.GetValue($null).Count
+}
+
+# Where to click into Drime's editor after the double click at $LastX, $LastY
+# that opened it. That double click can also mark a word of the page that has
+# just opened ("Save"), and Edge then puts a small menu near it. A click in
+# the middle of the page hit that menu's "Search", and the keys went to
+# another page (check D9a, round 20261229-135412). So: in the text, and well
+# away from where the mouse was, both ways.
+function Get-EditorPoint([int]$Left, [int]$Top, [int]$Right, [int]$Bottom, [int]$LastX, [int]$LastY) {
+    $w = $Right - $Left; $h = $Bottom - $Top
+    $x = $Left + $w * $(if ($LastX -lt $Left + $w / 2) { 0.8 } else { 0.2 })
+    $y = $Top + $h * $(if ($LastY -lt $Top + $h * 0.55) { 0.8 } else { 0.3 })
+    return @([int]$x, [int]$y)
+}
+
 # What tells whether a file was touched: its SHA-256, size and time. The
 # content is never shown.
 function Get-FileStamp([string]$Path) {

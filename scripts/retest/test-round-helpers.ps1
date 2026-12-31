@@ -1304,6 +1304,50 @@ try {
         Need ($m.Total.calls -eq 260 -and $m.Total.told_to_slow_down -eq 2) "restarted with more than before: $($m | ConvertTo-Json -Compress)"
     }
 
+    # Checks D2 and D3 saw no menu in a whole round (20261229-135412).
+    Check 'kit: the desktop checks can read classic menus, whatever is asked first' {
+        $file = Join-Path $base 'menu-readers.ps1'
+        [IO.File]::WriteAllText($file, @'
+param([string]$Kit, [switch]$Without)
+$ErrorActionPreference = 'Stop'
+. $Kit
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+if (-not $Without) { [void](Enable-MenuReaders) }
+# The look for error boxes, which came first in that round.
+$A = [System.Windows.Automation.AutomationElement]
+$c = New-Object System.Windows.Automation.PropertyCondition($A::ClassNameProperty, '#32770')
+foreach ($top in @($A::RootElement | ForEach-Object { try { $_.FindAll([System.Windows.Automation.TreeScope]::Children, $c) } catch { } })) { }
+"READERS $(Get-MenuReaders)"
+'@)
+        $kitFile = Join-Path $PSScriptRoot 'kit-helpers.ps1'
+        $with = "$(& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $file -Kit $kitFile)"
+        Need ($with -match 'READERS (\d+)' -and [int]$Matches[1] -gt 0) "with the kit's first question: '$with'"
+        # The count is worth something only if it can also say none.
+        $without = "$(& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $file -Kit $kitFile -Without)"
+        Need ($without -match 'READERS 0\b') "without it: '$without'"
+        $t = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'desktop-checks.ps1'))
+        $asks = $t.IndexOf('[void](Enable-MenuReaders)')
+        $first = $t.IndexOf('[System.Windows.Automation.')
+        Need ($asks -ge 0 -and $asks -lt $first) 'desktop-checks.ps1 asks the library something before it loads the readers'
+    }
+
+    # Check D9a clicked on Edge's small menu (round 20261229-135412: a page of
+    # 1024 x 768, the menu at 501 to 557 across and 225 to 393 down).
+    Check 'kit: the click into Drime''s editor keeps clear of Edge''s small menu' {
+        . (Join-Path $PSScriptRoot 'kit-helpers.ps1')
+        foreach ($s in @(1024, 768), @(1920, 1080)) {
+            $w = $s[0]; $h = $s[1]
+            foreach ($lx in 0.1, 0.3, 0.5, 0.7, 0.9) { foreach ($ly in 0.2, 0.4, 0.5, 0.6, 0.9) {
+                $p = Get-EditorPoint 0 0 $w $h ([int]($w * $lx)) ([int]($h * $ly))
+                Need ([Math]::Abs($p[0] - $w * $lx) -ge $w * 0.25) "$w x ${h}: the click at $($p -join ',') is beside the last one, at $($w * $lx),$($h * $ly)"
+                Need ([Math]::Abs($p[1] - $h * $ly) -ge $h * 0.2) "$w x ${h}: the click at $($p -join ',') is level with the last one, at $($w * $lx),$($h * $ly)"
+                Need ($p[0] -gt 60 -and $p[0] -lt $w - 60 -and $p[1] -gt 150 -and $p[1] -lt $h - 100) "$w x ${h}: the click at $($p -join ',') is outside the text"
+            } }
+        }
+        $p = Get-EditorPoint 0 0 1024 768 530 420
+        Need (-not ($p[0] -ge 501 -and $p[0] -le 557 -and $p[1] -ge 225 -and $p[1] -le 393)) "the click at $($p -join ',') hits the menu of that round"
+    }
+
     # An installed Arborclone on a person's own computer is theirs (D-097).
     Check 'every script that uses an installed Arborclone runs only in the test machine' {
         . (Join-Path $PSScriptRoot 'test-machine-only.ps1')

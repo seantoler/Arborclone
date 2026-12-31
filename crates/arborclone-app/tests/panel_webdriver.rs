@@ -2266,3 +2266,242 @@ async fn many_files_deleted_at_once_are_answered_with_one_of_two_buttons() {
 
 #[path = "webdriver/feel.rs"]
 mod feel;
+
+// ------------------------------------------------------- the update card
+
+/// D-137: the update card in each of its states, in both themes: what it
+/// says and offers, that each button makes its one call, and that a redraw
+/// each second neither moves the focus nor starts the card's motion again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "drives the tray panel: ARBORCLONE_WEBDRIVER=1, ARBORCLONE_WEBDRIVER_PANEL=1 and --include-ignored"]
+async fn the_update_card_says_what_is_true_and_acts_only_when_clicked() {
+    if !enabled() {
+        return;
+    }
+    const V: &str = "0.1.0-alpha.12";
+    let tmp = arborclone_testdir::tempdir().unwrap();
+    let pipe = format!(r"\\.\pipe\arborclone-panel-update-{}", std::process::id());
+    let now = FIXED_NOW;
+    *UI.lock().unwrap() = json!({});
+    let with = |u: Value| {
+        let mut s = with_menus(busy_two(now));
+        s["status"]["update"] = u;
+        s["update.install"] = json!({ "started": true });
+        s["update.cancel"] = json!({ "cancelled": true });
+        s["update.later"] = json!({});
+        s
+    };
+    let state = Arc::new(Mutex::new(with(Value::Null)));
+    let calls: Calls = Default::default();
+    tokio::spawn(serve(pipe.clone(), state.clone(), calls.clone()));
+    let driver = start_driver(&pipe, tmp.path());
+    let c = session(&driver).await;
+    wait_until("the panel's page", 30, async || {
+        js(&c, "return typeof refresh === 'function' && !!model;").await == json!(true)
+    })
+    .await;
+    js(
+        &c,
+        "window.opened = []; openPage = async (u) => { window.opened.push(u); }; return true;",
+    )
+    .await;
+    let made = |calls: &Calls| -> Vec<(String, Value)> {
+        calls
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(m, _)| m.starts_with("update."))
+            .cloned()
+            .collect()
+    };
+    let click = async |css: &str| {
+        press(&c, css, 0, 1, (0.0, 0.0)).await;
+    };
+    let one_call = async |method: &str, p: Value| {
+        wait_until(method, 10, async || !made(&calls).is_empty()).await;
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        assert_eq!(made(&calls), [(method.to_string(), p)]);
+        calls.lock().unwrap().clear();
+    };
+    let words = async || {
+        // All of it can be read: nothing is cut off with an ellipsis.
+        assert_eq!(
+            js(&c, "return [...document.querySelectorAll('#update .update-title, #update .meta, #update button')].filter(e => e.scrollWidth > e.clientWidth + 1).map(e => e.textContent);").await,
+            json!([])
+        );
+        (
+            text(&c, "#update .update-title").await,
+            text(&c, "#update .update-text .meta").await,
+            texts(&c, "#update button").await,
+        )
+    };
+    let v = || json!({ "version": V });
+
+    for theme in ["dark", "light"] {
+        js(
+            &c,
+            &format!("localStorage.setItem('appearance', '{theme}'); applyTheme(); return true;"),
+        )
+        .await;
+        show_state(&c, &state, with(Value::Null), HOME).await;
+        assert_eq!(
+            js(&c, "return document.getElementById('update').offsetHeight;").await,
+            0,
+            "no card when there is nothing"
+        );
+        let badge = text(&c, "#badge").await;
+
+        // ---- Ready: above the search, never on the bell.
+        show_state(&c, &state, with(json!({"state": "ready", "version": V, "url": "u"})), HOME).await;
+        assert_eq!(
+            words().await,
+            (
+                "Update ready".into(),
+                format!("Version {V}"),
+                vec!["Update now".into(), String::new()]
+            )
+        );
+        assert_eq!(text(&c, "#badge").await, badge);
+        assert_eq!(
+            js(&c, "const u = document.getElementById('update').getBoundingClientRect(); const s = document.getElementById('search-box').getBoundingClientRect(); return u.height > 40 && u.bottom <= s.top && document.querySelector('#update').scrollWidth <= document.querySelector('#update').clientWidth;").await,
+            json!(true)
+        );
+        assert_eq!(
+            js(&c, "return document.querySelector('#update .icon-button').getAttribute('aria-label');").await,
+            "Later"
+        );
+        shot(&c, &format!("{theme}-update-ready")).await;
+        assert_eq!(made(&calls), [], "nothing without a click");
+        click("#update .button").await;
+        one_call("update.install", v()).await;
+        click("#update .icon-button").await;
+        one_call("update.later", v()).await;
+
+        // ---- Waiting, with Cancel, which the second click of a double
+        // click on Update now doesn't press.
+        js(&c, "updateAsked = performance.now() + 60000; return true;").await;
+        let waiting = |u: usize, d: usize| with(json!({"state": "waiting", "version": V, "uploads": u, "downloads": d}));
+        show_state(&c, &state, waiting(2, 0), HOME).await;
+        assert_eq!(
+            words().await,
+            (
+                format!("Updating to {V}"),
+                "Finishing 2 uploads first".into(),
+                vec!["Cancel".into()]
+            )
+        );
+        shot(&c, &format!("{theme}-update-waiting")).await;
+        click("#update .button").await;
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert_eq!(made(&calls), []);
+        js(&c, "updateAsked = -Infinity; document.querySelector('#update .button').focus(); window.moved = 0; document.getElementById('update').addEventListener('animationstart', () => { window.moved++; }); window.was = document.querySelector('#update .button'); return true;").await;
+        for (u, d, says) in [
+            (1, 0, "Finishing 1 upload first"),
+            (1, 1, "Finishing 1 upload and 1 download first"),
+            (0, 3, "Finishing 3 downloads first"),
+            (0, 0, "Finishing the last changes first"),
+        ] {
+            show_state(&c, &state, waiting(u, d), "").await;
+            assert_eq!(words().await.1, says);
+        }
+        assert_eq!(
+            js(
+                &c,
+                "return [window.moved, document.activeElement === window.was, window.was.isConnected];"
+            )
+            .await,
+            json!([0, true, true]),
+            "redrawn in place"
+        );
+        click("#update .button").await;
+        one_call("update.cancel", json!({})).await;
+
+        // ---- Downloading, followed each second, and installing.
+        let at = |p: u64| with(json!({"state": "downloading", "version": V, "percent": p}));
+        show_state(&c, &state, at(41), HOME).await;
+        assert_eq!(
+            words().await,
+            (format!("Updating to {V}"), "Downloading 41%".into(), vec![])
+        );
+        assert_eq!(
+            js(&c, "return document.querySelector('#update > .bar').getAttribute('aria-valuenow');").await,
+            "41"
+        );
+        shot(&c, &format!("{theme}-update-downloading")).await;
+        *state.lock().unwrap() = at(77);
+        let t = Instant::now();
+        wait_until("the next percentage", 5, async || {
+            text(&c, "#update .meta").await == "Downloading 77%"
+        })
+        .await;
+        assert!(t.elapsed() < Duration::from_millis(2500), "{:?}", t.elapsed());
+        show_state(&c, &state, with(json!({"state": "installing", "version": V})), HOME).await;
+        assert_eq!(
+            words().await,
+            (
+                format!("Updating to {V}"),
+                "Arborclone closes and opens again.".into(),
+                vec![]
+            )
+        );
+        assert_eq!(js(&c, "return !!document.querySelector('#update > .bar');").await, json!(false));
+        shot(&c, &format!("{theme}-update-installing")).await;
+
+        // ---- Failed: "Nothing was changed" only when that is so.
+        for (unchanged, says) in [
+            (true, "Nothing was changed.".to_string()),
+            (false, "Version 0.1.0-alpha.11 is still in use.".to_string()),
+        ] {
+            let u = json!({"state": "failed", "version": V, "unchanged": unchanged, "current": "0.1.0-alpha.11"});
+            show_state(&c, &state, with(u), HOME).await;
+            assert_eq!(
+                words().await,
+                (
+                    "The update didn't work".into(),
+                    says,
+                    vec!["Try again".into(), String::new()]
+                )
+            );
+            shot(&c, &format!("{theme}-update-failed-{unchanged}")).await;
+        }
+        click("#update .button").await;
+        one_call("update.install", v()).await;
+        click("#update .icon-button").await;
+        one_call("update.later", v()).await;
+
+        // ---- Done: said once. Seen, it is gone when the panel closes.
+        let done = with(json!({"state": "done", "version": V, "url": "https://example.com/new"}));
+        show_state(&c, &state, done.clone(), "window.opened = []; onPanelShown(); setPage('attention')").await;
+        js(&c, "onPanelHidden(); return true;").await;
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert_eq!(made(&calls), [], "not seen yet, on the other page");
+        show_state(&c, &state, done, "onPanelShown()").await;
+        assert_eq!(
+            words().await,
+            (
+                format!("Updated to {V}"),
+                String::new(),
+                vec!["What's new".into(), String::new()]
+            )
+        );
+        shot(&c, &format!("{theme}-update-done")).await;
+        click("#update .button").await;
+        wait_until("the release's page", 5, async || {
+            js(&c, "return window.opened;").await == json!(["https://example.com/new"])
+        })
+        .await;
+        assert_eq!(made(&calls), []);
+        js(&c, "onPanelHidden(); return true;").await;
+        one_call("update.later", v()).await;
+        js(&c, "onPanelShown(); return true;").await;
+    }
+
+    // Animation effects off: the card is simply there.
+    let still = js(
+        &c,
+        "return [...document.styleSheets].flatMap(s => [...s.cssRules]).filter(r => r.media && r.media.mediaText.includes('reduced-motion')).some(r => [...r.cssRules].some(x => x.selectorText && x.selectorText.includes('.update') && x.style.animationName === 'none'));",
+    )
+    .await;
+    assert_eq!(still, json!(true));
+    c.close().await.unwrap();
+}

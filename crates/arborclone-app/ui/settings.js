@@ -723,7 +723,10 @@ function about() {
     line.className = 'update-line';
     line.replaceChildren(el('span', { text: 'Checking\u2026' }));
     try {
-      updateLine(line, await rpc('update.check'));
+      const found = await rpc('update.check');
+      updateLine(line, found);
+      // The button is Update now from here on.
+      if (found && found.version) await refresh();
     } catch (e) {
       line.className = 'update-line tone-danger';
       line.replaceChildren(el('span', { text: `Could not check: ${errorText(e)}` }));

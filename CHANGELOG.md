@@ -2,6 +2,21 @@
 
 What changed for people who use Arborclone. The release notes on the [Releases page](https://github.com/seantoler/Arborclone/releases) say the same in fewer words, with how to install.
 
+## Not released yet
+
+### New
+
+- **A calmer panel.** A drive's folder, its page on the web and its menu are icons that show when you point at it, also with the drive folded. The files in a drive, in All activity and in search have **Show in folder** and a menu the same way.
+- **Needs attention**, **Could not upload** and **Changed in two places** are links: a click shows what it is about.
+- A file you deleted can be restored from its line in the activity, and a file that is gone says so.
+- Tabs, sections, steps and questions move into place. With "Animation effects" off in Windows, nothing moves.
+- Shorter wording everywhere.
+
+### Fixed
+
+- "Read me - Arborclone was removed.txt" goes away by itself when Arborclone is installed again and uses that folder. If you changed what it says, it stays.
+- The scrollbar of a license was white in the dark theme.
+
 ## 0.1.0-alpha.5 (29 December 2026)
 
 Changes since 0.1.0-alpha.4 (23 December 2026).

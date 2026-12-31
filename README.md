@@ -52,7 +52,7 @@ Arborclone hasn't been submitted to Google for review yet. Until Google has veri
 
 Click the Arborclone icon near the clock to open the panel. It shows:
 
-- **Cloud drives**: each drive and what it is doing. Click a drive for its recent files, and **•••** for **Refresh**, **Pause**, **Details…**, **Disconnect…** and **Remove…**.
+- **Cloud drives**: each drive and what it is doing. Point at a drive for **Open folder**, **Open on the web** and **•••**, with **Refresh**, **Pause**, **Details…**, **Disconnect…** and **Remove…**. Click it for its recent files.
 - **All activity**: what is syncing now, and what was synced lately.
 - **Trash**: files you deleted here that are still in the cloud (see [Deleting files](#deleting-files-and-arborclones-trash)).
 - **Search your files**: finds files and folders by name in all your cloud drives, also those that are only in the cloud.

@@ -43,7 +43,7 @@ Each check ends as one of:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File C:\Users\Public\arborclone-retest-kit\installer-check.ps1
-powershell -ExecutionPolicy Bypass -File C:\Users\Public\arborclone-retest-kit\installer-check.ps1 -Setup C:\Users\Public\Downloads\Arborclone-0.1.0-alpha.1-windows-x64-setup.exe -AlsoUninstall
+powershell -ExecutionPolicy Bypass -File C:\Users\Public\arborclone-retest-kit\installer-check.ps1 -Setup C:\Users\Public\Downloads\Arborclone-0.1.0-alpha.5-windows-x64-setup.exe -AlsoUninstall
 ```
 
 `-Setup <path>` names the installer to check. Left out, the newest `Arborclone-*-windows-x64-setup.exe` in `C:\Users\Public\Downloads` is used, then the newest in `C:\Users\Public`, then in the account's own Downloads folder; the script prints which one it took. If there is none it says what it needs and ends with exit code 2. It never stops to ask. Other options: `-AlsoUninstall` (also uninstall, keeping settings, and install again), `-AllowUnsigned` (a pull request's build), `-OutRoot <folder>` (where the report folder goes; default `C:\Users\Public`).
@@ -106,10 +106,10 @@ The mark is written by `vm-run.ps1 -MarkThrowawayAccounts`, never by the kit its
 
 ```powershell
 # a build made on this PC from a branch (not signed), on one-folder drives
-powershell -ExecutionPolicy Bypass -File scripts\retest\vm-run.ps1 -Snapshot "<snapshot>" -Installer target\release\bundle\nsis\Arborclone_0.1.0-alpha.1_x64-setup.exe
+powershell -ExecutionPolicy Bypass -File scripts\retest\vm-run.ps1 -Snapshot "<snapshot>" -Installer target\release\bundle\nsis\Arborclone_0.1.0-alpha.5_x64-setup.exe
 
 # a signed installer from a Windows release run, on whole clouds and then on one-folder drives
-powershell -ExecutionPolicy Bypass -File scripts\retest\vm-run.ps1 -Snapshot "<snapshot>" -Installer C:\Users\<you>\Downloads\Arborclone-0.1.0-alpha.1-windows-x64-setup.exe -Mode Both -LargeFile
+powershell -ExecutionPolicy Bypass -File scripts\retest\vm-run.ps1 -Snapshot "<snapshot>" -Installer C:\Users\<you>\Downloads\Arborclone-0.1.0-alpha.5-windows-x64-setup.exe -Mode Both -LargeFile
 
 # the last round before a release: nothing takes turns
 powershell -ExecutionPolicy Bypass -File scripts\retest\vm-run.ps1 -Snapshot "<snapshot>" -Installer <signed setup.exe> -Mode Both -LargeFile -BothModes
@@ -119,7 +119,7 @@ powershell -ExecutionPolicy Bypass -File scripts\retest\vm-run.ps1 -Snapshot "<s
 
 **The time sheet (D-106).** Each round leaves `time-sheet.txt` beside `summary.txt`: per check, by how many minutes it made the round longer, when it last failed and why, and the last real fault in Arborclone it caught. The rounds' own files say when a check failed; what the failure was is in `caught.csv` here. **After a round with a failure, once it is explained, add a line:** the check, the round's folder name, the cause (`program`, `kit`, `cloud` or `unknown`) and a few words. No names, addresses or IDs from the logs.
 
-**Where rounds start.** Since 25 Dec: `-Snapshot "Agent - Arborclone alpha.4 installed, Drime website signed in (25 Dec)"`, which is "Agent - Arborclone alpha.4 installed" (23 Dec, kept) with Edge signed in to Drime's website for D9a and D9b: the published 0.1.0-alpha.4 installed over "Agent - Arborclone alpha.3 installed (15 Dec)", with the one-folder drives connected. The alpha.3 snapshot is kept for the upgrade over alpha.3. For the upgrade from Synclone alpha.2 (the take-over), start from "Agent - alpha.2 installed, Windows updated (13 Dec)" instead; the alpha.2 snapshots are kept for that.
+**Where rounds start.** Since 29 Dec: `-Snapshot "Agent - Arborclone alpha.5 installed, Drime website signed in (29 Dec)"`: the published 0.1.0-alpha.5 installed over "Agent - Arborclone alpha.4 installed, Drime website signed in (25 Dec)", with the one-folder drives connected and Edge signed in to Drime's website for D9a and D9b. The alpha.4 snapshot is kept for the upgrade over alpha.4, and "Agent - Arborclone alpha.3 installed (15 Dec)" for the one over alpha.3. For the upgrade from Synclone alpha.2 (the take-over), start from "Agent - alpha.2 installed, Windows updated (13 Dec)" instead; the alpha.2 snapshots are kept for that.
 
 What it does, in order: restores the snapshot; waits for tester's desktop; copies in the installer and this folder; installs silently; connects the test drives from the sign-ins the machine already has (no browser); runs `installer-check.ps1`, `retest.ps1` and `desktop-checks.ps1` on tester's desktop; copies every report folder to `target\vm-runs\<time>`; prints the summary (also `summary.txt` there; `run.txt` is everything it printed, written as it goes). Exit code 0 only if nothing failed.
 

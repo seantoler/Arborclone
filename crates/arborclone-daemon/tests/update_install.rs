@@ -483,11 +483,10 @@ async fn running_uploads_finish_first_and_cancel_works_until_then() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_file_not_uploaded_yet_is_uploaded_after_the_update() {
     let mut t = Test::new("saved").await;
-    let folder = PathBuf::from(
+    let folder =
         t.d.engine
             .provider
-            .content_path(&t.d.engine.drives().unwrap()[0], &RelPath::root()),
-    );
+            .content_path(&t.d.engine.drives().unwrap()[0], &RelPath::root());
     // Known, and waiting for its turn.
     std::fs::write(folder.join("before.txt"), "saved before").unwrap();
     scan(&t.d).await;

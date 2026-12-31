@@ -2975,6 +2975,12 @@ pub fn log_to_files(logs: &Path) {
     let _ = LOG_FILE.set(Arc::new(logfiles::DailyLog::new(logs, "daemon")));
 }
 
+/// The update's helper has a log of its own beside it, since the service
+/// writes to its log at the same time.
+pub fn log_update_to_files(logs: &Path) {
+    let _ = LOG_FILE.set(Arc::new(logfiles::DailyLog::new(logs, "update")));
+}
+
 /// Entry point used by both `arborclone-daemon` and `arborclonectl daemon`.
 pub async fn run_from_env() -> Result<()> {
     run_service(

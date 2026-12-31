@@ -181,6 +181,20 @@ Var MultiUser.InstallMode ; "AllUsers" or "CurrentUser", as MultiUser.nsh names 
   {{/each}}
 !macroend
 
+; The same and the uninstaller, in the order the new ones take their places:
+; the program itself last, so its version says whether all of them did.
+!macro APP_EACH_SWAPPED_FILE function
+  StrCpy $AppFileBit 1
+  {{#each resources}}
+    !insertmacro APP_PROGRAM_FILE ${function} "$INSTDIR\\{{this.[1]}}"
+  {{/each}}
+  {{#each binaries}}
+    !insertmacro APP_PROGRAM_FILE ${function} "$INSTDIR\\{{this}}"
+  {{/each}}
+  !insertmacro APP_PROGRAM_FILE ${function} "$INSTDIR\uninstall.exe"
+  !insertmacro APP_PROGRAM_FILE ${function} "$INSTDIR\${MAINBINARYNAME}.exe"
+!macroend
+
 Name "${PRODUCTNAME}"
 BrandingText "${COPYRIGHT}"
 OutFile "${OUTFILE}"
@@ -606,12 +620,37 @@ Function AppDirectoryLeave
   ${EndIf}
 FunctionEnd
 
+; Ours: the install stops here, with a text for the window. The window of an
+; update closes by itself: its helper waits for the end and Arborclone's own
+; panel says what happened.
+!macro APP_STOP_INSTALL text
+  SetErrorLevel 2
+  ${If} $UpdateMode = 1
+  ${AndIf} $PassiveMode = 1
+    Call AppGiveUpInstall
+    Quit
+  ${EndIf}
+  Abort "${text}"
+!macroend
+
 ; Ours: an install over a copy that is given up leaves that copy as it was,
 ; running again if it was running.
 Function AppGiveUpInstall
+  SetOutPath $TEMP
+  !insertmacro APP_EACH_SWAPPED_FILE AppDropBeside
+  {{#each resources_ancestors}}
+  RMDir "$INSTDIR\\{{this}}"
+  {{/each}}
+  RMDir "$INSTDIR"
   ${If} $AppWasOpen = 1
+    StrCpy $AppWasOpen 0
     nsis_tauri_utils::RunAsUser "$INSTDIR\${MAINBINARYNAME}.exe" "--background"
   ${EndIf}
+FunctionEnd
+
+; However it failed (a full disk, say).
+Function .onInstFailed
+  Call AppGiveUpInstall
 FunctionEnd
 
 Section Install
@@ -621,12 +660,38 @@ Section Install
   Call AppLookAtFolder
   ${If} $AppBlockedFile != ""
     !insertmacro WriteErrorToConsole "$AppBlockedFile is not ${PRODUCTNAME}'s and would be replaced. Choose another folder.$\n"
-    SetErrorLevel 2
-    Abort "This folder already has a file that ${PRODUCTNAME} would replace: $AppBlockedFile"
+    !insertmacro APP_STOP_INSTALL "This folder already has a file that ${PRODUCTNAME} would replace: $AppBlockedFile"
   ${EndIf}
+  ; Everything new is written beside the old files, while a copy that is
+  ; here still runs; nothing of it is replaced yet (D-137).
+  StrCpy $AppWasOpen 0
+  StrCpy $AppNotPutBack 0
+  SetOutPath $INSTDIR
+  !insertmacro APP_EACH_SWAPPED_FILE AppDropBeside
+  File "/oname=${MAINBINARYNAME}.exe${APP_NEW}" "${MAINBINARYSRCPATH}"
+
+  ; Resources
+  {{#each resources_dirs}}
+    CreateDirectory "$INSTDIR\\{{this}}"
+  {{/each}}
+  {{#each resources}}
+    File /a "/oname={{this.[1]}}${APP_NEW}" "{{no-escape @key}}"
+  {{/each}}
+
+  ; External binaries
+  {{#each binaries}}
+    File /a "/oname={{this}}${APP_NEW}" "{{no-escape @key}}"
+  {{/each}}
+
+  ; The uninstaller
+  ClearErrors
+  WriteUninstaller "$INSTDIR\uninstall.exe${APP_NEW}"
+  ${If} ${Errors}
+    !insertmacro APP_STOP_INSTALL "The new files could not be written. Nothing was changed."
+  ${EndIf}
+
   ; A copy that is here already: closed without asking (N1), and each of
   ; its files must be free to be replaced.
-  StrCpy $AppWasOpen 0
   ${Do}
     ${If} ${FileExists} "$INSTDIR\${MAINBINARYNAME}.exe"
       !insertmacro AppCloseApp "$INSTDIR\${MAINBINARYNAME}.exe"
@@ -647,8 +712,7 @@ Section Install
     ${OrIf} $PassiveMode = 1
       Call AppGiveUpInstall
       !insertmacro WriteErrorToConsole "$AppBlockedFile cannot be replaced. It is open in: $AppOthers. Nothing was changed.$\n"
-      SetErrorLevel 2
-      Abort "$AppBlockedFile cannot be replaced. It is open in: $AppOthers. Nothing was changed."
+      !insertmacro APP_STOP_INSTALL "$AppBlockedFile cannot be replaced. It is open in: $AppOthers. Nothing was changed."
     ${EndIf}
     MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "This file cannot be replaced, because another program has it open:$\r$\n$AppBlockedFile$\r$\n$\r$\nOpen in: $AppOthers$\r$\n$\r$\nClose that program, then choose Retry. If you choose Cancel, ${PRODUCTNAME} stays as it was." IDRETRY app_try_again
     Call AppGiveUpInstall
@@ -657,27 +721,28 @@ Section Install
     app_try_again:
   ${Loop}
 
-  SetOutPath $INSTDIR
-
   !ifmacrodef NSIS_HOOK_PREINSTALL
     !insertmacro NSIS_HOOK_PREINSTALL
   !endif
 
-  ; Copy main executable
-  File "${MAINBINARYSRCPATH}"
-
-  ; Copy resources
-  {{#each resources_dirs}}
-    CreateDirectory "$INSTDIR\\{{this}}"
-  {{/each}}
-  {{#each resources}}
-    File /a "/oname={{this.[1]}}" "{{no-escape @key}}"
-  {{/each}}
-
-  ; Copy external binaries
-  {{#each binaries}}
-    File /a "/oname={{this}}" "{{no-escape @key}}"
-  {{/each}}
+  ; Each new file takes its place; one that can't takes the others back.
+  StrCpy $AppBlockedFile ""
+  StrCpy $AppAddedBits 0
+  !insertmacro APP_EACH_SWAPPED_FILE AppSwapIn
+  ${If} $AppBlockedFile != ""
+    ${If} $AppOthers == ""
+      StrCpy $AppOthers "Another program"
+    ${EndIf}
+    !insertmacro APP_EACH_SWAPPED_FILE AppSwapBack
+    StrCpy $0 "Nothing was changed."
+    ${If} $AppNotPutBack = 1
+      StrCpy $0 "Some files are new already: install ${PRODUCTNAME} again when that program is closed."
+    ${EndIf}
+    Call AppGiveUpInstall
+    !insertmacro WriteErrorToConsole "$AppBlockedFile cannot be replaced. It is open in: $AppOthers. $0$\n"
+    !insertmacro APP_STOP_INSTALL "$AppBlockedFile cannot be replaced. It is open in: $AppOthers. $0"
+  ${EndIf}
+  !insertmacro APP_EACH_SWAPPED_FILE AppDropBeside
 
   ; Create file associations
   {{#each file_associations as |association| ~}}
@@ -693,9 +758,6 @@ Section Install
     WriteRegStr SHCTX "Software\Classes\\{{protocol}}\DefaultIcon" "" "$\"$INSTDIR\${MAINBINARYNAME}.exe$\",0"
     WriteRegStr SHCTX "Software\Classes\\{{protocol}}\shell\open\command" "" "$\"$INSTDIR\${MAINBINARYNAME}.exe$\" $\"%1$\""
   {{/each}}
-
-  ; Create uninstaller
-  WriteUninstaller "$INSTDIR\uninstall.exe"
 
   ; Save $INSTDIR in registry for future installations
   WriteRegStr SHCTX "${MANUPRODUCTKEY}" "" $INSTDIR
@@ -873,6 +935,8 @@ Section Uninstall
   StrCpy $AppBlockedFile ""
   StrCpy $AppLeftBy ""
   !insertmacro APP_EACH_PROGRAM_FILE un.AppDeleteFile
+  ; What an install that was stopped halfway left beside them.
+  !insertmacro APP_EACH_SWAPPED_FILE un.AppDropBeside
 
   ; Delete app associations
   {{#each file_associations as |association| ~}}

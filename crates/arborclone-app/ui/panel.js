@@ -514,6 +514,7 @@ function render() {
   show('list', m.set_up && !s);
   show('first-run', !m.set_up);
   $('first-run-root').textContent = m.sync_root || '';
+  renderUpdate(m.update);
 
   if (onAttention) renderNotices(m);
   else if (m.set_up && tab === 'drives') redraw($('list'), m.drives.map(driveLine));
@@ -546,6 +547,44 @@ function render() {
   $('status-bar').replaceChildren(...(bar ? [progressBar(f.bar, f.text)] : []));
   $('pause').textContent = f.button === 'resume' ? 'Resume all' : 'Pause all';
   snapMark();
+}
+
+// The update card (DESIGN.md section 12): ready, waiting for what is under
+// way, downloading, installing, done or failed.
+let updateAsked = -Infinity;
+let updatedTo = null;
+function renderUpdate(u) {
+  const box = $('update');
+  const on = !!u && !!u.state;
+  show('update', on);
+  if (!on) return;
+  const start = () => {
+    updateAsked = performance.now();
+    rpc('update.install', { version: u.version }).then(refresh, fail);
+  };
+  const [title, more] = updateWords(u);
+  const mark = el('span', { class: 'update-mark' });
+  mark.append(icon(u.state === 'failed' ? 'warning' : 'leaf'));
+  const text = el('div', { class: 'update-text' }, el('div', { class: 'update-title', text: title }));
+  if (more) text.append(el('div', { class: 'meta', text: more }));
+  // Each button is a node of its own, so none turns into another one under
+  // the pointer.
+  const acts = el('div', { class: 'update-actions' });
+  const add = (part, b) => { b.dataset.part = part; acts.append(b); };
+  if (u.state === 'ready') add('start', button('primary', 'Update now', start));
+  // The second click of a double click on Update now is not a Cancel.
+  if (u.state === 'waiting') add('cancel', button('ghost', 'Cancel', () => { if (performance.now() - updateAsked > 600) rpc('update.cancel').then(refresh, fail); }));
+  if (u.state === 'failed') add('again', button('secondary', 'Try again', start));
+  if (u.state === 'done' && u.url) add('news', button('ghost', "What's new", () => openPage(u.url).catch(fail)));
+  if (!updateBusy(u)) add('later', iconButton('x', u.state === 'ready' ? 'Later' : 'Dismiss', () => { updatedTo = null; rpc('update.later', { version: u.version }).then(refresh, fail); }));
+  const nodes = [mark, text, acts];
+  if (u.state === 'downloading') nodes.push(progressBar(u.percent, more));
+  box.className = `update ${u.state}`;
+  redraw(box, nodes);
+  // Its steps are followed each second; the others every three.
+  if (updateBusy(u)) soon();
+  // Said once: it is gone the next time the panel opens.
+  updatedTo = u.state === 'done' && page === 'home' && shown ? u.version : null;
 }
 
 function renderActivity(m) {
@@ -866,6 +905,10 @@ window.onPanelHidden = () => {
   hideTip();
   if (dialogOpen()) closeDialog();
   stopMotion();
+  if (updatedTo) {
+    rpc('update.later', { version: updatedTo }).then(refresh, () => {});
+    updatedTo = null;
+  }
   // Opens at home next time.
   page = 'home';
 };

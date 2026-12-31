@@ -84,11 +84,26 @@ Section
   ${ElseIf} $3 == theirs
     Push $1
     Call AppCheckNotTheirs
+  ${ElseIf} $3 == swap
+    ; Three files, as the installer does it: the file, then two beside it.
+    StrCpy $AppAddedBits 0
+    StrCpy $AppNotPutBack 0
+    !macro TEST_EACH function
+      StrCpy $AppFileBit 1
+      !insertmacro APP_PROGRAM_FILE ${function} "$1\a.txt"
+      !insertmacro APP_PROGRAM_FILE ${function} "$1\b.txt"
+      !insertmacro APP_PROGRAM_FILE ${function} "$1\c.txt"
+    !macroend
+    !insertmacro TEST_EACH AppSwapIn
+    ${If} $AppBlockedFile != ""
+      !insertmacro TEST_EACH AppSwapBack
+    ${EndIf}
+    !insertmacro TEST_EACH AppDropBeside
   ${ElseIf} $3 == uninstaller
     WriteUninstaller $1
   ${EndIf}
   FileOpen $5 $2 w
-  FileWriteUTF16LE /BOM $5 "ours=$AppOursCount$\r$\nothers=$AppOthers$\r$\nblocked=$AppBlockedFile$\r$\nwasopen=$AppWasOpen$\r$\nregisters=$4$R4$\r$\n"
+  FileWriteUTF16LE /BOM $5 "ours=$AppOursCount$\r$\nothers=$AppOthers$\r$\nblocked=$AppBlockedFile$\r$\nwasopen=$AppWasOpen$\r$\nregisters=$4$R4$\r$\nnotputback=$AppNotPutBack$\r$\n"
   FileClose $5
 SectionEnd
 Section Uninstall
@@ -99,6 +114,8 @@ Section Uninstall
   Call un.AppDeleteFile
   Push "x"
   Call un.AppDeleteLeftFile
+  Push "x"
+  Call un.AppDropBeside
 SectionEnd
 Section
   Goto over
@@ -144,6 +161,32 @@ SectionEnd
     Check ($r.blocked -eq "$else\plain.exe") "a file that says nothing is theirs ('$($r.blocked)')"
     $r = Run theirs "$else\not there.exe"
     Check ($r.blocked -eq '') 'a file that is not there belongs to nobody'
+
+    # New files take the places of the old ones, all or none (D-137).
+    $swap = Join-Path $dir 'swap'
+    function Reset-Swap([string[]]$Old) {
+        Remove-Item -LiteralPath $swap -Recurse -Force -ErrorAction SilentlyContinue
+        [void](New-Item -ItemType Directory $swap)
+        foreach ($n in $Old) { [IO.File]::WriteAllText("$swap\$n.txt", "old $n") }
+        foreach ($n in 'a', 'b', 'c') { [IO.File]::WriteAllText("$swap\$n.txt.update-new", "new $n") }
+    }
+    function Get-Swap { @(Get-ChildItem -LiteralPath $swap | Sort-Object Name | ForEach-Object { "$($_.Name)=$([IO.File]::ReadAllText($_.FullName))" }) -join '; ' }
+    Reset-Swap 'a', 'b', 'c'
+    [IO.File]::WriteAllText("$swap\b.txt.update-old", 'of an earlier, stopped install')
+    $r = Run swap $swap
+    Check ($r.blocked -eq '' -and $r.registers -eq 'fourrfour' -and (Get-Swap) -eq 'a.txt=new a; b.txt=new b; c.txt=new c') "all three are new ($(Get-Swap))"
+    Reset-Swap 'a', 'c'
+    $r = Run swap $swap
+    Check ($r.blocked -eq '' -and (Get-Swap) -eq 'a.txt=new a; b.txt=new b; c.txt=new c') "also one that was not there before ($(Get-Swap))"
+    Reset-Swap 'a', 'c'
+    $h = [IO.File]::Open("$swap\c.txt", 'Open', 'Read', 'Read')
+    try { $r = Run swap $swap } finally { $h.Close() }
+    Check ($r.blocked -eq "$swap\c.txt" -and $r.notputback -eq '0' -and (Get-Swap) -eq 'a.txt=old a; c.txt=old c') "one that is held takes the others back ($(Get-Swap))"
+    # The power fails between two swaps: each file is a whole one.
+    Reset-Swap 'a', 'b', 'c'
+    Remove-Item "$swap\c.txt.update-new"
+    $r = Run swap $swap
+    Check ($r.blocked -eq "$swap\c.txt" -and (Get-Swap) -eq 'a.txt=old a; b.txt=old b; c.txt=old c') "one that is missing takes the others back ($(Get-Swap))"
 
     $a = Start-It $exe; $b = Start-It $exe
     $other = Start-It "$else\Backup Helper.exe" $exe

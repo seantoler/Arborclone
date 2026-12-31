@@ -155,8 +155,10 @@ enum Act {
     GiveUp,
     /// Stopped after it laid its files ready.
     StopWhileStaging,
-    /// Stopped after rclone was replaced.
+    /// Stopped after rclone was replaced, its old file still beside it.
     StopHalfway,
+    /// The same, with no old file to go back to.
+    BreakRclone,
     /// Windows asks, and the answer is no.
     Refuse,
 }
@@ -252,10 +254,16 @@ impl Machine for Shared {
             }
             Act::GiveUp => return Ok(Ran::Exited(2)),
             Act::StopWhileStaging => {
-                std::fs::write(pc.dir.join("rclone.exe.new"), NEW).unwrap();
-                std::fs::write(pc.dir.join(format!("{}.new", job::program_name())), "half").unwrap();
+                std::fs::write(pc.dir.join(format!("rclone.exe{}", job::NEW)), NEW).unwrap();
+                std::fs::write(pc.dir.join(format!("{}{}", job::program_name(), job::NEW)), "half").unwrap();
             }
-            Act::StopHalfway => pc.write("rclone.exe", NEW),
+            Act::StopHalfway => {
+                let old = format!("rclone.exe{}", job::OLD);
+                std::fs::rename(pc.dir.join("rclone.exe"), pc.dir.join(old)).unwrap();
+                pc.write("rclone.exe", NEW);
+                std::fs::write(pc.dir.join(format!("{}{}", job::program_name(), job::NEW)), NEW).unwrap();
+            }
+            Act::BreakRclone => pc.write("rclone.exe", NEW),
             Act::Refuse => return Ok(Ran::Refused),
         }
         if self.0.kill.load(SeqCst) {
@@ -631,7 +639,7 @@ async fn never_an_older_version_nor_the_same_one() {
 async fn an_installer_that_fails_leaves_the_old_version_and_the_card_tells_the_truth() {
     let t = Test::new("fails").await;
     let before = job::program_files(&t.pc.dir).unwrap();
-    for act in [Act::GiveUp, Act::StopWhileStaging] {
+    for act in [Act::GiveUp, Act::StopWhileStaging, Act::StopHalfway] {
         *t.pc.act.lock().unwrap() = act;
         t.click().await;
         assert_eq!(t.until("failed").await["unchanged"], json!(true), "{act:?}");
@@ -642,7 +650,7 @@ async fn an_installer_that_fails_leaves_the_old_version_and_the_card_tells_the_t
         );
         assert_eq!(t.pc.calls().last().unwrap(), "open", "{act:?}: it runs again");
     }
-    *t.pc.act.lock().unwrap() = Act::StopHalfway;
+    *t.pc.act.lock().unwrap() = Act::BreakRclone;
     t.click().await;
     let c = t.until("failed").await;
     assert_eq!(c["unchanged"], json!(false));
@@ -674,7 +682,8 @@ async fn the_next_start_finds_out_how_a_cut_off_update_ended() {
     for (act, state, unchanged) in [
         (Act::GiveUp, "failed", json!(true)),
         (Act::StopWhileStaging, "failed", json!(true)),
-        (Act::StopHalfway, "failed", json!(false)),
+        (Act::StopHalfway, "failed", json!(true)),
+        (Act::BreakRclone, "failed", json!(false)),
     ] {
         let mut t = Test::new(&format!("cut-{act:?}")).await;
         *t.pc.act.lock().unwrap() = act;

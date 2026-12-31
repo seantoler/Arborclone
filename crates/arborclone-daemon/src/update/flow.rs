@@ -181,6 +181,8 @@ impl Updates {
 
     /// At the service's start: how an update that closed the last one ended.
     pub(crate) fn settle_at_start(&self, db: &Db) {
+        #[cfg(feature = "update-stand-in")]
+        tracing::warn!("{}", super::expected::MARK);
         let folder = self.folder();
         if !folder.exists() {
             return;
@@ -503,12 +505,25 @@ impl Daemon {
         let mut at_work = m.start_helper(&folder)?;
         // Usually the installer closes this service now.
         loop {
-            if let Some(e) = Ended::read(&folder)? {
-                return Ok(e);
-            }
-            if !at_work() {
-                return job::ended(&folder, &u.current)?
-                    .ok_or_else(|| anyhow!("the update's helper gave no answer").into());
+            let answer = if at_work() {
+                Ended::read(&folder)
+            } else {
+                job::ended(&folder, &u.current)
+                    .and_then(|e| e.map(Some).ok_or_else(|| anyhow!("the update's helper gave no answer")))
+            };
+            match answer {
+                Ok(Some(e)) => return Ok(e),
+                Ok(None) => {}
+                // An installer may have run: what is there now decides
+                // what the card may say.
+                Err(e) => {
+                    tracing::warn!("the update's answer: {e:#}");
+                    return Ok(Ended {
+                        version: version.into(),
+                        url: job.url.clone(),
+                        how: job::look(&job, Some(&u.current)),
+                    });
+                }
             }
             self.update_pause(u).await?;
         }

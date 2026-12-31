@@ -13,6 +13,10 @@ publish = false
 name = "Arborclone"
 path = "src/main.rs"
 
+[features]
+# Builds for the test machine only (docs/plans/updater.md).
+update-stand-in = ["arborclone-daemon/update-stand-in"]
+
 [dependencies]
 anyhow.workspace = true
 dirs.workspace = true

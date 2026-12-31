@@ -93,6 +93,10 @@ pub const UI_METHODS: &[&str] = &[
     // The new-version check (SERVICE-BATCH 3.4).
     "update.check",
     "update.noted",
+    // The update card (docs/plans/updater.md); nothing without a click.
+    "update.install",
+    "update.cancel",
+    "update.later",
     "transfers.finished",
     "pause_all",
     "resume_all",

@@ -15,9 +15,10 @@ use sha2::{Digest, Sha256};
 
 use super::Version;
 
-/// What the installer writes beside each program file before it swaps them
-/// (windows\program-files.nsh).
-const STAGED: &str = ".new";
+/// What the installer lays beside each program file while it swaps them:
+/// the new one before, the old one after (windows\program-files.nsh).
+pub const NEW: &str = ".update-new";
+pub const OLD: &str = ".update-old";
 
 /// How this copy is installed.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -204,15 +205,34 @@ fn try_lock(folder: &Path) -> Result<Option<std::fs::File>> {
     Ok(Some(f))
 }
 
-/// Look at what is there now. What the installer had laid ready and did not
-/// use goes away first, where this person may delete it.
-fn look(job: &Job, version_now: Option<&str>) -> How {
+/// Look at what is there now. The program itself is swapped last, so its
+/// version says whether all of them were. If they were not, what the
+/// installer had swapped is taken back, and what it had laid ready goes,
+/// where this person may do that.
+pub(super) fn look(job: &Job, version_now: Option<&str>) -> How {
     let parsed = |v: &str| Version::parse(v);
-    if version_now.and_then(parsed).is_some_and(|v| Some(v) == parsed(&job.version)) {
-        return How::Done;
+    let done = version_now.and_then(parsed).is_some_and(|v| Some(v) == parsed(&job.version));
+    for (name, sum) in &job.before {
+        let beside = |e: &str| job.dir.join(format!("{name}{e}"));
+        let old = beside(OLD);
+        let _ = std::fs::remove_file(beside(NEW));
+        if !old.exists() {
+            continue;
+        }
+        let place = job.dir.join(name);
+        if !done && sha256_of(&place).ok().as_ref() != Some(sum) {
+            // Only what was there before the update.
+            if sha256_of(&old).ok().as_ref() == Some(sum) {
+                if let Err(e) = std::fs::rename(&old, &place) {
+                    tracing::warn!("update: {} can't be put back: {e}", place.display());
+                }
+            }
+            continue;
+        }
+        let _ = std::fs::remove_file(&old);
     }
-    for name in job.before.keys() {
-        let _ = std::fs::remove_file(job.dir.join(format!("{name}{STAGED}")));
+    if done {
+        return How::Done;
     }
     match program_files(&job.dir) {
         Ok(now) if now == job.before => How::FailedUnchanged,

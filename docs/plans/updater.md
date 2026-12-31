@@ -47,13 +47,13 @@ The published one, started with `/P /UPDATE`: only its small progress window.
 
 Which of the two applies comes from the uninstall entry that belongs to the running program's folder. A copy without one (a developer build, a copied folder) gets no Update now.
 
-**Changed in the installer:** today it closes Arborclone and then writes its files one after another over the old ones. Stopped halfway, that leaves a half-written program. From now on it first writes every new file beside the old one (`….new`) while Arborclone still runs. Then it closes Arborclone, and swaps the files one by one with a single step of Windows each, `Arborclone.exe` last. If a swap is refused, the ones before it are taken back. This also serves people who start the installer themselves.
+**Changed in the installer:** today it closes Arborclone and then writes its files one after another over the old ones. Stopped halfway, that leaves a half-written program. From now on it first writes every new file beside the old one (`….update-new`) while Arborclone still runs. Then it closes Arborclone, and swaps the files one by one with a single step of Windows each, `Arborclone.exe` last. The old files stay beside them (`….update-old`) until all are swapped. If a swap is refused, the ones before it are taken back. This also serves people who start the installer themselves. During an update its window closes by itself when it gives up, because the helper waits for it.
 
 | Stopped or failed … | What is there |
 |---|---|
 | while it writes the new files | the old version, still running |
 | after Arborclone was closed, before the swap | the old version; the helper starts it |
-| between two swaps (milliseconds) | the old `Arborclone.exe` with a new rclone beside it, which works; the card doesn't say "Nothing was changed" |
+| between two swaps (milliseconds) | the helper puts the old files back. For a copy for everyone it has no right to: then the old `Arborclone.exe` runs with a new rclone beside it, and the card doesn't say "Nothing was changed" |
 | after `Arborclone.exe` was swapped | the new version |
 
 Settings, sign-ins, records and the folder's registration aren't touched by an update, as before (`/UPDATE`, D-044).
@@ -64,7 +64,9 @@ The installer closes the service and the app, so neither can wait for it. The he
 
 - the program is the wanted version: **done**;
 - every file is as before: **failed, nothing changed**;
-- anything else: **failed**, with other words on the card: "Arborclone may be incomplete. Get the installer from the website."
+- anything else: **failed**, with other words on the card: "Version … is still in use."
+
+Files that the installer had swapped are put back first, when the old ones are still beside them and are, by their checksums, the ones from before.
 
 If the helper is stopped too (the power fails), the next start of the service finds the written job without an answer and compares the same way.
 

@@ -1675,3 +1675,17 @@ The owner's rules of 30 Dec ("Feel batch - rules.md") say how the panel's rows, 
 - **Restore on a file whose folder is in the Trash** restores that whole entry, as the Trash tab does: the Trash has no smaller piece.
 - **Animation effects off:** everything is at its end at once, and the lit border on an item that "Needs attention" led to is there without fading in.
 - **"Read me - Arborclone was removed.txt"** is taken away at each start with that folder, only when it is a plain file whose bytes are the uninstaller's to the last one, and nobody can write to it between the look and the removal. The uninstaller never writes over a file of that name. Its words now stand in one place in the code (`uninstall_note.rs`), because a changed text would make older notes stay.
+
+## D-137 "Update now": what is trusted, and how an update can't break the copy that works
+
+The owner asked for an updater on 30 December: nothing without a click, only our own published installer, and a stopped or failed update must leave the old version working. The plan with every step is `docs/plans/updater.md`. The choices:
+
+- **The Windows signature is enough; there is no signing key of our own.** The updater doesn't look for a name, which anybody can have in a certificate, but for the number that Microsoft gives each verified publisher and for Microsoft's own root. Both are constants. A second key would only help against a stolen GitHub account, and only if it were kept off GitHub and used by hand for every release; HUMAN_TODO has two cheaper locks for that.
+- **The version is compared inside the signed file**, not only in its name: an old installer of ours is signed too, and must not pass as a new one.
+- **No switch.** A build for the test machine has other constants compiled in, by a Cargo feature that puts a mark into the program; the release workflow stops when it finds the mark, and checks the installer it has just signed with the updater's own code.
+- **The installer writes every new file beside the old one, while Arborclone still runs, and then swaps them one by one**, the program itself last, so its version tells whether all were swapped. The old file is kept as a second name of the same file (no copying) until the end. A refused swap takes back the ones before it; after a stopped installer the helper does that. This is so for every install over an older copy, not only for an update.
+- **A helper, a copy of the program in the data folder, says how it ended**, from the checksums of the program files before and after. "Nothing was changed." is said only when every one is the same. Otherwise the card says "Version … is still in use."; the design had no words for that.
+- **Uploads and downloads finish first**, with the hold that moving the folder uses (D-101). While the installer is downloaded, syncing goes on. The waiting line counts downloads too, because those are waited for as well.
+- **About** has the same words for the steps as the card, since a click there would otherwise show nothing.
+- **The second click of a double click on Update now** doesn't press the Cancel that has taken its place.
+- **A copy that didn't come from the installer** (no uninstall entry for its folder) is told of a new version, but has no Update now.

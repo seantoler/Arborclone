@@ -25,6 +25,7 @@ on:
       - '.github/release-notes.md'
       - 'crates/arborclone-app/tauri*.json'
       - 'crates/arborclone-app/windows/**'
+      - 'crates/arborclone-daemon/src/update/**'
       - 'scripts/third-party-licenses.py'
       - 'scripts/installer-test.ps1'
       - 'scripts/installer-gui.ps1'
@@ -165,6 +166,19 @@ jobs:
             echo "::error::The program does not hold the Google client of the repository secrets ARBORCLONE_GOOGLE_CLIENT_ID / ARBORCLONE_GOOGLE_CLIENT_SECRET (client ID in it: $has_id; secret in it: $has_secret)."
             exit 1
           fi
+      - name: Not a build for the updater's own trial
+        shell: bash
+        # D-137: a test build of the updater trusts a stand-in for GitHub and
+        # a throwaway publisher. It holds this text; nothing published may.
+        run: |
+          mark=$(sed -n 's/.*pub const MARK: &str = "\(.*\)";.*/\1/p' crates/arborclone-daemon/src/update.rs)
+          if [[ -z "$mark" ]]; then echo "::error::the mark of a test build is not in update.rs any more"; exit 1; fi
+          if grep -qaF -- "$mark" target/release/Arborclone.exe; then
+            echo "::error::This program trusts the updater's stand-in for GitHub."; exit 1
+          fi
+          if ! grep -qaF -- 'https://github.com/seantoler/Arborclone/releases/download/' target/release/Arborclone.exe; then
+            echo "::error::The program does not hold the place its updates come from."; exit 1
+          fi
       - name: Name the installer and write its checksum
         id: dist
         shell: pwsh
@@ -179,6 +193,16 @@ jobs:
           [IO.File]::WriteAllText("$PWD/dist/$name.sha256", "$hash  $name`n")
           Get-Content "dist/$name.sha256"
           "name=$name" >> $env:GITHUB_OUTPUT
+      - name: The copies out there will take this installer as an update
+        if: env.SIGN == 'true'
+        shell: bash
+        # D-137: the updater's own check, on the installer just signed: that
+        # Windows accepts the signature, the publisher's number and root, the
+        # product and the version. When this fails, a published release could
+        # not be installed with "Update now" (docs/MAINTAINING.md).
+        env:
+          ARBORCLONE_PUBLISHED: ${{ github.workspace }}/dist
+        run: cargo test -p arborclone-daemon --test update_signature -- --include-ignored
       - name: Install, upgrade and uninstall (data kept unless asked)
         shell: pwsh
         # D-044: findings 1 and 9 of the 4 Dec retest. Silent installs on

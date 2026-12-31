@@ -1,6 +1,6 @@
 # Progress
 
-_Last updated: 2026-12-31 (the updater's pull request)._
+_Last updated: 2026-12-31 (the pull request for 0.1.0-alpha.6)._
 
 ## The owner's own Arborclone on this PC (24 Dec): never stop, change, remove or connect to it
 
@@ -34,7 +34,20 @@ The owner's design folder "feel batch": `Feel batch - rules.md` wins over DESIGN
 - [ ] **On the list, small:**
   - The uninstaller's note has a stray line break in the middle of a sentence. It stays, by the owner's word, so that older notes are still recognized.
 
-## Now: the updater (asked 30 Dec), branch `updater`, a pull request against main (asked 31 Dec)
+## Now: 0.1.0-alpha.6 (asked 31 Dec), branch `alpha-6`, a pull request against main
+
+Only this goes into it: the version with its texts, three faults of the kit, one sentence of the privacy page, and the rule for GitHub's Macs (D-138). Everything else found goes on the list, unless it could lose, wrongly delete or change a file, or keep Arborclone from installing, starting, signing in or syncing.
+
+- [x] Version 0.1.0-alpha.6 in `Cargo.toml`, `Cargo.lock` and `tauri.conf.json`; the changelog and the release notes, which say that this version is installed by hand one last time. The date in the changelog's heading is 31 December: change it if the release comes later.
+- [x] The kit, D2 and D3: they see classic menus again, whatever is asked first (D-139). D9a clicks clear of Edge's small menu. Both have a check in `test-round-helpers.ps1`.
+- [x] The privacy page, "Removing access": Remove deletes the sign-in when no other drive uses it (one that came from the person's own rclone stays there); Disconnect keeps it. Compared with `engine/remove.rs`.
+- [x] **The new start point for rounds: "Agent - Arborclone alpha.5 installed, Drime website signed in (31 Dec)"**, the 29 Dec snapshot with a new sign-in to Drime's website by the owner. Restored once (run `20261231-152512`): the website is still signed in, the three drives connected. Recorded for the trash guard.
+- [ ] **"Windows release" started by hand on main (240d2e8), run 53040837278, for "The copies out there will take this installer as an update" on a signed installer.** It waits for the owner's approval of the environment `release`; nobody else approves it. Until then: the same check passed on this PC with the published, signed installer of alpha.5.
+- [x] The three repaired checks by themselves in the test machine, on the published alpha.5 (run `20261231-153141`, both kinds of drives): D2 and D3 on the three clouds and D9a on Drime, 14 passed, none failed.
+- [x] Tests on this PC: `test-round-helpers.ps1` whole (64), `update_check` 8, `update_install` 11, `update_signature` 3 and the one by hand, `kit_trash_guard` 7; clippy with Rust 1.100.1 and 1.101.0.
+- [ ] The pull request's checks, then the full round with `-BothModes` on GitHub's installer of its last commit (the owner's word: once, this afternoon, without asking again). No merge, tag or release without the owner.
+
+## Done: the updater (asked 30 Dec), merged 31 Dec as #82 (240d2e8)
 
 The plan is `docs/plans/updater.md`, the choices are D-137.
 
@@ -50,10 +63,9 @@ The plan is `docs/plans/updater.md`, the choices are D-137.
 - [x] Tests on this PC for these (31 Dec): `report_lines` 11, `report` 1, `dec10_round2` 16, `ui_text` 11, `panel_assets` 10, `ui_layer` 22, `one_name` 3; the setup and Settings window tests in both themes and the panel in every state; `scripts/test-program-files.ps1`; the installer built, not run; clippy with Rust 1.100.1 and 1.101.0. Nothing of ours is left in the account.
 - [x] Pull request #82 (31 Dec). First push (a7b664f): Linux 798 passed, Windows 1000, Intel Mac 804, none failed; the kit's `-Local` 79 passed. `windows-installer` installed, upgraded and uninstalled as it should, and the kit's `uninstall-check.ps1`, `installer-test.ps1` and `installer-check.ps1` passed on the changed installer; the job failed at "Check the installer's contents", which looked for `Arborclone.exe` where the installer now holds `Arborclone.exe.update-new`. The check of a release's signatures reads the same files, so the next release would have stopped there. Fixed in the workflow and in `uninstaller-window-check.ps1`, tried here on a real installer, and pushed as the second and last push.
 - [x] The last push, 4aa99a7, and its checks (31 Dec). Linux 798 passed, Windows 1000 and the kit's `-Local` 79, `windows-installer` every step; none failed. **Intel Mac: 798 passed, 6 failed.** Two are known: `index_100k_items_with_bounded_memory_and_fast_listing` (153 ms, limit 50 ms; accepted by the owner for this pull request) and `large_file_answers` (line 233, as on #78). **Four are not among the accepted gaps: `slow_disk.rs`**, limit 250 ms: 516, 517, 517 and 523 ms. The four run at the same time, each with a service of its own, and measured the same silence, so very likely the whole machine stood still for half a second; a step on disk that blocked the service would have shown as 1 s. The first push passed all six there, and between the two only the release workflow, a script and this file differ. Not run again: the owner decides.
-- [ ] Waits for the owner: "yes, merge" for the pull request, and HUMAN_TODO 6 (two-factor sign-in, a required approval on `release`).
-- [ ] **On the list, small:**
-  - `docs/privacy.html` is online as soon as this is merged. Its sentence about Update now is true for the first version that has it, so not yet for alpha.5.
-  - The sign-in to Drime's website in the test machine's snapshot has run out; the next full round needs a new one.
+- [x] Merged on the owner's word; the branch is deleted. The four `slow_disk` failures are covered by the owner's rule of 31 Dec (D-138).
+- [x] **Noted:**
+  - `docs/privacy.html` is online since the merge. Its sentence about Update now is true for the first version that has it, so not yet for alpha.5.
 
 ## Done: the Drime trial (asked 26 Dec), merged 26 Dec as #75 (899b090)
 
@@ -235,8 +247,7 @@ The retest kit against the real Drime on GitHub's Windows machine, started by ha
   - The nightly property test on main failed (29 Dec, run 52508178284, Windows, seed 15007575230668873159; Linux passed, the Mac had no machine): "d/c.txt is in the Trash (with d) and nobody deleted it". A cloud file is deleted here with its folder, a new file is saved under its name, and the cloud renames the old one before the next look. Both files are kept, one as a conflict copy. The Trash still lists the deleted one, which is back under its new name. Tried on #78's code with the Trash emptied, or everything restored, before and after a look: neither file is deleted. To do: take the entry away, and add the case to the saved ones.
   - After two renames of one file here and in the cloud at once, a file can be there twice, or an entry that can't be opened stays (D-127).
   - `arborclonectl open` and `download --wait` wait for all clouds (D-131).
-  - The kit, D2 and D3: they can't see classic menus since b38f7de (the round of 29 Dec, above). A cure that worked here: call `Find-Menu` once before the first look for error boxes. Then run D2 and D3 again.
-  - The kit, D9a: its double click on Drime's website can land on the editor's "Save" (the round of 29 Dec, above).
+  - Done with alpha.6 (31 Dec, D-139): the kit's D2, D3 and D9a.
   - `index_100k_items_with_bounded_memory_and_fast_listing` was over its limit on GitHub's Intel Mac (#79, 29 Dec): the search for "file0042" took 64 ms, the limit is 50 ms. The same code passed there for #78 that afternoon. Seen twice before, with the top folder's listing (13 and 20 Dec).
 - [x] CI on the merge commit 5cb3d4d (run 52131912535, 27 Dec): Linux and the Intel Mac passed; Windows 877 passed, 1 failed: `the_service_answers_while_a_large_file_is_read_for_its_digest` (0.57 s), the known gap. The kit's `-Local` (79) and the 59 round checks passed there.
 - [x] alpha.4's release notes on GitHub have the known problem about Shift+Delete at the top (27 Dec, the owner's words). Nothing else there changed.
@@ -349,6 +360,7 @@ Clean run, main c6602f8 (run 51876099907): Windows 837 tests passed, 0 failed; t
 
 ## Rules for CI (the owner, 23 Dec)
 
+- **GitHub's Macs, since 31 Dec (D-138, also in CLAUDE.md):** `index_scale`, `large_file_answers`, `slow_disk` and the sign-in test with exactly `IncompleteMessage` hold nothing up there when Linux and Windows pass the same tests, and are not run again.
 - A CI job that GitHub canceled, that got no runner, or that ran out of time doesn't hold anything up if every test that ran passed. Don't re-run it and don't ask the owner. Mention it in the report.
 - `large_file_answers` is a known gap. If it's the only failure, carry on. Any other failed test still stops the work.
 - Known gap since 26 Dec: `sign_in_opens_the_page_once_and_ends_on_a_arborclone_page` (`rcd.rs`) can fail with exactly `IncompleteMessage`. That does not stop the work, whether it fails alone or together with `large_file_answers`. Any other error in that test does. The test stays as it is.

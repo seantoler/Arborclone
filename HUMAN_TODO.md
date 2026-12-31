@@ -51,12 +51,12 @@ For the one uninstall case never run: one account has its own copy, a copy for e
    - Nextcloud or ownCloud, before anything of `docs/plans/webdav.md` is built;
    - OneDrive for work or school (D-019).
 
-## 6. Two locks on publishing, for the updater (advice, about 5 minutes)
+## 6. Two locks on publishing, for the updater (advice, about 2 minutes)
 
 "Update now" installs what your GitHub account publishes and your signing account signs. No separate key is needed (`docs/plans/updater.md` says why), but these two make it harder for somebody else to publish in your name:
 
 1. https://github.com/settings/security: **Two-factor authentication** is on, best with a passkey or an app, not a text message.
-2. https://github.com/seantoler/Arborclone/settings/environments, **release**: tick **Required reviewers**, add yourself, **Save protection rules**. From then on every run that signs waits until you click **Review deployments**, **Approve**. If GitHub doesn't show that box for this repository, skip this step.
+2. Done: runs that sign wait for you. When one waits, open it in **Actions**, then **Review deployments**, tick **release**, **Approve and deploy**. Approve only a run that you or the agent said would come.
 
 ## 7. Before each release
 

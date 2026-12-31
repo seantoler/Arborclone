@@ -784,9 +784,9 @@ fn needs_attention_shows_one_row_per_item_and_one_per_conflict() {
     };
     i.attention = json!({"items": [
         o(json!({"kind": "failed", "id": 12, "key": "failed:12", "title": "Could not upload \u{201c}Winter recital order.docx\u{201d}",
-         "text": "Arborclone tried several times and stopped.", "details": "HTTP 503", "at": NOW - 10 * MIN})),
+         "text": "Arborclone tried several times. The file is safe on this computer.", "details": "HTTP 503", "at": NOW - 10 * MIN})),
         g(json!({"kind": "conflict", "conflict_id": 7, "key": "conflict:7", "title": "\u{201c}Recital budget.xlsx\u{201d} changed in two places",
-         "text": "Arborclone kept both versions. Yours is saved next to it as a conflict copy.", "at": NOW - 38 * MIN,
+         "text": "Arborclone kept both. Yours is next to it as a conflict copy.", "at": NOW - 38 * MIN,
          "local_path": "C:\\A\\Audiobooks\\Budgets\\Recital budget (conflict).xlsx"})),
         o(json!({"kind": "conflict", "conflict_id": 8, "key": "conflict:8", "title": "\u{201c}Notes.txt\u{201d} changed in two places",
          "text": "x", "at": NOW - 2 * HOUR, "local_path": "C:\\A\\OneDrive · Studio\\Notes (conflict).txt"})),
@@ -1224,4 +1224,117 @@ fn rows_name_their_item_keep_their_key_and_say_where_they_are() {
         {"drive_id": 2, "drive": "Books", "service": "Drime", "path": "Old/x.txt", "name": "x.txt", "is_dir": false, "size": 1, "on_computer": false, "problem": false}
     ]));
     assert_eq!(v.files[0].place, "Drime \u{b7} Books \u{203a} Old");
+}
+
+// ------------------------------------------- drive rows and file rows (D-136)
+
+/// One row of drive 1's card, for an activity row that says where its file
+/// is now.
+fn row_now(kind: &str, message: &str, is_error: bool, now_at: Value, items: Value) -> panel::FileRow {
+    let mut i = inputs("Up to date", vec![drive(1, "Drime", "drime")]);
+    let mut a = act(7, NOW - 2 * HOUR, 1, "Books/a.pdf", kind, message, is_error);
+    a["now_at"] = now_at;
+    i.latest = json!([a]);
+    i.attention = json!({"items": items, "dismissed_still_going_on": 0});
+    model(&i).drives[0].recent[0].clone()
+}
+
+#[test]
+fn a_row_says_where_its_file_is_now() {
+    let up = |now: Value| row_now("upload", "Uploaded Books/a.pdf", false, now, json!([]));
+    let r = up(json!({"is": "here"}));
+    assert_eq!((r.now, r.mark, r.meta.as_str()), ("here", "ok", "Uploaded · 2 hr ago"));
+    // In the Trash: which entry, for Restore and Show in Trash.
+    let r = up(json!({"is": "trash", "trash_id": 31, "deleted_at": NOW - HOUR}));
+    assert_eq!((r.now, r.mark, r.trash_id), ("trash", "none", Some(31)));
+    assert_eq!(r.meta, "In Arborclone's Trash · 1 hr ago");
+    // Gone: with the time only when it is known.
+    let r = up(json!({"is": "gone", "deleted_at": NOW - HOUR}));
+    assert_eq!((r.now, r.mark, r.trash_id), ("gone", "none", None));
+    assert_eq!(r.meta, "No longer available · deleted 1 hr ago");
+    let r = up(json!({"is": "gone", "deleted_at": NOW - 26 * HOUR}));
+    assert_eq!(r.meta, "No longer available · deleted yesterday");
+    let r = up(json!({"is": "gone", "deleted_at": null}));
+    assert_eq!(r.meta, "No longer available");
+    // Nothing known (a disconnected drive): as before, with nothing to do.
+    let r = up(Value::Null);
+    assert_eq!((r.now, r.mark, r.meta.as_str()), ("", "ok", "Uploaded · 2 hr ago"));
+}
+
+#[test]
+fn a_problem_is_a_link_only_while_its_item_is_open() {
+    let failed = json!({"kind": "failed", "key": "failed:12", "id": 12, "drive_id": 1, "path": "Books/a.pdf"});
+    let conflict =
+        json!({"kind": "conflict", "key": "conflict:5", "conflict_id": 5, "drive_id": 1, "path": "Books/a.pdf"});
+    let could_not =
+        "Could not upload. Arborclone stopped trying; see \u{201c}What needs attention\u{201d} to try again.";
+    let here = || json!({"is": "here"});
+    let r = row_now("upload", could_not, true, here(), json!([conflict, failed]));
+    let link = r.link.expect("a link");
+    assert_eq!(
+        (link.text.as_str(), link.notice.as_str()),
+        ("Could not upload", "failed:12")
+    );
+    assert!(r.meta.starts_with(&link.text), "{}", r.meta);
+    let both = "Books/a.pdf was changed here and in the cloud; your version was saved as Books/a (conflict).pdf";
+    let r = row_now("conflict", both, true, here(), json!([failed, conflict]));
+    let link = r.link.expect("a link");
+    assert_eq!(
+        (link.text.as_str(), link.notice.as_str()),
+        ("Changed in two places", "conflict:5")
+    );
+    // Settled or dismissed, of another file, or of another drive: plain words.
+    let mut other = failed.clone();
+    other["path"] = json!("Books/b.pdf");
+    let mut elsewhere = failed.clone();
+    elsewhere["drive_id"] = json!(2);
+    for items in [json!([]), json!([other]), json!([elsewhere]), json!([conflict])] {
+        assert_eq!(row_now("upload", could_not, true, here(), items).link, None);
+    }
+    // One that is tried again by itself is no item, so no link either.
+    let yet = "Could not upload yet. Arborclone will try again.";
+    assert_eq!(row_now("upload", yet, true, here(), json!([])).link, None);
+    // An open problem is said before where the file is.
+    let r = row_now(
+        "upload",
+        could_not,
+        true,
+        json!({"is": "gone", "deleted_at": null}),
+        json!([failed]),
+    );
+    assert!(r.meta.starts_with("Could not upload") && r.link.is_some(), "{r:?}");
+}
+
+#[test]
+fn a_drive_knows_its_items_and_why_it_waits() {
+    let mut one = drive(1, "Drime", "drime");
+    one["status"] = json!("waiting");
+    one["status_text"] = json!("Waiting for Drime");
+    one["waiting"] = json!("Drime is not letting Arborclone in right now. Nothing is wrong with your files.");
+    let (mut two, mut three) = (
+        drive(2, "OneDrive", "onedrive"),
+        drive(3, "OneDrive · Studio", "onedrive"),
+    );
+    two["remote"] = json!("od");
+    three["remote"] = json!("od");
+    let mut i = inputs("Waiting for Drime", vec![one, two, three]);
+    i.attention = json!({"items": [
+        {"kind": "folder", "key": "folder", "title": "t"},
+        {"kind": "sign_in", "key": "sign_in:od", "drive_id": 2, "remote": "od", "title": "t"},
+        {"kind": "failed", "key": "failed:9", "id": 9, "drive_id": 3, "path": "x", "title": "t"},
+    ], "dismissed_still_going_on": 0});
+    let m = model(&i);
+    let of = |id: i64| m.drives.iter().find(|d| d.id == id).unwrap().notices.clone();
+    assert!(of(1).is_empty());
+    // One sign-in, two drives on it: both open on it.
+    assert_eq!(of(2), ["sign_in:od"]);
+    assert_eq!(of(3), ["sign_in:od", "failed:9"]);
+    // Every item has an `id`, also those that can't be dismissed.
+    let ids: Vec<&str> = m.notices.iter().map(|n| n.id.as_str()).collect();
+    assert_eq!(ids, ["folder", "sign_in:od", "failed:9"]);
+    let why = "Drime is not letting Arborclone in right now. Arborclone asks again every few minutes.";
+    assert_eq!(m.drives[0].why.as_deref(), Some(why));
+    assert_eq!(m.drives[1].why, None);
+    i.attention = json!({"items": [], "dismissed_still_going_on": 0});
+    assert_eq!(model(&i).footer.why.as_deref(), Some(why));
 }

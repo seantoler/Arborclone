@@ -10,6 +10,8 @@
 #![cfg(windows)]
 
 mod common;
+#[path = "webdriver/motion.rs"]
+mod motion;
 #[path = "webdriver/moving.rs"]
 mod moving;
 #[path = "webdriver/panel_order.rs"]
@@ -209,6 +211,18 @@ async fn wait_visible(c: &Wd, css: &str, secs: u64) {
 /// For a person to look at (ARBORCLONE_WEBDRIVER_SHOTS=<dir>); not asserted.
 async fn shot(c: &Wd, name: &str) {
     if let Some(dir) = std::env::var_os("ARBORCLONE_WEBDRIVER_SHOTS") {
+        // What opens or slides has arrived (a move held still stays so).
+        let t = Instant::now();
+        while js(
+            c,
+            "return document.getAnimations().some((a) => a.playState === 'running');",
+        )
+        .await
+            == json!(true)
+            && t.elapsed() < Duration::from_secs(2)
+        {
+            tokio::time::sleep(Duration::from_millis(40)).await;
+        }
         if let Ok(png) = c.screenshot().await {
             let _ = std::fs::create_dir_all(&dir);
             let _ = std::fs::write(Path::new(&dir).join(format!("{name}.png")), png);
@@ -369,7 +383,7 @@ async fn first_run_window_then_adding_inside_settings() {
     assert!(fin.ends_with(&want), "the final folder is shown: {fin}");
     let inside = text(&c, "#folder-inside").await;
     assert!(
-        inside.contains("makes a new folder called Arborclone inside it"),
+        inside.contains("so Arborclone makes its own folder inside."),
         "{inside}"
     );
     // Something that cannot be used is refused in plain words.
@@ -597,12 +611,7 @@ async fn first_run_window_then_adding_inside_settings() {
         "return document.querySelector('#flow-body .step-note').textContent;",
     )
     .await;
-    assert!(
-        note.as_str()
-            .unwrap()
-            .starts_with("You can rename it later in Settings."),
-        "{note}"
-    );
+    assert!(note.as_str().unwrap().starts_with("You can change it later."), "{note}");
     assert!(visible(&c, "#canopy").await, "the faint leaves on the steps");
     shot(&c, "wizard-5-name").await;
     click(&c, "#finish").await;
@@ -698,13 +707,7 @@ async fn first_run_window_then_adding_inside_settings() {
         "return [...document.querySelectorAll('#dialog p')].map((p) => p.textContent);",
     )
     .await;
-    assert_eq!(
-        lines,
-        json!([
-            "This cloud drive has not been added yet. If you stop now, nothing is saved.",
-            "Nothing in Dropbox changes."
-        ])
-    );
+    assert_eq!(lines, json!(["This cloud drive won\u{2019}t be added."]));
     let order = js(
         &c,
         "return [...document.querySelectorAll('#dialog .dialog-buttons .button')].map((b) => b.textContent);",
@@ -987,7 +990,7 @@ async fn settings_window_through_webdriver() {
     );
     let page = text(&c, "#page").await;
     assert!(
-        page.contains("Off unless you choose a time. Files in Arborclone's Trash are then deleted from the cloud after waiting that long."),
+        page.contains("Empty the Trash by itself\nThis also deletes the files from your clouds."),
         "{page}"
     );
     shot(&c, "settings-general").await;
@@ -1061,7 +1064,7 @@ async fn settings_window_through_webdriver() {
     );
     let page = text(&c, "#page").await;
     assert!(
-        page.contains("Keep this computer awake while syncing\nStops the computer from sleeping until uploads and downloads finish."),
+        page.contains("Keep this computer awake while syncing\nUntil uploads and downloads finish."),
         "{page}"
     );
     assert_eq!(
@@ -1099,7 +1102,10 @@ async fn settings_window_through_webdriver() {
     // frame's words; the switch is the service's.
     let page = text(&c, "#page").await;
     assert!(page.contains("A new version is available"), "{page}");
-    assert!(page.contains("Once for each new version."), "{page}");
+    assert!(
+        page.contains("A new version is available\nEvery upload or download finishes\nThis can be a lot."),
+        "{page}"
+    );
     assert_eq!(
         js(&c, "return document.getElementById('notify-updates').checked;").await,
         json!(true)
@@ -1130,18 +1136,13 @@ async fn settings_window_through_webdriver() {
     // ---- Advanced, About, Licenses and credits.
     click(&c, ".nav-item[data-section='advanced']").await;
     let page = text(&c, "#page").await;
-    assert!(
-        page.contains(
-            "with its sign-ins in a settings file of its own, so an rclone you installed yourself is left alone."
-        ),
-        "{page}"
-    );
+    assert!(page.contains("One you installed yourself is left alone."), "{page}");
     assert!(!page.contains("shares rclone's settings file"), "{page}");
     // The rclone version, the 14 days, and Detailed logging, off by itself
     // after 24 hours (SERVICE-BATCH 1.6).
-    assert!(page.contains("its own copy of rclone, version 1.76.0,"), "{page}");
+    assert!(page.contains("Arborclone's own copy, version 1.76.0."), "{page}");
     assert!(page.contains("Kept on this computer for 14 days."), "{page}");
-    assert!(page.contains("It turns itself off after 24 hours."), "{page}");
+    assert!(page.contains("Turns itself off after 24 hours."), "{page}");
     assert_eq!(
         js(&c, "return document.getElementById('detailed-logging').checked;").await,
         json!(false)
@@ -1149,7 +1150,7 @@ async fn settings_window_through_webdriver() {
     shot(&c, "settings-advanced").await;
     // Save a report: a zip where the dialog said, nothing private in it
     // (the service's test reads it through).
-    assert!(page.contains("No passwords, sign-ins or file contents"), "{page}");
+    assert!(page.contains("No passwords, file names or file contents."), "{page}");
     click(&c, "#save-report").await;
     wait_for("the report", 30, || async { report.exists() }).await;
     let zip = std::fs::read(&report).unwrap();
@@ -1174,7 +1175,7 @@ async fn settings_window_through_webdriver() {
     wait_js(
         &c,
         "the time it turns itself off",
-        "return document.getElementById('detailed-logging-hint').textContent.includes('It turns itself off at ');",
+        "return document.getElementById('detailed-logging-hint').textContent.includes('Turns itself off at ');",
         10,
     )
     .await;
@@ -1259,7 +1260,7 @@ async fn settings_window_through_webdriver() {
     wait_visible(&c, "#dialog", 10).await;
     let said = text(&c, "#dialog").await;
     assert!(
-        said.contains("also deletes its copy of the sign-in to the cloud, which no other drive uses. The sign-in in your own rclone settings stays."),
+        said.contains("copy of the sign-in is deleted. The one in your own rclone stays."),
         "{said}"
     );
     shot(&c, "remove-a-brought-in-drive").await;
@@ -1291,11 +1292,11 @@ async fn settings_window_through_webdriver() {
     wait_js(
         &c,
         "the new version named",
-        "return document.getElementById('update-line').textContent.startsWith('Arborclone 99.0.0-alpha.1 is available');",
+        "return document.getElementById('update-line').textContent.startsWith('99.0.0-alpha.1 is available');",
         10,
     )
     .await;
-    assert_eq!(text(&c, "#update-open").await, "Open its page");
+    assert_eq!(text(&c, "#update-open").await, "What's new");
     shot(&c, "settings-about-new-version").await;
     // Shown again when About opens anew, from what the service found.
     click(&c, ".nav-item[data-section='general']").await;
@@ -1356,6 +1357,20 @@ async fn settings_window_through_webdriver() {
         10,
     )
     .await;
+    // Its scrollbar is the app's thin one, not the browser's (white in the
+    // dark theme).
+    let bar = js(
+        &c,
+        "const p = document.querySelector('#dialog pre'); \
+         return [p.offsetWidth - p.clientWidth <= 8, p.scrollHeight > p.clientHeight, getComputedStyle(p, '::-webkit-scrollbar').width, \
+                 getComputedStyle(p, '::-webkit-scrollbar-track').backgroundColor];",
+    )
+    .await;
+    assert_eq!(
+        bar,
+        json!([true, true, "6px", "rgba(0, 0, 0, 0)"]),
+        "the license's scrollbar"
+    );
     shot(&c, "settings-library-license").await;
     click(&c, "#dialog .dialog-buttons .button.primary").await;
     // Kept where it was scrolled while the page refreshes by itself.
@@ -1447,14 +1462,9 @@ async fn settings_window_through_webdriver() {
         "return [...document.querySelectorAll('#dialog p')].map((p) => p.textContent);",
     )
     .await;
-    assert_eq!(
-        lines[0],
-        json!("This also renames its folder inside Arborclone."),
-        "{lines}"
-    );
-    let second = lines[1].as_str().unwrap_or("");
+    let said = lines[0].as_str().unwrap_or("");
     assert!(
-        second.starts_with("Nothing in ") && second.ends_with(" is renamed."),
+        said.starts_with("Its folder on this computer is renamed too. Nothing changes in ") && said.ends_with('.'),
         "{lines}"
     );
     shot(&c, "rename-a-drive").await;
@@ -1521,14 +1531,11 @@ async fn settings_window_through_webdriver() {
     let said = text(&c, "#dialog").await;
     // Nothing was opened, so nothing was downloaded: no Recycle Bin.
     assert!(
-        said.contains("Its folder, which holds no downloaded files, is removed from this computer."),
+        said.contains("Its folder is removed from this computer. It has no downloaded files."),
         "{said}"
     );
     assert!(said.contains("Nothing is deleted from"), "{said}");
-    assert!(
-        said.contains("also deletes its sign-in to the cloud, which it made and no other drive uses."),
-        "{said}"
-    );
+    assert!(said.contains("To add it again, you sign in again."), "{said}");
     assert_no_type_names(&said);
     let order = js(
         &c,
@@ -1648,8 +1655,34 @@ async fn panel_trash_and_quit_against_the_service() {
     // As the tray's click does (the panel hides when it loses focus, and
     // reads the service only while shown).
     js(&c, "window.onPanelShown(); return true;").await;
+    // Its row in the activity says where the file is now, and gives it back
+    // from there (D-136).
+    click(&c, "#tab-activity").await;
+    wait_js(
+        &c,
+        "the row of the deleted file",
+        "return [...document.querySelectorAll('#list .file-row')].some((r) => r.querySelector('.file-name').textContent === 'old.txt' \
+            && r.querySelector('.meta').textContent.startsWith(\"In Arborclone's Trash\") && r.querySelector('[data-part=restore]'));",
+        15,
+    )
+    .await;
+    js(
+        &c,
+        "document.querySelector('#list .file-row [data-part=restore]').click(); return true;",
+    )
+    .await;
+    wait_for("restored from the activity", 20, || async { stub.exists() }).await;
+    wait_js(
+        &c,
+        "the row of the file that is there again",
+        "refresh(); return !document.querySelector('#list .file-row [data-part=restore]') && !!document.querySelector('#list .file-row [data-part=folder]');",
+        15,
+    )
+    .await;
+    std::fs::remove_file(&stub).unwrap();
+    wait_for("trash entry once more", 20, in_trash(1)).await;
     click(&c, "#tab-trash").await;
-    wait_visible(&c, "#list .file-row", 15).await;
+    wait_visible(&c, "#list .file-row[data-key^='trash:']", 15).await;
     assert_eq!(text(&c, "#tab-trash").await, "Trash \u{b7} 1");
     click(&c, "#list .file-row [data-part=restore]").await;
     wait_for("restored", 20, || async { stub.exists() }).await;
@@ -1822,7 +1855,15 @@ async fn screens_for_the_sheet() {
     type_into(&c, "#service-search", "dr").await;
     wait_visible(&c, "#service-list", 10).await;
     shot(&c, "wizard-2-cloud-search-list-open").await;
-    type_into(&c, "#service-search", "").await;
+    // The field's own x: the popular ones are back.
+    click(&c, "#service-search-clear").await;
+    wait_js(
+        &c,
+        "the search is empty and its list closed",
+        "return document.getElementById('service-search').value === '' && document.getElementById('service-list').classList.contains('hidden');",
+        5,
+    )
+    .await;
     click(&c, "#tiles .service-tile[data-type='onedrive']").await;
     click(&c, "#flow-next").await;
     wait_visible(&c, "#signin-waiting", 15).await;
@@ -1841,8 +1882,8 @@ async fn screens_for_the_sheet() {
     assert_eq!(
         steps,
         json!([
-            ["Open Drime in your browser", "Sign in, click your profile picture at the top right and choose Settings. Go to Developers and turn on Developer mode if it is off."],
-            ["Create a token and copy it", "Under API access tokens, choose Create token. Name it \u{201c}Arborclone\u{201d} so you can recognize it later."],
+            ["Open Drime in your browser", "Sign in, click your profile picture, then choose Settings and Developers. Turn on Developer mode if it is off."],
+            ["Create a token and copy it", "Choose Create token and name it \u{201c}Arborclone\u{201d}."],
             ["Paste your Drime token", ""]
         ])
     );
@@ -1850,7 +1891,7 @@ async fn screens_for_the_sheet() {
     assert_eq!(text(&c, "#token-help").await, "Open Drime");
     assert_eq!(
         text(&c, "#token-note").await,
-        "The token is saved on this computer and is only ever sent to Drime. You can revoke it at any time under Developers in Drime's settings."
+        "The token stays on this computer and is only sent to Drime. You can revoke it there at any time."
     );
     shot(&c, "wizard-3-sign-in-drime-token").await;
     let _ = c.close().await;

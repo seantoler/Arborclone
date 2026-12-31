@@ -205,7 +205,8 @@ fn the_add_steps_buttons_stay_below_the_part_that_scrolls() {
         "the buttons are not the flow's last part"
     );
     // The faint leaves in the corner take no room in the flow.
-    let css0 = std::fs::read_to_string(ui_dir().join("window.css")).unwrap();
+    // The rule stands with the other shared parts, in kit.css.
+    let css0 = std::fs::read_to_string(ui_dir().join("kit.css")).unwrap();
     assert!(
         css0.lines()
             .any(|l| l.trim_start().starts_with(".canopy {") && l.contains("position: absolute")),

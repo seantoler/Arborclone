@@ -1013,7 +1013,7 @@ async fn a_sign_in_that_is_gone_is_one_item_in_what_needs_attention() {
     let title = items[0]["title"].as_str().unwrap();
     assert!(title.starts_with("Sign in to ") && title.ends_with(" again"), "{title}");
     let text = items[0]["text"].as_str().unwrap();
-    assert!(text.contains("Nothing has been changed or removed"), "{text}");
+    assert!(text.contains("What you change here is kept"), "{text}");
     for word in ["rclone", "remote", "token", "invalid_grant"] {
         assert!(
             !arborclone_core::without_app_name(&format!("{title} {text}"))

@@ -276,7 +276,10 @@ async fn a_hold_longer_than_a_day_asks_the_user_to_sign_in_again() {
         .eng
         .sign_in_needed(d.id)
         .expect("after a day the user is asked to sign in again");
-    assert!(text.contains("OneDrive") && text.contains("Sign in"), "{text}");
+    assert!(
+        text.contains("OneDrive has not let ") && text.contains("in for more than a day."),
+        "{text}"
+    );
     assert!(
         h.eng.failed_steps().unwrap().is_empty(),
         "still nothing failed for good"
@@ -296,7 +299,7 @@ async fn a_sign_in_the_service_calls_invalid_asks_the_user_to_sign_in_again_at_o
     h.clock.advance(60_000);
     look_at(&h, &d).await;
     let text = h.eng.sign_in_needed(d.id).expect("asked to sign in again");
-    assert!(text.contains("no longer accepts"), "{text}");
+    assert!(text.contains("Syncing is paused until then."), "{text}");
     assert!(h.eng.failed_steps().unwrap().is_empty());
     // Still waited out as before: it carries on by itself if the service does.
     assert!(h.eng.waiting_for_service(d.id).is_some());

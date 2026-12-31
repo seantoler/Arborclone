@@ -2,51 +2,112 @@
 // show (arborclone_app::panel, from the service's answers); this page draws
 // it with the components of DESIGN.md section 11 (kit.js).
 
-// DriveLine: one drive; opens to show its folder, menu and recent files.
+// DriveLine: one drive; opens to show its latest files (the feel batch,
+// D-136). At rest its words and its dot; pointed at, by the mouse or the
+// keyboard, the icons take the place of the words. ••• is always the menu
+// of a right click. What needs the person keeps its words, a link, and a
+// disconnected drive offers the one thing to do; there ••• takes the place
+// of the dot.
 const openDrives = new Set(JSON.parse(sessionStorage.getItem('openDrives') || '[]'));
 function driveLine(d) {
   const open = openDrives.has(d.id);
-  const head = el('button', { class: 'drive-head', 'aria-expanded': String(open), 'data-key': `drive:${d.id}` });
+  const needs = d.connected && d.status.tone === 'warn';
+  const keep = needs || !d.connected;
+  const head = el('div', { class: 'drive-head', 'data-key': `drive:${d.id}` });
   head.menu = async () => driveMenu(d, await drivePage(d));
-  head.append(icon(open ? 'down' : 'right', 'chevron'), logoTile(d), el('span', { class: 'drive-name', text: d.name, 'data-tip': d.name, 'data-tip-more': d.place }), statusBadge(d.status));
-  head.onclick = () => {
+  // The whole row folds the drive out; what is on it lies above it.
+  const toggle = el('button', { class: 'open-it', 'aria-expanded': String(open), 'aria-label': `${d.name}, ${d.status.text}`, 'data-part': 'open', 'data-tip': d.name, 'data-tip-more': d.why || d.place, 'data-tip-at': '.drive-name' });
+  toggle.onclick = () => {
     if (openDrives.has(d.id)) openDrives.delete(d.id); else openDrives.add(d.id);
     sessionStorage.setItem('openDrives', JSON.stringify([...openDrives]));
     render();
   };
-  const box = el('div', { class: `drive${open ? ' open' : ''}${d.connected ? '' : ' disconnected'}` }, head);
-  if (!open) return box;
-  const actions = el('div', { class: 'drive-actions' });
+  // The words twice: beside the name, and under it when the drive is open.
+  // The ones that don't show can't be reached.
+  const says = (part) => (needs ? seeLink(d.status.text, d.notices, part) : d.status.text);
+  const words = el('span', { class: `words tone-${d.status.tone}`, inert: open, 'aria-hidden': needs ? undefined : 'true' }, says('needs'));
+  const sub = el('div', { class: `sub tone-${d.status.tone}`, inert: !open, 'aria-hidden': needs ? undefined : 'true' }, el('span', {}, says('needs-open')));
+  const acts = el('div', { class: 'acts', inert: needs && !open });
   if (d.connected) {
-    actions.append(button('ghost', 'Open folder', () => invoke('panel_open_folder', { path: d.folder })));
-    // Left out where the service has no page (known after the first look).
-    const page = d.web_url || drivePages.get(d.id);
-    if (page) actions.append(button('ghost', 'Open on the web', () => openPage(page)));
-    else if (page === undefined) drivePage(d).then((u) => { if (u) render(); });
+    acts.append(actButton('folder', 'Open folder', 'folder', () => invoke('panel_open_folder', { path: d.folder }).catch(fail)));
+    // Left out where the service has no page. Until that is known its place
+    // stays empty, so the folder never moves from under the pointer.
+    const web = d.web_url || drivePages.get(d.id);
+    if (web !== '') {
+      const globe = actButton('globe', 'Open on the web', 'web', () => openPage(web).catch(fail));
+      globe.classList.toggle('unknown', !web);
+      acts.append(globe);
+    }
+    if (open) lookUpPage(d);
+  } else {
+    const again = el('button', { class: 'again', 'data-part': 'again', text: 'Connect again' });
+    again.onclick = driveAct(d, 'connect');
+    acts.append(again);
   }
-  actions.append(el('span', { class: 'spacer' }));
-  const more = iconButton('more', `More for ${d.name}`, () => openMenu(more, driveMenu(d, d.web_url || drivePages.get(d.id))));
-  more.setAttribute('aria-haspopup', 'menu');
-  actions.append(more);
-  for (const b of actions.querySelectorAll('button')) b.dataset.part = b.textContent || 'more';
-  box.append(actions);
-  if (d.recent.length) for (const f of d.recent) box.append(itemRow(f));
-  else box.append(el('p', { class: 'empty', text: 'No recent activity' }));
-  const all = el('button', { class: 'link', text: `Show all ${d.name} activity` });
+  if (open || !keep) acts.append(moreButton(d.name));
+  head.append(toggle, icon('right', 'chevron'), logoTile(d),
+    el('div', { class: 'who' }, el('span', { class: 'drive-name', text: d.name }), sub),
+    el('div', { class: 'slot' }, words, acts), el('span', { class: `pt tone-${d.status.tone}` }));
+  if (keep && !open) {
+    const edge = moreButton(d.name);
+    edge.classList.add('edge');
+    edge.dataset.part = 'edge';
+    head.append(edge);
+  }
+  const inside = el('div', {});
+  d.recent.forEach((f, i) => {
+    const row = itemRow(f);
+    row.style.setProperty('--i', i);
+    inside.append(row);
+  });
+  if (!d.recent.length) inside.append(el('p', { class: 'empty', text: 'No recent activity' }));
+  const all = el('button', { class: 'link', 'data-part': 'all', 'aria-label': `Show all activity of ${d.name}`, text: 'Show all activity' });
+  all.style.setProperty('--i', d.recent.length);
   all.onclick = () => { filter.drive_id = d.id; $('filter-drive').value = String(d.id); setTab('activity'); };
-  box.append(all);
-  return box;
+  inside.append(all);
+  return el('div', { class: `drive${open ? ' open' : ''}${needs ? ' needs' : ''}${keep ? ' keep' : ''}${d.connected ? '' : ' disconnected'}`, 'data-box': `drive:${d.id}` },
+    head, el('div', { class: 'fold' }, inside));
 }
+// Icons on a row, and its •••: the menu of a right click on that row.
+function actButton(ic, tipText, part, run) {
+  const b = iconButton(ic, tipText, run);
+  b.dataset.part = part;
+  return b;
+}
+function moreButton(name) {
+  const b = actButton('more', 'More', 'more', (e) => moreMenu(e.currentTarget, e.detail === 0));
+  b.setAttribute('aria-label', `More for ${name}`);
+  b.setAttribute('aria-haspopup', 'menu');
+  return b;
+}
+// Words that lead to what they are about on Needs attention.
+function seeLink(text, ids, part) {
+  const b = el('button', { class: 'see', 'data-part': part, 'data-tip': 'See what it is', text });
+  b.onclick = () => seeAttention(ids);
+  return b;
+}
+// The drive pointed at: its page is looked up, for the globe.
+function lookAtDrive(e) {
+  const head = e.target.closest && e.target.closest('.drive-head');
+  const d = head && model && model.drives.find((x) => `drive:${x.id}` === head.dataset.key);
+  if (d) lookUpPage(d);
+}
+function lookUpPage(d) {
+  if (!d.connected || d.web_url || drivePages.has(d.id) || !mayAskPage(d)) return;
+  drivePage(d).then(() => { if (drivePages.has(d.id)) render(); });
+}
+for (const what of ['pointerover', 'focusin', 'click']) $('list').addEventListener(what, lookAtDrive);
 
 // A drive's page on the web: asked of the service once, which reads it from
 // the cloud at most once. '' is none. A cloud that can't be reached is asked
 // again after a minute at the earliest, not with every look at the drives.
 const drivePages = new Map();
 const pageAskedAt = new Map();
+const mayAskPage = (d) => performance.now() - (pageAskedAt.get(d.id) ?? -60_000) >= 60_000;
 async function drivePage(d) {
   if (!d.connected) return '';
   if (d.web_url) return d.web_url;
-  if (!drivePages.has(d.id) && performance.now() - (pageAskedAt.get(d.id) ?? -60_000) >= 60_000) {
+  if (!drivePages.has(d.id) && mayAskPage(d)) {
     pageAskedAt.set(d.id, performance.now());
     try { drivePages.set(d.id, (await rpc('drive.web_url', { drive_id: d.id })).url || ''); } catch (e) { console.warn(errorText(e)); }
   }
@@ -111,11 +172,20 @@ async function freeUp(at, name) {
   }
   refresh();
 }
-// A FileRow with its menu.
+// A FileRow with its menu, and on it the icons that take the place of its
+// mark when it is pointed at. In the Trash: Restore. Gone: neither.
+const GONE = 'This file is no longer available';
 function itemRow(f) {
-  const row = fileRow(f);
+  const acts = [];
+  if (f.path && f.now === 'here') {
+    acts.push(actButton('folder', 'Show in folder', 'folder', () => invoke('panel_show_result', { driveId: f.drive_id, path: f.path }).catch(refused("Can't show it"))), moreButton(f.name));
+  } else if (f.now === 'trash') {
+    acts.push(actButton('undo', 'Restore to File Explorer', 'restore', () => restoreItem(f.trash_id)), moreButton(f.name));
+  }
+  const row = fileRow(f, acts, f.link && [seeLink(f.link.text, [f.link.notice], 'see'), f.meta.slice(f.link.text.length)]);
+  if (f.now === 'gone') row.classList.add('gone');
   if (f.path) {
-    row.menu = () => itemMenu(f);
+    row.menu = () => rowMenu(f);
     row.tabIndex = 0;
     row.setAttribute('role', 'group');
     row.setAttribute('aria-label', `${f.name}, ${f.meta}`);
@@ -123,16 +193,36 @@ function itemRow(f) {
   }
   return row;
 }
+async function rowMenu(f) {
+  if (f.now === 'gone') return [{ note: GONE }];
+  if (f.now === 'trash') {
+    return [
+      { label: 'Restore to File Explorer', run: () => restoreItem(f.trash_id) },
+      { label: 'Show in Trash', run: () => showInTrash(f.trash_id) },
+    ];
+  }
+  return itemMenu(f);
+}
+const restoreItem = (id) => rpc('trash.restore', { id }).then(refresh, refused("Can't restore it now"));
+// The Trash tab with that item in view, lit for a moment.
+let toShow = null;
+function showInTrash(id) {
+  toShow = `trash:${id}`;
+  setTab('trash');
+}
 
 // Details, Disconnect and Remove open the drive's page in Settings (with
 // the question, for the last two).
+const driveAct = (d, action) => () => invoke('panel_drive', { driveId: d.id, action }).then(refresh, fail);
 function driveMenu(d, page) {
-  const act = (action) => () => invoke('panel_drive', { driveId: d.id, action }).then(refresh, fail);
+  const act = (action) => driveAct(d, action);
   if (!d.connected) {
     return [{ label: 'Connect again', run: act('connect') }, '-', { label: 'Remove\u2026', run: act('remove') }];
   }
   const web = page ? [{ label: 'Open on the web', run: () => openPage(page).catch(fail) }] : [];
+  const see = d.status.tone === 'warn' ? [{ label: 'See what needs attention', run: () => seeAttention(d.notices) }, '-'] : [];
   return [
+    ...see,
     { label: 'Open folder', run: () => invoke('panel_open_folder', { path: d.folder }).catch(fail) },
     ...web,
     '-',
@@ -157,15 +247,31 @@ function noticeRow(n) {
   const body = el('div', { class: 'notice-body' }, el('div', { class: 'notice-title', text: n.title }));
   if (n.text) body.append(el('p', { class: 'notice-text', text: n.text }));
   if (n.meta) body.append(el('div', { class: 'meta small', text: n.meta }));
-  const id = n.key || `conflict:${n.conflict_id}`;
+  const id = n.id;
   if (n.details && openDetails.has(id)) body.append(el('pre', { class: 'details', text: n.details }));
   if (folderNotFound && n.actions.some((a) => a.id === 'folder_retry')) body.append(el('p', { class: 'notice-text', role: 'status', id: 'folder-not-found', text: NOT_FOUND }));
   const actions = el('div', { class: 'notice-actions' });
   n.actions.forEach((a, i) => actions.append(button(i === 0 ? 'secondary' : 'ghost', a.label, () => noticeAction(n, a.id, id))));
   if (n.actions.length) body.append(actions);
-  const row = el('div', { class: 'notice card' }, badge, body);
+  const row = el('div', { class: 'notice card', 'data-key': `notice:${id}` }, badge, body);
   if (n.key) {
-    const x = iconButton('x', 'Dismiss', () => rpc('attention.dismiss', { key: n.key }).then(refresh, fail));
+    const x = iconButton('x', 'Dismiss', async (e) => {
+      const at = e.currentTarget.closest('.notice');
+      if (at.classList.contains('folding')) return;
+      let away = null;
+      if (!calm()) {
+        // It folds away, so the ones below move up instead of jumping.
+        at.classList.add('folding');
+        away = at.animate([{ height: `${at.offsetHeight}px`, opacity: 1 }, { height: '0px', opacity: 0, paddingBlock: '0px', marginBottom: '-8px' }], { duration: 180, easing: 'ease-in-out', fill: 'forwards' });
+        await away.finished.catch(() => {});
+      }
+      await rpc('attention.dismiss', { key: n.key }).catch(fail);
+      await refresh();
+      // Still there after all: it is shown again.
+      if (away) away.cancel();
+      at.classList.remove('folding');
+    });
+    x.dataset.part = 'dismiss';
     x.classList.add('dismiss');
     row.append(x);
   }
@@ -311,25 +417,80 @@ function snapMark() {
 matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`).addEventListener('change', () => refresh());
 
 const TABS = ['drives', 'activity', 'trash'];
-function setTab(t) {
+// The tab the list shows now; at the next drawing it slides to the chosen
+// one, however many were clicked in between. `slides`: as for setPage.
+let drawnTab = null;
+let slideTab = false;
+function setTab(t, slides = true) {
+  slideTab = slides && !calm();
   tab = t;
   menuAsked++;
   closeMenu();
   for (const x of TABS) $(`tab-${x}`).setAttribute('aria-selected', String(t === x));
-  $('list').scrollTop = 0;
+  glide($('tabs'), $(`tab-${t}`), 'tab-line');
+  if (t === drawnTab) $('list').scrollTop = 0;
   refresh();
 }
 
-function setPage(p) {
+// `slides`: the person went there with a click; opening the panel on a page
+// shows it at once.
+function setPage(p, slides) {
+  const byKeys = slides && !!document.querySelector('#topbar :focus-visible, #home :focus-visible, #attention :focus-visible, #footer :focus-visible');
+  const old = slides && p !== page && model && model.set_up && !calm() ? leavingPage() : null;
+  const moved = p !== page;
+  if (p !== 'attention') firstNotices = [];
   page = p;
   closeMenu();
   if (dialogOpen()) closeDialog();
   render();
+  // By the keyboard: it goes on at the page that came.
+  if (byKeys && moved) $(p === 'attention' ? 'back' : 'bell').focus();
+  if (!old) return;
+  $('panel').append(old);
+  for (const n of old.querySelectorAll('[data-at]')) n.scrollTop = Number(n.dataset.at);
+  slide([old], (p === 'attention' ? ['attention'] : ['topbar', 'home']).map($), p === 'attention' ? 1 : -1);
+}
+// The page shown now, as a picture that slides out over the footer's top.
+function leavingPage() {
+  for (const g of document.querySelectorAll('.page-leaving, .tab-leaving')) g.remove();
+  const g = el('div', { class: 'page-leaving' });
+  g.style.bottom = `${$('footer').offsetHeight}px`;
+  for (const p of ['topbar', 'home', 'attention'].map($).filter((n) => n.offsetParent)) {
+    const c = p.cloneNode(true);
+    const [was, now] = [p, c].map((n) => [...n.querySelectorAll('.scroll, input, select')]);
+    g.append(c);
+    now.forEach((n, i) => { if ('value' in n) n.value = was[i].value; else n.dataset.at = was[i].scrollTop; });
+    for (const n of [c, ...c.querySelectorAll('[id], [data-key]')]) { if (n.id === 'notices') n.classList.add('notices'); n.removeAttribute('id'); n.removeAttribute('data-key'); }
+  }
+  return g;
+}
+
+// What the tabs show now, as a picture that slides out.
+const TAB_PARTS = ['filters', 'trash-head', 'list'];
+function leavingTab() {
+  for (const g of document.querySelectorAll('.tab-leaving')) g.remove();
+  const parts = TAB_PARTS.map($).filter((n) => n.offsetParent);
+  if (!parts.length) return null;
+  const g = el('div', { class: 'tab-leaving' });
+  g.style.top = `${$('tabs').offsetTop + $('tabs').offsetHeight + 8}px`;
+  for (const p of parts) {
+    const c = p.cloneNode(true);
+    c.removeAttribute('id');
+    for (const n of c.querySelectorAll('[id], [data-key]')) { n.removeAttribute('id'); n.removeAttribute('data-key'); }
+    c.dataset.at = p.scrollTop;
+    g.append(c);
+  }
+  return g;
 }
 
 function render() {
   if (!model) return;
   const m = model;
+  const showsTab = page === 'home' && m.set_up && !searching();
+  const newTab = showsTab && tab !== drawnTab;
+  const sliding = newTab && slideTab && drawnTab !== null ? Math.sign(TABS.indexOf(tab) - TABS.indexOf(drawnTab)) : 0;
+  if (showsTab) { drawnTab = tab; slideTab = false; }
+  const leaving = sliding ? leavingTab() : null;
   // Top bar.
   const n = m.attention_count;
   $('badge').textContent = n > 99 ? '99+' : String(n);
@@ -358,6 +519,13 @@ function render() {
   else if (m.set_up && tab === 'drives') redraw($('list'), m.drives.map(driveLine));
   else if (m.set_up && tab === 'trash') renderTrash(m);
   else if (m.set_up) renderActivity(m);
+  if (m.set_up && !onAttention && !s) glide($('tabs'), $(`tab-${tab}`), 'tab-line', true);
+  if (newTab && !document.querySelector('#list > .lit')) $('list').scrollTop = 0;
+  if (leaving) {
+    $('home').append(leaving);
+    for (const n of leaving.children) n.scrollTop = Number(n.dataset.at);
+    slide([leaving], TAB_PARTS.map($).filter((n) => n.offsetParent), sliding);
+  }
   updateFades($('list'));
   updateFades($('notices'));
   updateFades($('results'));
@@ -367,7 +535,8 @@ function render() {
   $('status').className = `status tone-${f.tone}`;
   $('status-dot').replaceChildren();
   if (f.tone === 'notsetup') $('status-dot').append(icon('leaf'));
-  $('status-text').textContent = f.text;
+  patchChildren($('status-text'), [f.text === 'Needs attention' && m.set_up ? seeLink(f.text, [], 'needs') : document.createTextNode(f.text)]);
+  if (f.why) $('status-text').dataset.tip = f.why; else delete $('status-text').dataset.tip;
   $('status-percent').textContent = f.percent === null || f.percent === undefined ? '' : `${f.percent}%`;
   show('pause', !!f.button);
   show('status-figure', !!f.figure);
@@ -407,10 +576,17 @@ function renderTrash(m) {
     const leaf = icon('leaf');
     redraw($('list'), [el('div', { class: 'empty-state' }, leaf,
       el('h2', { text: 'The Trash is empty' }),
-      el('p', { text: `Files you delete in the ${APP} folder wait here, and stay in the cloud until you empty the Trash.` }))]);
+      el('p', { text: 'Files you delete wait here. They stay in the cloud until you empty the Trash.' }))]);
     return;
   }
   redraw($('list'), m.trash.map(trashRow));
+  const row = toShow && byKey(toShow);
+  if (row) {
+    row.scrollIntoView({ block: 'nearest' });
+    row.focus({ preventScroll: true });
+    light([toShow]);
+  }
+  toShow = null;
 }
 function trashRow(t) {
   const row = fileRow({ name: t.name, chip: t.chip, kind: t.kind, meta: t.meta, place: t.place, key: `trash:${t.id}` });
@@ -486,7 +662,7 @@ async function deleteOne(t) {
     title: 'Delete from the cloud?',
     lines: [
       { text: `${t.name}${t.is_dir && t.size ? ' and everything in it' : ''}${t.size ? ` (${t.size})` : ''} will be removed from ${t.drive}.` },
-      { text: 'If the cloud has a trash of its own, it goes there, and you can restore it on its website for a while.', small: true },
+      { text: 'If the cloud has its own trash, you can restore it there for a while.', small: true },
     ],
     buttons: [{ label: 'Delete from the cloud', kind: 'primary', run }, { label: 'Cancel' }],
   });
@@ -512,7 +688,7 @@ async function emptyTrash() {
     lines: [
       { text: `${n} item${n === 1 ? '' : 's'} (${size}) will be removed from ${n === 1 ? 'its cloud' : 'their clouds'}.` },
       ...(q.includes || []).map((text) => ({ text })),
-      { text: `Where a cloud has a trash of its own, ${n === 1 ? 'it goes' : 'they go'} there, and you can restore ${n === 1 ? 'it' : 'them'} on its website for a while.`, small: true },
+      { text: `If a cloud has its own trash, you can restore ${n === 1 ? 'it' : 'them'} there for a while.`, small: true },
     ],
     // These files are asked about whatever the setting is, so there is
     // nothing to switch off here.
@@ -525,9 +701,9 @@ async function emptyTrash() {
 // never comes through here, so it does not ask.
 function askQuit() {
   const n = model ? model.uploads : 0;
-  const lines = [{ text: `Syncing stops until you open ${APP} again, and cloud-only files won't open while it is closed.` }];
-  if (n === 1) lines.push({ text: '1 upload is in progress. It starts again from the beginning next time.', small: true });
-  if (n > 1) lines.push({ text: `${n} uploads are in progress. They start again from the beginning next time.`, small: true });
+  const lines = [{ text: "Syncing stops, and cloud-only files won't open until you start it again." }];
+  if (n === 1) lines.push({ text: '1 upload will start over next time.', small: true });
+  if (n > 1) lines.push({ text: `${n} uploads will start over next time.`, small: true });
   openDialog({
     title: `Quit ${APP}?`,
     lines,
@@ -535,13 +711,26 @@ function askQuit() {
   });
 }
 
+// A link's own items first and lit for a moment; the order stays until the
+// page is left.
+let firstNotices = [];
+function seeAttention(ids) {
+  firstNotices = ids;
+  setPage('attention', true);
+  $('notices').scrollTop = 0;
+  light(ids.map((id) => `notice:${id}`));
+}
+function light(keys) {
+  for (const e of keys.map(byKey).filter(Boolean)) {
+    e.classList.add('lit');
+    setTimeout(() => e.classList.remove('lit'), 1400);
+  }
+}
 function renderNotices(m) {
   show('dismiss-all', m.notices.some((n) => n.key));
-  if (!m.notices.length) {
-    $('notices').replaceChildren(el('p', { class: 'empty', text: 'Nothing needs your attention.' }));
-  } else {
-    $('notices').replaceChildren(...m.notices.map(noticeRow));
-  }
+  const first = (n) => (firstNotices.includes(n.id) ? 0 : 1);
+  const list = [...m.notices].sort((a, b) => first(a) - first(b));
+  redraw($('notices'), list.length ? list.map(noticeRow) : [el('p', { class: 'empty', text: 'Nothing needs your attention.' })]);
 }
 
 
@@ -556,8 +745,8 @@ $('settings').onclick = openWindow('settings', 'cloud');
 $('restore-all').onclick = () => rpc('trash.restore', { all: true }).then(refresh, fail);
 $('empty-trash').onclick = emptyTrash;
 $('folder').onclick = () => model && model.sync_root && invoke('panel_open_folder', { path: model.sync_root }).catch(fail);
-$('bell').onclick = () => setPage(page === 'attention' ? 'home' : 'attention');
-$('back').onclick = () => setPage('home');
+$('bell').onclick = () => setPage(page === 'attention' ? 'home' : 'attention', true);
+$('back').onclick = () => setPage('home', true);
 $('more').onclick = () => openMenu($('more'), [
   { icon: 'help', label: 'Help and feedback', run: async () => { await invoke('panel_hide'); invoke('open_url', { url: helpUrl }); } },
   '-',
@@ -609,16 +798,17 @@ async function runSearch() {
   render();
 }
 function resultRow(r) {
-  const row = fileRow({ name: r.name, chip: r.chip, kind: r.kind, meta: r.meta, mark: r.mark, place: r.place, key: `hit:${r.drive_id}:${r.path}` });
+  const row = fileRow({ name: r.name, chip: r.chip, kind: r.kind, meta: r.meta, mark: r.mark, place: r.place, key: `hit:${r.drive_id}:${r.path}` },
+    [actButton('folder', 'Show in folder', 'folder', () => showIt()), moreButton(r.name)]);
   row.tabIndex = 0;
   row.setAttribute('role', 'button');
   const where = { driveId: r.drive_id, path: r.path };
   const showIt = () => invoke('panel_show_result', where).catch(fail);
-  row.onclick = showIt;
+  row.onclick = (e) => { if (!e.target.closest('button')) showIt(); };
   row.menu = () => itemMenu(r);
   row.setAttribute('aria-haspopup', 'menu');
   row.onkeydown = (e) => {
-    if (e.key === 'Enter') { e.preventDefault(); showIt(); }
+    if (e.key === 'Enter' && e.target === e.currentTarget) { e.preventDefault(); showIt(); }
   };
   return row;
 }
@@ -647,7 +837,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   e.preventDefault();
   menuAsked++;
-  if (menuOpen()) { const b = menuFor; closeMenu(); if (b) b.focus(); return; }
+  if (menuOpen()) { const b = menuFor; closeMenu(); focusRow(b); return; }
   unmark();
   hideTip();
   // Esc in a search clears it first; the next one hides the panel.
@@ -675,6 +865,7 @@ window.onPanelHidden = () => {
   closeMenu();
   hideTip();
   if (dialogOpen()) closeDialog();
+  stopMotion();
   // Opens at home next time.
   page = 'home';
 };
@@ -688,7 +879,7 @@ window.onOpenAttention = () => setPage('attention');
 window.onOpenTab = (t) => {
   if (searching() || $('search').value) clearSearch();
   setPage('home');
-  setTab(TABS.includes(t) ? t : 'drives');
+  setTab(TABS.includes(t) ? t : 'drives', false);
 };
 
 // What the app wants of the panel (D-093): asked for once this page has

@@ -148,7 +148,7 @@ async fn one_item_per_conflict_each_dismissed_on_its_own() {
     assert_eq!(ia["title"], "\u{201c}a.txt\u{201d} changed in two places");
     assert_eq!(
         ia["text"],
-        "Arborclone kept both versions. Yours is saved next to it as a conflict copy."
+        "Arborclone kept both. Yours is next to it as a conflict copy."
     );
     let copy = ia["local_path"].as_str().unwrap();
     assert!(
@@ -256,7 +256,7 @@ async fn every_item_says_when_where_and_which_service_and_when_stays_put() {
     assert_eq!(by("failed")["title"], "Could not sync \u{201c}a.txt\u{201d}");
     assert_eq!(
         by("failed")["text"],
-        "Arborclone tried several times and stopped. Nothing was deleted. Try again, for example once you are back online."
+        "Arborclone tried several times. Nothing was deleted."
     );
     assert_eq!(by("unsyncable")["title"], "\u{201c}b.txt\u{201d} is not synced");
     let local = by("unsyncable")["local_path"].as_str().unwrap().to_string();

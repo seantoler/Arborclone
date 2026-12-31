@@ -1661,3 +1661,17 @@ In pull request #78 `every_user_action_through_the_cli` failed once on GitHub's 
 - The order of the steps is untouched: only the moment of the answer changes.
 
 Found on the way, with 80 runs of the CLI's tests on four processors, ten at a time, and not changed here: both are on main too, and no file's content is touched. A look at the cloud that is under way when a drive is disconnected can put a placeholder into its folder afterward. And a look that began before a cloud was emptied and ends after a later one takes "Nothing shows in the cloud" away until the next look.
+
+## D-136 The panel's rows, links and motion (the feel batch): what the rules left open
+
+The owner's rules of 30 Dec ("Feel batch - rules.md") say how the panel's rows, menus and motion look and behave; their wording and layout patch and their patch with the slides are in the branch as they wrote them, fitted where the page had changed. Where the rules say nothing, this was chosen:
+
+- **Where an activity row's file is now** (here, in the Trash, gone) comes from the service's own records, never from a question to a cloud. A row must not cost a request, and it redraws every three seconds. An open problem of the file is said before "In the Trash" or "gone".
+- **A page that redraws itself in the middle of a motion** changes the elements that are there instead of making new ones (`patchChildren` in `kit.js`, by each row's key). So a running slide is neither cut nor started again, the keyboard focus stays, and a menu or tooltip keeps its row.
+- **Quick clicks:** a new slide takes over from the one that runs; only the last one's old page is on the way out. An answer that arrives for a step the person has left draws nothing.
+- **Tooltips** come in with a small motion; from one icon to the next they show at once. Why a drive waits is the second line of its name's tooltip, and on the words at the foot.
+- **The globe** keeps its place empty until it is known whether the drive has a page on the web, so the folder icon never moves under the pointer.
+- **A disconnected drive's files** have no icons: nothing they would do works then. Search results have the same icons as files in the list. The Trash tab's rows keep their two buttons and their own menu.
+- **Restore on a file whose folder is in the Trash** restores that whole entry, as the Trash tab does: the Trash has no smaller piece.
+- **Animation effects off:** everything is at its end at once, and the lit border on an item that "Needs attention" led to is there without fading in.
+- **"Read me - Arborclone was removed.txt"** is taken away at each start with that folder, only when it is a plain file whose bytes are the uninstaller's to the last one, and nobody can write to it between the look and the removal. The uninstaller never writes over a file of that name. Its words now stand in one place in the code (`uninstall_note.rs`), because a changed text would make older notes stay.

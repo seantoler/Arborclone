@@ -407,20 +407,13 @@ fn profile_of(sid: &str) -> Option<PathBuf> {
     Some(PathBuf::from(p))
 }
 
+/// Why these files are here, for whoever finds them. The next install that
+/// uses this folder takes the note away again.
 #[cfg(windows)]
 fn write_note(root: &Path) {
-    let note = root.join(format!("Read me - {} was removed.txt", arborclone_core::APP_NAME));
-    let _ = std::fs::write(
-        note,
-        format!(
-            "{app} was uninstalled.\r\n\r\nThe files in this folder had content on this computer (files you \
-             downloaded, or saved here), so they were kept as ordinary files. They no longer sync. Files \
-             that were only in the cloud were removed from this folder; they are still in the cloud.\r\n\r\n\
-             Nothing was deleted from any cloud. Files that were still in {app}'s Trash are still \n             in the cloud too.\r\n\r\nIf you install {app} again, it carries on \
-             with this folder. Otherwise copy anything you need, then you can delete this folder.\r\n",
-            app = arborclone_core::APP_NAME
-        ),
-    );
+    if let Err(e) = arborclone_core::uninstall_note::write(root) {
+        tracing::warn!("uninstall: no note in {}: {e}", root.display());
+    }
 }
 
 /// Record the released drives so the next start connects them again.

@@ -63,6 +63,8 @@ pub struct Footer {
     /// How far a move of the folder is ("3.1 of 12.4 GB"), and its bar.
     pub figure: Option<String>,
     pub bar: Option<u8>,
+    /// Why it waits ("Waiting for Drime"), for its tooltip.
+    pub why: Option<String>,
 }
 
 /// One file or folder in a list (FileRow).
@@ -85,6 +87,21 @@ pub struct FileRow {
     /// The tooltip's second line, under the full name: "Drime · Books ›
     /// Recitals › 2026".
     pub place: String,
+    /// Where the item is now: `here`, `trash` or `gone`; empty when that
+    /// can't be said (a disconnected drive): then no icons.
+    pub now: &'static str,
+    /// In the Trash: the entry Restore puts back and Show in Trash shows.
+    pub trash_id: Option<i64>,
+    /// While what went wrong is still open on Needs attention: how much of
+    /// `meta` is the link to it, and the item's `id`.
+    pub link: Option<Link>,
+}
+
+/// The first words of a row's `meta`, as a link to their item.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Link {
+    pub text: String,
+    pub notice: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -105,6 +122,11 @@ pub struct DriveLine {
     pub web_url: Option<String>,
     /// In progress first, then the latest finished; at most three.
     pub recent: Vec<FileRow>,
+    /// Its items on Needs attention, by `id`: shown first after a click on
+    /// "Needs attention".
+    pub notices: Vec<String>,
+    /// Why it waits ("Waiting for Drime"), for its tooltip.
+    pub why: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -123,6 +145,8 @@ pub struct Action {
 /// One item on Needs attention (NoticeRow).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Notice {
+    /// The item, for the page: also those that can't be dismissed.
+    pub id: String,
     /// For dismissing (`attention.dismiss`), one conflict at a time too.
     pub key: Option<String>,
     /// `problem`, `conflict`, `action` or `info`.
@@ -202,7 +226,7 @@ pub async fn gather(client: &crate::Client, drive_id: Option<i64>) -> anyhow::Re
     use serde_json::json;
     // The status says whether the service is there at all.
     let status = client.call("status", json!({})).await?;
-    let mut ask = json!({ "limit": ACTIVITY_LIMIT, "without_refusals": true });
+    let mut ask = json!({ "limit": ACTIVITY_LIMIT, "without_refusals": true, "now_at": true });
     if let Some(d) = drive_id {
         ask["drive_id"] = json!(d);
     }
@@ -212,7 +236,7 @@ pub async fn gather(client: &crate::Client, drive_id: Option<i64>) -> anyhow::Re
         client.call("activity", ask),
         client.call(
             "activity",
-            json!({ "per_drive": LATEST_ASKED, "files_only": true, "without_refusals": true, "limit": 1000 })
+            json!({ "per_drive": LATEST_ASKED, "files_only": true, "without_refusals": true, "limit": 1000, "now_at": true })
         ),
         client.call("trash.list", json!({})),
     );
@@ -277,7 +301,7 @@ pub fn model(i: &Inputs, clock: &Clock, filter: &Filter) -> Model {
                 break;
             }
             if a.drive_id == Some(id) {
-                recent.push(finished_row(&a, clock, None, &i.drives));
+                recent.push(finished_row(&a, clock, None, i));
             }
         }
         recent.truncate(RECENT_PER_DRIVE);
@@ -304,6 +328,14 @@ pub fn model(i: &Inputs, clock: &Clock, filter: &Filter) -> Model {
             },
             web_url: d["web_url"].as_str().map(str::to_string),
             recent,
+            notices: attention_items(i)
+                .filter(|(_, a)| {
+                    a["drive_id"].as_i64() == Some(id)
+                        || (a["kind"] == "sign_in" && a["remote"].is_string() && a["remote"] == d["remote"])
+                })
+                .map(|(id, _)| id)
+                .collect(),
+            why: waits_because(d),
         });
     }
 
@@ -323,7 +355,7 @@ pub fn model(i: &Inputs, clock: &Clock, filter: &Filter) -> Model {
         }
         let drive = a.drive_id.and_then(name_of).unwrap_or_default();
         let title = day_title(a.at, clock);
-        let row = finished_row(&a, clock, Some(&drive), &i.drives);
+        let row = finished_row(&a, clock, Some(&drive), i);
         match groups.last_mut() {
             Some(g) if g.title == title => g.rows.push(row),
             _ => groups.push(Group { title, rows: vec![row] }),
@@ -440,6 +472,7 @@ pub fn model(i: &Inputs, clock: &Clock, filter: &Filter) -> Model {
                 tone: "info",
                 percent: None,
                 button,
+                why: drives_json.iter().find_map(|d| waits_because(d)),
                 ..Default::default()
             }
         } else {
@@ -554,6 +587,9 @@ fn moving_row(t: &Value, drive: Option<&str>, drives: &Value) -> FileRow {
         path: t["path"].as_str().unwrap_or("").to_string(),
         key: format!("moving:{}", t["id"]),
         place: place_in(drives, t["drive_id"].as_i64(), t["path"].as_str().unwrap_or("")),
+        now: "here",
+        trash_id: None,
+        link: None,
     }
 }
 
@@ -567,9 +603,12 @@ struct Done {
     id: i64,
     verb: String,
     mark: &'static str,
+    conflict: bool,
     is_dir: bool,
     /// The file's size, as the service logged it (none for a folder).
     size: Option<u64>,
+    /// Where it is now, as the service says it (`now_at`).
+    now: Value,
 }
 
 /// "Copied from Drime", for a row "Copied 2 files of … from Drime to
@@ -667,12 +706,14 @@ fn activity_rows(list: &Value, drives: &Value) -> Vec<Done> {
             id: a["id"].as_i64().unwrap_or(0),
             verb,
             mark,
+            conflict: kind == "conflict",
             is_dir: a["is_dir"].as_bool().unwrap_or(false),
             size: if a["is_dir"].as_bool().unwrap_or(false) {
                 None
             } else {
                 a["size"].as_u64()
             },
+            now: a["now_at"].clone(),
         });
     }
     // Newest first by time (the service lists by entry, which is nearly so).
@@ -680,12 +721,44 @@ fn activity_rows(list: &Value, drives: &Value) -> Vec<Done> {
     out
 }
 
-fn finished_row(a: &Done, clock: &Clock, drive: Option<&str>, drives: &Value) -> FileRow {
-    let mut meta = format!("{} · {}", a.verb, when(a.at, clock));
-    // Its size, where the service gave one (SERVICE-BATCH 2.4).
-    if let Some(n) = a.size {
-        meta.push_str(&format!(" · {}", size_text(n)));
-    }
+fn finished_row(a: &Done, clock: &Clock, drive: Option<&str>, i: &Inputs) -> FileRow {
+    // What went wrong and is still open comes first; then where the file is
+    // now, when that is not where the row left it (the feel batch, D-136).
+    let link = open_item(a, i);
+    let now = match a.now["is"].as_str() {
+        Some("here") => "here",
+        Some("trash") => "trash",
+        Some("gone") => "gone",
+        _ => "",
+    };
+    let (mut meta, mark) = match now {
+        "trash" if link.is_none() => {
+            let at = a.now["deleted_at"].as_i64().unwrap_or(a.at);
+            (
+                format!(
+                    "In {} \u{b7} {}",
+                    arborclone_core::trash_name(),
+                    deleted_at_words(at, clock)
+                ),
+                "none",
+            )
+        }
+        "gone" if link.is_none() => {
+            let mut m = "No longer available".to_string();
+            if let Some(at) = a.now["deleted_at"].as_i64() {
+                m.push_str(&format!(" \u{b7} deleted {}", deleted_at_words(at, clock)));
+            }
+            (m, "none")
+        }
+        _ => {
+            let mut m = format!("{} · {}", a.verb, when(a.at, clock));
+            // Its size, where the service gave one (SERVICE-BATCH 2.4).
+            if let Some(n) = a.size {
+                m.push_str(&format!(" · {}", size_text(n)));
+            }
+            (m, a.mark)
+        }
+    };
     if let Some(d) = drive.filter(|d| !d.is_empty()) {
         meta.push_str(&format!(" · {d}"));
     }
@@ -694,11 +767,66 @@ fn finished_row(a: &Done, clock: &Clock, drive: Option<&str>, drives: &Value) ->
         kind: if a.is_dir { "folder" } else { file_kind(&a.name) },
         name: a.name.clone(),
         meta,
-        mark: a.mark,
+        mark,
         drive_id: a.drive_id,
         path: a.path.clone(),
         key: format!("done:{}:{}", a.id, a.at),
-        place: place_in(drives, a.drive_id, &a.path),
+        place: place_in(&i.drives, a.drive_id, &a.path),
+        now,
+        trash_id: a.now["trash_id"].as_i64().filter(|_| now == "trash"),
+        link,
+    }
+}
+
+/// Needs attention's items, each with its `id` for the page.
+fn attention_items(i: &Inputs) -> impl Iterator<Item = (String, &Value)> {
+    i.attention["items"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .enumerate()
+        .map(|(n, a)| {
+            let id = match a["key"].as_str() {
+                Some(k) => k.to_string(),
+                None => format!("{}:{n}", a["kind"].as_str().unwrap_or("")),
+            };
+            (id, a)
+        })
+}
+
+/// The open item a row's "Could not …" or "Changed in two places" is about.
+fn open_item(a: &Done, i: &Inputs) -> Option<Link> {
+    let kind = match a.mark {
+        "problem" if a.verb.starts_with("Could not") => "failed",
+        "none" if a.conflict => "conflict",
+        _ => return None,
+    };
+    attention_items(i)
+        .find(|(_, x)| {
+            x["kind"] == kind && x["drive_id"].as_i64() == a.drive_id && x["path"].as_str() == Some(a.path.as_str())
+        })
+        .map(|(id, _)| Link {
+            text: a.verb.clone(),
+            notice: id,
+        })
+}
+
+/// Why a drive says "Waiting for …": the first sentence of the service's
+/// words, and that it goes on by itself.
+fn waits_because(d: &Value) -> Option<String> {
+    let said = d["waiting"].as_str().filter(|_| d["status"] == "waiting")?;
+    let first = said.split(". ").next().unwrap_or(said).trim_end_matches('.');
+    Some(format!(
+        "{first}. {} asks again every few minutes.",
+        arborclone_core::APP_NAME
+    ))
+}
+
+/// [`deleted_when`], in the middle of a sentence.
+fn deleted_at_words(at: i64, clock: &Clock) -> String {
+    match deleted_when(at, clock) {
+        s if s == "Yesterday" => "yesterday".into(),
+        s => s,
     }
 }
 
@@ -846,7 +974,7 @@ fn notice_meta(a: &Value, clock: &Clock) -> Option<String> {
 
 fn notices(i: &Inputs, clock: &Clock) -> Vec<Notice> {
     let mut out = Vec::new();
-    for a in i.attention["items"].as_array().into_iter().flatten() {
+    for (id, a) in attention_items(i) {
         let kind = a["kind"].as_str().unwrap_or("");
         let (tone, actions): (&'static str, Vec<Action>) = match kind {
             "failed" => {
@@ -959,6 +1087,7 @@ fn notices(i: &Inputs, clock: &Clock) -> Vec<Notice> {
             _ => ("info", vec![]),
         };
         out.push(Notice {
+            id,
             key: a["key"]
                 .as_str()
                 .filter(|_| !matches!(kind, "folder" | "move_open" | "deleted"))

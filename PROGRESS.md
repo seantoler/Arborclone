@@ -1,10 +1,10 @@
 # Progress
 
-_Last updated: 2026-12-29 (#78 is merged as 47e42e9; the version pull request for 0.1.0-alpha.5, then the tag and the signed draft; the owner tries the uninstaller before it is published)._
+_Last updated: 2026-12-31 (the feel batch)._
 
 ## The owner's own Arborclone on this PC (24 Dec): never stop, change, remove or connect to it
 
-The owner installed the published 0.1.0-alpha.4 in their own Windows account and uses it with their real clouds. **All of this is theirs, also when it is not running, and also after an update or a new install:**
+The owner installed the published 0.1.0-alpha.4 in their own Windows account, since 29 Dec 0.1.0-alpha.5, and uses it with their real clouds. **All of this is theirs, also when it is not running, and also after an update or a new install:**
 
 - the program, `%LOCALAPPDATA%\Programs\Arborclone`, and its running programs (Arborclone and its rclone);
 - its data folder, `%LOCALAPPDATA%\Arborclone`, and its windows' data, `%LOCALAPPDATA%\app.arborclone.desktop`;
@@ -15,7 +15,28 @@ The owner installed the published 0.1.0-alpha.4 in their own Windows account and
 
 Tests, developer builds and scripts have names of their own for each of these. How that is made sure: D-097.
 
-## Now: the Drime trial (asked 26 Dec), merged 26 Dec as #75 (899b090)
+## Now: the feel batch (asked 30 Dec), branch `feel-batch`
+
+The owner's design folder "feel batch": `Feel batch - rules.md` wins over DESIGN.md and FRAMES.md.
+
+- [x] Their patch 1, wording and layout. Tests that quote an old sentence have the new one; nothing else in them changed.
+- [x] Their patch 2, slides and leaves, with tests for a page that redraws itself in the middle of a slide, quick clicks, a question that closes while another opens, the keyboard focus and Animation effects off.
+- [x] The drive rows, file rows, links and menus, and the rest of the motion (D-136).
+- [x] The license dialog has the app's thin scrollbar.
+- [x] "Read me - Arborclone was removed.txt" goes away by itself, only with the uninstaller's own bytes. The test failed first.
+- [x] MAINTAINING, the kit's README and the help of `vm-run.ps1` name alpha.5.
+- [x] Faults of the new pages that the tests found, all fixed: two rows without a number were drawn as one; the mark in Settings slid with Animation effects off; a late answer drew over the next setup step; the dialog of a folder move showed "[object Object]" in place of a file's details.
+- [x] Two tests changed for how they press, not for what they check: the sheet's test clears the search with the field's own x (the popular services are hidden while the list is open now), and the move test waits until its Cancel has arrived before it lets the move go on.
+- [x] Tests on this PC (31 Dec), those of what changed: the windows with the real service, dark and light, 12 each; the panel 8; `ui_text` 11, `panel_model` 37, `panel_assets` 10, `move_view` 11, `reinstall` 4, `uninstall` 5, `now_at` 4. Clippy with Rust 1.100.1 and 1.101.0. Nothing of ours is left in the account, and the owner's own Arborclone is untouched.
+- [x] The sheet `feel-batch`: 77 pictures in each theme and a PDF.
+- [x] Pull request #80 (31 Dec). First push: `windows-installer` passed; Ubuntu, Windows and macOS each failed on one test, the same one, which still quoted the old sentence of a drive that needs a sign-in. It has the new sentence now; every other test that ran passed.
+- [ ] The checks of the second and last push, on the pull request itself.
+- [ ] **On the list, small:**
+  - "Syncing is paused until then." on a drive that needs a sign-in: Arborclone also keeps asking by itself and goes on when the cloud lets it in.
+  - "Files take up space only once you open them." A file set to Always keep on this computer is downloaded without being opened.
+  - The uninstaller's note has a stray line break in the middle of a sentence. A changed text would have to be known beside the old one, or older notes stay.
+
+## Done: the Drime trial (asked 26 Dec), merged 26 Dec as #75 (899b090)
 
 The retest kit against the real Drime on GitHub's Windows machine, started by hand.
 
@@ -178,10 +199,14 @@ The retest kit against the real Drime on GitHub's Windows machine, started by ha
     - Desktop checks: whole clouds 18 passed, **6 failed**, 1 inconclusive; one folder 19 passed, **6 failed**.
     - **D2 and D3 ("Send to > Compressed (zipped) folder"), all 12: the kit.** It said that the menu has no "Send to"; the picture of D2 on Google Drive shows the menu open, with "Send to" in it, as on 28 Dec. Since b38f7de the kit looks for error boxes in another way. When that is the first thing it asks Windows' automation library, the library loads none of its 29 readers for classic windows and menus, for the rest of the run. D1's clean-up asks first. Shown on this PC with the kit's own functions, three times each: the new error look first, 0 readers; the menu look first, or the kit before b38f7de, 29. So these two checks tested nothing in this round. They were not run again (not a hold-up, by the owner's rule). D4, Windows 11's own "Compress to ZIP file" on a cloud-only file, passed on every drive, and D2 and D3 worked on 28 Dec, except D3 on OneDrive in whole clouds (above).
     - **D9a, Drime, whole clouds, inconclusive: the kit and Edge.** By the pictures, the double click that opens the file also selected the word "Save" of the editor that had just opened, Edge put its small menu over it, and the keys went there: Edge searched for "Save". Nothing was saved on the website, so there was nothing for Arborclone to bring in. It passed on the one-folder drive, D9b on both.
-- [ ] **0.1.0-alpha.5 (the owner, 29 Dec):**
+- [ ] **0.1.0-alpha.5 (the owner, 29 Dec), published 29 Dec; three old sentences are left to change:**
   - [x] #78 is merged. The version pull request changes only the version number, the CHANGELOG's heading, the release notes, this file and HUMAN_TODO; the program's code is that of 440536b, the commit of the last full round.
-  - [ ] The tag `v0.1.0-alpha.5` on the version pull request's merge commit, and the signed draft that GitHub makes of it.
-  - [ ] The owner installs the draft over alpha.4, tries the uninstaller, and publishes (HUMAN_TODO 7). Nobody publishes it before.
+  - [x] The version pull request, merged as #79 (16b9061). Its checks: Linux 779 passed; Windows 976 passed, 0 failed, 34 skipped, the kit's `-Local` 79 passed, 0 failed; `windows-installer` passed; Intel Mac 783 passed, 2 failed, both accepted by the owner: the sign-in test with exactly `IncompleteMessage` (known gap), and `index_100k_items_with_bounded_memory_and_fast_listing` (on the list below).
+  - [x] The tag `v0.1.0-alpha.5` on 16b9061, and the signed draft that GitHub made of it (run 52662058972). The installer's install, upgrade and uninstall checks passed there.
+  - [x] The owner installed the draft over alpha.4 on their own PC, uninstalled it and installed it again: all three went well (29 Dec). Then the owner published it: https://github.com/seantoler/Arborclone/releases/tag/v0.1.0-alpha.5, a pre-release.
+  - [x] The public installer, downloaded from the release page without signing in, is the draft's file: `Arborclone-0.1.0-alpha.5-windows-x64-setup.exe`, 31,004,296 bytes, SHA-256 8a8a718aba68fd56fdbb13816e46247ba83a0f5d8aaee7b925de9365b45a3821 (the same in its `.sha256` file and in GitHub's own record).
+  - [x] **The new start point for rounds: "Agent - Arborclone alpha.5 installed, Drime website signed in (29 Dec)"** (run `20261229-231825`): the public installer over "Agent - Arborclone alpha.4 installed, Drime website signed in (25 Dec)", which stays. Started once (run `20261229-233510`): 0.1.0-alpha.5, commit 16b9061116e9, "Up to date", the three one-folder drives connected. Recorded for the trash guard. No checks were run in either. Edge's sign-in to Drime's website comes from the older snapshot and was not looked at again. The machine is off.
+  - [x] Done in the feel batch (31 Dec): alpha.4's snapshot was still named as the start point in `scripts/retest/README.md` ("Where rounds start") and the help of `vm-run.ps1`. `docs/MAINTAINING.md`, step 3, still has the sentence about waiting for the owner's try of alpha.5's uninstaller.
 - [ ] **For after alpha.5** (nothing here loses a file or keeps Arborclone from working):
   - A placeholder can stay behind in the folder of a drive that is disconnected during a look at its cloud (D-135).
   - "Nothing shows in the cloud" can go away until the next look when an older look ends late (D-135).
@@ -193,6 +218,7 @@ The retest kit against the real Drime on GitHub's Windows machine, started by ha
   - `arborclonectl open` and `download --wait` wait for all clouds (D-131).
   - The kit, D2 and D3: they can't see classic menus since b38f7de (the round of 29 Dec, above). A cure that worked here: call `Find-Menu` once before the first look for error boxes. Then run D2 and D3 again.
   - The kit, D9a: its double click on Drime's website can land on the editor's "Save" (the round of 29 Dec, above).
+  - `index_100k_items_with_bounded_memory_and_fast_listing` was over its limit on GitHub's Intel Mac (#79, 29 Dec): the search for "file0042" took 64 ms, the limit is 50 ms. The same code passed there for #78 that afternoon. Seen twice before, with the top folder's listing (13 and 20 Dec).
 - [x] CI on the merge commit 5cb3d4d (run 52131912535, 27 Dec): Linux and the Intel Mac passed; Windows 877 passed, 1 failed: `the_service_answers_while_a_large_file_is_read_for_its_digest` (0.57 s), the known gap. The kit's `-Local` (79) and the 59 round checks passed there.
 - [x] alpha.4's release notes on GitHub have the known problem about Shift+Delete at the top (27 Dec, the owner's words). Nothing else there changed.
 - [x] The property test with random seeds, run 52094616281 (27 Dec), failed at GitHub, not in Arborclone: no Mac was available, and an internal error. There was no failing case.

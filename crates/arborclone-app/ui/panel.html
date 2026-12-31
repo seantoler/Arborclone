@@ -9,6 +9,7 @@
 </head>
 <body>
 <div id="panel" class="panel">
+  <div class="canopy foot" aria-hidden="true"><span class="c1"></span><span class="c2"></span><span class="c3"></span></div>
 
   <!-- Top bar: Wordmark, then the five IconButtons (DESIGN.md section 12;
        the Trash is the third tab, UI batch 2). -->
@@ -52,7 +53,7 @@
       </select></label>
     </div>
     <div class="trash-head hidden" id="trash-head">
-      <p class="intro" id="trash-intro">Files you deleted on this computer. They are still in the cloud until you empty the Trash.</p>
+      <p class="intro" id="trash-intro">Still in the cloud until you empty the Trash.</p>
       <div class="trash-bar">
         <span class="trash-summary" id="trash-summary"></span>
         <button class="button secondary" id="restore-all">Restore all</button>
@@ -64,7 +65,7 @@
       <div class="card first-run">
         <img class="logo-leaf" src="img/arborclone-leaf.svg" alt="">
         <h2 class="display">Add your first cloud</h2>
-        <p id="first-run-text">{app} isn't syncing anything yet. Add a cloud drive and its files appear as a folder in <span id="first-run-root"></span>. They download when you open them.</p>
+        <p id="first-run-text">Its files appear in <span id="first-run-root"></span> and download when you open them.</p>
         <button class="button primary" id="first-run-add">Add cloud storage</button>
       </div>
     </div>
@@ -78,7 +79,7 @@
       <button class="button ghost" id="dismiss-all">Dismiss all</button>
     </div>
     <p class="reassure">Nothing has been deleted from the cloud.</p>
-    <div class="scroll" id="notices"></div>
+    <div class="scroll" id="notices" tabindex="-1"></div>
   </section>
 
   <footer class="footer" id="footer">

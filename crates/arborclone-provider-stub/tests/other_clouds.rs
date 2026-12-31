@@ -124,7 +124,7 @@ async fn the_method_is_chosen_from_what_the_service_reports() {
         .expect("a Connected entry");
     let how = connected.details.unwrap_or_default();
     assert!(
-        how.starts_with("How changes are told: By size, and by asking the service"),
+        how.starts_with("How changes are told: By size, then by content if the date changes"),
         "{how}"
     );
 }

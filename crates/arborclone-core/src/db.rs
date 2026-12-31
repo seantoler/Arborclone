@@ -2067,6 +2067,19 @@ impl Db {
         );
     }
 
+    /// The files and folders of a drive that the activity says were deleted,
+    /// there or from the Trash, each with the last time.
+    pub fn deletions(&self, drive: DriveId) -> DbResult<std::collections::HashMap<String, i64>> {
+        let c = self.lock();
+        let mut st = c.prepare(
+            "SELECT path, MAX(at) FROM activity WHERE drive_id = ?1 AND path IS NOT NULL AND is_error = 0 \
+             AND ((kind = 'remove' AND substr(message, 1, length(path) + 25) = path || ' was deleted in the cloud') \
+               OR (kind = 'trash' AND substr(message, 1, 8) = 'Deleted ')) GROUP BY path",
+        )?;
+        let rows = st.query_map(params![drive], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        rows.collect()
+    }
+
     pub fn activity(&self, limit: usize) -> DbResult<Vec<Activity>> {
         self.activity_query(&ActivityQuery {
             limit,

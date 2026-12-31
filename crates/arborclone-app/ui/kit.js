@@ -78,31 +78,50 @@ for (const [id, cls, role] of [['tooltip', 'tooltip hidden', 'tooltip'], ['menu'
 }
 const tip = $('tooltip');
 let tipTimer = null;
+let tipFades = null;
+// It opens out of its square corner; from one thing to the next it is just
+// there (the feel batch, D-136).
+const TIP_AFTER = 300;
+const TIP_OPENS = { duration: 280, easing: 'cubic-bezier(.2, .75, .25, 1)' };
+const tipShown = () => !tip.classList.contains('hidden') && !tipFades;
 function showTip(target) {
   const text = target.dataset.tip;
   if (!text || !target.isConnected) return;
+  const next = tipShown();
+  for (const a of tip.getAnimations()) if (!next) a.cancel();
+  tipFades = null;
   tip.replaceChildren(el('div', { text }));
   if (target.dataset.tipMore) tip.append(el('div', { class: 'more', text: target.dataset.tipMore }));
   tip.classList.remove('hidden');
-  const r = target.getBoundingClientRect();
+  // A row's own button covers it: the tooltip belongs to the name on it.
+  const at = target.dataset.tipAt && target.parentElement.querySelector(target.dataset.tipAt);
+  const r = (at || target).getBoundingClientRect();
   const [w, h] = [tip.offsetWidth, tip.offsetHeight];
   // By its left edge, or by its right one for a button on the right.
-  const right = target.matches('button') && r.left + r.width / 2 > window.innerWidth / 2;
+  const right = !at && target.matches('button') && r.left + r.width / 2 > window.innerWidth / 2;
   const x = Math.max(8, Math.min(window.innerWidth - w - 8, right ? r.right - w : r.left));
   const above = r.bottom + 8 + h > window.innerHeight - 4 && r.top - 8 - h >= 4;
   const y = above ? r.top - 8 - h : Math.min(r.bottom + 8, window.innerHeight - h - 4);
   tip.style.left = `${Math.round(x)}px`;
   tip.style.top = `${Math.round(y)}px`;
   tip.classList.toggle('other-corner', right !== above);
+  tip.style.transformOrigin = `${above ? 'bottom' : 'top'} ${right ? 'right' : 'left'}`;
+  if (next || calm()) return;
+  tip.animate([{ opacity: 0, transform: 'scale(.55, .4)' }, { opacity: 1, offset: .5 }, { opacity: 1, transform: 'none' }], TIP_OPENS);
 }
 function hideTip() {
   clearTimeout(tipTimer);
-  tip.classList.add('hidden');
+  if (!tipShown()) return;
+  if (calm()) { tip.classList.add('hidden'); return; }
+  const a = tipFades = tip.animate([{ opacity: 0 }], { duration: 80, easing: 'ease-out', fill: 'forwards' });
+  const done = () => { if (tipFades === a) { tip.classList.add('hidden'); tipFades = null; a.cancel(); } };
+  a.finished.then(done, () => {});
+  setTimeout(done, 200);
 }
 document.addEventListener('pointerover', (e) => {
   const t = e.target.closest('[data-tip]');
   clearTimeout(tipTimer);
-  if (t && !menuOpen()) tipTimer = setTimeout(() => showTip(t), 400);
+  if (t && !menuOpen()) tipTimer = setTimeout(() => showTip(t), tipShown() ? 0 : TIP_AFTER);
   else if (!t) hideTip();
 });
 document.addEventListener('focusin', (e) => {
@@ -116,6 +135,7 @@ document.addEventListener('pointerdown', hideTip);
 // Menu, MenuItem: the More button's menu, a drive's ••• menu, and the
 // right-click menus.
 const menu = $('menu');
+const MENU_LINES = '.menu-item, .menu-note';
 let menuFor = null;
 let menuByKey = false;
 function menuOpen() {
@@ -137,13 +157,15 @@ function openMenu(button, items, at) {
   const nodes = [];
   for (const it of items) {
     if (it === '-') { nodes.push(el('div', { class: 'menu-sep', role: 'separator' })); continue; }
+    // Words only: nothing can be done.
+    if (it.note) { nodes.push(el('div', { class: 'menu-note', role: 'menuitem', 'aria-disabled': 'true', tabindex: '-1', text: it.note })); continue; }
     const b = el('button', { class: `menu-item${it.danger ? ' danger' : ''}`, role: 'menuitem' });
     if (it.icon) b.append(icon(it.icon));
     b.append(el('span', { text: it.label }));
     b.onclick = () => {
       const back = menuByKey && menuFor;
       closeMenu();
-      if (back && back.isConnected) back.focus();
+      if (back) focusRow(back);
       it.run();
     };
     nodes.push(b);
@@ -157,23 +179,51 @@ function openMenu(button, items, at) {
     const h = menu.offsetHeight;
     menu.style.left = `${Math.round(Math.max(8, Math.min(window.innerWidth - w - 8, at.x)))}px`;
     menu.style.top = `${Math.round(Math.max(8, Math.min(window.innerHeight - h - 8, at.y)))}px`;
+    menu.style.setProperty('--from', `${parseInt(menu.style.top, 10) < Math.round(at.y) ? 'bottom' : 'top'} ${parseInt(menu.style.left, 10) < Math.round(at.x) ? 'right' : 'left'}`);
     menuFor = button;
-    menu.querySelector('.menu-item').focus();
+    menu.querySelector(MENU_LINES).focus();
     return;
   }
   menu.style.left = `${Math.round(Math.max(8, Math.min(window.innerWidth - w - 8, r.right - w)))}px`;
   const below = r.bottom + 4;
   const h = menu.offsetHeight;
-  menu.style.top = `${Math.round(below + h > window.innerHeight - 8 ? Math.max(8, r.top - h - 4) : below)}px`;
+  const up = below + h > window.innerHeight - 8;
+  menu.style.top = `${Math.round(up ? Math.max(8, r.top - h - 4) : below)}px`;
+  menu.style.setProperty('--from', up ? 'bottom right' : 'top right');
   menuFor = button;
   button.classList.add('pressed');
-  menu.querySelector('.menu-item').focus();
+  menu.querySelector(MENU_LINES).focus();
+}
+// A row's •••: the menu of a right click on the row, at the button.
+async function moreMenu(button, byKeyboard) {
+  if (menuFor === button && menuOpen()) return closeMenu();
+  const mine = ++menuAsked;
+  hideTip();
+  closeMenu();
+  const key = button.closest('[data-key]').dataset.key;
+  mark(key);
+  let items = [];
+  try { items = await byKey(key).menu(); } catch (e) { console.warn(errorText(e)); }
+  if (mine !== menuAsked) return;
+  // The row may have been drawn anew, with its button.
+  const row = byKey(key);
+  const now = button.isConnected ? button : row && row.querySelector('[data-part="more"], [data-part="edge"]');
+  if (!items.length || !now) return unmark();
+  openMenu(now, items);
+  mark(key);
+  menuByKey = byKeyboard;
+}
+// The keyboard back on a row, or on the button that opened its menu.
+function focusRow(b) {
+  if (!b || !b.isConnected) return;
+  b.focus();
+  if (document.activeElement !== b) { const o = b.querySelector('[data-part="open"]'); if (o) o.focus(); }
 }
 document.addEventListener('pointerdown', (e) => {
   if (menuOpen() && !menu.contains(e.target) && e.target.closest('button') !== menuFor) closeMenu();
 });
 menu.addEventListener('keydown', (e) => {
-  const items = [...menu.querySelectorAll('.menu-item')];
+  const items = [...menu.querySelectorAll(MENU_LINES)];
   const i = items.indexOf(document.activeElement);
   if (e.key === 'ArrowDown') { items[(i + 1) % items.length].focus(); e.preventDefault(); }
   if (e.key === 'ArrowUp') { items[(i - 1 + items.length) % items.length].focus(); e.preventDefault(); }
@@ -238,9 +288,54 @@ document.addEventListener('keydown', (e) => {
 });
 document.addEventListener('pointerdown', () => { if (!menuOpen()) { menuAsked++; unmark(); } }, true);
 
-// Draw a list again without losing what the person is at: the marked row
-// stays marked, and the keyboard's focus stays on its row or, when that
-// row is gone, goes to the list itself, never to the row that moved up.
+// Draw a list again. What is still there stays the same node and only takes
+// over what is new, so a redraw never cuts a fold or a hover short, never
+// starts one, and keeps the open menu, the tooltip and the keyboard's focus
+// where they are. A node is found again by its `data-key` (a row) or
+// `data-box` (what holds rows), others by their place. So a handler must
+// find its row from the event, not from the node it was made for. When the
+// focused row is gone, the focus goes to the list itself, never to the row
+// that moved up.
+const HANDLERS = ['onclick', 'onkeydown', 'menu'];
+// Classes the page sets by itself while it shows a row.
+const LIVE = ['marked', 'pressed', 'lit', 'folding'];
+const nameOf = (n) => (n.nodeType === 1 ? n.dataset.key || n.dataset.box || '' : '');
+const alike = (a, b) => a.nodeType === b.nodeType && a.nodeName === b.nodeName && nameOf(a) === nameOf(b)
+  && (a.nodeType !== 1 || a.dataset.part === b.dataset.part);
+function patchNode(old, now) {
+  if (old.nodeType !== 1) {
+    if (old.nodeValue !== now.nodeValue) old.nodeValue = now.nodeValue;
+    return;
+  }
+  const live = LIVE.filter((c) => old.classList.contains(c));
+  if (live.length) now.classList.add(...live);
+  for (const a of [...old.attributes]) if (!now.hasAttribute(a.name)) old.removeAttribute(a.name);
+  for (const a of now.attributes) if (old.getAttribute(a.name) !== a.value) old.setAttribute(a.name, a.value);
+  for (const h of HANDLERS) if (old[h] || now[h]) old[h] = now[h];
+  patchChildren(old, [...now.childNodes]);
+}
+function patchChildren(box, nodes) {
+  const names = new Set(nodes.map(nameOf).filter(Boolean));
+  const named = new Map();
+  for (const c of [...box.childNodes]) {
+    const n = nameOf(c);
+    if (!n) continue;
+    if (names.has(n)) named.set(n, c);
+    else c.remove();
+  }
+  let at = box.firstChild;
+  for (const n of nodes) {
+    const name = nameOf(n);
+    const old = name ? named.get(name) : at;
+    // Two of one name: the second is a node of its own.
+    named.delete(name);
+    if (!old || !alike(old, n)) { box.insertBefore(n, at); continue; }
+    if (old === at) at = at.nextSibling;
+    else box.insertBefore(old, at);
+    patchNode(old, n);
+  }
+  while (at) { const next = at.nextSibling; at.remove(); at = next; }
+}
 function redraw(list, nodes) {
   const at = document.activeElement;
   const had = at && at !== list && list.contains(at);
@@ -248,35 +343,97 @@ function redraw(list, nodes) {
   const key = row && row.dataset.key;
   const part = had ? at.dataset.part : null;
   const top = list.scrollTop;
-  list.replaceChildren(...nodes);
-  list.scrollTop = top;
+  patchChildren(list, nodes);
+  if (list.scrollTop !== top) list.scrollTop = top;
   if (marked !== null) {
     const e = byKey(marked);
-    if (e) { e.classList.add('marked'); if (menuOpen()) menuFor = e; }
+    if (e) { e.classList.add('marked'); if (menuOpen() && !(menuFor && menuFor.isConnected)) menuFor = e; }
   }
-  if (!had) return;
+  if (!had || document.activeElement === at) return;
   const now = key ? byKey(key) : null;
   const to = now && (part ? now.querySelector(`[data-part="${part}"]`) : now);
   (to || list).focus({ preventScroll: true });
+}
+
+// ----------------------------------------------------------------- slide
+// Changing tabs: the old page goes out and the new one comes in, the way
+// the tab lies (DESIGN.md section 13). One straight move, however many tabs
+// are in between. `leaving` are the old nodes, `coming` the new ones.
+const SLIDE = { duration: 280, easing: 'cubic-bezier(.35, 0, .25, 1)' };
+const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+function slide(leaving, coming, dir, axis = 'X') {
+  const off = (d) => `translate${axis}(${d > 0 ? '' : '-'}100%)`;
+  for (const n of coming) n.animate([{ transform: off(dir) }, { transform: 'none' }], SLIDE);
+  for (const n of leaving) {
+    goodbye(n, [{ transform: 'none' }, { transform: off(-dir) }], SLIDE);
+  }
+}
+// A piece that only leaves: it can't be clicked, focused or read out, and
+// it is gone at the end, also when the window was hidden meanwhile.
+function goodbye(n, frames, timing) {
+  n.setAttribute('aria-hidden', 'true');
+  n.inert = true;
+  const done = () => n.remove();
+  n.animate(frames, { ...timing, fill: 'forwards' }).finished.then(done, done);
+  setTimeout(done, timing.duration + 250);
+}
+// A page drawn anew in the middle of its slide goes on where it was:
+// `motionOf` the old node, then `carryOn` with the new one in its place.
+function motionOf(n) {
+  return n.getAnimations().filter((a) => a.constructor === Animation && a.playState === 'running')
+    .map((a) => [a.effect.getKeyframes(), a.effect.getTiming(), a.currentTime]);
+}
+function carryOn(n, motion) {
+  for (const [frames, timing, at] of motion) n.animate(frames, timing).currentTime = at;
+}
+// The window goes away: every move is over at once, and nothing of the old
+// pages and questions is left for the next time.
+const LEAVING = '.going, .page-leaving, .tab-leaving, .step-leaving, .leaving';
+function stopMotion() {
+  for (const a of document.getAnimations()) { try { a.finish(); } catch (e) { a.cancel(); } }
+  for (const g of document.querySelectorAll(LEAVING)) g.remove();
+}
+// The mark of the chosen tab: one piece that glides to it. The first time
+// it is just there, and so it is when a redraw moved the tab (`still`).
+function glide(box, chosen, cls, still = false) {
+  let m = box.querySelector(`:scope > .${cls}`);
+  const fresh = !m;
+  if (fresh) { m = el('span', { class: cls, 'aria-hidden': 'true' }); box.prepend(m); }
+  m.classList.toggle('hidden', !chosen);
+  if (!chosen) return;
+  const [width, transform] = [`${chosen.offsetWidth}px`, `translate(${chosen.offsetLeft}px, ${chosen.offsetTop}px)`];
+  if (m.style.width === width && m.style.transform === transform) return;
+  const atOnce = fresh || still;
+  if (atOnce) m.style.transition = 'none';
+  m.style.width = width;
+  m.style.transform = transform;
+  if (atOnce) { m.getBoundingClientRect(); m.style.transition = ''; }
 }
 
 // ------------------------------------------------------------ components
 const MARKS = { up: ['up_arrow', 'info'], down: ['down_arrow', 'info'], ok: ['check', 'ok'], problem: ['warning', 'danger'], attention: ['warning', 'warn'], retry: ['retry', 'info'], local: ['check', 'ok'], cloud: ['cloud', 'muted'] };
 const MARK_NAMES = { up: 'Uploading', down: 'Downloading', ok: 'Done', problem: 'Problem', attention: 'Needs attention', retry: 'Will try again', local: 'On this computer', cloud: 'Cloud only' };
 
-// FileRow: type chip, name, what happened, state mark.
-function fileRow(f) {
+// FileRow: type chip, name, what happened, state mark. `acts`: icons that
+// take the mark's place when the row is pointed at. `meta`: what happened,
+// as nodes instead of words.
+function fileRow(f, acts, meta) {
   const chip = el('span', { class: `chip kind-${f.kind}`, text: f.chip || '' });
   if (f.kind === 'folder') chip.append(icon('folder'));
   const text = el('div', { class: 'file-text', 'data-tip': f.name, 'data-tip-more': f.place || undefined },
     el('div', { class: 'file-name', text: f.name }),
-    el('div', { class: 'meta', text: f.meta }));
+    el('div', { class: `meta${meta ? ' bad' : ''}` }, ...(meta || [f.meta])));
   const row = el('div', { class: 'file-row', 'data-key': f.key || undefined }, chip, text);
   const m = MARKS[f.mark];
+  const slot = acts ? el('div', { class: 'slot' }) : row;
   if (m) {
     const mk = el('span', { class: `mark tone-${m[1]}`, role: 'img', 'aria-label': MARK_NAMES[f.mark] });
     mk.append(icon(m[0]));
-    row.append(mk);
+    slot.append(mk);
+  }
+  if (acts) {
+    if (acts.length) slot.append(el('div', { class: 'acts' }, ...acts));
+    row.append(slot);
   }
   return row;
 }
@@ -288,11 +445,6 @@ function progressBar(percent, label) {
   const fill = el('span', { class: 'bar-fill' });
   fill.style.width = `${p}%`;
   return el('div', label ? { class: 'bar', role: 'progressbar', 'aria-label': label, 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(Math.round(p)) } : { class: 'bar', role: 'presentation' }, fill);
-}
-
-// StatusBadge: a dot and a short phrase, in the status colour.
-function statusBadge(s) {
-  return el('span', { class: `status-badge tone-${s.tone}` }, el('span', { text: s.text }), el('span', { class: 'dot' }));
 }
 
 // The drive's logo tile: the bundled logo, or its first letter.
@@ -333,7 +485,33 @@ let dialogEscape = null;
 function dialogOpen() {
   return !$('dialog').classList.contains('hidden');
 }
+// It grows into place and shrinks away a little (DESIGN.md section 13).
+// What shrinks away is a picture of it: the dialog itself is closed at once.
+function shrinkDialog() {
+  const d = $('dialog');
+  for (const g of document.querySelectorAll('.going')) g.remove();
+  const g = el('div', { class: `${d.className} going` });
+  const s = el('div', { class: 'scrim going' });
+  g.append(...d.childNodes);
+  for (const n of g.querySelectorAll('[id]')) n.removeAttribute('id');
+  document.body.append(s, g);
+  goodbye(s, [{ opacity: 1 }, { opacity: 0 }], { duration: 140, easing: 'ease-out' });
+  goodbye(g, [{ opacity: 1, transform: 'translateY(-50%)' }, { opacity: 0, transform: 'translateY(-50%) scale(.95)' }], { duration: 120, easing: 'ease-in' });
+}
+// Another text in the open dialog: it glides to its new height.
+let dialogGlide = null;
+function glideDialog(from) {
+  const d = $('dialog');
+  if (dialogGlide) dialogGlide.cancel();
+  const to = d.offsetHeight;
+  if (!from || Math.abs(from - to) < 2 || calm()) return;
+  d.style.overflow = 'hidden';
+  const a = dialogGlide = d.animate([{ height: `${from}px` }, { height: `${to}px` }], { duration: 200, easing: 'cubic-bezier(.2, .75, .25, 1)' });
+  const done = () => { if (dialogGlide === a) { dialogGlide = null; d.style.overflow = ''; } };
+  a.finished.then(done, done);
+}
 function closeDialog() {
+  if (dialogOpen() && !calm() && !document.hidden) shrinkDialog();
   show('dialog', false);
   show('scrim', false);
   $('dialog').replaceChildren();
@@ -347,6 +525,11 @@ function openDialog(spec) {
   if (!dialogOpen()) dialogBack = document.activeElement;
   dialogEscape = spec.escape || null;
   const d = $('dialog');
+  // One question right after another: the same box goes on, at its size.
+  const gone = document.querySelector('.dialog.going');
+  const before = dialogOpen() ? d.offsetHeight : gone ? gone.offsetHeight : 0;
+  for (const g of document.querySelectorAll('.going')) g.remove();
+  if (!dialogOpen()) for (const n of [d, $('scrim')]) n.style.animation = gone ? 'none' : '';
   const nodes = [el('h2', { id: 'dialog-title', class: 'display', text: spec.title })];
   for (const l of spec.lines || []) {
     const p = el('p', { class: l.small ? 'small' : undefined, text: l.text });
@@ -390,10 +573,11 @@ function openDialog(spec) {
   bar.append(...buttons);
   nodes.push(bar);
   d.replaceChildren(...nodes);
-  d.className = `dialog${spec.wide ? ' wide' : ''}`;
+  d.className = `dialog${spec.wide ? ' wide' : ''}${spec.look ? ` ${spec.look}` : ''}`;
   d.setAttribute('aria-labelledby', 'dialog-title');
   show('scrim', true);
   show('dialog', true);
+  glideDialog(before);
   (input || buttons[0]).focus();
   if (input) {
     input.select();

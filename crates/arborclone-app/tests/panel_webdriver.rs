@@ -210,7 +210,7 @@ fn busy(now: i64) -> Value {
             { "kind": "sign_in", "key": "sign_in:studio", "drive_id": 6, "remote": "studio",
               "drive": "OneDrive · Studio", "service": "OneDrive", "at": now - 123 * min,
               "title": "Sign in to OneDrive again",
-              "text": "Syncing is paused until then. What you change here is kept." },
+              "text": "This drive can't sync until the sign-in works again. What you change here is kept." },
         ], "dismissed_still_going_on": 0 },
         "activity": [
             act(10, 9 * min, 2, "Lessons/Lesson notes, Dec 8.docx", "upload", "Uploaded Lessons/Lesson notes, Dec 8.docx", false),

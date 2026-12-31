@@ -342,6 +342,20 @@ async fn search_and_pick(c: &Wd, query: &str, kind: &str) {
 const LOCAL: &str = "folder on this computer";
 
 /// The visible text of the page (the window's own words, not its source).
+/// Its scrollbar is the app's thin one, not the browser's (white in the
+/// dark theme).
+async fn assert_thin_bar(c: &Wd, css: &str) {
+    let bar = js(
+        c,
+        &format!(
+            "const e = document.querySelector({css:?}); \
+             return [getComputedStyle(e, '::-webkit-scrollbar').width, getComputedStyle(e, '::-webkit-scrollbar-track').backgroundColor];"
+        ),
+    )
+    .await;
+    assert_eq!(bar, json!(["6px", "rgba(0, 0, 0, 0)"]), "the scrollbar of {css}");
+}
+
 async fn page_text(c: &Wd) -> String {
     js(c, "return document.body.innerText;")
         .await
@@ -461,6 +475,7 @@ async fn first_run_window_then_adding_inside_settings() {
         "Next waits for a choice"
     );
     shot(&c, "wizard-2-cloud").await;
+    assert_thin_bar(&c, "#service-list").await;
     assert!(
         visible(&c, "#popular-title").await,
         "the Popular heading over the tiles"
@@ -628,6 +643,7 @@ async fn first_run_window_then_adding_inside_settings() {
     assert!(!visible(&c, "#folder-box").await);
     click(&c, "#what-folder").await;
     click(&c, "#folders .folder-row[data-folder='Work'] .go").await;
+    assert_thin_bar(&c, "#folders").await;
     click(&c, "#folders .folder-row[data-folder='Projects']").await;
     let connecting = text(&c, "#connecting").await;
     assert!(connecting.ends_with("/ Work / Projects"), "{connecting}");
@@ -1236,6 +1252,7 @@ async fn settings_window_through_webdriver() {
     std::fs::write(&person, &person_text).unwrap();
     click(&c, "#bring-in").await;
     wait_visible(&c, "#bring-in-list", 10).await;
+    assert_thin_bar(&c, "#bring-in-list").await;
     let rows = js(
         &c,
         "return [...document.querySelectorAll('#bring-in-list .choose-row')].map((r) => [r.querySelector('.name').textContent, !!r.querySelector('input[type=checkbox]'), r.textContent]);",

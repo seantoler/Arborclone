@@ -225,7 +225,7 @@ function addFlow(root, opts) {
     put(
       ...titled('Where should your cloud files live?', 'Every cloud drive you add becomes a folder in here.'),
       el('div', { class: 'path-card' }, icon('folder'), el('div', { class: 'text' }, pathText, free), change),
-      el('p', { class: 'step-note', text: 'Files take up space only once you open them.' }),
+      el('p', { class: 'step-note', text: 'Files take up space only once they are downloaded.' }),
       inside, busy, err,
     );
     async function choosePath(p) {
@@ -588,7 +588,7 @@ function addFlow(root, opts) {
       return c;
     };
     const crumbs = el('div', { class: 'crumbs', id: 'crumbs' });
-    const list = el('div', { class: 'folder-list', id: 'folders', role: 'listbox' });
+    const list = el('div', { class: 'folder-list thin-bar', id: 'folders', role: 'listbox' });
     const browser = el('div', { class: `folders${st.whole ? ' hidden' : ''}`, id: 'folder-box' }, crumbs, list);
     const connecting = el('p', { class: `connecting${st.whole ? ' hidden' : ''}`, id: 'connecting' });
     put(

@@ -142,7 +142,7 @@ impl Engine {
         let d = self.drive(id).ok()?;
         let service = self.service_shown(&d);
         Some(if gone {
-            "Syncing is paused until then. What you change here is kept.".to_string()
+            "This drive can't sync until the sign-in works again. What you change here is kept.".to_string()
         } else {
             format!("{service} has not let {APP_NAME} in for more than a day. What you change here is kept.")
         })

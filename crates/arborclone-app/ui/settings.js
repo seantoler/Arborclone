@@ -648,7 +648,7 @@ function detailedHint() {
 async function chooseOwnRclone() {
   const c = await rpc('drive.bring_in_candidates', {});
   const boxes = [];
-  const list = el('div', { class: 'choose-list', id: 'bring-in-list' });
+  const list = el('div', { class: 'choose-list thin-bar', id: 'bring-in-list' });
   for (const it of c.items || []) {
     if (it.one_copy) {
       list.append(el('div', { class: 'choose-row muted' },

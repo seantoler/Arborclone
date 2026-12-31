@@ -148,24 +148,24 @@ async function general() {
   return [
     section('General'),
     rows(
-      row(`Start ${APP} when I sign in`, 'Your cloud drives are ready as soon as the computer is.',
+      row(`Start ${APP} when I sign in`, '',
         toggle('autostart', auto, async (on) => { await invoke('autostart_set', { on }); })),
-      row('Appearance', 'Light, dark, or system. System follows Windows.',
+      row('Appearance', 'System follows Windows.',
         select('appearance', [['light', 'Light'], ['dark', 'Dark'], ['match', 'System']], appearance, async (v) => {
           setAppearance(v);
           await setUi({ appearance: v });
         }, 'Appearance')),
     ),
-    movingCard() || rows(row(`${APP} folder`, `${settings.sync_root} \u00b7 every cloud drive is a folder inside it.`, open, move)),
+    movingCard() || rows(row(`${APP} folder`, settings.sync_root, open, move)),
     rows(
-      row('Check each cloud for changes', 'Changes you make on this computer upload within seconds. Opening a folder also checks it.',
+      row('Check each cloud for changes', 'Your own changes upload within seconds.',
         select('poll', polls.map(([m, t]) => [String(m), t]), String(poll), async (v) => { settings = await rpc('settings.set', { poll_minutes: Number(v) }); }, 'Check each cloud for changes')),
       row('Files that never upload', ignoreSummary(builtin, mine), edit),
-      row('Ask before emptying the Trash', 'Shows how many items will be removed from their clouds, so you can check first.',
+      row('Ask before emptying the Trash', '',
         toggle('ask-before-empty', ui().ask_before_empty !== false, (on) => setUi({ ask_before_empty: on }))),
       // SERVICE-BATCH 3.2: kept by the service, which empties the Trash
       // once an hour by the same rules as Empty Trash; Never first.
-      row('Empty the Trash by itself', `Off unless you choose a time. Files in ${APP}'s Trash are then deleted from the cloud after waiting that long.`,
+      row('Empty the Trash by itself', 'This also deletes the files from your clouds.',
         select('auto-empty', [['never', 'Never'], ['7', 'After 7 days'], ['30', 'After 30 days'], ['90', 'After 90 days']],
           settings.trash_auto_empty_days ? String(settings.trash_auto_empty_days) : 'never',
           async (v) => { settings = await rpc('settings.set', { trash_auto_empty_days: v === 'never' ? null : Number(v) }); },
@@ -176,14 +176,9 @@ async function general() {
 // "temporary files" stands for the patterns of programs' temporary files.
 const TEMP_PATTERNS = ['~$*', '.~lock.*', '*.tmp', '*.partial', '*.crdownload'];
 function ignoreSummary(builtin, mine) {
-  const named = [];
-  if (TEMP_PATTERNS.some((p) => builtin.includes(p))) named.push('temporary files');
-  for (const p of ['.DS_Store', 'Thumbs.db']) if (builtin.includes(p)) named.push(p);
-  const covered = builtin.filter((p) => TEMP_PATTERNS.includes(p) || p === '.DS_Store' || p === 'Thumbs.db').length;
-  const rest = builtin.length - covered;
-  let t = `Always skipped: ${named.join(', ')}${rest > 0 ? ` and ${rest} more` : ''}.`;
-  t += mine ? ` You have added ${mine} of your own.` : ' You have not added any of your own.';
-  return t;
+  const temp = TEMP_PATTERNS.some((p) => builtin.includes(p));
+  const always = temp ? 'Temporary files and a few others' : 'A few system files';
+  return mine ? `${always}, and ${mine} of your own` : always;
 }
 function editIgnore() {
   const mine = (settings.ignore || []).slice();
@@ -213,14 +208,14 @@ function editIgnore() {
   openDialog({
     title: 'Files that never upload',
     wide: true,
-    lines: [{ text: 'These stay on this computer and are never sent to a cloud.' }],
+    lines: [{ text: 'These stay on this computer.' }],
     body: [
       el('p', { class: 'label-caps', text: 'Always skipped' }),
       el('div', { class: 'chips', id: 'ignore-builtin' }, ...(settings.builtin_ignore || []).map((p) => el('span', { class: 'code-chip', text: p.replace('\r', '') }))),
       el('p', { class: 'label-caps', text: 'Yours' }),
       list,
       el('div', { class: 'add-line' }, el('label', { class: 'field' }, input), add),
-      el('p', { class: 'small', text: 'Use * for any run of characters. Files that are already in a cloud stay there.' }),
+      el('p', { class: 'small', text: '* stands for anything. Files already in a cloud stay there.' }),
       err,
     ],
     buttons: [{ label: 'Done', kind: 'primary', run: () => render() }],
@@ -245,9 +240,9 @@ function tileOf(d) {
 function cloudStorage() {
   const add = button('primary', 'Add cloud storage', () => navigate('add'));
   add.id = 'add-cloud';
-  const out = [section('Cloud storage', `Each cloud drive appears as a folder inside your ${APP} folder.`, add)];
+  const out = [section('Cloud storage', `Each one is a folder inside your ${APP} folder.`, add)];
   if (!drives.length) {
-    out.push(el('div', { class: 'rows' }, el('div', { class: 'empty-state' }, icon('leaf'), el('h2', { text: 'No cloud drives yet' }), el('p', { text: `Add one and it appears as a folder inside your ${APP} folder.` }))));
+    out.push(el('div', { class: 'rows' }, el('div', { class: 'empty-state' }, icon('leaf'), el('h2', { text: 'No cloud drives yet' }), el('p', { text: `Each one becomes a folder inside your ${APP} folder.` }))));
     return out;
   }
   const list = el('div', { class: 'rows', id: 'drive-rows' });
@@ -262,7 +257,7 @@ function cloudStorage() {
     more.setAttribute('aria-haspopup', 'menu');
     list.append(el('div', { class: `drive-row${d.state === 'connected' ? '' : ' disconnected'}` }, tileOf(d), name, ...(d.state === 'connected' ? [folder] : []), more));
   }
-  out.push(list, el('p', { class: 'note', text: 'Open a drive to pause, disconnect or remove it. Removing a drive never deletes anything from the cloud.' }));
+  out.push(list, el('p', { class: 'note', text: 'Removing a drive never deletes anything from the cloud.' }));
   return out;
 }
 function driveMenu(d) {
@@ -313,7 +308,7 @@ function drivePage(id, ask) {
     actions,
     el('h3', { class: 'group-title', text: 'What it syncs' }),
     rows(
-      row('Cloud folder', d.cloud_folder ? `Only \u201c${d.cloud_folder}\u201d in ${cloudOf(d)}. Nothing outside it is shown, downloaded, uploaded or deleted.` : `All of ${cloudOf(d)}: every file and folder in it.`),
+      row('Cloud folder', d.cloud_folder ? `Only \u201c${d.cloud_folder}\u201d in ${cloudOf(d)}. ${APP} leaves everything else alone.` : `All of ${cloudOf(d)}`),
       row('On this computer', d.folder, rename),
       // A sign-in by token or form has no account to name.
       ...(d.account || BROWSER_SIGN_IN.includes(d.type) ? [row('Account', accountText(d, owner), ...(connected && BROWSER_SIGN_IN.includes(d.type) ? [signIn] : []))] : []),
@@ -321,14 +316,15 @@ function drivePage(id, ask) {
     ),
     el('h3', { class: 'group-title', text: 'Changes' }),
     rows(
-      row('Check for changes', 'Changes you make here upload within seconds.', intervalMenu(d)),
+      row('Check for changes', '', intervalMenu(d)),
       row('How changes are found', d.compared_by_text || ''),
     ),
     el('h3', { class: 'group-title', text: 'Stop syncing' }),
     rows(
-      ...(connected ? [row('Disconnect', `Stops syncing. Downloaded files stay in the folder, and you can connect it again later. Nothing is deleted from ${cloudOf(d)}.`, disc)] : []),
-      row('Remove', `Stops syncing and removes its folder from this computer; downloaded files go to the Recycle Bin. Nothing is deleted from ${cloudOf(d)}.`, rem),
+      ...(connected ? [row('Disconnect', 'Downloaded files stay in the folder. You can connect it again later.', disc)] : []),
+      row('Remove', 'Its folder leaves this computer. Downloaded files go to the Recycle Bin.', rem),
     ),
+    el('p', { class: 'note', text: `Nothing is deleted from ${cloudOf(d)} either way.` }),
   ];
   if (ask === 'disconnect' && connected) setTimeout(() => askDisconnect(d));
   if (ask === 'remove') setTimeout(() => askRemove(d));
@@ -417,16 +413,14 @@ const WRAPPED = ['alias', 'crypt', 'chunker', 'compress', 'hasher', 'union', 'co
 // Services whose sign-in happens in the browser, so it can be done again.
 const BROWSER_SIGN_IN = ['onedrive', 'drive', 'dropbox', 'box', 'pcloud', 'yandex', 'zoho', 'hidrive', 'jottacloud', 'sharefile', 'putio', 'premiumizeme'];
 function accountText(d, owner) {
-  const whose = owner ? `The ${owner} account` : 'The account';
-  if (!d.account) return `${whose} this drive signed in with.`;
-  return d.account_kind === 'email' ? `${whose} ${d.account}.` : `${whose} of ${d.account}.`;
+  return d.account || (owner ? `The ${owner} account you signed in with` : 'The account you signed in with');
 }
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 function askDisconnect(d) {
   openDialog({
     title: `Disconnect ${d.name}?`,
     lines: [
-      { text: `${APP} stops syncing this drive. Files already downloaded stay in its folder, and you can connect it again later.` },
+      { text: 'Downloaded files stay in its folder. You can connect it again later.' },
       { text: `Nothing is deleted from ${cloudOf(d)}.` },
     ],
     // It can take 15 to 20 seconds: nothing can be pressed meanwhile, and
@@ -456,19 +450,19 @@ async function askRemove(d, preview) {
   const n = p.unsynced.length;
   const lines = [
     { text: p.folder_files
-      ? `${APP} stops syncing this drive and takes it off the list. Its folder is removed from this computer, and the ${plural(p.folder_files, 'file', 'files')} downloaded to it go to the Windows Recycle Bin.`
-      : `${APP} stops syncing this drive and takes it off the list. Its folder, which holds no downloaded files, is removed from this computer.` },
+      ? `Its folder is removed from this computer. ${plural(p.folder_files, 'downloaded file goes', 'downloaded files go')} to the Recycle Bin.`
+      : 'Its folder is removed from this computer. It has no downloaded files.' },
     { text: `Nothing is deleted from ${cloudOf(d)}.` },
   ];
-  if (p.trash) lines.push({ small: true, text: `${plural(p.trash, 'item', 'items')} waiting in ${APP}'s Trash for this drive ${p.trash === 1 ? 'is' : 'are'} taken out of the Trash and ${p.trash === 1 ? 'stays' : 'stay'} in ${cloudOf(d)}.` });
+  if (p.trash) lines.push({ small: true, text: `${plural(p.trash, 'item', 'items')} in ${APP}'s Trash ${p.trash === 1 ? 'stays' : 'stay'} in ${cloudOf(d)}.` });
   lines.push({ small: true, text: p.sign_in_copy
-    ? `${APP} also deletes its copy of the sign-in to ${cloudOf(d)}, which no other drive uses. The sign-in in your own rclone settings stays.`
+    ? `${APP}'s copy of the sign-in is deleted. The one in your own rclone stays.`
     : p.deletes_sign_in
-    ? `${APP} also deletes its sign-in to ${cloudOf(d)}, which it made and no other drive uses.`
-    : `The sign-in to ${cloudOf(d)} stays: another drive uses it, or ${APP} did not make it.` });
+    ? 'To add it again, you sign in again.'
+    : 'Its sign-in stays.' });
   const body = [];
   if (n) {
-    lines.push({ small: true, text: `${plural(n, 'file has', 'files have')} not finished uploading. Remove waits until ${n === 1 ? 'it is' : 'they are'} uploaded, or keep ${n === 1 ? 'it' : 'them'} in a Recovered folder on this computer and remove now.` });
+    lines.push({ small: true, text: `${plural(n, 'file has', 'files have')} not been uploaded yet. Wait for ${n === 1 ? 'it' : 'them'}, or keep ${n === 1 ? 'it' : 'them'} in a Recovered folder on this computer and remove now.` });
     const ul = el('ul', { class: 'small', id: 'remove-unsynced' }, ...p.unsynced.slice(0, 6).map((f) => el('li', { text: f })));
     if (n > 6) ul.append(el('li', { text: `and ${n - 6} more` }));
     body.push(ul);
@@ -507,7 +501,7 @@ function askRename(d) {
     title: `Rename ${d.name}`,
     field: { label: 'New name', value: d.name },
     lines: [],
-    body: [el('p', { text: `This also renames its folder inside ${APP}.` }), el('p', { text: `Nothing in ${cloudOf(d)} is renamed.` })],
+    body: [el('p', { text: `Its folder on this computer is renamed too. Nothing changes in ${cloudOf(d)}.` })],
     buttons: [{ label: 'Rename', kind: 'primary', run: async ({ value }) => {
       const name = value.trim();
       if (!name || name === d.name) return;
@@ -549,14 +543,14 @@ function network() {
   return [
     section('Network'),
     rows(
-      row('Upload speed', 'Limit how fast files go to the cloud.', select('upload-speed', opts(now.up), val(now.up), set, 'Upload speed')),
-      row('Download speed', 'Limit how fast files come to this computer.', select('download-speed', opts(now.down), val(now.down), set, 'Download speed')),
+      row('Upload speed', '', select('upload-speed', opts(now.up), val(now.up), set, 'Upload speed')),
+      row('Download speed', '', select('download-speed', opts(now.down), val(now.down), set, 'Download speed')),
     ),
+    el('p', { class: 'note after', text: 'Limits apply to all cloud drives together.' }),
     // Service batch 1.3: the service asks Windows not to sleep while
     // there is work, and lets go when it is done or paused.
-    rows(row('Keep this computer awake while syncing', 'Stops the computer from sleeping until uploads and downloads finish.',
+    rows(row('Keep this computer awake while syncing', 'Until uploads and downloads finish.',
       toggle('keep-awake', !!settings.keep_awake, async (on) => { settings = await rpc('settings.set', { keep_awake: on }); }))),
-    el('p', { class: 'note', text: 'Limits apply to all cloud drives together.' }),
   ];
 }
 
@@ -567,26 +561,26 @@ const GB = 1024 * MB;
 const LARGE_SIZES = [[100 * MB, '100 MB'], [500 * MB, '500 MB'], [GB, '1 GB'], [5 * GB, '5 GB'], [10 * GB, '10 GB']];
 
 function notifications() {
-  const test = button('secondary', 'Send a test', () => invoke('notify_test').catch(fail));
+  const test = button('secondary', 'Send', () => invoke('notify_test').catch(fail));
   test.id = 'notify-test';
   return [
     section('Notifications'),
     rows(
-      row('Something needs attention', 'A conflict, a file that could not upload, or a cloud that needs you to sign in again.',
+      row('Something needs attention', 'Such as a file that could not sync, or a sign-in that ran out.',
         toggle('notify-attention', ui().notify_attention !== false, (on) => setUi({ notify_attention: on }))),
-      row('A large upload or download finishes', 'Handy for audiobooks and videos. Small files stay quiet.',
+      row('A large upload or download finishes', '',
         toggle('notify-large', ui().notify_large !== false, (on) => setUi({ notify_large: on }))),
-      row('Large means bigger than', 'Counts for uploads and downloads alike.',
+      row('Large means bigger than', '',
         select('large-bytes', LARGE_SIZES.map(([b, t]) => [String(b), t]), String(ui().large_bytes || GB), (v) => setUi({ large_bytes: Number(v) }), 'Large means bigger than')),
       // SERVICE-BATCH 3.4: the service's switch: off, nothing is asked.
-      row('A new version is available', 'Once for each new version.',
+      row('A new version is available', '',
         toggle('notify-updates', settings.update_check !== false, async (on) => { settings = await rpc('settings.set', { update_check: on }); })),
-      row('Every upload or download finishes', 'Off for most people. It can be a lot.',
+      row('Every upload or download finishes', 'This can be a lot.',
         toggle('notify-every', ui().notify_every === true, (on) => setUi({ notify_every: on }))),
     ),
-    rows(row('Sound', 'The Windows sound, or none.',
+    rows(row('Sound', '',
       select('sound', [['windows', 'Windows sound'], ['none', 'None']], ui().sound === 'none' ? 'none' : 'windows', (v) => setUi({ sound: v }), 'Sound'))),
-    rows(row('Try it', 'Sends one sample notification so you can see and hear it.', test)),
+    rows(row('Send a test notification', '', test)),
   ];
 }
 
@@ -598,7 +592,7 @@ function advanced() {
   const report = button('secondary', 'Save report\u2026', () => saveReport(report).catch(fail));
   report.id = 'save-report';
   choose.id = 'bring-in';
-  const version = status && status.rclone_version ? `, version ${status.rclone_version},` : '';
+  const version = status && status.rclone_version ? ` ${status.rclone_version}` : '';
   const detailed = row('Detailed logging', detailedHint(),
     toggle('detailed-logging', !!settings.detailed_logging, async (on) => {
       settings = await rpc('settings.set', { detailed_logging: on });
@@ -608,10 +602,10 @@ function advanced() {
   return [
     section('Advanced'),
     rows(
-      row('rclone', `${APP} uses its own copy of rclone${version} with its sign-ins in a settings file of its own, so an rclone you installed yourself is left alone.`),
-      row('Cloud drives from your own rclone setup', 'Sign-ins you already made in rclone on this computer can be added as cloud drives without signing in again.', choose),
-      row('Logs', `What ${APP} did, for tracking down a problem. Kept on this computer for 14 days.`, logs),
-      row('Save a report for troubleshooting', 'A zip with logs and settings. No passwords, sign-ins or file contents, and names of files and folders are replaced with codes.', report),
+      row('rclone', `${APP}'s own copy${version ? `, version${version}` : ''}. One you installed yourself is left alone.`),
+      row('Cloud drives from your own rclone setup', 'Add them here without signing in again.', choose),
+      row('Logs', 'Kept on this computer for 14 days.', logs),
+      row('Save a report for troubleshooting', 'No passwords, file names or file contents.', report),
       detailed,
     ),
   ];
@@ -639,13 +633,12 @@ async function saveReport(b) {
 
 // Detailed logging's hint: when it turns itself off (service batch 1.6).
 function detailedHint() {
-  const first = 'Records more while you track down a problem.';
   const until = settings.detailed_logging && settings.detailed_logging_until;
-  if (!until) return `${first} It turns itself off after 24 hours.`;
+  if (!until) return 'Turns itself off after 24 hours.';
   const at = new Date(until);
   const time = at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   const day = at.toDateString() === new Date().toDateString() ? '' : ' tomorrow';
-  return `${first} It turns itself off at ${time}${day}.`;
+  return `Turns itself off at ${time}${day}.`;
 }
 
 // "Cloud drives from your own rclone setup": the service reads the
@@ -660,7 +653,7 @@ async function chooseOwnRclone() {
     if (it.one_copy) {
       list.append(el('div', { class: 'choose-row muted' },
         el('div', {}, el('div', { class: 'name', text: it.name }),
-          el('div', { class: 'small', text: `${it.service} lets each sign-in be used by one program at a time. Add it with Add cloud storage instead, so your own rclone keeps working.` }))));
+          el('div', { class: 'small', text: `Use Add cloud storage for this one. A ${it.service} sign-in works in only one program at a time.` }))));
       continue;
     }
     const box = el('input', { type: 'checkbox', value: it.name, 'aria-label': it.name });
@@ -671,7 +664,7 @@ async function chooseOwnRclone() {
   const lines = [];
   if (c.unreadable) lines.push({ text: c.unreadable });
   else if (!(c.items || []).length) lines.push({ text: 'Every sign-in in your rclone settings is already a cloud drive here.' });
-  else lines.push({ text: `Each one you tick becomes a cloud drive showing its whole cloud. Your rclone settings are only read, never changed.` });
+  else lines.push({ text: 'Each one you tick becomes a cloud drive. Your rclone settings are never changed.' });
   const body = (c.items || []).length ? [list] : [];
   if (c.file) body.push(el('p', { class: 'small', id: 'bring-in-file', text: `Read from ${c.file}` }));
   const buttons = boxes.length
@@ -698,17 +691,16 @@ async function chooseOwnRclone() {
 function versionLine() {
   if (!status) return '';
   const v = status.version;
-  const kind = /alpha/.test(v) ? 'early alpha' : /beta/.test(v) ? 'beta' : '';
-  return `Version ${v}${kind ? ` \u00b7 ${kind}` : ''} for Windows`;
+  return `Version ${v}`;
 }
 // Check for updates (SERVICE-BATCH 3.4): asks GitHub at once; what it
 // says shows under the version, as a version found earlier does.
 function updateLine(line, r) {
   if (r && r.version) {
-    const open = button('ghost', 'Open its page', () => invoke('open_url', { url: r.url }).catch(fail));
+    const open = button('ghost', "What's new", () => invoke('open_url', { url: r.url }).catch(fail));
     open.id = 'update-open';
     line.className = 'update-line tone-info';
-    line.replaceChildren(el('span', { class: 'what' }, el('span', { class: 'dot' }), el('span', { text: `${APP} ${r.version} is available` })), open);
+    line.replaceChildren(el('span', { class: 'what' }, el('span', { class: 'dot' }), el('span', { text: `${r.version} is available` })), open);
   } else if (r && r.latest) {
     line.className = 'update-line tone-ok';
     line.replaceChildren(el('span', { class: 'what' }, el('span', { class: 'dot' }), el('span', { text: 'You have the latest version' })));
@@ -743,9 +735,9 @@ function about() {
     el('div', { class: 'rows' }, el('div', { class: 'about-card' }, el('img', { src: 'img/app-icon.png', alt: '' }),
       el('div', { class: 'about-text' }, el('h2', { text: APP }), el('div', { class: 'desc', id: 'about-version', text: versionLine() }), line), check)),
     rows(
-      row('Help', `How ${APP} works, and answers to common questions.`, web),
-      row('Report a problem or suggest something', `Opens ${APP}'s page on GitHub.`, gh),
-      row('Licenses and credits', `rclone, Figtree, Besley and the other open-source work ${APP} is built on.`, view),
+      row('Help', '', web),
+      row('Report a problem or suggest something', '', gh),
+      row('Licenses and credits', '', view),
     ),
     el('p', { class: 'note', text: `${APP} is built on rclone and is not affiliated with or endorsed by the rclone project.` }),
   ];
@@ -762,12 +754,12 @@ function licenses() {
   libs.id = 'view-libraries';
   return [
     crumbs(['About', 'about'], ['Licenses and credits']),
-    section('Licenses and credits', `${APP} is free and open source, and stands on other people's open-source work.`),
+    section('Licenses and credits', `${APP} is free, open source, and built on other people's work.`),
     el('h3', { class: 'group-title', text: 'Built with' }),
     el('div', { class: 'rows', id: 'built-with' }, ...BUILT_WITH.map(([name, what, lic, files]) => {
       const v = button('ghost', 'View license', () => showLicense(name, files));
       return row(name, what, el('span', { class: 'license-tag', text: lic }), v);
-    }), row('All other open-source libraries', `Every library built into ${APP} and rclone, with its license.`, libs)),
+    }), row('All other open-source libraries', '', libs)),
     el('p', { class: 'note', text: `Cloud service names and logos belong to their owners and are shown only to identify each service. ${APP} is built on rclone and is not affiliated with or endorsed by the rclone project.` }),
   ];
 }
@@ -788,7 +780,7 @@ async function libraries() {
   }
   return [
     crumbs(['About', 'about'], ['Licenses and credits', 'licenses'], ['All other open-source libraries']),
-    section('All other open-source libraries', `The libraries built into ${APP}, and into the copy of rclone that comes with it.`),
+    section('All other open-source libraries', ''),
     ...libraryRows,
   ];
 }
@@ -885,12 +877,11 @@ function navigate(to, force) {
   else render();
 }
 function askLeave(to) {
-  const name = flow.state.pick.name;
   openDialog({
     title: 'Discard changes?',
     lines: flow.state.account
-      ? [{ text: 'This cloud drive has not been added yet. If you stop now, it is not added; the sign-in is kept for next time.' }, { text: `Nothing in ${name} changes.` }]
-      : [{ text: 'This cloud drive has not been added yet. If you stop now, nothing is saved.' }, { text: `Nothing in ${name} changes.` }],
+      ? [{ text: 'This cloud drive won\u2019t be added. Your sign-in is kept for next time.' }]
+      : [{ text: 'This cloud drive won\u2019t be added.' }],
     buttons: [{ label: 'Discard', kind: 'primary', run: () => { if (flow.state.signingIn) rpc('drive.cancel_signin').catch(() => {}); navigate(to, true); } }, { label: 'Cancel' }],
   });
 }

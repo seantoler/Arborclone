@@ -1474,18 +1474,13 @@ impl Daemon {
         for d in &drives {
             if let Some(held) = e.shows_nothing(d).ok().flatten() {
                 let service = e.service_shown(d);
-                let who = e.account_of(d).map(|a| format!(" as {}", a.name)).unwrap_or_default();
-                let place = if d.root_path.is_empty() {
-                    format!("in {service}")
-                } else {
-                    format!("in the folder \u{201c}{}\u{201d} of {service}", d.root_path)
-                };
+                let who = e.account_of(d).map(|a| format!(" ({})", a.name)).unwrap_or_default();
                 items.push(json!({
                     "kind": "empty",
                     "drive_id": d.id,
                     "title": "Nothing shows in the cloud",
                     "text": format!(
-                        "{APP_NAME} is signed in to {service}{who} and finds nothing at all {place}, where there {}. Nothing was deleted from {service}. If you emptied it yourself, choose \u{201c}I emptied it\u{201d}. If you expected your files here, this may be another account than the one you meant: remove {} and add it again, signing in to the right account.",
+                        "There {}. Nothing was deleted from {service}. If you emptied it yourself, choose \u{201c}I emptied it\u{201d}. If not, you may be signed in to the wrong account{who}: remove {} and add it again.",
                         if held == 1 { "was 1 file".to_string() } else { format!("were {held} files") },
                         d.display_name
                     ),
@@ -1531,9 +1526,9 @@ impl Daemon {
                 "path": op.path,
                 "title": title,
                 "text": if upload {
-                    concat!(app_name!(), " tried several times and stopped. It is still on this computer; try again once you are back online.")
+                    concat!(app_name!(), " tried several times. The file is safe on this computer.")
                 } else {
-                    concat!(app_name!(), " tried several times and stopped. Nothing was deleted. Try again, for example once you are back online.")
+                    concat!(app_name!(), " tried several times. Nothing was deleted.")
                 },
                 "details": op.last_error,
             }));
@@ -1553,7 +1548,7 @@ impl Daemon {
                 "local_path": copy,
                 "at": c.detected_at,
                 "title": format!("\u{201c}{}\u{201d} changed in two places", c.path.name()),
-                "text": concat!(app_name!(), " kept both versions. Yours is saved next to it as a conflict copy."),
+                "text": concat!(app_name!(), " kept both. Yours is next to it as a conflict copy."),
             }));
         }
         for d in &drives {

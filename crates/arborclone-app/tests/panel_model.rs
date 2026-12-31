@@ -784,9 +784,9 @@ fn needs_attention_shows_one_row_per_item_and_one_per_conflict() {
     };
     i.attention = json!({"items": [
         o(json!({"kind": "failed", "id": 12, "key": "failed:12", "title": "Could not upload \u{201c}Winter recital order.docx\u{201d}",
-         "text": "Arborclone tried several times and stopped.", "details": "HTTP 503", "at": NOW - 10 * MIN})),
+         "text": "Arborclone tried several times. The file is safe on this computer.", "details": "HTTP 503", "at": NOW - 10 * MIN})),
         g(json!({"kind": "conflict", "conflict_id": 7, "key": "conflict:7", "title": "\u{201c}Recital budget.xlsx\u{201d} changed in two places",
-         "text": "Arborclone kept both versions. Yours is saved next to it as a conflict copy.", "at": NOW - 38 * MIN,
+         "text": "Arborclone kept both. Yours is next to it as a conflict copy.", "at": NOW - 38 * MIN,
          "local_path": "C:\\A\\Audiobooks\\Budgets\\Recital budget (conflict).xlsx"})),
         o(json!({"kind": "conflict", "conflict_id": 8, "key": "conflict:8", "title": "\u{201c}Notes.txt\u{201d} changed in two places",
          "text": "x", "at": NOW - 2 * HOUR, "local_path": "C:\\A\\OneDrive · Studio\\Notes (conflict).txt"})),

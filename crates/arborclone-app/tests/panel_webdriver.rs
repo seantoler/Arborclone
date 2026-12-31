@@ -190,7 +190,7 @@ fn busy(now: i64) -> Value {
             { "kind": "failed", "id": 12, "key": "failed:12", "drive_id": 6, "drive": "OneDrive · Studio", "service": "OneDrive",
               "at": now - 10 * min,
               "title": "Could not upload \u{201c}Winter recital order.docx\u{201d}",
-              "text": "Arborclone tried several times and stopped. It is still on this computer; try again once you are back online.",
+              "text": "Arborclone tried several times. The file is safe on this computer.",
               "details": "HTTP 503 Service Unavailable" },
             // One item per conflict (SERVICE-BATCH 2.2).
             { "kind": "conflict", "key": "conflict:5", "conflict_id": 5, "drive_id": 3,
@@ -198,11 +198,11 @@ fn busy(now: i64) -> Value {
               "path": "Budgets/Recital budget.xlsx",
               "local_path": format!(r"{ROOT}\Google Drive · Audiobooks\Budgets\Recital budget (conflict 2026-12-17).xlsx"),
               "title": "\u{201c}Recital budget.xlsx\u{201d} changed in two places",
-              "text": "Arborclone kept both versions. Yours is saved next to it as a conflict copy." },
+              "text": "Arborclone kept both. Yours is next to it as a conflict copy." },
             { "kind": "sign_in", "key": "sign_in:studio", "drive_id": 6, "remote": "studio",
               "drive": "OneDrive · Studio", "service": "OneDrive", "at": now - 123 * min,
               "title": "Sign in to OneDrive again",
-              "text": "OneDrive no longer accepts this computer's sign-in. Nothing has been changed or removed, and what you change here is kept. Sign in to OneDrive again and syncing carries on where it stopped." },
+              "text": "Syncing is paused until then. What you change here is kept." },
         ], "dismissed_still_going_on": 0 },
         "activity": [
             act(10, 9 * min, 2, "Lessons/Lesson notes, Dec 8.docx", "upload", "Uploaded Lessons/Lesson notes, Dec 8.docx", false),
@@ -868,7 +868,7 @@ async fn the_tray_panel_in_every_state_and_both_themes() {
         show_state(&c, &state, busy(now), &format!("{HOME}; setTab('trash')")).await;
         assert_eq!(
             text(&c, "#trash-intro").await,
-            "Files you deleted on this computer. They are still in the cloud until you empty the Trash."
+            "Still in the cloud until you empty the Trash."
         );
         assert_eq!(text(&c, "#trash-summary").await, "4 items \u{b7} 1.3 GB");
         assert_eq!(
@@ -916,7 +916,7 @@ async fn the_tray_panel_in_every_state_and_both_themes() {
             texts(&c, "#dialog p").await,
             [
                 "4 items (1.3 GB) will be removed from their clouds.",
-                "Where a cloud has a trash of its own, they go there, and you can restore them on its website for a while."
+                "If a cloud has its own trash, you can restore them there for a while."
             ]
         );
         assert_eq!(text(&c, "#dialog label.checkbox").await, "Don't ask again");
@@ -953,7 +953,7 @@ async fn the_tray_panel_in_every_state_and_both_themes() {
         assert_eq!(text(&c, ".empty-state h2").await, "The Trash is empty");
         assert_eq!(
             text(&c, ".empty-state p").await,
-            "Files you delete in the Arborclone folder wait here, and stay in the cloud until you empty the Trash."
+            "Files you delete wait here. They stay in the cloud until you empty the Trash."
         );
         assert_eq!(
             js(
@@ -996,8 +996,8 @@ async fn the_tray_panel_in_every_state_and_both_themes() {
         assert_eq!(
             texts(&c, "#dialog p").await,
             [
-                "Syncing stops until you open Arborclone again, and cloud-only files won't open while it is closed.",
-                "1 upload is in progress. It starts again from the beginning next time."
+                "Syncing stops, and cloud-only files won't open until you start it again.",
+                "1 upload will start over next time."
             ]
         );
         assert_eq!(
@@ -1565,7 +1565,7 @@ async fn the_right_click_menus_and_the_trash_rows_act_on_what_was_clicked() {
             texts(&c, "#dialog p").await,
             [
                 "Old lesson plan.docx (31 KB) will be removed from OneDrive \u{b7} Studio.",
-                "If the cloud has a trash of its own, it goes there, and you can restore it on its website for a while."
+                "If the cloud has its own trash, you can restore it there for a while."
             ]
         );
         assert_eq!(
@@ -2163,7 +2163,7 @@ async fn many_files_deleted_at_once_are_answered_with_one_of_two_buttons() {
                 [
                     "4 items (1.3 GB) will be removed from their clouds.",
                     includes,
-                    "Where a cloud has a trash of its own, they go there, and you can restore them on its website for a while."
+                    "If a cloud has its own trash, you can restore them there for a while."
                 ]
             );
             assert_eq!(

@@ -369,7 +369,7 @@ async fn first_run_window_then_adding_inside_settings() {
     assert!(fin.ends_with(&want), "the final folder is shown: {fin}");
     let inside = text(&c, "#folder-inside").await;
     assert!(
-        inside.contains("makes a new folder called Arborclone inside it"),
+        inside.contains("so Arborclone makes its own folder inside."),
         "{inside}"
     );
     // Something that cannot be used is refused in plain words.
@@ -600,7 +600,7 @@ async fn first_run_window_then_adding_inside_settings() {
     assert!(
         note.as_str()
             .unwrap()
-            .starts_with("You can rename it later in Settings."),
+            .starts_with("You can change it later."),
         "{note}"
     );
     assert!(visible(&c, "#canopy").await, "the faint leaves on the steps");
@@ -701,8 +701,7 @@ async fn first_run_window_then_adding_inside_settings() {
     assert_eq!(
         lines,
         json!([
-            "This cloud drive has not been added yet. If you stop now, nothing is saved.",
-            "Nothing in Dropbox changes."
+            "This cloud drive won\u{2019}t be added."
         ])
     );
     let order = js(
@@ -987,7 +986,7 @@ async fn settings_window_through_webdriver() {
     );
     let page = text(&c, "#page").await;
     assert!(
-        page.contains("Off unless you choose a time. Files in Arborclone's Trash are then deleted from the cloud after waiting that long."),
+        page.contains("Empty the Trash by itself\nThis also deletes the files from your clouds."),
         "{page}"
     );
     shot(&c, "settings-general").await;
@@ -1061,7 +1060,7 @@ async fn settings_window_through_webdriver() {
     );
     let page = text(&c, "#page").await;
     assert!(
-        page.contains("Keep this computer awake while syncing\nStops the computer from sleeping until uploads and downloads finish."),
+        page.contains("Keep this computer awake while syncing\nUntil uploads and downloads finish."),
         "{page}"
     );
     assert_eq!(
@@ -1099,7 +1098,10 @@ async fn settings_window_through_webdriver() {
     // frame's words; the switch is the service's.
     let page = text(&c, "#page").await;
     assert!(page.contains("A new version is available"), "{page}");
-    assert!(page.contains("Once for each new version."), "{page}");
+    assert!(
+        page.contains("A new version is available\nEvery upload or download finishes\nThis can be a lot."),
+        "{page}"
+    );
     assert_eq!(
         js(&c, "return document.getElementById('notify-updates').checked;").await,
         json!(true)
@@ -1132,16 +1134,16 @@ async fn settings_window_through_webdriver() {
     let page = text(&c, "#page").await;
     assert!(
         page.contains(
-            "with its sign-ins in a settings file of its own, so an rclone you installed yourself is left alone."
+            "One you installed yourself is left alone."
         ),
         "{page}"
     );
     assert!(!page.contains("shares rclone's settings file"), "{page}");
     // The rclone version, the 14 days, and Detailed logging, off by itself
     // after 24 hours (SERVICE-BATCH 1.6).
-    assert!(page.contains("its own copy of rclone, version 1.76.0,"), "{page}");
+    assert!(page.contains("Arborclone's own copy, version 1.76.0."), "{page}");
     assert!(page.contains("Kept on this computer for 14 days."), "{page}");
-    assert!(page.contains("It turns itself off after 24 hours."), "{page}");
+    assert!(page.contains("Turns itself off after 24 hours."), "{page}");
     assert_eq!(
         js(&c, "return document.getElementById('detailed-logging').checked;").await,
         json!(false)
@@ -1174,7 +1176,7 @@ async fn settings_window_through_webdriver() {
     wait_js(
         &c,
         "the time it turns itself off",
-        "return document.getElementById('detailed-logging-hint').textContent.includes('It turns itself off at ');",
+        "return document.getElementById('detailed-logging-hint').textContent.includes('Turns itself off at ');",
         10,
     )
     .await;
@@ -1259,7 +1261,7 @@ async fn settings_window_through_webdriver() {
     wait_visible(&c, "#dialog", 10).await;
     let said = text(&c, "#dialog").await;
     assert!(
-        said.contains("also deletes its copy of the sign-in to the cloud, which no other drive uses. The sign-in in your own rclone settings stays."),
+        said.contains("copy of the sign-in is deleted. The one in your own rclone stays."),
         "{said}"
     );
     shot(&c, "remove-a-brought-in-drive").await;
@@ -1291,11 +1293,11 @@ async fn settings_window_through_webdriver() {
     wait_js(
         &c,
         "the new version named",
-        "return document.getElementById('update-line').textContent.startsWith('Arborclone 99.0.0-alpha.1 is available');",
+        "return document.getElementById('update-line').textContent.startsWith('99.0.0-alpha.1 is available');",
         10,
     )
     .await;
-    assert_eq!(text(&c, "#update-open").await, "Open its page");
+    assert_eq!(text(&c, "#update-open").await, "What's new");
     shot(&c, "settings-about-new-version").await;
     // Shown again when About opens anew, from what the service found.
     click(&c, ".nav-item[data-section='general']").await;
@@ -1447,14 +1449,9 @@ async fn settings_window_through_webdriver() {
         "return [...document.querySelectorAll('#dialog p')].map((p) => p.textContent);",
     )
     .await;
-    assert_eq!(
-        lines[0],
-        json!("This also renames its folder inside Arborclone."),
-        "{lines}"
-    );
-    let second = lines[1].as_str().unwrap_or("");
+    let said = lines[0].as_str().unwrap_or("");
     assert!(
-        second.starts_with("Nothing in ") && second.ends_with(" is renamed."),
+        said.starts_with("Its folder on this computer is renamed too. Nothing changes in ") && said.ends_with('.'),
         "{lines}"
     );
     shot(&c, "rename-a-drive").await;
@@ -1521,12 +1518,12 @@ async fn settings_window_through_webdriver() {
     let said = text(&c, "#dialog").await;
     // Nothing was opened, so nothing was downloaded: no Recycle Bin.
     assert!(
-        said.contains("Its folder, which holds no downloaded files, is removed from this computer."),
+        said.contains("Its folder is removed from this computer. It has no downloaded files."),
         "{said}"
     );
     assert!(said.contains("Nothing is deleted from"), "{said}");
     assert!(
-        said.contains("also deletes its sign-in to the cloud, which it made and no other drive uses."),
+        said.contains("To add it again, you sign in again."),
         "{said}"
     );
     assert_no_type_names(&said);
@@ -1841,8 +1838,8 @@ async fn screens_for_the_sheet() {
     assert_eq!(
         steps,
         json!([
-            ["Open Drime in your browser", "Sign in, click your profile picture at the top right and choose Settings. Go to Developers and turn on Developer mode if it is off."],
-            ["Create a token and copy it", "Under API access tokens, choose Create token. Name it \u{201c}Arborclone\u{201d} so you can recognize it later."],
+            ["Open Drime in your browser", "Sign in, click your profile picture, then choose Settings and Developers. Turn on Developer mode if it is off."],
+            ["Create a token and copy it", "Choose Create token and name it \u{201c}Arborclone\u{201d}."],
             ["Paste your Drime token", ""]
         ])
     );
@@ -1850,7 +1847,7 @@ async fn screens_for_the_sheet() {
     assert_eq!(text(&c, "#token-help").await, "Open Drime");
     assert_eq!(
         text(&c, "#token-note").await,
-        "The token is saved on this computer and is only ever sent to Drime. You can revoke it at any time under Developers in Drime's settings."
+        "The token stays on this computer and is only sent to Drime. You can revoke it there at any time."
     );
     shot(&c, "wizard-3-sign-in-drime-token").await;
     let _ = c.close().await;

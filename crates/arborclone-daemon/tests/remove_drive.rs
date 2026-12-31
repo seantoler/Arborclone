@@ -99,7 +99,7 @@ async fn a_cloud_that_shows_nothing_any_more_is_said_and_the_drive_can_be_remove
     assert_eq!(empty.len(), 1);
     let text = empty[0]["text"].as_str().unwrap();
     assert!(
-        text.contains("finds nothing at all") && text.contains("was 1 file"),
+        text.contains("you may be signed in to the wrong account") && text.contains("There was 1 file."),
         "{text}"
     );
     let status = call(&d, "status", json!({})).await.unwrap();

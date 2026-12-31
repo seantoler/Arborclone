@@ -407,7 +407,7 @@ function renderTrash(m) {
     const leaf = icon('leaf');
     redraw($('list'), [el('div', { class: 'empty-state' }, leaf,
       el('h2', { text: 'The Trash is empty' }),
-      el('p', { text: `Files you delete in the ${APP} folder wait here, and stay in the cloud until you empty the Trash.` }))]);
+      el('p', { text: 'Files you delete wait here. They stay in the cloud until you empty the Trash.' }))]);
     return;
   }
   redraw($('list'), m.trash.map(trashRow));
@@ -486,7 +486,7 @@ async function deleteOne(t) {
     title: 'Delete from the cloud?',
     lines: [
       { text: `${t.name}${t.is_dir && t.size ? ' and everything in it' : ''}${t.size ? ` (${t.size})` : ''} will be removed from ${t.drive}.` },
-      { text: 'If the cloud has a trash of its own, it goes there, and you can restore it on its website for a while.', small: true },
+      { text: 'If the cloud has its own trash, you can restore it there for a while.', small: true },
     ],
     buttons: [{ label: 'Delete from the cloud', kind: 'primary', run }, { label: 'Cancel' }],
   });
@@ -512,7 +512,7 @@ async function emptyTrash() {
     lines: [
       { text: `${n} item${n === 1 ? '' : 's'} (${size}) will be removed from ${n === 1 ? 'its cloud' : 'their clouds'}.` },
       ...(q.includes || []).map((text) => ({ text })),
-      { text: `Where a cloud has a trash of its own, ${n === 1 ? 'it goes' : 'they go'} there, and you can restore ${n === 1 ? 'it' : 'them'} on its website for a while.`, small: true },
+      { text: `If a cloud has its own trash, you can restore ${n === 1 ? 'it' : 'them'} there for a while.`, small: true },
     ],
     // These files are asked about whatever the setting is, so there is
     // nothing to switch off here.
@@ -525,9 +525,9 @@ async function emptyTrash() {
 // never comes through here, so it does not ask.
 function askQuit() {
   const n = model ? model.uploads : 0;
-  const lines = [{ text: `Syncing stops until you open ${APP} again, and cloud-only files won't open while it is closed.` }];
-  if (n === 1) lines.push({ text: '1 upload is in progress. It starts again from the beginning next time.', small: true });
-  if (n > 1) lines.push({ text: `${n} uploads are in progress. They start again from the beginning next time.`, small: true });
+  const lines = [{ text: "Syncing stops, and cloud-only files won't open until you start it again." }];
+  if (n === 1) lines.push({ text: '1 upload will start over next time.', small: true });
+  if (n > 1) lines.push({ text: `${n} uploads will start over next time.`, small: true });
   openDialog({
     title: `Quit ${APP}?`,
     lines,

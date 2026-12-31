@@ -65,18 +65,11 @@ impl CompareMethod {
     /// One sentence for a person (the drive's details).
     pub fn describe(&self) -> String {
         match self {
-            CompareMethod::Hash(h) => format!(
-                "By content: the service reports a checksum of each file ({}).",
-                h.to_ascii_uppercase()
-            ),
-            CompareMethod::SizeAndTime => {
-                "By size and modified time: the service reports no checksum of a file's content.".into()
-            }
-            CompareMethod::ContentWhenInDoubt { named: true } => {
-                "By size, and by asking the service which content a file holds when its time changes: the service reports no checksum and sets file times itself.".into()
-            }
+            CompareMethod::Hash(h) => format!("By content ({})", h.to_ascii_uppercase()),
+            CompareMethod::SizeAndTime => "By size and date".into(),
+            CompareMethod::ContentWhenInDoubt { named: true } => "By size, then by content if the date changes".into(),
             CompareMethod::ContentWhenInDoubt { named: false } => {
-                "By size, and by reading the file back when its time changes: the service reports no checksum and sets file times itself. This uses more data than on other services.".into()
+                "By size, then by downloading the file if its date changes. This uses more data.".into()
             }
         }
     }

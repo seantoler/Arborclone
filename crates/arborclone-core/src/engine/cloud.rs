@@ -142,13 +142,9 @@ impl Engine {
         let d = self.drive(id).ok()?;
         let service = self.service_shown(&d);
         Some(if gone {
-            format!(
-                "{service} no longer accepts this computer's sign-in. Nothing has been changed or removed, and what you change here is kept.                  Sign in to {service} again and syncing carries on where it stopped."
-            )
+            "Syncing is paused until then. What you change here is kept.".to_string()
         } else {
-            format!(
-                "{service} has not let {APP_NAME} in for more than a day. Nothing has been changed or removed, and what you change here is kept.                  Sign in to {service} again and syncing carries on where it stopped."
-            )
+            format!("{service} has not let {APP_NAME} in for more than a day. What you change here is kept.")
         })
     }
 

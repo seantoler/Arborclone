@@ -29,7 +29,8 @@ The owner's design folder "feel batch": `Feel batch - rules.md` wins over DESIGN
 - [x] Two tests changed for how they press, not for what they check: the sheet's test clears the search with the field's own x (the popular services are hidden while the list is open now), and the move test waits until its Cancel has arrived before it lets the move go on.
 - [x] Tests on this PC (31 Dec), those of what changed: the windows with the real service, dark and light, 12 each; the panel 8; `ui_text` 11, `panel_model` 37, `panel_assets` 10, `move_view` 11, `reinstall` 4, `uninstall` 5, `now_at` 4. Clippy with Rust 1.100.1 and 1.101.0. Nothing of ours is left in the account, and the owner's own Arborclone is untouched.
 - [x] The sheet `feel-batch`: 77 pictures in each theme and a PDF.
-- [ ] The pull request and its checks.
+- [x] Pull request #80 (31 Dec). First push: `windows-installer` passed; Ubuntu, Windows and macOS each failed on one test, the same one, which still quoted the old sentence of a drive that needs a sign-in. It has the new sentence now; every other test that ran passed.
+- [ ] The checks of the second and last push, on the pull request itself.
 - [ ] **On the list, small:**
   - "Syncing is paused until then." on a drive that needs a sign-in: Arborclone also keeps asking by itself and goes on when the cloud lets it in.
   - "Files take up space only once you open them." A file set to Always keep on this computer is downloaded without being opened.

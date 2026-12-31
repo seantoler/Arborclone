@@ -182,3 +182,46 @@ async fn the_uninstall_records_whether_the_program_started_at_sign_in() {
     );
     d.shutdown();
 }
+
+/// The note as every version since 0.1.0-alpha.1 has written it, byte for
+/// byte.
+const NOTE: &str = "Arborclone was uninstalled.\r\n\r\nThe files in this folder had content on this computer (files you downloaded, or saved here), so they were kept as ordinary files. They no longer sync. Files that were only in the cloud were removed from this folder; they are still in the cloud.\r\n\r\nNothing was deleted from any cloud. Files that were still in Arborclone's Trash are still \n             in the cloud too.\r\n\r\nIf you install Arborclone again, it carries on with this folder. Otherwise copy anything you need, then you can delete this folder.\r\n";
+const NOTE_NAME: &str = "Read me - Arborclone was removed.txt";
+
+/// The uninstaller's note goes away by itself once the folder is in use
+/// again: that file only, with its text unchanged.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_uninstallers_note_goes_away_and_an_edited_one_stays() {
+    let tmp = Tmp::new("note");
+    let root = config(&tmp.0).sync_root;
+    std::fs::create_dir_all(&root).unwrap();
+    // As the uninstaller writes it now.
+    arborclone_core::uninstall_note::write(&root).unwrap();
+    let note = root.join(NOTE_NAME);
+    assert_eq!(std::fs::read_to_string(&note).unwrap(), NOTE);
+    // Files with nearly its name, and one of the person's own.
+    std::fs::write(root.join("Read me - Arborclone was removed (2).txt"), NOTE).unwrap();
+    std::fs::write(root.join("mine.txt"), b"mine").unwrap();
+    let mut others = std::fs::read_dir(&root).unwrap().count() - 1;
+
+    let d = started(&tmp.0).await;
+    assert!(!note.exists(), "still there with the folder in use again");
+    assert_eq!(std::fs::read(root.join("mine.txt")).unwrap(), b"mine");
+    assert!(root.join("Read me - Arborclone was removed (2).txt").exists());
+    assert!(std::fs::read_dir(&root).unwrap().count() >= others);
+    stopped(d).await;
+
+    // Edited, whatever the change: it is the person's, at every start.
+    let mut same_length = NOTE.to_string();
+    same_length.replace_range(0..1, "a");
+    for text in [format!("{NOTE}\r\nCall the piano tuner"), String::new(), same_length] {
+        std::fs::write(&note, &text).unwrap();
+        others = std::fs::read_dir(&root).unwrap().count();
+        let d = started(&tmp.0).await;
+        assert_eq!(std::fs::read_to_string(&note).unwrap(), text, "an edited note stays");
+        assert_eq!(std::fs::read_dir(&root).unwrap().count(), others);
+        stopped(d).await;
+    }
+    // Nor does the uninstaller write over it.
+    assert!(arborclone_core::uninstall_note::write(&root).is_err());
+}

@@ -16,6 +16,7 @@ pub mod rclone_file;
 pub mod scope;
 pub mod signins;
 pub mod types;
+pub mod uninstall_note;
 
 pub use engine::{Clock, Engine, EngineSettings, SystemClock, TestClock};
 pub use provider::{DeletedCopy, LocalEntry, LocalScan, MissingFolder, NameRules, Provider, ProviderEvent};

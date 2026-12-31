@@ -637,6 +637,13 @@ impl Daemon {
             if let Err(e) = arborclone_core::folder::remember_folder(&db, &config.sync_root) {
                 tracing::warn!("the {APP_NAME} folder is not remembered: {e:#}");
             }
+            // Installed again, with this folder: the uninstaller's note no
+            // longer says what is so.
+            match arborclone_core::uninstall_note::remove_if_unchanged(&config.sync_root) {
+                Ok(true) => tracing::info!("took the uninstaller's note out of the {APP_NAME} folder"),
+                Ok(false) => {}
+                Err(e) => tracing::warn!("the uninstaller's note stays in the {APP_NAME} folder: {e}"),
+            }
         }
         let api: Arc<dyn RcloneApi> = rclone.client();
         let engine = Engine::new(

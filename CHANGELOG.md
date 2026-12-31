@@ -18,6 +18,7 @@ What changed for people who use Arborclone. The release notes on the [Releases p
 - An installation that is stopped halfway, or can't replace a file, leaves the version you had. Before, it could leave a half-written program.
 - "Read me - Arborclone was removed.txt" goes away by itself when Arborclone is installed again and uses that folder. If you changed what it says, it stays.
 - The scrollbar of a license was white in the dark theme.
+- What "Check for updates" says stays on the page. It went away after a few seconds, or didn't show at all.
 
 ## 0.1.0-alpha.5 (29 December 2026)
 

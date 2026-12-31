@@ -694,19 +694,28 @@ function versionLine() {
   return `Version ${v}`;
 }
 // Check for updates (SERVICE-BATCH 3.4): asks GitHub at once; what it
-// says shows under the version, as a version found earlier does.
-function updateLine(line, r) {
+// says shows under the version, as a version found earlier does. It is kept
+// while About is open: the page draws itself again every few seconds.
+let asked = null; // { busy }, { latest } or { error }
+function updateLine(line) {
   const u = status && status.update;
+  const r = status && status.update_found;
   if (updateBusy(u) || (u && u.state === 'failed')) {
     const [title, more] = updateWords(u);
     line.className = `update-line tone-${u.state === 'failed' ? 'danger' : 'info'}`;
     line.replaceChildren(el('span', { class: 'what' }, el('span', { class: 'dot' }), el('span', { text: u.state === 'failed' ? `${title}. ${more}` : `${title} \u00b7 ${more}` })));
+  } else if (asked && asked.busy) {
+    line.className = 'update-line';
+    line.replaceChildren(el('span', { text: 'Checking\u2026' }));
   } else if (r && r.version) {
     const open = button('ghost', "What's new", () => invoke('open_url', { url: r.url }).catch(fail));
     open.id = 'update-open';
     line.className = 'update-line tone-info';
     line.replaceChildren(el('span', { class: 'what' }, el('span', { class: 'dot' }), el('span', { text: `${r.version} is available` })), open);
-  } else if (r && r.latest) {
+  } else if (asked && asked.error) {
+    line.className = 'update-line tone-danger';
+    line.replaceChildren(el('span', { text: `Could not check: ${asked.error}` }));
+  } else if (asked && asked.latest) {
     line.className = 'update-line tone-ok';
     line.replaceChildren(el('span', { class: 'what' }, el('span', { class: 'dot' }), el('span', { text: 'You have the latest version' })));
   } else {
@@ -717,22 +726,18 @@ function updateLine(line, r) {
 function about() {
   const site = helpUrl.replace(/\/issues\/?$/, '');
   const line = el('div', { class: 'update-line', id: 'update-line', 'aria-live': 'polite' });
-  updateLine(line, status && status.update_found);
+  updateLine(line);
   const check = button('secondary', 'Check for updates', async () => {
+    asked = { busy: true };
     check.disabled = true;
-    line.className = 'update-line';
-    line.replaceChildren(el('span', { text: 'Checking\u2026' }));
-    try {
-      const found = await rpc('update.check');
-      updateLine(line, found);
-      // The button is Update now from here on.
-      if (found && found.version) await refresh();
-    } catch (e) {
-      line.className = 'update-line tone-danger';
-      line.replaceChildren(el('span', { text: `Could not check: ${errorText(e)}` }));
-    }
-    check.disabled = false;
+    updateLine(line);
+    let said;
+    try { said = { latest: !!(await rpc('update.check')).latest }; } catch (e) { said = { error: errorText(e) }; }
+    asked = place === 'about' ? said : null;
+    // With a newer version the button is Update now from here on.
+    await refresh();
   });
+  check.disabled = !!(asked && asked.busy);
   check.id = 'check-updates';
   // A newer version is known: the button installs it.
   if (status && status.update_can && (status.update_found || updateBusy(status.update))) {
@@ -937,6 +942,7 @@ function navigate(to, force) {
   }
   const fromAdd = place === 'add';
   place = to;
+  if (to !== 'about') asked = null;
   history.replaceState(null, '', `#${to}`);
   if (to === 'add') {
     for (const b of document.querySelectorAll('.nav-item')) b.setAttribute('aria-current', b.dataset.section === 'cloud' ? 'page' : 'false');

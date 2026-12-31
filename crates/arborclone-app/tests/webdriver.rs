@@ -1324,6 +1324,21 @@ async fn settings_window_through_webdriver() {
     )
     .await;
     shot(&c, "settings-about").await;
+    // The page draws itself again every few seconds: the answer stays, and
+    // one that comes while it is drawn again is shown as well.
+    for script in [
+        "refresh().then(() => arguments[0](1));",
+        "document.getElementById('check-updates').click(); refresh().then(refresh).then(() => arguments[0](1));",
+    ] {
+        c.execute_async(script, vec![]).await.unwrap();
+        wait_js(
+            &c,
+            "the answer on the page drawn again",
+            "return document.getElementById('update-line').textContent === 'You have the latest version' && !document.getElementById('check-updates').disabled;",
+            5,
+        )
+        .await;
+    }
     *releases.lock().unwrap() = releases_json(&["v99.0.0-alpha.1"]);
     click(&c, "#check-updates").await;
     wait_js(

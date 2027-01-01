@@ -64,3 +64,6 @@ drime-trial,20261227-075141,cloud,Drime answered three to five times slower than
 10b,20261228-094012,program,a cloud that did not answer held back the steps of the others
 19b,20261228-094012,kit,it asked to free a file that was only in the cloud already and compared the mark that left
 D3,20261228-094012,cloud,"a download from OneDrive got no answer for 70 s, and Windows gave up"
+D2,20261229-135412,kit,Windows' automation library had loaded no readers for classic menus (D-139)
+D3,20261229-135412,kit,Windows' automation library had loaded no readers for classic menus (D-139)
+12,20261231-164426,kit,File Explorer's copy window closed while the kit read it

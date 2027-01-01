@@ -1679,22 +1679,26 @@ function Get-CopyDialogTexts {
     $root = [Windows.Automation.AutomationElement]::RootElement
     $cond = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ClassNameProperty, 'OperationStatusWindow')
     $out = @()
-    foreach ($w in @($root.FindAll([Windows.Automation.TreeScope]::Children, $cond))) {
-        # The dialog opens in its short view, which shows only a percentage
-        # (the 10 Dec round): "More details" shows the remaining size.
-        foreach ($e in @($w.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition))) {
-            if ("$($e.Current.Name)".Trim() -ne 'More details') { continue }
-            try {
-                $pat = $null
-                if ($e.TryGetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern, [ref]$pat)) { $pat.Expand() }
-                elseif ($e.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern, [ref]$pat)) { $pat.Invoke() }
-            } catch { }
+    # It closes by itself when the copy is done, also in the middle of a look
+    # (round 20261231-164426): what was read until then counts.
+    try {
+        foreach ($w in @($root.FindAll([Windows.Automation.TreeScope]::Children, $cond))) {
+            # The dialog opens in its short view, which shows only a percentage
+            # (the 10 Dec round): "More details" shows the remaining size.
+            foreach ($e in @($w.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition))) {
+                if ("$($e.Current.Name)".Trim() -ne 'More details') { continue }
+                try {
+                    $pat = $null
+                    if ($e.TryGetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern, [ref]$pat)) { $pat.Expand() }
+                    elseif ($e.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern, [ref]$pat)) { $pat.Invoke() }
+                } catch { }
+            }
+            foreach ($e in @($w.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition))) {
+                $n = "$($e.Current.Name)".Trim()
+                if ($n) { $out += $n }
+            }
         }
-        foreach ($e in @($w.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition))) {
-            $n = "$($e.Current.Name)".Trim()
-            if ($n) { $out += $n }
-        }
-    }
+    } catch { if (-not (Test-WindowGone $_)) { throw } }
     return $out
 }
 

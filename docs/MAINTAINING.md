@@ -17,7 +17,7 @@ Reference steps for whoever publishes Arborclone. What is waiting to be done is 
    ```
 
    The two hashes must be the same; Status `Valid`, the owner's name as signer, and a timestamp.
-5. Tell the agent it is published: it checks the public installer, makes a snapshot of the test machine with this release, where later rounds start (now 0.1.0-alpha.5, 29 Dec), and brings the kit's texts up to it (`scripts/retest/README.md`, "Where rounds start", and the help in `vm-run.ps1`).
+5. Tell the agent it is published: it checks the public installer, makes a snapshot of the test machine with this release, where later rounds start (now 0.1.0-alpha.5, 31 Dec), and brings the kit's texts up to it (`scripts/retest/README.md`, "Where rounds start", and the help in `vm-run.ps1`).
 
 ## Code signing with Microsoft Artifact Signing
 

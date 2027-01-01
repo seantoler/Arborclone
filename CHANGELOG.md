@@ -2,7 +2,9 @@
 
 What changed for people who use Arborclone. The release notes on the [Releases page](https://github.com/seantoler/Arborclone/releases) say the same in fewer words, with how to install.
 
-## Not released yet
+## 0.1.0-alpha.6 (31 December 2026)
+
+Changes since 0.1.0-alpha.5 (29 December 2026). 0.1.0-alpha.5 has no **Update now** yet, so this version is installed by hand one last time.
 
 ### New
 

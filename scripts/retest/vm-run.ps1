@@ -36,7 +36,7 @@
 .PARAMETER Snapshot
   The snapshot to restore first. Left out: the machine is used as it is
   (it must be running, with tester signed in). Rounds start from
-  "Agent - Arborclone alpha.5 installed, Drime website signed in (29 Dec)";
+  "Agent - Arborclone alpha.5 installed, Drime website signed in (31 Dec)";
   "Agent - Arborclone alpha.4 installed, Drime website signed in (25 Dec)"
   is kept for the upgrade over alpha.4, "Agent - Arborclone alpha.3
   installed (15 Dec)" for the one over alpha.3, and the alpha.2 snapshots

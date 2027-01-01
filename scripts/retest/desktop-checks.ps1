@@ -77,6 +77,8 @@ if (-not (Get-Command Get-Now -ErrorAction SilentlyContinue)) {
 if ($Only) { $Only = @($Only | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ }) }
 if ($Drives) { $Drives = @($Drives | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ }) }
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms, System.Drawing, System.IO.Compression.FileSystem
+# Before anything else asks: without it no classic menu is seen (D2, D3).
+[void](Enable-MenuReaders)
 Add-Type -Namespace ArborcloneDesk -Name Win -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
 [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
@@ -927,9 +929,11 @@ function Edit-OnDrimeWebsite($D, [string]$Name, [string]$Id) {
     Save-Screen "$Id $($D.name) website editor"
     $r = New-Object ArborcloneDesk.Win+RECT
     [void][ArborcloneDesk.Win]::GetWindowRect($h, [ref]$r)
-    # A click in the middle of the page puts the keyboard in the editor.
-    Send-Click ([int](($r.Left + $r.Right) / 2)) ([int](($r.Top + $r.Bottom) / 2))
-    Start-Sleep -Milliseconds 500
+    # A click in the text puts the keyboard in the editor. The first of the
+    # two (too far apart for a double click) closes Edge's small menu, should
+    # the double click above have marked a word.
+    $in = Get-EditorPoint $r.Left $r.Top $r.Right $r.Bottom $at[0] $at[1]
+    foreach ($i in 1..2) { Send-Click $in[0] $in[1]; Start-Sleep -Milliseconds 1200 }
     Send-Key 'CTRL+END'
     foreach ($i in 1..4) { Send-Key 'BACK' }
     Send-Text 'HERE'

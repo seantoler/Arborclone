@@ -2,36 +2,32 @@
 
 It has been tested with OneDrive (personal), Google Drive and Drime. Other cloud services may work, but nobody has tested them yet. Windows 10 (22H2) should work too, but hasn't been tested.
 
-### If you already use Arborclone: look through the Trash first
-
-**Look through Arborclone's Trash before you next empty it.** Earlier versions could put files there that you hadn't deleted, and emptying the Trash deletes them from your cloud too. This version stops that, but it leaves what is already in the Trash for you to check. If you see a file you want to keep, choose **Restore**. Then look at the Trash once more before you empty it.
-
 ### What's new
 
-- **Move the Arborclone folder** to another place or another disk, in Settings, under General. Files are copied and checked before anything old is deleted, and nothing changes in your clouds.
-- **Right-click in the panel**, on a cloud drive, a file or an item in the Trash.
-- **Download now**, for a file or folder that is only in the cloud. It downloads once, without being kept for good.
-- **Open on the web**, for drives, and for files where the service has a page for them.
-- **Delete from the cloud**, for one item in the Trash instead of all of it.
-- **A question when many files go at once.** If more than 100 files of a cloud drive are deleted within a minute, Arborclone asks whether to put them back.
+- **Update now.** When a newer version is out, the panel says so and installs it after one click. Uploads and downloads that are running finish first, and the installer is checked before it runs. If the update fails, the version you have keeps working. Nothing is downloaded or installed by itself.
+
+  0.1.0-alpha.5 doesn't have this yet, so you install this version by hand, one last time.
+- **A calmer look.** Point at a cloud drive or a file, and small icons appear: open its folder, open it on the web, and a menu with the rest. The wording is shorter everywhere.
+- **Smoother motion.** Tabs, steps and questions slide into place. If you turned off "Animation effects" in Windows, nothing moves.
+- **One click to what's wrong.** "Needs attention", "Could not upload" and "Changed in two places" are links now, and show what they are about.
+- **Restore from the activity list.** A file you deleted can be restored right from its line there.
 
 ### What's fixed
 
-- Deleting a cloud drive's main folder with Shift+Delete no longer puts all its files in Arborclone's Trash. That folder can't be deleted in File Explorer any more while Arborclone is running. Use **Remove…** in Arborclone instead.
-- A file you restore from the Trash stays restored.
-- Files renamed here and in the cloud at about the same time no longer end up in the Trash.
-- Disconnecting a cloud drive and connecting it again no longer puts files in the Trash.
-- One cloud that doesn't answer, or a long upload to it, no longer holds up your other clouds.
-- A file that gets nothing from its cloud when you open it is asked for again after 15 seconds. Before, Windows could give up on it.
-- Renaming a folder in File Explorer is no longer refused now and then with "Access is denied".
-- **Save a report** hides more: your Windows user name, this computer's name and the names of your files.
-- Uninstalling no longer gets stuck with "Arborclone is still open".
+- An installation that is stopped halfway, or can't replace a file, leaves the version you had.
+- "Read me - Arborclone was removed.txt" goes away by itself when you install Arborclone again and use that folder.
+- **Save a report** hides names in a few rare messages that could still show one.
+- The answer to "Check for updates" stays on the page.
 
 The [full list of changes](https://github.com/seantoler/Arborclone/blob/main/CHANGELOG.md) has the rest.
 
+### If you have 0.1.0-alpha.4 or earlier: look through the Trash first
+
+**Look through Arborclone's Trash before you next empty it.** Versions before 0.1.0-alpha.5 could put files there that you hadn't deleted, and emptying the Trash deletes them from your cloud too. If you see a file you want to keep, choose **Restore**. Then look at the Trash once more before you empty it.
+
 ### How to install
 
-1. Download the file that ends in `setup.exe` below, and open it. If you have 0.1.0-alpha.3 or 0.1.0-alpha.4, install this version over it. You don't need to uninstall anything, and your folder, cloud drives and settings stay.
+1. Download the file that ends in `setup.exe` below, and open it. If you have 0.1.0-alpha.3, 0.1.0-alpha.4 or 0.1.0-alpha.5, install this version over it. You don't need to uninstall anything, and your folder, cloud drives and settings stay.
 2. Windows may say "Windows protected your PC", because Arborclone is still new. Click **More info**, check that the publisher says Sean Toler, then click **Run anyway**.
 3. If Arborclone is new to you, it asks where your folder should be and which cloud storage to add. Choose **Just one folder** and pick a test folder.
 

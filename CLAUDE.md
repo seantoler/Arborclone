@@ -10,6 +10,7 @@ Arborclone is an open-source, odrive-style multi-cloud sync client for Windows a
 4. When something needs a human (list below), append it to `HUMAN_TODO.md` with exact steps, then continue with any work that is not blocked.
 5. Small commits with descriptive messages. Never commit secrets, tokens, or rclone config files.
 6. Never weaken, skip or delete a test to make a build pass. Fix the code, or record the failure honestly in `PROGRESS.md`.
+   - **GitHub's Macs (the owner's standing rule, 31 Dec 2026; D-138):** when Linux and Windows pass the same tests, these timing failures on a Mac hold nothing up and are not run again: `index_scale`, `large_file_answers`, `slow_disk`, and the sign-in test with exactly `IncompleteMessage`. The same goes for a Mac job that gets no runner or runs out of time. Name them in one line of the report. Any other Mac failure: tell the owner what it is and whether Arborclone is suspected.
 7. Resolve every **VERIFY** item in the plan before building on it; record the finding in `DECISIONS.md`.
 8. **Data safety, absolute rules:**
    - Tests always set `RCLONE_CONFIG` to a temp file. Never read, modify or print the user's real rclone config in tests.

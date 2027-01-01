@@ -1331,6 +1331,21 @@ foreach ($top in @($A::RootElement | ForEach-Object { try { $_.FindAll([System.W
         Need ($asks -ge 0 -and $asks -lt $first) 'desktop-checks.ps1 asks the library something before it loads the readers'
     }
 
+    # Check 12 failed on File Explorer's copy window closing while it was read
+    # (round 20261231-164426), with the download done.
+    Check 'kit: a window that closes while it is read is no failure, any other error is' {
+        . (Join-Path $PSScriptRoot 'kit-helpers.ps1')
+        Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+        # Thrown inside a call, as the library's errors reach the kit.
+        Add-Type -ReferencedAssemblies UIAutomationTypes -TypeDefinition 'public static class KitThrows { public static void Gone() { throw new System.Windows.Automation.ElementNotAvailableException(); } public static void Other() { throw new System.InvalidOperationException("The target element corresponds to UI that is no longer available"); } }'
+        $said = @{}
+        foreach ($k in 'Gone', 'Other') { try { [void][KitThrows]::$k() } catch { $said[$k] = Test-WindowGone $_ } }
+        Need ($said.Gone -eq $true) 'a closed window counts as a failure'
+        Need ($said.Other -eq $false) 'another error with the same words is let through'
+        $one = $null; try { throw 'the copy back differs' } catch { $one = Test-WindowGone $_ }
+        Need ($one -eq $false) 'the kit''s own failure is let through'
+    }
+
     # Check D9a clicked on Edge's small menu (round 20261229-135412: a page of
     # 1024 x 768, the menu at 501 to 557 across and 225 to 393 down).
     Check 'kit: the click into Drime''s editor keeps clear of Edge''s small menu' {

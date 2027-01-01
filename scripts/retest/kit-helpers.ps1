@@ -270,6 +270,16 @@ function Get-MenuReaders {
     return [int]$field.GetValue($null).Count
 }
 
+# Whether an error says only that the window being read has closed meanwhile.
+# Nothing else: any other error of such a look stays one.
+function Test-WindowGone($ErrorRecord) {
+    Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+    for ($x = $ErrorRecord.Exception; $x; $x = $x.InnerException) {
+        if ($x -is [System.Windows.Automation.ElementNotAvailableException]) { return $true }
+    }
+    return $false
+}
+
 # Where to click into Drime's editor after the double click at $LastX, $LastY
 # that opened it. That double click can also mark a word of the page that has
 # just opened ("Save"), and Edge then puts a small menu near it. A click in

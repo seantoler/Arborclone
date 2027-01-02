@@ -1,10 +1,10 @@
 # Changelog
 
-What changed for people who use Arborclone. The release notes on the [Releases page](https://github.com/seantoler/Arborclone/releases) say the same in fewer words, with how to install.
+What changed for people who use Arborclone. The release notes on the [Releases page](https://github.com/seantoler/Arborclone/releases) say the same in fewer words, and how to install. [Upgrading](docs/UPGRADING.md) says what to do when you come from an older version.
 
-## 0.1.0-alpha.6 (31 December 2026)
+## 0.1.0-alpha.6 (December 31, 2026)
 
-Changes since 0.1.0-alpha.5 (29 December 2026). 0.1.0-alpha.5 has no **Update now** yet, so this version is installed by hand one last time.
+Changes since 0.1.0-alpha.5 (December 29, 2026). 0.1.0-alpha.5 has no **Update now** yet, so this version is installed by hand one last time.
 
 ### New
 
@@ -24,9 +24,9 @@ Changes since 0.1.0-alpha.5 (29 December 2026). 0.1.0-alpha.5 has no **Update no
 - Two sentences said more than was true: about a drive that needs a new sign-in, and about when files take up space.
 - What "Check for updates" says stays on the page. It went away after a few seconds, or didn't show at all.
 
-## 0.1.0-alpha.5 (29 December 2026)
+## 0.1.0-alpha.5 (December 29, 2026)
 
-Changes since 0.1.0-alpha.4 (23 December 2026).
+Changes since 0.1.0-alpha.4 (December 23, 2026).
 
 ### New
 
@@ -75,9 +75,9 @@ Changes since 0.1.0-alpha.4 (23 December 2026).
 - Drives with very many files are checked much faster, and their folders open faster.
 - Deleting a folder with many files reaches Arborclone's Trash faster: the cloud is asked about the folder, not about every file in it.
 
-## 0.1.0-alpha.4 (23 December 2026)
+## 0.1.0-alpha.4 (December 23, 2026)
 
-Changes since 0.1.0-alpha.3 (15 December 2026).
+Changes since 0.1.0-alpha.3 (December 15, 2026).
 
 ### New
 

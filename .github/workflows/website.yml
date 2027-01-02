@@ -1,0 +1,48 @@
+name: Website
+
+# Puts the files in website/ online at https://arborclone.com, and only those.
+# A pull request is checked only. On main the check also asks whether the
+# installer behind the download buttons is public, so publish a release before
+# its website change is merged.
+on:
+  push:
+    branches: [main]
+    paths: ["website/**", "scripts/check-website.py", ".github/workflows/website.yml"]
+  pull_request:
+    paths: ["website/**", "scripts/check-website.py", ".github/workflows/website.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: website-${{ github.ref }}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check the website's files
+        run: python3 scripts/check-website.py ${{ github.event_name != 'pull_request' && '--online' || '' }}
+      - name: Keep them for the next job
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: website
+
+  online:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v5

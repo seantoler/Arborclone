@@ -1,6 +1,6 @@
-**This is an early test version for Windows 11.** Try it with one test folder first, and keep other copies of files that matter.
+**This is an early test version for Windows 11.** Try it with one folder first, and back up files that matter.
 
-It has been tested with OneDrive (personal), Google Drive and Drime. Other cloud services may work, but nobody has tested them yet. Windows 10 (22H2) should work too, but hasn't been tested.
+Google Drive, OneDrive (personal accounts) and Drime are tested. Other clouds should work, but haven't been tested yet. Windows 10 (22H2) should work too, but hasn't been tested.
 
 ### What's new
 
@@ -29,13 +29,13 @@ The [full list of changes](https://github.com/seantoler/Arborclone/blob/main/CHA
 
 1. Download the file that ends in `setup.exe` below, and open it. If you have 0.1.0-alpha.3, 0.1.0-alpha.4 or 0.1.0-alpha.5, install this version over it. You don't need to uninstall anything, and your folder, cloud drives and settings stay.
 2. Windows may say "Windows protected your PC", because Arborclone is still new. Click **More info**, check that the publisher says Sean Toler, then click **Run anyway**.
-3. If Arborclone is new to you, it asks where your folder should be and which cloud storage to add. Choose **Just one folder** and pick a test folder.
+3. If Arborclone is new to you, it asks where your folder should be and which cloud to add. Choose **Just one folder** and pick a test folder.
 
 If you still have Synclone 0.1.0-alpha.2 (Arborclone's old name), install 0.1.0-alpha.3 first, then this version. Going straight to this version hasn't been tested.
 
 ### Signing in
 
-- **Google Drive:** Google hasn't verified Arborclone, and it hasn't been submitted for review yet, so Google says "Google hasn't verified this app". Click **Advanced**, then **Go to Arborclone (unsafe)**, then allow access. Until Google has verified it, only 100 people in total can sign in this way.
+- **Google Drive:** Google says "Google hasn't verified this app", because it hasn't reviewed Arborclone yet. Click **Advanced**, then **Go to Arborclone (unsafe)**, then allow access. Until Google has reviewed it, only 100 people in total can connect Google Drive.
 - **If you're upgrading from 0.1.0-alpha.3:** your sign-ins move to Arborclone's own settings the first time it starts. You don't have to do anything.
 - **Box, Jottacloud and Proton Drive:** if you set one of these up in your own rclone, Arborclone asks you to sign in to it once more.
 
@@ -55,10 +55,10 @@ None of these deletes a file.
 
 - Deleting a file in your Arborclone folder doesn't delete it from the cloud. It waits in Arborclone's Trash until you empty it.
 - When you copy a file that is only in the cloud, File Explorer stays at 0% while the file downloads. Arborclone's panel shows the real progress.
-- Uninstalling never deletes anything in your cloud, and keeps the files you downloaded.
+- Uninstalling never deletes anything from your clouds, and keeps the files you downloaded.
 - **Save a report** takes private details out. Please still look through a report before you share it.
 - Going back to an earlier version hasn't been tested, so please don't install one over this version.
 
-Found a problem? Please tell us at https://github.com/seantoler/Arborclone/issues.
+[Help](https://arborclone.com/help) answers most questions. Found a problem? Please tell us at https://github.com/seantoler/Arborclone/issues.
 
-Arborclone is built on [rclone](https://rclone.org). It is not affiliated with or endorsed by the rclone project.
+Arborclone is built on [rclone](https://rclone.org) and is not affiliated with or endorsed by the rclone project.

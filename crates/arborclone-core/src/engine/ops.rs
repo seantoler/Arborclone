@@ -406,11 +406,25 @@ impl Engine {
         let Some(_claim) = self.claim(op.drive_id, &op.path) else {
             return Ok(OpResult::Skipped);
         };
+        // Picked while the drive was connected, and it was disconnected since:
+        // its cloud-only files are out of the folder then, and the step would
+        // take them for deleted. (Claimed first and looked at second, so that
+        // disconnecting either waits for this step or is seen by it; D-142.)
+        if self.drive(op.drive_id)?.state != DriveState::Connected {
+            return Ok(OpResult::Skipped);
+        }
         // The folder is being moved: the step stays as it is (D-101).
         let Some(_work) = self.begin_work() else {
             return Ok(OpResult::Skipped);
         };
         self.run_op_inner(&op).await
+    }
+
+    /// For tests: start `op` now. It was picked while its drive was still
+    /// connected, as [`Engine::run_lane`] picks a batch before it starts it.
+    #[doc(hidden)]
+    pub async fn start_picked_for_test(&self, op: Op) -> Result<()> {
+        self.run_op(op).await.map(|_| ())
     }
 
     /// For tests of a step that cannot run: hold `path` as a step in

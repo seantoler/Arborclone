@@ -21,6 +21,7 @@ Changes since 0.1.0-alpha.5 (29 December 2026). 0.1.0-alpha.5 has no **Update no
 - The same could happen when the file had been renamed while Arborclone was closed, or its drive was disconnected and connected again.
 - A new file saved under the name of one you had just deleted could replace the deleted one in the cloud, when that one was renamed in the cloud at about the same time. The deleted one stays now.
 - A folder or a file that is only in the cloud, renamed to a name that is never synced (such as one that ends in ".tmp"), could end up in the Trash although nobody deleted it. It shows under its old name again now.
+- If you disconnected a cloud drive at the very moment Arborclone began to look at one of its files that is only in the cloud, that file could end up in the Trash although nobody deleted it. It doesn't any more.
 - A file you restored from the Trash right after you deleted its folder could stay in the Trash. Now it comes back, and the folder with it.
 - An installation that is stopped halfway, or can't replace a file, leaves the version you had. Before, it could leave a half-written program.
 - "Read me - Arborclone was removed.txt" goes away by itself when Arborclone is installed again and uses that folder. If you changed what it says, it stays.

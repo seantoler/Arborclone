@@ -1722,3 +1722,9 @@ Two faults beside it, both found by the property test:
 Tried and withdrawn: "a different file at a cloud-only record is never an edit". It is simpler, but saving over a freed file would then always make a conflict copy, which an older test forbids.
 
 Left as it is: a file with content here that is renamed to a never-synced name or moved out, with a new file under its old name, still counts as edited. Many programs save that way, and the old content is on this PC. An entry that stands for a file renamed while Arborclone was closed stays under the new name and can't be opened.
+
+## D-142 A step picked before a drive is disconnected doesn't run after it
+
+On GitHub's Windows, pull request #85 failed `a_file_freed_inside_a_kept_folder_stays_free_through_disconnect_and_connect`: the freed file was in Arborclone's Trash, and nobody had deleted it. Emptying the Trash would have deleted it from the cloud. It looks like D-126, but the cause is another one. The engine picks the steps that are due and starts them a moment later. Disconnecting marks the drive and waits for the steps that have started, not for the picked ones. One that started after that found the cloud-only file taken out of the folder and took it for deleted. The Trash's record gave it away: it still had the version that disconnecting clears (D-141), so the step had read it before. Commit 0194381 and 0.1.0-alpha.5 have the same gap.
+
+A step now claims its path first and then looks whether its drive is still connected. So disconnecting either sees the claim and waits, or the step sees the disconnect and doesn't run. Removing a drive waits the same way and is covered too. `connected_again.rs` starts a picked step at exactly that moment; it failed every time on 0194381 and on 1752f56, and passes now.

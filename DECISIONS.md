@@ -1710,3 +1710,31 @@ Until now GitHub Pages published the whole folder `docs/` from main, so a page f
 - **The download buttons name one version,** since GitHub's "latest release" address leaves out pre-releases. On main the check asks whether that installer is public, and the site doesn't go online before it is. So a release is published first, and its website change merged after it (`docs/MAINTAINING.md`).
 - **The actions are named by their major version,** as in the other workflows. They are GitHub's own, and the job has no secret.
 - **"On this page" marks the part a click led to,** also near the end of a page, where that part can't reach the top of the window.
+
+## D-141 What left its name is no older version of what is saved there next (issue #81)
+
+(D-140 is the website's, in pull request #84.) A record keeps the size and time of the version that was last in sync, also after the file's space is freed. That is on purpose: a program that saves over a freed file makes an edit, and the edit is uploaded over the cloud's version (`dec5_retest.rs` checks it). The fault was that the record kept them after the file had left the name. A rename that the cloud didn't follow puts the cloud's file back under its old name, and a new file there then passed for an edit of it. For a freed file that was the only copy, and it was overwritten. The rule now: **whoever finds that an item left its name, and that the cloud still has it there, clears the record's version or shows the item again. A new file under the name is then kept beside it, as two files that nobody can put in order (rule 9).** A wrong guess costs a conflict copy, never a file.
+
+Where this was missing, each with a test that failed first (`tests/old_name_used_again.rs`: 168 combinations of a file never opened, downloaded, freed or kept on the device, the file or its folder renamed, seven ways for the cloud not to follow, and the new file saved before, after or never; 24 of them lost a file on 0194381, none now):
+
+- **The cloud has the new name already** (`cloud_only_below`), as found. The proposed patch did this for what is in a renamed folder; it holds for a renamed file too.
+- **The cloud refuses the rename for good** (`rename_failed`). "Try again" still knows its file, because the step carries the file's ID.
+- **The new name is never synced** (`*.tmp` and such). A folder or a cloud-only file under such a name was renamed by a person, not by a program that saves that way. It is shown under its old name again; before, it went to the Trash and Empty Trash deleted it in the cloud.
+- **Moved out of the drive or into another one**, with a new file under the old name.
+- **Renamed while Arborclone was closed** (`renamed_unseen`). A cloud-only entry that nothing is on record for shows that something was renamed, but not what. Every cloud-only file it can be, by its name or its folder, counts as renamed: shown again, not put in the Trash. So a cloud-only file deleted while Arborclone was closed can come back if such an entry fits it. That is the side to err on. Looked at only when Arborclone starts; at other times Windows reports renames and deletes.
+- **A disconnected drive**, also after an uninstall that keeps the data: nothing that is only in the cloud is in its folder, so a file found under such a name later is a new one.
+
+Two faults beside it, both found by the property test:
+
+- **A rename in the cloud carried a new file along.** Here a file was deleted, or renamed and that step still waited; a new file was saved under its name; the cloud then renamed the old one, and the new file was moved to that name and uploaded over it (seed 1951433059392173213; seed 4352806266999196902 is the same with a conflict copy and a wrong line in the Trash, the known case of 29 December). The engine was wrong, not the test. `relocate_local` now leaves a file where it is when it isn't the one on record and that one was deleted or renamed away here.
+- **A restored file stayed in the Trash** (seed 3686950705684802664). Its folder had been deleted too, and that delete waited for a rename of something in it. When it went on, it took the restored file along. What is taken out of the Trash under such a folder is marked as having come after the delete, and the folder comes back with it.
+
+Tried and withdrawn: "a different file at a cloud-only record is never an edit". It is simpler, but saving over a freed file would then always make a conflict copy, which an older test forbids.
+
+Left as it is: a file with content here that is renamed to a never-synced name or moved out, with a new file under its old name, still counts as edited. Many programs save that way, and the old content is on this PC. An entry that stands for a file renamed while Arborclone was closed stays under the new name and can't be opened.
+
+## D-142 A step picked before a drive is disconnected doesn't run after it
+
+On GitHub's Windows, pull request #85 failed `a_file_freed_inside_a_kept_folder_stays_free_through_disconnect_and_connect`: the freed file was in Arborclone's Trash, and nobody had deleted it. Emptying the Trash would have deleted it from the cloud. It looks like D-126, but the cause is another one. The engine picks the steps that are due and starts them a moment later. Disconnecting marks the drive and waits for the steps that have started, not for the picked ones. One that started after that found the cloud-only file taken out of the folder and took it for deleted. The Trash's record gave it away: it still had the version that disconnecting clears (D-141), so the step had read it before. Commit 0194381 and 0.1.0-alpha.5 have the same gap.
+
+A step now claims its path first and then looks whether its drive is still connected. So disconnecting either sees the claim and waits, or the step sees the disconnect and doesn't run. Removing a drive waits the same way and is covered too. `connected_again.rs` starts a picked step at exactly that moment; it failed every time on 0194381 and on 1752f56, and passes now.

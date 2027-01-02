@@ -14,6 +14,8 @@ Google Drive, OneDrive (personal accounts) and Drime are tested. Other clouds sh
 
 ### What's fixed
 
+- **A file that was only in the cloud could be overwritten.** This could happen after you renamed a file or its folder, your cloud didn't follow (for example because it already had a folder with that name), and you saved a new file under the old name. Now both files stay. 0.1.0-alpha.5 has this fault, so please install this version.
+- A folder or file you renamed could end up in the Trash, and a file you restored could stay there, in a few rare cases. Both are fixed.
 - An installation that is stopped halfway, or can't replace a file, leaves the version you had.
 - "Read me - Arborclone was removed.txt" goes away by itself when you install Arborclone again and use that folder.
 - **Save a report** hides names in a few rare messages that could still show one.
@@ -44,6 +46,7 @@ If you still have 0.1.0-alpha.2 or older (then called Synclone), install 0.1.0-a
 None of these deletes a file.
 
 - **After a file is renamed here and in the cloud at about the same time**, it can be there twice, or an entry that can't be opened can stay behind. Delete the one you don't need. If you save a new file at that moment under the name of one you just deleted, the new one can get "conflict" in its name.
+- **If you rename a file that is only in the cloud while Arborclone is closed**, it shows under its old name again, and an entry with the new name stays that can't be opened. You can delete that entry. If you delete such a file while Arborclone is closed, it can come back.
 - **An entry that can't be opened** can also stay in the folder of a cloud drive that you disconnect while Arborclone is looking at its cloud. You can delete it.
 - **The Trash can still list a file that the cloud has renamed** since you deleted it. The file is back under its new name, and emptying the Trash doesn't delete it.
 - **The message that nothing shows in the cloud** can go away too early. It comes back the next time Arborclone looks at the cloud.

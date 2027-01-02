@@ -117,3 +117,30 @@ async fn a_real_delete_still_counts() {
     trash.sort();
     assert_eq!(trash, [KEPT, FREED]);
 }
+
+/// A step for a cloud-only file is picked while the drive is connected, and
+/// starts when disconnecting has looked for running steps already and has
+/// taken the file out of the folder. Nobody deleted it. (Windows CI, 2 January
+/// 2027: the freed file was in the Trash after Disconnect and Connect.)
+#[tokio::test]
+async fn a_step_picked_before_disconnecting_finds_no_delete() {
+    for f in [FREED, NEVER_OPENED, "cloud"] {
+        let h = drive().await;
+        h.eng.enqueue_reconcile(h.d.id, &rp(f), 0).unwrap();
+        let op = h.eng.db.ops_for(h.d.id).unwrap().pop().unwrap();
+        assert_eq!(op.path, rp(f));
+        let eng = h.eng.clone();
+        h.stub.when_released(move || {
+            let run = std::thread::spawn(move || {
+                let rt = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .unwrap();
+                rt.block_on(eng.start_picked_for_test(op)).unwrap();
+            });
+            run.join().unwrap();
+        });
+        connect_again(&h, |_, _| {}).await;
+        nothing_was_deleted(&h);
+    }
+}

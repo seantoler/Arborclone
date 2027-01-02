@@ -1,6 +1,6 @@
 # Progress
 
-_Last updated: 2026-12-31 (the pull request for 0.1.0-alpha.6)._
+_Last updated: 2027-01-01 (the lost-file repair, before 0.1.0-alpha.6 is published)._
 
 ## The owner's own Arborclone on this PC (24 Dec): never stop, change, remove or connect to it
 
@@ -34,7 +34,21 @@ The owner's design folder "feel batch": `Feel batch - rules.md` wins over DESIGN
 - [ ] **On the list, small:**
   - The uninstaller's note has a stray line break in the middle of a sentence. It stays, by the owner's word, so that older notes are still recognized.
 
-## Now: 0.1.0-alpha.6 (asked 31 Dec), branch `alpha-6`, a pull request against main
+## Now: a file nobody deleted could be overwritten (asked 1 Jan, issue #81), branch `lost-file`, a pull request against main
+
+0.1.0-alpha.6 has a tag and a draft on 0194381 and was never public. It waits for this. The choices are D-141.
+
+- [x] The two cases of the owner's patch, added first: both failed on 0194381 (`lost "content-1"`).
+- [x] The repair, and the same mistake nearby: 168 combinations in `tests/old_name_used_again.rs`. 24 lost a file on 0194381, none now.
+- [x] Seed 1951433059392173213: the engine was wrong, not the test. Repaired, with a saved case.
+- [x] Seed 3686950705684802664 (a restored file stays in the Trash): a fault of the engine. Repaired, with a saved case. Seed 4352806266999196902: the known case of 29 Dec, the same mistake as the seed before. Repaired, with a saved case.
+- [x] The engine's tests on 85638f9: 492 passed, 3 skipped, and `index_scale` over its limit by 0.7 ms (50 ms) beside 21 property tests; alone it passed (28 ms at most). Clippy with Rust 1.100.1 and 1.101.0.
+- [x] The property tests on 85638f9 with 30000 cases each, all passed: the three seeds above, and two fresh ones for each test: 2459935662126591190 and 7489749703253334540 (`no_content_is_ever_lost`), 4439704038034660192 and 8892838892227971044 (`..._with_folders_that_go_and_come_back`), 7276758771494029297 and 1000926759955369828 (`..._with_renamed_folders`), 8571462981082195206 and 938861726234996202 (`..._with_renamed_folders_filled_when_opened`). Seven more seeds passed on 3853bc1.
+- [ ] Real folders (`crates/arborclone-provider-windows/tests/issue81.rs`, one of its tests by File Explorer itself) and the whole workspace on this PC: wait for the owner's word.
+- [ ] **Left, and none of it loses a file:** a cloud-only file renamed while Arborclone was closed leaves an entry under the new name that can't be opened; a cloud-only file deleted while Arborclone was closed can come back if such an entry fits it.
+- [ ] Waits for the owner: the merge, then alpha.6's tag and draft made again on the merged commit.
+
+## 0.1.0-alpha.6 (asked 31 Dec), branch `alpha-6`, merged 31 Dec as #83 (0194381)
 
 Only this goes into it: the version with its texts, three faults of the kit, one sentence of the privacy page, and the rule for GitHub's Macs (D-138). Everything else found goes on the list, unless it could lose, wrongly delete or change a file, or keep Arborclone from installing, starting, signing in or syncing.
 
@@ -250,7 +264,7 @@ The retest kit against the real Drime on GitHub's Windows machine, started by ha
   - `folders_one_rename_on_each_side` failed once in its own preparation; open, see above.
   - `large_file_answers` fails now and then on a busy machine (known).
   - `rcd.rs`: a test that waits for a restarted rclone takes one with the same process number for "not restarted". Windows gave the number out again once (29 Dec, `log_level_changes_live_and_lines_reach_the_sink`: "it was process 38996, now None, Running { pid: 38996 }"). The test's mistake: compare something else.
-  - The nightly property test on main failed (29 Dec, run 52508178284, Windows, seed 15007575230668873159; Linux passed, the Mac had no machine): "d/c.txt is in the Trash (with d) and nobody deleted it". A cloud file is deleted here with its folder, a new file is saved under its name, and the cloud renames the old one before the next look. Both files are kept, one as a conflict copy. The Trash still lists the deleted one, which is back under its new name. Tried on #78's code with the Trash emptied, or everything restored, before and after a look: neither file is deleted. To do: take the entry away, and add the case to the saved ones.
+  - The nightly property test on main failed (29 Dec, run 52508178284, Windows, seed 15007575230668873159; Linux passed, the Mac had no machine): "d/c.txt is in the Trash (with d) and nobody deleted it". A cloud file is deleted here with its folder, a new file is saved under its name, and the cloud renames the old one before the next look. Both files are kept, one as a conflict copy. The Trash still lists the deleted one, which is back under its new name. Tried on #78's code with the Trash emptied, or everything restored, before and after a look: neither file is deleted. Repaired on 1 Jan with D-141: the shrunk case of seed 4352806266999196902, the same thing, is a saved one. This seed itself was not run again.
   - After two renames of one file here and in the cloud at once, a file can be there twice, or an entry that can't be opened stays (D-127).
   - `arborclonectl open` and `download --wait` wait for all clouds (D-131).
   - Done with alpha.6 (31 Dec, D-139): the kit's D2, D3 and D9a.

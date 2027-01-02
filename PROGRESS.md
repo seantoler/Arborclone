@@ -20,11 +20,13 @@ Tests, developer builds and scripts have names of their own for each of these. H
 One pull request with the owner's own files. Nothing in the app changes. The encryption update (alpha.7) is a session of its own.
 
 - [x] The owner's patch applied on 0194381; the tree was theirs exactly (d1ea3417).
-- [x] `website/`, its workflow and its check (D-140); the README rewritten, with `docs/DETAILS.md`, `UPGRADING.md`, `BUILDING.md` and `docs/README.md`; the old site in `docs/` removed. The privacy policy has the date January 1, 2027.
+- [x] `website/`, its workflow and its check (D-140); the README rewritten, with `docs/DETAILS.md`, `UPGRADING.md`, `BUILDING.md` and `docs/README.md`; the old site in `docs/` removed. The privacy policy has the date January 2, 2027 (the owner, 2 Jan).
 - [x] The three pages in Edge, computer and phone, dark and light: nothing loaded from elsewhere, no error, nothing wider than the window from 320 to 2560 pixels, every link and every stop of the Tab key; the home page with reduced motion and without scripts.
 - [x] Changed in the site's code: "On this page" marked a wrong part after 5 of 24 clicks and after a jump to the top. `check-website.py` let 7 of 16 planted faults through (among them a picture, a style sheet and a script from another company); it catches all 16 now.
 - [x] `check-website.py`, `provider-audit.py --check` and `third-party-licenses.py --check` pass.
-- [ ] **Waits for the owner:** sentences in the new texts that aren't quite true in alpha.6. They are in the pull request's report; the texts are as the owner wrote them.
+- [x] The sentences that weren't quite true in alpha.6: the owner's answers to all 22 points, as their second patch (2 Jan; the tree was theirs exactly, c4156922).
+- [x] main merged into the branch (543611f, with #85).
+- [ ] **Waits for the owner:** what the texts say about the Trash in versions before alpha.5. Since D-141 and D-142 it holds for alpha.5 too. In the report of 2 Jan; not changed.
 - [ ] **The owner's steps, in this order:** publish alpha.6, add the DNS records, switch Pages to GitHub Actions, "yes, merge", enter the domain.
 - [ ] **Found on the way, not looked into: the nightly property test fails on main (issue #81).** Nights of 31 Dec (16b9061, alpha.5) and 1 Jan (0194381, alpha.6), Windows, `no_content_is_ever_lost_with_renamed_folders_filled_when_opened`: `lost "content-1"`, shrunk to a file written here and synced, its folder renamed here, a delete and a new file here, and a new file in the cloud. So the content of a file written on the PC is nowhere in the end. Whether the engine or the test's model is wrong isn't known. Linux and the Mac failed on 1 Jan on "is in the Trash and nobody deleted it", in `..._with_folders_that_go_and_come_back`. Seeds: 1951433059392173213 (Windows), 3686950705684802664 (Linux), 4352806266999196902 (Mac).
 
@@ -47,9 +49,9 @@ The owner's design folder "feel batch": `Feel batch - rules.md` wins over DESIGN
 - [ ] **On the list, small:**
   - The uninstaller's note has a stray line break in the middle of a sentence. It stays, by the owner's word, so that older notes are still recognized.
 
-## Now: a file nobody deleted could be overwritten (asked 1 Jan, issue #81), branch `lost-file`, a pull request against main
+## Done: a file nobody deleted could be overwritten (asked 1 Jan, issue #81), merged 2 Jan as #85 (543611f)
 
-0.1.0-alpha.6 has a tag and a draft on 0194381 and was never public. It waits for this. The choices are D-141.
+0.1.0-alpha.6 had a tag and a draft on 0194381 and was never public. Both are gone; since 2 Jan the tag is on 543611f. The choices are D-141 and D-142.
 
 - [x] The two cases of the owner's patch, added first: both failed on 0194381 (`lost "content-1"`).
 - [x] The repair, and the same mistake nearby: 168 combinations in `tests/old_name_used_again.rs`. 24 lost a file on 0194381, none now.
@@ -72,7 +74,8 @@ The owner's design folder "feel batch": `Feel batch - rules.md` wins over DESIGN
     - Not checked by it: the signature (the installer of a pull request has none), and the repaired faults themselves, which need moments a round doesn't hit; the tests above do that.
     - No service refused Arborclone or asked it for a slower pace; Drime asked the kit twice. The run folders are gone from the three clouds, this PC and the Trash; the machine is off.
 - [ ] **On the list, in the tests:** `property.rs`, `Act::LocalWrite`: take the cloud-only entry of the same name away before the real file is written, as Windows does. Then save this case: `[RemoteWrite(0), Sync, LocalRename(0, 3), LocalWrite(3), Open(0), LocalDelete(3), LocalWrite(3)]`.
-- [ ] Waits for the owner: the merge, then alpha.6's tag and draft made again on the merged commit.
+- [x] The merge, with the tree that was tested (73da276b), and the tag v0.1.0-alpha.6 made again on 543611f (2 Jan, both with the owner's word).
+- [ ] Waits for the owner: the approval of the signed run 53291464739, then publishing the new draft.
 
 ## 0.1.0-alpha.6 (asked 31 Dec), merged 31 Dec as #83 (0194381)
 

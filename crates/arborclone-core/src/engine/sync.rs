@@ -247,7 +247,7 @@ impl Engine {
             {
                 let local_to = op.path.clone();
                 self.db.finish_op(op.id)?;
-                if self.relocate_local(d, &local_to, p)? {
+                if self.relocate_local(d, &local_to, p, Some(op.id))? {
                     // Renames of what is in it, made before it was renamed
                     // here and after.
                     self.renames_follow(d, from, p, |o| o.id < op.id)?;
@@ -262,7 +262,7 @@ impl Engine {
                     false,
                 );
             } else {
-                if self.relocate_local(d, from, p)? {
+                if self.relocate_local(d, from, p, None)? {
                     self.renames_follow(d, from, p, |_| true)?;
                 }
                 self.settle_renamed(d, p, false)?;
@@ -705,7 +705,7 @@ impl Engine {
             );
         }
         let entries = &scan.entries;
-        let mut seen = std::collections::HashSet::new();
+        let mut seen: std::collections::HashSet<RelPath> = self.renamed_unseen(&d, entries)?.into_iter().collect();
         let mut queued = 0;
         for e in entries {
             seen.insert(e.path.clone());
@@ -820,6 +820,88 @@ impl Engine {
             self.db.set_setting(&repair_key, "done")?;
         }
         Ok(queued)
+    }
+
+    /// A cloud-only entry that nothing is on record for, and that no step is
+    /// about: a cloud-only file was renamed or moved here and nobody said so,
+    /// because Arborclone was closed. The entry doesn't say which file it was,
+    /// but it has that one's name (its folder was renamed) or is in its
+    /// folder (it was renamed itself). Every cloud-only file it can be, and
+    /// whose delete nobody reported, counts as renamed: shown again where the
+    /// cloud has it, never put in the Trash, and a new file under its name is
+    /// kept beside it instead of overwriting it (D-141). Returns what was put
+    /// back. A delete made while Arborclone was closed can come back this way,
+    /// never the other way round.
+    fn renamed_unseen(&self, d: &Drive, entries: &[crate::provider::LocalEntry]) -> Result<Vec<RelPath>> {
+        let mut steps: Option<Vec<RelPath>> = None;
+        let (mut names, mut folders) = (std::collections::HashSet::new(), std::collections::HashSet::new());
+        for e in entries {
+            if e.status != LocalStatus::Placeholder || self.is_ignored_path(&e.path) || e.path.is_root() {
+                continue;
+            }
+            if self.db.item(d.id, &e.path)?.is_some() {
+                continue;
+            }
+            if steps.is_none() {
+                steps = Some(self.db.ops_for(d.id)?.into_iter().map(|o| o.path).collect());
+            }
+            if steps.iter().flatten().any(|s| !s.is_root() && e.path.starts_with(s)) {
+                continue;
+            }
+            names.insert(e.path.name().to_string());
+            folders.insert(e.path.parent().unwrap_or_default());
+        }
+        let mut back = Vec::new();
+        if names.is_empty() {
+            return Ok(back);
+        }
+        let mut rows = self.db.subtree(d.id, &RelPath::root())?;
+        rows.sort_by_key(|r| r.path.depth());
+        for r in rows {
+            let fits = names.contains(r.path.name()) || folders.contains(&r.path.parent().unwrap_or_default());
+            if !fits
+                || r.is_dir
+                || r.local_state != LocalState::Placeholder
+                || r.remote.is_none()
+                || r.unsyncable.is_some()
+                || self.pending_move_involving(d.id, &r.path)?
+                || self.pending_move_out_covering(d.id, &r.path)?
+                || self.delete_reported(d.id, &r.path)?
+            {
+                continue;
+            }
+            match self.status_here(d, &r.path)? {
+                LocalStatus::File(fp) if r.local_base != Some(fp) => self.show_again(d, &r)?,
+                LocalStatus::Absent => {
+                    let gone = self.deleted_folder_above(d, &r.path)?;
+                    let parent = r.path.parent().unwrap_or_default();
+                    if gone.is_none() && !disk_step(|| self.provider.is_populated(d, &parent)) {
+                        // Its folder was never opened: not created yet.
+                        continue;
+                    }
+                    let top = gone.unwrap_or_else(|| r.path.clone());
+                    tracing::info!(
+                        "{top} in {} was renamed while nobody looked; showing it as cloud-only",
+                        d.display_name
+                    );
+                    self.cloud_only_below(d, &top, true)?;
+                    back.push(top);
+                }
+                _ => {}
+            }
+        }
+        Ok(back)
+    }
+
+    /// Whether the delete of `p`, or of a folder above it, was reported and
+    /// is still to be looked at.
+    fn delete_reported(&self, d: DriveId, p: &RelPath) -> Result<bool> {
+        for a in std::iter::once(p.clone()).chain(p.ancestors()) {
+            if !a.is_root() && (self.said_deleted(d, &a) || self.db.gone_at(d, &a)?.is_some()) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     // ------------------------------------------------------------------
@@ -2500,15 +2582,25 @@ impl Engine {
         // retest kit's check 3b, D-049). What is at the old name now is
         // compared with its record instead: a file there is an edit, none
         // is a delete, which keeps the cloud's copy in Arborclone's Trash.
+        //
+        // A folder, or a cloud-only file, that is still there under such a
+        // name was saved by no program that way: the person renamed it, and
+        // what it stands for is only in the cloud. It is shown there again,
+        // as for every rename that isn't done in the cloud, and never goes
+        // to the Trash (D-141).
         if self.is_ignored_path(to) && !self.is_ignored_path(from) {
             tracing::info!(
                 "rename {from} to {to} in {}: {to} is a name that is never synced; not renamed in the cloud",
                 d.display_name
             );
-            if self.status_here(d, to)? != LocalStatus::Absent {
+            let there = self.status_here(d, to)?;
+            if there != LocalStatus::Absent {
                 if let Err(e) = disk_step(|| self.provider.mark_excluded(d, to)) {
                     tracing::debug!("{e:#}");
                 }
+            }
+            if matches!(there, LocalStatus::Dir | LocalStatus::Placeholder) {
+                self.restore_placeholder_at(d, &it)?;
             }
             return self.reconcile(d, from, Want::Sync).await;
         }
@@ -2641,7 +2733,7 @@ impl Engine {
                 if let Some(moved) = self.db.item_by_remote_id(d.id, id)? {
                     if &moved.path != from && &moved.path != to {
                         // Remote name wins.
-                        self.relocate_local(d, to, &moved.path)?;
+                        self.relocate_local(d, to, &moved.path, None)?;
                         self.settle_renamed(d, &moved.path, false)?;
                         if let Some(new) = self.db.item(d.id, from)? {
                             // The cloud has made something new under the old
@@ -2774,15 +2866,24 @@ impl Engine {
     /// stays (and is uploaded as new) and the rows now at `to` lose their
     /// baseline, so the next reconcile keeps both versions (rule 9).
     /// Whether the local item was moved.
-    pub(crate) fn relocate_local(&self, d: &Drive, from: &RelPath, to: &RelPath) -> Result<bool> {
+    ///
+    /// `after`: the rename made here that gave the item the name `from`, if
+    /// one did.
+    pub(crate) fn relocate_local(&self, d: &Drive, from: &RelPath, to: &RelPath, after: Option<i64>) -> Result<bool> {
         let src = self.status_here(d, from)?;
         let dst = self.status_here(d, to)?;
         // A file at `from` that is not the renamed item: that one was only in
         // the cloud, and another file was renamed or saved onto its name
-        // here. It stays (found by the property test, D-121).
+        // here. It stays (found by the property test, D-121). So does a new
+        // file saved there after a rename made here, still waiting, took the
+        // item away, or after it was deleted here: moved along, it overwrote
+        // the item in the cloud, or became a conflict copy of it (D-141).
         let other = match (src, self.db.item(d.id, to)?) {
             (LocalStatus::File(fp), Some(it)) => {
-                !it.is_dir && it.local_state == LocalState::Placeholder && it.local_base != Some(fp)
+                !it.is_dir
+                    && it.local_base != Some(fp)
+                    && (matches!(it.local_state, LocalState::Placeholder | LocalState::Trashed)
+                        || self.left_by_rename(d.id, from, after)?)
             }
             _ => false,
         };
@@ -2839,6 +2940,47 @@ impl Engine {
             }
         }
         Ok(false)
+    }
+
+    /// Whether a rename made here that still waits took what was at `p` away,
+    /// one newer than the step `after`.
+    fn left_by_rename(&self, d: DriveId, p: &RelPath, after: Option<i64>) -> Result<bool> {
+        let newer = |o: &crate::db::Op| after.is_none_or(|a| o.id > a);
+        Ok(self.renamed_away(d, newer)?.iter().any(|m| p.starts_with(m)))
+    }
+
+    /// The rename `op` failed for good. What was cloud-only left the old name
+    /// and is only in the cloud, still under it: a file saved there from now
+    /// on, or already, is a new one and never an edit of it (D-141). One with
+    /// content here keeps its record, by which the rename is found again.
+    pub(crate) fn rename_failed(&self, op: &crate::db::Op) -> Result<()> {
+        let Some(from) = super::ops::move_from(op) else {
+            return Ok(());
+        };
+        let others = self.renamed_away(op.drive_id, |o| o.id != op.id && o.state != "failed")?;
+        let mut rows = self.db.subtree(op.drive_id, &from)?;
+        rows.extend(self.db.item(op.drive_id, &from)?);
+        for mut r in rows {
+            if r.is_dir
+                || r.local_state != LocalState::Placeholder
+                || r.remote.is_none()
+                || r.synced.is_none()
+                || others.iter().any(|m| r.path.starts_with(m))
+            {
+                continue;
+            }
+            r.synced = None;
+            r.local_base = None;
+            self.db.upsert_item(&r)?;
+            if r.path == from {
+                // Tried again, the rename must still know its file.
+                let mut payload = op.payload.clone();
+                let id = r.remote.and_then(|m| m.id);
+                payload["was"] = serde_json::json!((None::<RemoteMeta>, id));
+                self.db.redirect_op(op.id, &op.path, &payload)?;
+            }
+        }
+        Ok(())
     }
 
     /// Whether the cloud-only entry at `p` stands for nothing: nothing is on
@@ -3061,7 +3203,8 @@ impl Engine {
     }
 
     /// What is on record at `at` and in it (`itself`: `at` too), and isn't
-    /// here: shown as cloud-only again, as something nobody has seen here.
+    /// here: shown as cloud-only again, as something nobody has seen here. A
+    /// new file under such a name is kept beside it.
     fn cloud_only_below(&self, d: &Drive, at: &RelPath, itself: bool) -> Result<()> {
         // Renamed away here: that rename's step takes the record along.
         let mut moved_away = self.renamed_away(d.id, |_| true)?;
@@ -3076,9 +3219,19 @@ impl Engine {
                 || r.local_state == LocalState::Trashed
                 || r.unsyncable.is_some()
                 || moved_away.iter().any(|m| r.path.starts_with(m))
-                || self.status_here(d, &r.path)? != LocalStatus::Absent
             {
                 continue;
+            }
+            match self.status_here(d, &r.path)? {
+                LocalStatus::Absent => {}
+                // What was here has left, so a file here now is a new one and
+                // no edit of the cloud's: without its baseline both are kept
+                // (issue #81). With the recorded size and time it is the old
+                // one, renamed back.
+                LocalStatus::File(fp) if !r.is_dir && r.local_base != Some(fp) => {
+                    self.enqueue_reconcile(d.id, &r.path, 0)?;
+                }
+                _ => continue,
             }
             self.show_again(d, &r)?;
         }

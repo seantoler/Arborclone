@@ -312,10 +312,18 @@ impl Engine {
         };
         rows.retain(|r| !own.iter().any(|o| r.path.starts_with(o)));
         rows.sort_by_key(|r| r.path.depth());
+        // A folder above it was deleted a moment ago and can't go to the
+        // Trash yet, because a rename of something in it waits. What the user
+        // takes out now is deleted by nobody: it doesn't go along then, and
+        // the folder comes back with it (D-141).
+        let waits = note.is_none() && self.deleted_folder_above(&d, &t.path)?.is_some();
         for mut r in rows {
             r.local_state = LocalState::Placeholder;
             r.local_base = None;
             self.db.upsert_item(&r)?;
+            if waits {
+                self.db.note_came_late(d.id, &r.path, Some(self.now()))?;
+            }
             let parent = r.path.parent().unwrap_or_default();
             if self.provider.is_populated(&d, &parent) {
                 self.show_here(&d, &parent, &[r.meta()])?;

@@ -491,6 +491,9 @@ impl Engine {
                 }
                 if op.attempts > self.settings.max_attempts * 4 {
                     self.db.fail_op(op.id, &format!("still waiting: {why}"))?;
+                    if op.kind == "move" {
+                        self.rename_failed(op)?;
+                    }
                     return Ok(OpResult::Failed);
                 }
                 self.db.retry_op(op.id, &why, self.now() + ms)?;
@@ -524,6 +527,9 @@ impl Engine {
                 } else {
                     // Kept in the journal as failed and shown to the user.
                     self.db.fail_op(op.id, &msg)?;
+                    if op.kind == "move" {
+                        self.rename_failed(op)?;
+                    }
                     tracing::warn!("{} {} failed: {msg}", op.kind, op.path);
                     self.db.log_activity_with(
                         Some(op.drive_id),

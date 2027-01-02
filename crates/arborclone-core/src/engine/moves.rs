@@ -45,7 +45,18 @@ impl Engine {
     /// placeholder again. Makes no remote calls.
     pub(crate) fn moved_out(&self, d: &Drive, p: &RelPath) -> Result<Outcome> {
         if self.status_here(d, p)? != LocalStatus::Absent {
-            // Still here: the move did not happen (or was undone).
+            // Still here: the move did not happen (or was undone), or
+            // something new has the name since. What is new there is no edit
+            // of what left, whose cloud original stays (D-141). Only a file
+            // with content here can have been moved away by a program that
+            // saves it that way, and is compared as an edit.
+            let edit = self
+                .db
+                .item(d.id, p)?
+                .is_some_and(|i| !i.is_dir && i.local_state != LocalState::Placeholder);
+            if !edit {
+                self.show_what_was_hidden(d, p)?;
+            }
             self.enqueue_reconcile(d.id, p, 0)?;
             return Ok(Outcome::Done);
         }

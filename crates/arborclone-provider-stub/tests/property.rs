@@ -1257,7 +1257,7 @@ fn no_content_is_ever_lost() {
 #[test]
 fn saved_cases_with_renamed_folders() {
     use Act::*;
-    let cases: [(&str, bool, &[Act]); 17] = [
+    let cases: [(&str, bool, &[Act]); 19] = [
         (
             "a new cloud file under the first new name of a file renamed twice",
             false,
@@ -1446,6 +1446,30 @@ fn saved_cases_with_renamed_folders() {
                 LocalRenameFolder(0, 2),
                 LocalWrite(3),
                 LocalDeleteFolder(3, false),
+            ],
+        ),
+        (
+            "a freed file in a folder renamed to a name the cloud has, and a new file under its old name",
+            true,
+            &[
+                LocalWrite(6),
+                Sync,
+                Free(6),
+                RemoteWrite(2),
+                LocalRenameFolder(2, 0),
+                LocalWrite(6),
+            ],
+        ),
+        (
+            "the same with a file deleted here after the rename (issue #81)",
+            true,
+            &[
+                LocalWrite(6),
+                Sync,
+                LocalRenameFolder(2, 0),
+                LocalDelete(3),
+                LocalWrite(6),
+                RemoteWrite(2),
             ],
         ),
     ];

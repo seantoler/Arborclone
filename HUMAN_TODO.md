@@ -4,16 +4,22 @@ Only what is still to be done, each with exact steps. Items are removed once don
 
 ## 1. Get Arborclone's Google OAuth client verified (before public release)
 
-**Not submitted yet (25 Dec): Google is not reviewing anything.** Once it is submitted, say so here, in `README.md` and in `.github/release-notes.md`.
+**Not submitted yet, and not before all of these are done (1 Jan 2027):**
 
-The Google Cloud project is named **Arborclone**; its consent screen shows the app name **Arborclone**, with the home page https://seantoler.github.io/Arborclone/ and the privacy policy https://seantoler.github.io/Arborclone/privacy.html (set 14 Dec). The client is **Arborclone desktop** (same client ID as before). Builds get it from the repository secrets `ARBORCLONE_GOOGLE_CLIENT_ID` and `ARBORCLONE_GOOGLE_CLIENT_SECRET` (D-030, D-082).
+- the website and the privacy policy are online on the owner's own domain, and Google Search Console says that the domain is his;
+- a version is published that encrypts the sign-ins on the PC and shows a notice before the cloud's sign-in page;
+- the video for Google is made with that version, and the reason for full Drive access is written.
+
+**The README, the website and the release notes say "Google hasn't reviewed Arborclone yet" until Google approves it,** also while it is reviewing (the owner, 1 Jan). Only then does that part come out.
+
+The Google Cloud project is named **Arborclone**; its consent screen shows the app name **Arborclone**, with the old home page https://seantoler.github.io/Arborclone/ and the old privacy policy https://seantoler.github.io/Arborclone/privacy.html (set 14 Dec). The client is **Arborclone desktop** (same client ID as before). Builds get it from the repository secrets `ARBORCLONE_GOOGLE_CLIENT_ID` and `ARBORCLONE_GOOGLE_CLIENT_SECRET` (D-030, D-082).
 
 The client has **two secrets, both enabled**: the one from 27 Nov, which the installs of Synclone 0.1.0-alpha.1 and alpha.2 carry, and the one added on 14 Dec, which Arborclone builds carry from alpha.3 on. **Keep the 27 Nov secret enabled**: turning it off would end Google Drive sign-in and token refresh in every alpha.1 and alpha.2 install still in use.
 
 Until Google verifies the app, sign-in shows "Google hasn't verified this app" (Advanced, then "Go to Arborclone (unsafe)"), and the restricted Drive scope caps the app at 100 users in total.
 
-1. In the Google Cloud console (project Arborclone), **Google Auth Platform**, **Branding**: check the app name, home page and privacy policy above; add an app logo and a support email.
-2. **Verification center**: submit the app for verification, under the name Arborclone. The Drive scope is restricted, so expect a security assessment; this can take weeks.
+1. In the Google Cloud console (project Arborclone), **Google Auth Platform**, **Branding**: change the home page and the privacy policy to the new addresses, and add the new domain under the authorized domains. Google doesn't accept an address that only sends people on. Check the app name, and add an app logo and a support email. Name, logo and domain can't change during the review.
+2. **Verification center**: submit the app for verification, under the name Arborclone. The Drive scope is restricted. Google's security assessment is for data that reaches a server, and Arborclone has none, so it is probably not needed. Google decides.
 
 ## 2. Revoke the Drime API token made for the agent
 

@@ -1,6 +1,6 @@
 # Progress
 
-_Last updated: 2027-01-02 (the lost-file repair, before 0.1.0-alpha.6 is published)._
+_Last updated: 2027-01-02 (the lost-file repair is merged, 0.1.0-alpha.6 is made again, and the website's branch is up to date with main)._
 
 ## The owner's own Arborclone on this PC (24 Dec): never stop, change, remove or connect to it
 
@@ -14,6 +14,21 @@ The owner installed the published 0.1.0-alpha.4 in their own Windows account, si
 - its service, on the pipe `arborclone-<user name>`.
 
 Tests, developer builds and scripts have names of their own for each of these. How that is made sure: D-097.
+
+## Now: the website, the README and the documents (asked 1 Jan 2027), branch `website`
+
+One pull request with the owner's own files. Nothing in the app changes. The encryption update (alpha.7) is a session of its own.
+
+- [x] The owner's patch applied on 0194381; the tree was theirs exactly (d1ea3417).
+- [x] `website/`, its workflow and its check (D-140); the README rewritten, with `docs/DETAILS.md`, `UPGRADING.md`, `BUILDING.md` and `docs/README.md`; the old site in `docs/` removed. The privacy policy has the date January 2, 2027 (the owner, 2 Jan).
+- [x] The three pages in Edge, computer and phone, dark and light: nothing loaded from elsewhere, no error, nothing wider than the window from 320 to 2560 pixels, every link and every stop of the Tab key; the home page with reduced motion and without scripts.
+- [x] Changed in the site's code: "On this page" marked a wrong part after 5 of 24 clicks and after a jump to the top. `check-website.py` let 7 of 16 planted faults through (among them a picture, a style sheet and a script from another company); it catches all 16 now.
+- [x] `check-website.py`, `provider-audit.py --check` and `third-party-licenses.py --check` pass.
+- [x] The sentences that weren't quite true in alpha.6: the owner's answers to all 22 points, as their second patch (2 Jan; the tree was theirs exactly, c4156922).
+- [x] main merged into the branch (543611f, with #85).
+- [ ] **Waits for the owner:** what the texts say about the Trash in versions before alpha.5. Since D-141 and D-142 it holds for alpha.5 too. In the report of 2 Jan; not changed.
+- [ ] **The owner's steps, in this order:** publish alpha.6, add the DNS records, switch Pages to GitHub Actions, "yes, merge", enter the domain.
+- [x] **Found on the way: the nightly property test failed on main (issue #81).** Explained and repaired in #85 (D-141, D-142; the section below). As it was written down on 1 Jan: Nights of 31 Dec (16b9061, alpha.5) and 1 Jan (0194381, alpha.6), Windows, `no_content_is_ever_lost_with_renamed_folders_filled_when_opened`: `lost "content-1"`, shrunk to a file written here and synced, its folder renamed here, a delete and a new file here, and a new file in the cloud. So the content of a file written on the PC is nowhere in the end. Whether the engine or the test's model is wrong isn't known. Linux and the Mac failed on 1 Jan on "is in the Trash and nobody deleted it", in `..._with_folders_that_go_and_come_back`. Seeds: 1951433059392173213 (Windows), 3686950705684802664 (Linux), 4352806266999196902 (Mac).
 
 ## Done: the feel batch (asked 30 Dec), merged 31 Dec as #80 (f8d4a29)
 
@@ -34,9 +49,9 @@ The owner's design folder "feel batch": `Feel batch - rules.md` wins over DESIGN
 - [ ] **On the list, small:**
   - The uninstaller's note has a stray line break in the middle of a sentence. It stays, by the owner's word, so that older notes are still recognized.
 
-## Now: a file nobody deleted could be overwritten (asked 1 Jan, issue #81), branch `lost-file`, a pull request against main
+## Done: a file nobody deleted could be overwritten (asked 1 Jan, issue #81), merged 2 Jan as #85 (543611f)
 
-0.1.0-alpha.6 has a tag and a draft on 0194381 and was never public. It waits for this. The choices are D-141.
+0.1.0-alpha.6 had a tag and a draft on 0194381 and was never public. Both are gone; since 2 Jan the tag is on 543611f. The choices are D-141 and D-142.
 
 - [x] The two cases of the owner's patch, added first: both failed on 0194381 (`lost "content-1"`).
 - [x] The repair, and the same mistake nearby: 168 combinations in `tests/old_name_used_again.rs`. 24 lost a file on 0194381, none now.
@@ -49,12 +64,20 @@ The owner's design folder "feel batch": `Feel batch - rules.md` wins over DESIGN
   - `a_file_that_keeps_changing_is_named_and_never_left_out` (`move_folder.rs:953`): the test's own race. It expects its writer to have saved once before the move looks; on a busy PC the writer starts later. With a writer that starts late on purpose it fails the same way on 0194381 and with the repair, and every version is kept and named. Unchanged, 12 of 12 passed with each engine. **To do, in the test:** let the move go on only after the writer's first save.
   - `files_added_from_a_kept_or_freed_folder_are_ordinary_downloads` (`pr9_retest.rs:41`): under "Known flaky tests" since 14 Dec. Now it fails often on this PC: 9 of 12 runs with the engine of 0194381, 6 of 12 with the repair, and once alone. Arborclone's steps are the same in a run that passes and one that fails, and the three files have their tick. The icon of the folder, which File Explorer works out itself, stays a cloud. **To do:** find out why File Explorer keeps it.
 - [x] Pull request #85, first push (1752f56): Linux 808 passed, Intel Mac 814, `windows-installer` every step, the kit's `-Local` 79; none failed there. **Windows: 1011 passed, 1 failed,** `a_file_freed_inside_a_kept_folder_stays_free_through_disconnect_and_connect`: the freed file was in the Trash and nobody had deleted it.
-- [x] **That one is a fault of Arborclone, older than this repair (D-142).** A test that hits the moment every time fails on 0194381 and on 1752f56. Repaired in dc77a68, and pushed with the owner's word (2 Jan). On it: the engine's tests 494 passed, 0 failed, 3 skipped; clippy with Rust 1.100.1 and 1.101.0; eight fresh seeds with 2000 cases each, 7 passed, 1 failed (next line). Real folders, the whole workspace and the 30000 cases were not run again on it.
+- [x] **That one is a fault of Arborclone, older than this repair (D-142).** A test that hits the moment every time fails on 0194381 and on 1752f56. Repaired in dc77a68, and pushed with the owner's word (2 Jan). On it: the engine's tests 494 passed, 0 failed, 3 skipped; clippy with Rust 1.100.1 and 1.101.0; eight fresh seeds with 2000 cases each, 7 passed, 1 failed (next line). Real folders and the whole workspace were not run again on this PC; GitHub's Windows ran them (below).
 - [ ] **On the list:** seed 2432082970808402987 (`no_content_is_ever_lost_with_renamed_folders`): a file deleted here with its folder, which the cloud then renames into a folder that is also deleted here; that folder's name is used again here at the same time. The file is in the cloud under its new name, but isn't shown here. Its content is not lost, and it is one the person had deleted. The same on 0194381. The case: `[LocalRename(0, 2), LocalWrite(5), Sync, LocalDeleteFolder(2, false), LocalDeleteFolder(0, false), Sync, RemoteRenameFolder(2, 1), LocalWrite(6), LocalRenameFolder(3, 0)]`.
 - [ ] **Left, and none of it loses a file:** a cloud-only file renamed while Arborclone was closed leaves an entry under the new name that can't be opened; a cloud-only file deleted while Arborclone was closed can come back if such an entry fits it.
-- [ ] Waits for the owner: the merge, then alpha.6's tag and draft made again on the merged commit.
+- [x] **Second and last push (216eb75, 2 Jan): dc77a68 and alpha.6's date.** GitHub's checks: Linux 809 passed, 0 failed; `windows-installer` every step; the kit's `-Local` 79. Windows 1012 passed, 1 failed, 40 skipped: `large_file_answers`, the known gap (slowest answer 911 ms of 94, none missed). The test that failed on 1752f56 passes. Intel Mac: the first try ran no test, rclone's download broke off at GitHub; the job was started again once: 813 passed, 3 failed, all of D-138 and passed on Linux and Windows: `index_scale` (a search took 61 ms, limit 50), `slow_disk` (a pause of 453 ms), and the sign-in test with exactly `IncompleteMessage`.
+- [x] **The property tests on 216eb75, 30000 cases, two fresh seeds for each of the four:** 7 of 8 passed: 5533472682372099788 (`no_content_is_ever_lost`), 8444922385994609102 and 3829903830445367119 (`..._with_folders_that_go_and_come_back`), 2711039994756246484 and 9144985206847413485 (`..._with_renamed_folders`), 1292459458903065919 and 1969094204744448604 (both). **Seed 4533286721620145440 (`no_content_is_ever_lost`) failed with `lost "content-2"`: the test's bookkeeping, no file is lost.** Its stand-in for a folder held a cloud-only entry and a real file under one name, which Windows can't. The person had deleted content-2 and saved a new file under its name. The same on 0194381 and 1752f56; with one entry for each name the case passes, and the engine ends with the same files.
+- [x] **The full round before the release, both modes (2 Jan, `20270102-022533`), on GitHub's installer of 216eb75** (unsigned; SHA-256 087ba1e8e9ed2d6db001d70410591f0c6743647db3ef4ae46f9b68c190dac67b; it calls itself 93ea9c963104, GitHub's merge of 216eb75 into main), over the published alpha.5: **347 passed, 0 failed.** No check was repeated.
+    - The upgrade over alpha.5 8; the installer check with uninstalling 6; whole clouds 123 passed, 4 skipped, 5 not applicable, desktop 25; one folder 127 passed, 4 skipped, 1 not applicable, desktop 25; the tray panel 20; the missing folder 9; the fresh install 4. Skipped and not applicable are the same as on 31 Dec. Check 12 with Google Drive and one folder, the kit's failure of 31 Dec, passed.
+    - Not checked by it: the signature (the installer of a pull request has none), and the repaired faults themselves, which need moments a round doesn't hit; the tests above do that.
+    - No service refused Arborclone or asked it for a slower pace; Drime asked the kit twice. The run folders are gone from the three clouds, this PC and the Trash; the machine is off.
+- [ ] **On the list, in the tests:** `property.rs`, `Act::LocalWrite`: take the cloud-only entry of the same name away before the real file is written, as Windows does. Then save this case: `[RemoteWrite(0), Sync, LocalRename(0, 3), LocalWrite(3), Open(0), LocalDelete(3), LocalWrite(3)]`.
+- [x] The merge, with the tree that was tested (73da276b), and the tag v0.1.0-alpha.6 made again on 543611f (2 Jan, both with the owner's word).
+- [ ] Waits for the owner: the approval of the signed run 53291464739, then publishing the new draft.
 
-## 0.1.0-alpha.6 (asked 31 Dec), branch `alpha-6`, merged 31 Dec as #83 (0194381)
+## 0.1.0-alpha.6 (asked 31 Dec), merged 31 Dec as #83 (0194381)
 
 Only this goes into it: the version with its texts, three faults of the kit, one sentence of the privacy page, and the rule for GitHub's Macs (D-138). Everything else found goes on the list, unless it could lose, wrongly delete or change a file, or keep Arborclone from installing, starting, signing in or syncing.
 
@@ -62,7 +85,7 @@ Only this goes into it: the version with its texts, three faults of the kit, one
 - [x] The kit, D2 and D3: they see classic menus again, whatever is asked first (D-139). D9a clicks clear of Edge's small menu. Both have a check in `test-round-helpers.ps1`.
 - [x] The privacy page, "Removing access": Remove deletes the sign-in when no other drive uses it (one that came from the person's own rclone stays there); Disconnect keeps it. Compared with `engine/remove.rs`.
 - [x] **The new start point for rounds: "Agent - Arborclone alpha.5 installed, Drime website signed in (31 Dec)"**, the 29 Dec snapshot with a new sign-in to Drime's website by the owner. Restored once (run `20261231-152512`): the website is still signed in, the three drives connected. Recorded for the trash guard.
-- [ ] **"Windows release" started by hand on main (240d2e8), run 53040837278, for "The copies out there will take this installer as an update" on a signed installer.** It waits for the owner's approval of the environment `release`; nobody else approves it. Until then: the same check passed on this PC with the published, signed installer of alpha.5.
+- [x] **"Windows release" started by hand on main (240d2e8), run 53040837278, approved by the owner: every step passed**, and "The copies out there will take this installer as an update" ran on a signed installer for the first time (4 tests, none failed). The installer, `Arborclone.exe`, `rclone.exe` and the uninstaller are signed by the same publisher and timestamped.
 - [x] The three repaired checks by themselves in the test machine, on the published alpha.5 (run `20261231-153141`, both kinds of drives): D2 and D3 on the three clouds and D9a on Drime, 14 passed, none failed.
 - [x] Tests on this PC: `test-round-helpers.ps1` whole (64), `update_check` 8, `update_install` 11, `update_signature` 3 and the one by hand, `kit_trash_guard` 7; clippy with Rust 1.100.1 and 1.101.0.
 - [x] Pull request #83, first push (5fccb52): Linux 799 passed, Windows 1001 and the kit's `-Local` 79, `windows-installer` every step; none failed. Intel Mac: 804 passed, 1 failed, the sign-in test with exactly `IncompleteMessage` (D-138).
@@ -71,7 +94,17 @@ Only this goes into it: the version with its texts, three faults of the kit, one
     - **Check 12 (a file of 4 GB there and back), Google Drive, one folder: the kit.** It read File Explorer's copy window at the moment it closed, and took Windows' "no longer available" for a failure. Arborclone's download was at 100 %. What that window says is only noted, never judged. The kit goes on now when the window has closed, and only then; a check in `test-round-helpers.ps1` tells that error from others. Check 12 on that drive run again, once (`20261231-191212`): passed, SHA-256 the same.
     - The round was started without `-AlsoUninstall`, so its installer check left out uninstalling. It ran with the repeat, on the same installer: 6 passed.
     - Only the kit and notes changed after that installer was built; the program is the same.
-- [ ] Waits for the owner: the approval of the signed run, "yes, merge #83", then the tag.
+- [x] The last push, c0b1030 (only the kit and notes differ from 5fccb52), and its checks (31 Dec): Windows 1001 passed and the kit's `-Local` 79, `windows-installer` every step. Intel Mac: 804 passed, 1 failed, the sign-in test with exactly `IncompleteMessage` (D-138). **Linux failed first:** `while_the_folder_is_being_moved_it_is_refused` (`uninstall.rs`), which then hung until the job's 45 minutes were over. The job run again: 799 passed, none failed.
+    - The cause is the test: it starts a move from inside the service and lets the uninstaller ask over the service's connection, which may not be open yet. Shown here by opening it late: the same failure and the same hang. The test waits for the service's answer now, on the local branch `notes-after-83`; it isn't in #83, because both pushes were used.
+- [x] Merged on the owner's word; the branch is deleted. Main is the same, file for file, as the last tested push (c0b1030), and the program's source, lock file and workflows are the same as in 5fccb52, which the full round tested.
+- [x] **Main's own checks after the merge (run 53084698706), Mac: 804 passed, 1 failed, a new one: `running_uploads_finish_first_and_cancel_works_until_then` (`update_install.rs`, "nothing new begins").** Not covered by D-138, so told to the owner before the tag. Linux passed.
+    - The cause: "Update now" answers, and the card says "waiting", a moment before the service holds new work back, because that happens in a task of its own (`begin_update`, `let_transfers_finish` in `update/flow.rs`). The test looks in that moment. Shown on this PC by starting the task 300 ms late: the same test, the same message, the other 10 pass; as it is, all 11 pass.
+    - By reading the code, no file is at risk: what begins in that moment is counted and waited for, a move of the folder is refused from the click on, and new work is held back again before the installer starts. The owner accepts it for alpha.6 (31 Dec); it isn't part of the rule for GitHub's Macs (D-138). **To repair after alpha.6, by the owner's word:** set the hold before the click is answered, and take it back if the update can't begin. The test stays as it is.
+- [x] Main's Windows checks after the merge passed. The tag `v0.1.0-alpha.6` is pushed, once, on 0194381, by the owner's word.
+- [x] The tag's own run, 53089200369, approved by the owner: every step passed. **The draft is ready, not published.** Its installer was downloaded and only read, never started: SHA-256 eb429c04a8ef08bade0c18e3b392e3e77277c85b170a6c1913d106800fcebb9b, the same in the published checksum file, at GitHub and in the run's log; version 0.1.0-alpha.6, built from 0194381; the installer, `Arborclone.exe`, `rclone.exe` and the uninstaller validly signed by the owner and timestamped; the updater's own check passes on it here too.
+- [ ] Waits for the owner: try the draft's installer, then publish it. Nobody else publishes it.
+- [ ] **First after alpha.6 (the owner's word, 31 Dec; not started, and not before they say so):** the uninstaller must refuse, and not go on, when the service doesn't answer during a move of the folder.
+  - What happens now: the uninstaller takes a service that doesn't answer for one that doesn't run, and goes on, also when a move of the folder is recorded (`move.json`). A move can only be asked for while the service answers, so this needs a service that is starting again in the middle of an unfinished move, or one that hangs. By reading the code: no cloud is touched and the files in the folder stay; with the box ticked the move's record goes with the settings. Not tried. Look at the record too, and refuse.
 
 ## Done: the updater (asked 30 Dec), merged 31 Dec as #82 (240d2e8)
 

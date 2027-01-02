@@ -1,6 +1,6 @@
 # Maintaining Arborclone
 
-Reference steps for whoever publishes Arborclone. What is waiting to be done is in `HUMAN_TODO.md`.
+Steps for whoever publishes Arborclone. What is waiting to be done is in `HUMAN_TODO.md`.
 
 ## Tag and publish a release
 
@@ -17,7 +17,14 @@ Reference steps for whoever publishes Arborclone. What is waiting to be done is 
    ```
 
    The two hashes must be the same; Status `Valid`, the owner's name as signer, and a timestamp.
-5. Tell the agent it is published: it checks the public installer, makes a snapshot of the test machine with this release, where later rounds start (now 0.1.0-alpha.5, 31 Dec), and brings the kit's texts up to it (`scripts/retest/README.md`, "Where rounds start", and the help in `vm-run.ps1`).
+5. **Renew the website's download button.** It leads straight to the installer of one version, because GitHub's "latest release" address leaves out pre-releases. In `website/index.html`, change the version in every download link (they are all the same address), in a pull request. Merge it after the release is public: the **Website** run refuses to put a button online that leads nowhere. Then download the installer once from https://arborclone.com.
+6. Tell the agent it is published: it checks the public installer, makes a snapshot of the test machine with this release, where later rounds start (now 0.1.0-alpha.5, 31 Dec), and brings the kit's texts up to it (`scripts/retest/README.md`, "Where rounds start", and the help in `vm-run.ps1`).
+
+## The website
+
+The files of https://arborclone.com are in `website/`: three pages, one style sheet, three small scripts, pictures and fonts. There is no build step. After a merge, the **Website** run checks them and puts only that folder online, on GitHub Pages. To look at a change first: `python -m http.server -d website`, then open http://localhost:8000. The addresses without `.html` work only online.
+
+The addresses `/help` and `/privacy` must stay as they are: the README and Google's settings lead there, and the app will too. When the privacy policy changes, change its date too.
 
 ## Code signing with Microsoft Artifact Signing
 

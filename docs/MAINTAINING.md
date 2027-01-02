@@ -24,7 +24,7 @@ Steps for whoever publishes Arborclone. What is waiting to be done is in `HUMAN_
 
 The files of https://arborclone.com are in `website/`: three pages, one style sheet, three small scripts, pictures and fonts. There is no build step. After a merge, the **Website** run checks them and puts only that folder online, on GitHub Pages. To look at a change first: `python -m http.server -d website`, then open http://localhost:8000. The addresses without `.html` work only online.
 
-The addresses `/help` and `/privacy` must stay as they are: the app, the README and Google's settings lead there. When the privacy policy changes, change its date too.
+The addresses `/help` and `/privacy` must stay as they are: the README and Google's settings lead there, and the app will too. When the privacy policy changes, change its date too.
 
 ## Code signing with Microsoft Artifact Signing
 

@@ -7,7 +7,7 @@
 | Page | What it is for |
 | --- | --- |
 | [Arborclone in detail](DETAILS.md) | What exactly happens on your PC: folders, sync rules, the Trash, uninstalling, troubleshooting |
-| [Upgrading](UPGRADING.md) | From an older version, or from Synclone |
+| [Upgrading](UPGRADING.md) | From an older version |
 | [Which clouds work](PROVIDERS.md) | Tested, should work, needs care, or not suitable, with the reasons |
 | [Changelog](../CHANGELOG.md) | What changed in each version |
 

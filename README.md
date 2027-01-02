@@ -35,7 +35,7 @@
 
 Google Drive shows a warning when you sign in, because Google hasn't reviewed Arborclone yet. Until it has, only 100 people in total can connect Google Drive. [Help shows what to click.](https://arborclone.com/help#google)
 
-Coming from Synclone, Arborclone's old name, or from an older version? [Read this first.](docs/UPGRADING.md)
+Coming from an older version? [Read this first.](docs/UPGRADING.md)
 
 ## What it does
 

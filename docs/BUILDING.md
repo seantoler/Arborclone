@@ -30,7 +30,7 @@ A build of your own keeps away from an installed Arborclone. It stops with an er
 | --- | --- |
 | `ARBORCLONE_SOCKET` | How the parts talk to each other. On Windows a pipe, for example `\\.\pipe\arborclone-dev` |
 | `ARBORCLONE_STATE_DIR` | The folder for settings and sync history |
-| `ARBORCLONE_ROOT` | The Arborclone folder |
+| `ARBORCLONE_ROOT` | The Arborclone folder. This one isn't checked, so don't forget it |
 | `ARBORCLONE_SYNC_ROOT_ACCOUNT` | Windows only: any name but `default` |
 
 **rclone settings.** Arborclone's rclone runs on a settings file of its own, `rclone.conf` in the state folder. `ARBORCLONE_RCLONE_CONFIG` names another one, for tests. `RCLONE_CONFIG` names the person's own file, which is only read, for **Cloud drives from your own rclone setup** (D-090). A developer build reads no person's file unless `RCLONE_CONFIG` is set.
@@ -39,7 +39,7 @@ A build of your own keeps away from an installed Arborclone. It stops with an er
 
 ## The command-line tool
 
-`arborclonectl` runs every operation from the command line: connecting clouds, downloading, freeing space, the Trash, and files changed in two places. `arborclonectl --help` lists it all. Write paths as they appear in the Arborclone folder: `"<cloud drive>/<path>"`.
+`arborclonectl` runs the main operations from the command line: connecting clouds, downloading, freeing space, the Trash, and files changed in two places. `arborclonectl --help` lists it all. Write paths as they appear in the Arborclone folder: `"<cloud drive>/<path>"`.
 
 ```bash
 arborclonectl daemon

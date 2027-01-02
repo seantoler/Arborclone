@@ -31,7 +31,7 @@ The [full list of changes](https://github.com/seantoler/Arborclone/blob/main/CHA
 2. Windows may say "Windows protected your PC", because Arborclone is still new. Click **More info**, check that the publisher says Sean Toler, then click **Run anyway**.
 3. If Arborclone is new to you, it asks where your folder should be and which cloud to add. Choose **Just one folder** and pick a test folder.
 
-If you still have Synclone 0.1.0-alpha.2 (Arborclone's old name), install 0.1.0-alpha.3 first, then this version. Going straight to this version hasn't been tested.
+If you still have 0.1.0-alpha.2 or older (then called Synclone), install 0.1.0-alpha.3 first, then this version. Going straight to this version hasn't been tested.
 
 ### Signing in
 

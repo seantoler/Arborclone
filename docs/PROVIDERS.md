@@ -35,7 +35,9 @@ Before each release, these are tested on Windows 11 with real accounts made only
 
 These have what a folder in sync needs: a checksum or kept file times, and renames that the cloud does itself. None of them has been tried with Arborclone.
 
-By content: **Box**, **Dropbox**, **pCloud**, **Jottacloud**, **Koofr** (and Digi Storage), **HiDrive**, **Yandex Disk**, **Mail.ru Cloud**, **OpenDrive**, **Filen**, **Files.com**, **kDrive**, **Pixeldrain**, **Dosya**, **PikPak**, **Huawei Drive**.
+By content: **Box**, **Dropbox**, **pCloud**, **Koofr** (and Digi Storage), **HiDrive**, **Yandex Disk**, **Mail.ru Cloud**, **OpenDrive**, **Filen**, **Files.com**, **kDrive**, **Pixeldrain**, **Dosya**, **PikPak**, **Huawei Drive**.
+
+**Jottacloud** would belong here too, but its sign-in doesn't work in Arborclone yet.
 
 By size and modified time: **SFTP**, **FTP**, **SMB** (a NAS or a Windows share), **Azure Files**, **HDFS**, **Quatrix**.
 
@@ -55,8 +57,10 @@ You can connect these, but something about them doesn't fit a folder in sync wel
 | **MEGA**, **1Fichier**, **Gofile**, **put.io**, **Uloz.to** (and Google Drive) | They allow two files with the same name in one folder, and a folder on a PC doesn't. Arborclone shows one of them. |
 | **Amazon S3 and services like it** (Wasabi, Cloudflare R2, MinIO and others), **Backblaze B2**, **Azure Blob Storage**, **Google Cloud Storage**, **OpenStack Swift**, **Oracle Object Storage**, **Storj**, **QingStor** | This kind of storage has no real folders and no rename. An empty folder isn't kept, and renaming a file or folder means copying everything in it and deleting the old copies. Fine for archives that seldom change, but slow and costly for a working folder with large files. |
 | **WebDAV** (Nextcloud, ownCloud, and any other WebDAV server) | It depends entirely on the server, and on telling Arborclone which kind it is. See [the WebDAV plan](plans/webdav.md). |
-| **Proton Drive**, **File Fabric**, **Citrix ShareFile**, **iCloud Drive** | rclone calls its own support for these experimental, or has no test account for them. Signing in to iCloud Drive needs a code from an Apple device, and runs out. |
+| **Proton Drive**, **File Fabric**, **Citrix ShareFile** | rclone calls its own support for these experimental, or has no test account for them. When you sign in to ShareFile, your browser also passes through a page of the rclone project, `oauth.rclone.org`, which leads back to your PC. |
 | **Internxt** | It can't rename a file for Arborclone. Renaming one here uploads it under the new name and deletes the old one. |
+
+**iCloud Drive** can't be added yet. Signing in needs a code from an Apple device, and runs out.
 
 ## Not suitable
 

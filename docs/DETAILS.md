@@ -41,9 +41,9 @@ With the second choice, each person still adds their own clouds and has their ow
 
 **Just one folder.** Nothing outside the folder you choose is shown, downloaded, uploaded or deleted.
 
-**Another folder of the same account.** Add the same cloud again and choose the account under **Already signed in**. You don't need to sign in twice. Two cloud drives can't show the same files, so Arborclone refuses a folder that is inside a connected one or contains one.
+**Another folder of the same account.** Add the same cloud again and choose the account under **Already signed in**. Please don't sign in a second time. Two cloud drives shouldn't show the same files, and with the same sign-in Arborclone refuses a folder that is inside a connected one or contains one. It can't tell that two separate sign-ins belong to one account.
 
-**If you already use rclone,** your own rclone settings are only read, never changed. **Settings**, **Advanced**, **Cloud drives from your own rclone setup** lists the sign-ins you have there. Each one you tick becomes a cloud drive that shows its whole cloud. Nothing downloads until you open it. Box, Jottacloud and Proton Drive let only one program at a time use a sign-in, so those aren't copied. Add them as a new cloud, and your own rclone keeps its sign-in.
+**If you already use rclone,** your own rclone settings are only read, never changed. **Settings**, **Advanced**, **Cloud drives from your own rclone setup** lists the sign-ins you have there. Each one you tick becomes a cloud drive that shows its whole cloud. Nothing downloads until you open it. Box, Jottacloud and Proton Drive let only one program at a time use a sign-in, so those aren't copied. Add Box or Proton Drive as a new cloud, and your own rclone keeps its sign-in. Jottacloud can't be added to Arborclone yet.
 
 ## Arborclone's panel
 
@@ -53,7 +53,7 @@ Click the Arborclone icon, a green leaf on an orange arbor, in the tray area nea
 - **All activity** shows what is syncing now and what was synced lately.
 - **Trash** holds files you deleted here that are still in the cloud.
 - **Search your files** finds files and folders by name in all your cloud drives, even if they aren't on your PC.
-- The **bell** opens **Needs attention**: files that were changed in two places, sign-ins that have run out, and anything else that needs you.
+- The **bell** opens **Needs attention**: files that were changed in two places, sign-ins that have run out, and anything else that needs you. When there is something, the tray icon gets an amber mark and the bell shows a number.
 - The **gear** opens **Settings**.
 - **Pause all**, at the bottom, stops syncing until you choose **Resume all**.
 
@@ -66,13 +66,13 @@ Right-click a drive, a file or an item in the Trash to see what you can do with 
 - **Downloaded files stay** on your PC until you choose **Free up space**. Files with changes that haven't uploaded yet are kept even then.
 - **Always keep on this device**, on a folder, downloads everything in it, and everything you add to it later.
 - **A file changed in two places** is kept in both versions. One of them is called `name (conflict - <computer> <date>)`. It is listed under **Needs attention**. **Show in folder** takes you to the files. When you have sorted them out, choose **Mark as done**.
-- **Moving a file out of a cloud drive copies it.** Drag it to another folder or another cloud drive, and the first cloud keeps its file, which is then only in the cloud again. Moving a file within one cloud drive simply moves it.
+- **Moving a file out of a cloud drive copies it.** Drag it to another folder or another cloud drive, and the first cloud keeps its file, which is then only in the cloud again. Moving a file within one cloud drive simply moves it. Another disk is different: Windows copies the file there and then deletes the first one, so the first one goes to Arborclone's Trash.
 - **A cloud drive's own folder** can't be deleted or moved away in File Explorer while Arborclone is running. File Explorer says "The cloud operation is invalid", and a notification says what to do instead: **•••** on the drive, then **Remove…**. If Windows deleted files inside it first, they come back as files that are only in the cloud. A file that hadn't uploaded yet can be lost if you deleted it for good with Shift+Delete. Renaming the folder is fine, and renames the cloud drive.
 - **If the folder you connected is renamed or deleted in the cloud,** that drive stops syncing and **Needs attention** says what to do. Nothing on your PC is removed.
 
 How Arborclone tells that a file changed depends on the cloud. [Which clouds work with Arborclone](PROVIDERS.md) explains it, and each drive's page in **Settings**, **Cloud storage** shows it under **How changes are found**.
 
-**Moves made by some programs.** Some programs move a file in a way that Windows reports as a delete in the first folder and a new file in the second. Programs that use the rename call of Rust's standard library are among them. Between two cloud drives, the file then arrives in the second drive and uploads there, but it also shows in Arborclone's Trash, as if you had deleted it from the first. **Restore to File Explorer** brings it back to the first drive. **Empty Trash** finishes the move, together with everything else in the Trash. Moving files in File Explorer isn't affected.
+**Moves made by some programs.** Some programs move a file in a way that Windows reports as a delete in the first folder and a new file in the second. Programs that use the rename call of Rust's standard library are among them. Between two cloud drives, the file then arrives in the second drive and uploads there, but it also shows in Arborclone's Trash, as if you had deleted it from the first. **Restore to File Explorer** brings it back to the first drive. **Empty Trash** finishes the move, together with everything else in the Trash. Moving files in File Explorer isn't affected, except to another disk (see above).
 
 ## Arborclone's Trash
 
@@ -105,11 +105,11 @@ None of these deletes anything from your clouds.
 - **Items in Arborclone's Trash** were never deleted from the cloud, so they are still there.
 - **Your own rclone settings file** isn't touched, and neither is a backup of it that Arborclone made.
 
-To take back Arborclone's access as well, look in the security or privacy settings of your cloud account for the list of connected apps. If you connected with a token or key, delete it in that account's settings. If you typed in your account's password, change it there.
+To take back Arborclone's access as well, look in the security or privacy settings of your cloud account for the list of connected apps. For Google, that is <https://myaccount.google.com/permissions>. For Microsoft, it is <https://account.live.com/consent/Manage>. If you connected with a token or key, delete it in that account's settings. If you typed in your account's password, change it there.
 
-**A copy for everyone** is uninstalled with administrator rights. Each person's Arborclone folder is released in the same way, also for people who aren't signed in. If someone's folder couldn't be released, the uninstaller names the person at the end. See [Troubleshooting](#troubleshooting).
+**A copy for everyone** is uninstalled with administrator rights. Each person's Arborclone folder is released in the same way, also for people who aren't signed in. If someone's folder couldn't be released, the uninstaller shows which folder it is at the end. If the box **Also delete settings and sync history** is ticked there, everyone's settings and sign-ins are deleted. See [Troubleshooting](#troubleshooting).
 
-**If another program has one of Arborclone's files open,** such as a virus scanner or a backup program, the uninstaller removes everything else and names that program. The file goes the next time you restart. Versions 0.1.0-alpha.3 and alpha.4 stop with "Arborclone is still open" instead. Install a newer version over them, then uninstall.
+**If another program has one of Arborclone's files open,** such as a virus scanner or a backup program, the uninstaller removes everything else and names that program. The file goes the next time you restart. If that program lets nobody else open `Arborclone.exe`, nothing is removed until you close it. Versions 0.1.0-alpha.3 and alpha.4 stop with "Arborclone is still open" instead. Install a newer version over them, then uninstall.
 
 ## Where things are kept
 
@@ -118,7 +118,7 @@ To take back Arborclone's access as well, look in the security or privacy settin
 | Your cloud drives | `%USERPROFILE%\Arborclone`, or the place you chose |
 | Settings, sync history and the list of your files | `%LOCALAPPDATA%\Arborclone` |
 | Sign-ins | `%LOCALAPPDATA%\Arborclone\rclone.conf`. The file is not encrypted. |
-| Logs | `%LOCALAPPDATA%\Arborclone\logs`, one file a day for Arborclone (`daemon-…`) and one for rclone (`rclone-…`), deleted after 14 days |
+| Logs | `%LOCALAPPDATA%\Arborclone\logs`, one file a day for Arborclone (`daemon-…`) and one for rclone (`rclone-…`), deleted after 14 days. A short log of an uninstall, or of the upgrade from a very old version, stays. |
 | The program | See [Installing](#installing) |
 
 All of this stays on your PC. Arborclone has no server and no tracking. The [privacy policy](https://arborclone.com/privacy) has the whole picture.
@@ -141,7 +141,7 @@ If you have uninstalled it, the folder is still registered with Windows, so it c
 
 The command says Synclone because Windows still knows the folder by Arborclone's old name. If the uninstaller's message showed you a name of this kind, use that one.
 
-The folder is then an ordinary folder again. Files you had downloaded stay. Files that are only in the cloud go away from it. The Arborclone entry in File Explorer goes after you sign out and in.
+The folder is then an ordinary folder again. Files you had downloaded stay. The Arborclone entry in File Explorer goes after you sign out and in.
 
 ### The copy window stays at 0%
 
@@ -157,4 +157,4 @@ File Explorer does this while a file that is only in the cloud downloads. Arborc
 
 The report is one zip file with the last 3 days of logs and a summary. Names of files and folders are replaced by codes, email addresses are masked, and sign-ins are taken out. Please look through it before you share it.
 
-**Please don't attach the log files themselves.** They contain the names of your files and folders, and with **Detailed logging** on, they can contain your sign-ins. Detailed logging is in **Settings**, **Advanced**. It records more for 24 hours, then turns itself off.
+**Please don't attach the log files themselves.** They contain the names of your files and folders and the name or email address of your cloud accounts, and with **Detailed logging** on, they can contain your sign-ins. Detailed logging is in **Settings**, **Advanced**. It records more for 24 hours, then turns itself off.

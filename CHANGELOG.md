@@ -4,7 +4,7 @@ What changed for people who use Arborclone. The release notes on the [Releases p
 
 ## 0.1.0-alpha.6 (December 31, 2026)
 
-Changes since 0.1.0-alpha.5 (December 29, 2026). 0.1.0-alpha.5 has no **Update now** yet, so this version is installed by hand one last time.
+Changes since 0.1.0-alpha.5 (December 29, 2026). 0.1.0-alpha.5 has no **Update now** yet, so this version is installed by hand one last time. If you still have 0.1.0-alpha.2 or older, install 0.1.0-alpha.3 first. Going straight to this version hasn't been tested.
 
 ### New
 

@@ -1700,3 +1700,13 @@ The owner's standing rule: when Linux and Windows pass the same tests, these fai
 ## D-139 The kit's window checks ask Windows' automation library from compiled code first
 
 The library loads what it needs to read classic menus at a program's first question, and finds it only when that question comes from compiled code that names the library. Asked from PowerShell it can end with none, for good, and says nothing; whether it does depends on where in a script the question stands, so calling the menu search first, the cure noted on 29 December, helped in one script and not in another. `Enable-MenuReaders` asks the first question from a small compiled class and stops the run when nothing was loaded. A check that can't see menus must not look like a fault in Arborclone, and must not be silent either. For Drime's editor (D9a) the kit clicks into the text far from its last click, where Edge can't have put its small menu, and twice, slowly, so that the first click closes such a menu.
+
+## D-140 The website has its own folder and workflow, and `docs/` is no longer published (1 Jan 2027)
+
+Until now GitHub Pages published the whole folder `docs/` from main, so a page for visitors, the plans, the design rules and the evidence all went online together, with every merge and without a check. The owner's new site for https://arborclone.com (Home, Help, Privacy) is in `website/`, and `.github/workflows/website.yml` puts only that folder online. `docs/` holds documents that are read on GitHub; its old pages (`index.html`, `privacy.html`, `style.css`) are gone.
+
+- **No build step:** the files in the folder are the files online. Nothing is loaded from other companies, because the privacy policy says so, and `scripts/check-website.py` stops a page, style sheet or script that would.
+- **A pull request is only checked.** The steps that publish run on main alone, only the publishing job has the permissions for it, and GitHub's environment `github-pages` accepts only main, also if a pull request changes the workflow itself.
+- **The download buttons name one version,** since GitHub's "latest release" address leaves out pre-releases. On main the check asks whether that installer is public, and the site doesn't go online before it is. So a release is published first, and its website change merged after it (`docs/MAINTAINING.md`).
+- **The actions are named by their major version,** as in the other workflows. They are GitHub's own, and the job has no secret.
+- **"On this page" marks the part a click led to,** also near the end of a page, where that part can't reach the top of the window.

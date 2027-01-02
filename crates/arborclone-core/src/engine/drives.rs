@@ -1103,7 +1103,7 @@ impl Engine {
         }
         self.provider.register_drive(d)?;
         // Changes made while Arborclone was not running.
-        self.scan_drive(d.id)?;
+        self.look_through(d.id, true)?;
         Ok(())
     }
 

@@ -683,6 +683,12 @@ impl Engine {
     /// Compare the local folder with the DB and queue a reconcile for every
     /// difference (startup, and the stub provider's change detection).
     pub fn scan_drive(&self, drive_id: DriveId) -> Result<usize> {
+        self.look_through(drive_id, false)
+    }
+
+    /// `closed`: what is found was changed while Arborclone was closed, and
+    /// nobody reported it.
+    pub(crate) fn look_through(&self, drive_id: DriveId, closed: bool) -> Result<usize> {
         let d = self.drive(drive_id)?;
         let Some(_work) = self.begin_work() else {
             return Ok(0);
@@ -705,7 +711,10 @@ impl Engine {
             );
         }
         let entries = &scan.entries;
-        let mut seen: std::collections::HashSet<RelPath> = self.renamed_unseen(&d, entries)?.into_iter().collect();
+        let mut seen = std::collections::HashSet::new();
+        if closed {
+            seen.extend(self.renamed_unseen(&d, entries)?);
+        }
         let mut queued = 0;
         for e in entries {
             seen.insert(e.path.clone());

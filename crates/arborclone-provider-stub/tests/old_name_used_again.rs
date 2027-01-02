@@ -81,6 +81,22 @@ async fn drive(file: File) -> H {
     h
 }
 
+/// Arborclone is closed and started again.
+fn start_again(h: &mut H) {
+    h.eng = Engine::new(
+        h.eng.db.clone(),
+        h.eng.api.clone(),
+        h.stub.clone(),
+        h.clock.clone(),
+        default_settings(),
+        h.tmp.path().join("state"),
+    );
+    h.eng.recover().unwrap();
+    for d in h.eng.drives().unwrap() {
+        h.eng.come_in_at_start(&d).unwrap();
+    }
+}
+
 async fn settle(h: &H) {
     for _ in 0..5 {
         h.sync().await;
@@ -108,7 +124,7 @@ fn contents(h: &H) -> Vec<Vec<u8>> {
 }
 
 async fn lost(file: File, why: NotDone, folder: bool, new: NewFile) -> Option<String> {
-    let h = drive(file).await;
+    let mut h = drive(file).await;
     let b = h.eng.connect_remote("s", Some("Other")).await.unwrap();
     let from = if folder { "Books" } else { OLD };
     let to = match (why, folder) {
@@ -172,6 +188,9 @@ async fn lost(file: File, why: NotDone, folder: bool, new: NewFile) -> Option<St
             .unwrap(),
     }
     if new != NewFile::Before {
+        if why == NotDone::Closed {
+            start_again(&mut h);
+        }
         settle(&h).await;
     }
     if why == NotDone::Disconnected {
@@ -184,9 +203,12 @@ async fn lost(file: File, why: NotDone, folder: bool, new: NewFile) -> Option<St
     if new_file {
         h.write_local(OLD, SECOND);
     }
-    if why == NotDone::Disconnected {
+    if why == NotDone::Closed {
+        // The new file, too, was saved while it was closed.
+        start_again(&mut h);
+    } else if why == NotDone::Disconnected {
         h.eng.reconnect(drive).await.unwrap();
-    } else if new_file && why != NotDone::Closed {
+    } else if new_file {
         let path = rp(OLD);
         h.eng
             .handle_event(ProviderEvent::LocalModified { drive, path })
@@ -256,4 +278,55 @@ async fn renamed_while_arborclone_was_closed() {
 #[tokio::test]
 async fn renamed_and_the_drive_disconnected() {
     nothing_is_lost(NotDone::Disconnected).await;
+}
+
+/// "Try again" after the cloud refused to rename a cloud-only file: it is
+/// renamed there, also on a cloud that gives its files no ID.
+#[tokio::test]
+async fn a_refused_rename_of_a_cloud_only_file_can_be_tried_again() {
+    for mock in [
+        arborclone_rclone::MockRclone::new(),
+        arborclone_rclone::MockRclone::new().without_ids(),
+    ] {
+        let h = harness_with(mock, None).await;
+        h.put(OLD, FIRST);
+        h.sync().await;
+        h.open(OLD).await;
+        let (drive, from, to) = (h.d.id, rp(OLD), rp("Books/in/new.txt"));
+        h.eng.free(drive, &from, false).unwrap();
+        h.sync().await;
+        h.mock.fail_next("operations/movefile", ErrorKind::BadRequest, 1);
+        let stub = |p: &RelPath| {
+            let mut s = h.stub.path_of(&h.d, p).into_os_string();
+            s.push(arborclone_provider_stub::STUB_EXT);
+            s
+        };
+        std::fs::rename(stub(&from), stub(&to)).unwrap();
+        h.eng
+            .handle_event(ProviderEvent::LocalRenamed { drive, from, to })
+            .unwrap();
+        h.eng.run_until_idle(true, 20).await.unwrap();
+        assert_eq!(h.eng.db.ops(Some("failed")).unwrap().len(), 1, "refused");
+        h.eng.db.retry_failed(None).unwrap();
+        settle(&h).await;
+        let cloud: Vec<String> = h.mock.store(FS).files.keys().cloned().collect();
+        assert_eq!(cloud, ["Books/in/new.txt"]);
+        assert!(h.is_placeholder("Books/in/new.txt"));
+        assert_eq!(h.status(OLD), LocalStatus::Absent);
+    }
+}
+
+/// Nothing was renamed: a cloud-only file deleted while Arborclone was closed
+/// is in the Trash, as before, and stays in the cloud until that is emptied.
+#[tokio::test]
+async fn a_cloud_only_file_deleted_while_closed_goes_to_the_trash() {
+    let mut h = drive(File::Freed).await;
+    let mut entry = h.local(OLD).into_os_string();
+    entry.push(arborclone_provider_stub::STUB_EXT);
+    std::fs::remove_file(entry).unwrap();
+    start_again(&mut h);
+    settle(&h).await;
+    let trash: Vec<String> = h.eng.trash_list().unwrap().iter().map(|t| t.path.to_string()).collect();
+    assert_eq!(trash, [OLD]);
+    assert!(h.mock.store(FS).files.contains_key(OLD));
 }

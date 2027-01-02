@@ -1238,6 +1238,38 @@ fn a_file_restored_while_its_folder_is_opened_is_not_lost() {
     }
 }
 
+/// What the nightly runs of 29 December and 1 January found (D-141): a
+/// folder restored while a folder above it, deleted a moment ago, waits for a
+/// rename of something in it; and a deleted file that the cloud renames
+/// before a new one under its name is looked at.
+#[test]
+fn saved_cases_with_folders_that_go_and_come_back() {
+    use Act::*;
+    let cases: [&[Act]; 2] = [
+        &[
+            LocalWrite(3),
+            Sync,
+            LocalDeleteFolder(1, false),
+            RemoteWrite(4),
+            Sync,
+            LocalRename(4, 0),
+            LocalDeleteFolder(0, false),
+            RestoreOne(0),
+        ],
+        &[
+            RemoteWrite(3),
+            Sync,
+            LocalDeleteFolder(0, false),
+            Open(0),
+            RemoteRename(3, 0),
+            LocalWrite(3),
+        ],
+    ];
+    for acts in cases {
+        run_case_in(acts, true);
+    }
+}
+
 #[test]
 fn no_content_is_ever_lost_with_folders_that_go_and_come_back() {
     never_lost(
@@ -1257,7 +1289,7 @@ fn no_content_is_ever_lost() {
 #[test]
 fn saved_cases_with_renamed_folders() {
     use Act::*;
-    let cases: [(&str, bool, &[Act]); 17] = [
+    let cases: [(&str, bool, &[Act]); 20] = [
         (
             "a new cloud file under the first new name of a file renamed twice",
             false,
@@ -1446,6 +1478,44 @@ fn saved_cases_with_renamed_folders() {
                 LocalRenameFolder(0, 2),
                 LocalWrite(3),
                 LocalDeleteFolder(3, false),
+            ],
+        ),
+        (
+            "a freed file in a folder renamed to a name the cloud has, and a new file under its old name",
+            true,
+            &[
+                LocalWrite(6),
+                Sync,
+                Free(6),
+                RemoteWrite(2),
+                LocalRenameFolder(2, 0),
+                LocalWrite(6),
+            ],
+        ),
+        (
+            "the same with a file deleted here after the rename (issue #81)",
+            true,
+            &[
+                LocalWrite(6),
+                Sync,
+                LocalRenameFolder(2, 0),
+                LocalDelete(3),
+                LocalWrite(6),
+                RemoteWrite(2),
+            ],
+        ),
+        (
+            "a new file under the old name of one that was renamed here, deleted, and renamed in the cloud (D-141)",
+            true,
+            &[
+                LocalRename(0, 5),
+                RemoteWrite(3),
+                Sync,
+                Open(3),
+                LocalRenameFolder(1, 3),
+                LocalDelete(6),
+                RemoteRename(3, 0),
+                LocalWrite(3),
             ],
         ),
     ];

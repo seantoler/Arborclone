@@ -38,6 +38,7 @@ pub struct StubProvider {
     on_look: Mutex<HashMap<(DriveId, String), OpenCheckHook>>,
     /// What happens right after a drive's folder was registered, once.
     on_registered: Mutex<Option<OpenCheckHook>>,
+    on_released: Mutex<Option<OpenCheckHook>>,
     /// Every step on disk takes this long (tests: a busy disk), and which
     /// steps were taken meanwhile, in order.
     slow_disk: Mutex<Option<(std::time::Duration, Vec<String>)>>,
@@ -91,6 +92,7 @@ impl StubProvider {
             on_open_check: Mutex::new(HashMap::new()),
             on_look: Mutex::new(HashMap::new()),
             on_registered: Mutex::new(None),
+            on_released: Mutex::new(None),
             slow_disk: Mutex::new(None),
             free: Mutex::new(None),
             tx,
@@ -291,6 +293,12 @@ impl StubProvider {
         *self.on_registered.lock().unwrap() = Some(Box::new(f));
     }
 
+    /// Run `f` when the cloud-only files of a drive were taken out of its
+    /// folder, before the engine goes on: a step that runs at that moment.
+    pub fn when_released(&self, f: impl FnOnce() + Send + 'static) {
+        *self.on_released.lock().unwrap() = Some(Box::new(f));
+    }
+
     /// Run `f` the next time the engine looks at `p`, right before it does:
     /// a folder or a disk that goes away, or comes back, at that instant.
     pub fn when_looked_at(&self, d: DriveId, p: &RelPath, f: impl FnOnce() + Send + 'static) {
@@ -488,6 +496,10 @@ impl Provider for StubProvider {
                 bail!("refusing to change {} outside the sync root", dir.display());
             }
             walk(&dir)?;
+        }
+        let f = self.on_released.lock().unwrap().take();
+        if let Some(f) = f {
+            f();
         }
         Ok(())
     }

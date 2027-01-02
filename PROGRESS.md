@@ -1,6 +1,6 @@
 # Progress
 
-_Last updated: 2027-01-01 (the lost-file repair, before 0.1.0-alpha.6 is published)._
+_Last updated: 2027-01-02 (the lost-file repair, before 0.1.0-alpha.6 is published)._
 
 ## The owner's own Arborclone on this PC (24 Dec): never stop, change, remove or connect to it
 
@@ -44,7 +44,10 @@ The owner's design folder "feel batch": `Feel batch - rules.md` wins over DESIGN
 - [x] Seed 3686950705684802664 (a restored file stays in the Trash): a fault of the engine. Repaired, with a saved case. Seed 4352806266999196902: the known case of 29 Dec, the same mistake as the seed before. Repaired, with a saved case.
 - [x] The engine's tests on 85638f9: 492 passed, 3 skipped, and `index_scale` over its limit by 0.7 ms (50 ms) beside 21 property tests; alone it passed (28 ms at most). Clippy with Rust 1.100.1 and 1.101.0.
 - [x] The property tests on 85638f9 with 30000 cases each, all passed: the three seeds above, and two fresh ones for each test: 2459935662126591190 and 7489749703253334540 (`no_content_is_ever_lost`), 4439704038034660192 and 8892838892227971044 (`..._with_folders_that_go_and_come_back`), 7276758771494029297 and 1000926759955369828 (`..._with_renamed_folders`), 8571462981082195206 and 938861726234996202 (`..._with_renamed_folders_filled_when_opened`). Seven more seeds passed on 3853bc1.
-- [ ] Real folders (`crates/arborclone-provider-windows/tests/issue81.rs`, one of its tests by File Explorer itself) and the whole workspace on this PC: wait for the owner's word.
+- [x] Real folders on this PC, with the owner's word (1 Jan, their Arborclone closed): `crates/arborclone-provider-windows/tests/issue81.rs`, 3 passed, one of them by File Explorer itself. The two without a window fail with the engine of 0194381; there the cloud's file was overwritten.
+- [x] **The whole workspace on this PC (1 Jan, `20270101-232705`, in parts side by side, `index_scale` alone): 1010 passed, 2 failed, 40 skipped** (they need a switch). Neither failure is the repair's, and no file is lost in either. Nothing of the tests is left in the account.
+  - `a_file_that_keeps_changing_is_named_and_never_left_out` (`move_folder.rs:953`): the test's own race. It expects its writer to have saved once before the move looks; on a busy PC the writer starts later. With a writer that starts late on purpose it fails the same way on 0194381 and with the repair, and every version is kept and named. Unchanged, 12 of 12 passed with each engine. **To do, in the test:** let the move go on only after the writer's first save.
+  - `files_added_from_a_kept_or_freed_folder_are_ordinary_downloads` (`pr9_retest.rs:41`): under "Known flaky tests" since 14 Dec. Now it fails often on this PC: 9 of 12 runs with the engine of 0194381, 6 of 12 with the repair, and once alone. Arborclone's steps are the same in a run that passes and one that fails, and the three files have their tick. The icon of the folder, which File Explorer works out itself, stays a cloud. **To do:** find out why File Explorer keeps it.
 - [ ] **Left, and none of it loses a file:** a cloud-only file renamed while Arborclone was closed leaves an entry under the new name that can't be opened; a cloud-only file deleted while Arborclone was closed can come back if such an entry fits it.
 - [ ] Waits for the owner: the merge, then alpha.6's tag and draft made again on the merged commit.
 
